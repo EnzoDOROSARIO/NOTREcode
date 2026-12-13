@@ -390,29 +390,35 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
       return { model: { ...read.model, decided: event.pendingApproval === null ? model.decided : null }, commands: read.commands }
     },
     ApprovalViewsChanged: (): RunControlStep => readQuestion(model),
-    NamedDecider: (message): RunControlStep => model.decided !== null && model.decided.name === message.by
-      ? { model: { ...model, decided: { ...model.decided, name: message.name } }, commands: [] }
-      : { model, commands: [] },
+    NamedDecider: (message): RunControlStep =>
+      model.decided !== null && model.decided.name === message.by
+        ? { model: { ...model, decided: { ...model.decided, name: message.name } }, commands: [] }
+        : { model, commands: [] },
     Approve: (): RunControlStep => answer(model, true),
     ApproveForThread: (): RunControlStep => answer(model, true, true),
     Reject: (): RunControlStep => answer(model, false),
-    Retry: (): RunControlStep => model.state !== 'failed' || model.answering || model.runId === ''
-      ? { model, commands: [] }
-      : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] },
+    Retry: (): RunControlStep =>
+      model.state !== 'failed' || model.answering || model.runId === ''
+        ? { model, commands: [] }
+        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] },
     Answered: (message): RunControlStep => ({
       model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided ?? model.decided, error: '', errorTag: '' },
       commands: [],
     }),
-    Retried: (message): RunControlStep => ({ model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' }, commands: [] }),
+    Retried: (message): RunControlStep => ({
+      model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' },
+      commands: [],
+    }),
     RetryNow: (): RunControlStep => {
       const event = model.pendingWait?.reason?.retryNow ?? null
       return event === null || model.answering || model.runId === ''
         ? { model, commands: [] }
         : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [SignalRun.make({ runId: model.runId, event })] }
     },
-    Stop: (): RunControlStep => model.pendingWait === null || model.answering || model.runId === ''
-      ? { model, commands: [] }
-      : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [StopRun.make({ runId: model.runId })] },
+    Stop: (): RunControlStep =>
+      model.pendingWait === null || model.answering || model.runId === ''
+        ? { model, commands: [] }
+        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [StopRun.make({ runId: model.runId })] },
     RanDeclared: (message): RunControlStep => {
       if (model.pendingApproval === null || model.answering) return { model, commands: [] }
       return message.command.startsWith('page.')
@@ -423,7 +429,10 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
           }
     },
     // A read for a wait that already moved on (answered, or the next question) is dropped.
-    ReadQuestion: (message): RunControlStep => ({ model: { ...model, question: model.pendingApproval?.key === message.approval ? message.question : null }, commands: [] }),
+    ReadQuestion: (message): RunControlStep => ({
+      model: { ...model, question: model.pendingApproval?.key === message.approval ? message.question : null },
+      commands: [],
+    }),
     AnswerQuestion: (message): RunControlStep => {
       if (model.question === null || model.answering) return { model, commands: [] }
       return {
@@ -446,7 +455,10 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
       }
     },
     Delivered: (): RunControlStep => ({ model: { ...model, answering: false }, commands: [] }),
-    AnsweredQuestion: (message): RunControlStep => ({ model: { ...model, answering: false, answeredWait: message.approval, answeredWith: message.answer }, commands: [] }),
+    AnsweredQuestion: (message): RunControlStep => ({
+      model: { ...model, answering: false, answeredWait: message.approval, answeredWith: message.answer },
+      commands: [],
+    }),
     Failed: (message): RunControlStep => ({ model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }),
   })
 }

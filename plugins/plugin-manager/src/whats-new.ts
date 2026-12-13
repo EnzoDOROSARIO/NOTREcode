@@ -189,88 +189,87 @@ const orFailed = <A, E extends { readonly message: string }, R>(effect: Effect.E
  * The what's-new engine: reads and acknowledgements over the authored notes, plus the baseline an installation starts
  * from. A read and an acknowledgement answer the same report, so the panel replaces its state instead of guessing.
  */
-export const makeWhatsNew = <Requirements = never>(options: {
+export const makeWhatsNew = Effect.fn('whats new make')(function* <Requirements = never>(options: {
   readonly home: string
   /** The plugins this installation runs and the version each serves (`plugins.list`). */
   readonly plugins: () => Effect.Effect<ReadonlyArray<PluginSummary>, PluginManagerError, Requirements>
-}) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const cursorsFile = path.join(options.home, 'whats-new.json')
-    const lockFile = path.join(options.home, 'plugins.lock.json')
+}) {
+  const path = yield* Path.Path
+  const cursorsFile = path.join(options.home, 'whats-new.json')
+  const lockFile = path.join(options.home, 'plugins.lock.json')
 
-    /** What this user has not read yet: every applicable note above the cursor (`since`, when given, instead of it). */
-    const answer = (since: string | undefined) =>
+  /** What this user has not read yet: every applicable note above the cursor (`since`, when given, instead of it). */
+  const answer = (since: string | undefined) =>
+    orFailed(
+      Effect.gen(function* () {
+        const installed = yield* options.plugins()
+        const notes = yield* readNotes(yield* notesDirectory)
+        const own = (yield* readCursors(cursorsFile)).participants[localParticipant] ?? {}
+
+        const unreadNotes: Array<ChangeNote> = []
+        const read: Array<NoteCursor> = []
+        for (const plugin of installed) {
+          // A plugin this installation turned off is not one whose changes are news here.
+          if (plugin.status === 'disabled') continue
+          const mine = (notes.get(plugin.id) ?? []).filter(note => applies(plugin.version, note))
+          if (mine.length === 0) continue
+          const through = own[plugin.id] ?? ''
+          const floor = parseCursor(since !== undefined && isRelease(since) ? since : through)
+          for (const note of mine) if (floor.version === '' || unread(floor, note)) unreadNotes.push(note)
+          read.push({ plugin: plugin.id, through: through === '' ? null : floor.version })
+        }
+        // Newest first by the day it was written; the version breaks a tie between two notes of one day, then the plugin.
+        unreadNotes.sort(
+          (left, right) =>
+            right.date.localeCompare(left.date) ||
+            left.plugin.localeCompare(right.plugin) ||
+            (newer(left.version, right.version) ? 1 : newer(right.version, left.version) ? -1 : 0),
+        )
+        return { notes: unreadNotes, read: read.sort((left, right) => left.plugin.localeCompare(right.plugin)) }
+      }),
+    )
+
+  return {
+    read: (input: { readonly since?: string }) => answer(input.since),
+    /**
+     * Moves every cursor that has a note at or below `through` up to it, never down: marking one plugin's note read
+     * does not re-show another's, and answering with the state after the write means the caller never reloads.
+     */
+    ack: (input: { readonly through: string }) =>
       orFailed(
         Effect.gen(function* () {
-          const installed = yield* options.plugins()
           const notes = yield* readNotes(yield* notesDirectory)
-          const own = (yield* readCursors(cursorsFile)).participants[localParticipant] ?? {}
-
-          const unreadNotes: Array<ChangeNote> = []
-          const read: Array<NoteCursor> = []
-          for (const plugin of installed) {
-            // A plugin this installation turned off is not one whose changes are news here.
-            if (plugin.status === 'disabled') continue
-            const mine = (notes.get(plugin.id) ?? []).filter(note => applies(plugin.version, note))
-            if (mine.length === 0) continue
-            const through = own[plugin.id] ?? ''
-            const floor = parseCursor(since !== undefined && isRelease(since) ? since : through)
-            for (const note of mine) if (floor.version === '' || unread(floor, note)) unreadNotes.push(note)
-            read.push({ plugin: plugin.id, through: through === '' ? null : floor.version })
+          const cursors = yield* readCursors(cursorsFile)
+          const own = { ...cursors.participants[localParticipant] }
+          for (const [plugin, versions] of notes) {
+            const covered = versions.filter(note => !newer(input.through, note.version))
+            if (covered.length === 0) continue
+            // Through a version means through its newest note: a later note of that version (before a release) is news again.
+            const newest = covered.filter(note => note.version === input.through).reduce((day, note) => (note.date > day ? note.date : day), '')
+            own[plugin] = later(own[plugin], { version: input.through, date: newest === '' ? '0000-00-00' : newest })
           }
-          // Newest first by the day it was written; the version breaks a tie between two notes of one day, then the plugin.
-          unreadNotes.sort(
-            (left, right) =>
-              right.date.localeCompare(left.date) ||
-              left.plugin.localeCompare(right.plugin) ||
-              (newer(left.version, right.version) ? 1 : newer(right.version, left.version) ? -1 : 0),
-          )
-          return { notes: unreadNotes, read: read.sort((left, right) => left.plugin.localeCompare(right.plugin)) }
+          yield* writeCursors(cursorsFile, { whatsNewVersion: 1, participants: { ...cursors.participants, [localParticipant]: own } })
+          return yield* answer(undefined)
         }),
-      )
-
-    return {
-      read: (input: { readonly since?: string }) => answer(input.since),
-      /**
-       * Moves every cursor that has a note at or below `through` up to it, never down: marking one plugin's note read
-       * does not re-show another's, and answering with the state after the write means the caller never reloads.
-       */
-      ack: (input: { readonly through: string }) =>
-        orFailed(
-          Effect.gen(function* () {
-            const notes = yield* readNotes(yield* notesDirectory)
-            const cursors = yield* readCursors(cursorsFile)
-            const own = { ...cursors.participants[localParticipant] }
-            for (const [plugin, versions] of notes) {
-              const covered = versions.filter(note => !newer(input.through, note.version))
-              if (covered.length === 0) continue
-              // Through a version means through its newest note: a later note of that version (before a release) is news again.
-              const newest = covered.filter(note => note.version === input.through).reduce((day, note) => (note.date > day ? note.date : day), '')
-              own[plugin] = later(own[plugin], { version: input.through, date: newest === '' ? '0000-00-00' : newest })
-            }
-            yield* writeCursors(cursorsFile, { whatsNewVersion: 1, participants: { ...cursors.participants, [localParticipant]: own } })
-            return yield* answer(undefined)
-          }),
-        ),
-      /**
-       * Records where a fresh installation stands: the version its lockfile installed for each plugin. Runs at boot and
-       * writes only when a plugin has no cursor yet, so a plugin that appears later (or updates) still has unread notes,
-       * while the notes of what was already installed stay historical.
-       */
-      baseline: () =>
-        orFailed(
-          Effect.gen(function* () {
-            const lock = yield* Store.readLock(lockFile)
-            const cursors = yield* readCursors(cursorsFile)
-            const own = { ...cursors.participants[localParticipant] }
-            const missing = Object.entries(lock.plugins).filter(([id]) => own[id] === undefined)
-            if (missing.length === 0) return
-            // The installed version through today: a note of that version written later (before a first release) is news.
-            const today = DateTime.formatIso(yield* DateTime.now).slice(0, 10)
-            for (const [id, entry] of missing) own[id] = `${entry.version}@${today}`
-            yield* writeCursors(cursorsFile, { whatsNewVersion: 1, participants: { ...cursors.participants, [localParticipant]: own } })
-          }),
-        ),
-    }
-  })
+      ),
+    /**
+     * Records where a fresh installation stands: the version its lockfile installed for each plugin. Runs at boot and
+     * writes only when a plugin has no cursor yet, so a plugin that appears later (or updates) still has unread notes,
+     * while the notes of what was already installed stay historical.
+     */
+    baseline: () =>
+      orFailed(
+        Effect.gen(function* () {
+          const lock = yield* Store.readLock(lockFile)
+          const cursors = yield* readCursors(cursorsFile)
+          const own = { ...cursors.participants[localParticipant] }
+          const missing = Object.entries(lock.plugins).filter(([id]) => own[id] === undefined)
+          if (missing.length === 0) return
+          // The installed version through today: a note of that version written later (before a first release) is news.
+          const today = DateTime.formatIso(yield* DateTime.now).slice(0, 10)
+          for (const [id, entry] of missing) own[id] = `${entry.version}@${today}`
+          yield* writeCursors(cursorsFile, { whatsNewVersion: 1, participants: { ...cursors.participants, [localParticipant]: own } })
+        }),
+      ),
+  }
+})

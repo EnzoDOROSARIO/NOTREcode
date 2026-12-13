@@ -336,10 +336,11 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
           : inline(h, item.text, refs)),
       )
     },
-    Heading: item => h.p
-      .class(item.level <= 2 ? topHeadingStyle : headingStyle)
-      .attr('data-markdown-heading', String(item.level))
-      .children(...inline(h, item.text, refs)),
+    Heading: item =>
+      h.p
+        .class(item.level <= 2 ? topHeadingStyle : headingStyle)
+        .attr('data-markdown-heading', String(item.level))
+        .children(...inline(h, item.text, refs)),
     List: item => list(h, item, refs),
     Code: item => codeFrameOf(h, item, refs, at),
     Quote: item => h.blockquote.children(...inline(h, item.text, refs)),

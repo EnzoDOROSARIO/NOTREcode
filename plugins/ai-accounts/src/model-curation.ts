@@ -122,100 +122,99 @@ const withEntry = <A>(record: Record.ReadonlyRecord<string, A>, id: string, valu
  * it lists, an effort is one the model takes, a cap is below the catalog's window. Anything but a window or an explicit
  * `inherit` switches the account to its own settings, as editing a row does in DSH.
  */
-const applyChange = (
+const applyChange = Effect.fn('change apply')(function* (
   account: Account,
   catalog: AccountCatalog,
   stored: StoredModelSettings,
   change: AccountModelSettingsChange,
-): Effect.Effect<StoredModelSettings, InvalidAccount> =>
-  Effect.gen(function* () {
-    const view = settingsView(account, catalog, stored)
-    let next: StoredModelSettings = stored
-    let customizes = false
-    const efforts = effortsOf(account.kind)
-    if (change.defaultEffort !== undefined) {
-      if (change.defaultEffort !== null && !efforts.includes(change.defaultEffort))
+): Effect.fn.Return<StoredModelSettings, InvalidAccount> {
+  const view = settingsView(account, catalog, stored)
+  let next: StoredModelSettings = stored
+  let customizes = false
+  const efforts = effortsOf(account.kind)
+  if (change.defaultEffort !== undefined) {
+    if (change.defaultEffort !== null && !efforts.includes(change.defaultEffort))
+      return yield* invalid(
+        `${account.displayName} takes no reasoning effort ${change.defaultEffort}`,
+        efforts.length === 0 ? 'Leave the default effort on Auto: this account takes no effort.' : `Pick one of ${efforts.join(', ')}, or null for Auto.`,
+      )
+    next = { ...next, defaultEffort: change.defaultEffort }
+    customizes = true
+  }
+  if (change.addModel !== undefined) {
+    const id = change.addModel
+    if (view.models.some(model => model.id === id))
+      return yield* invalid(`${account.displayName} already offers ${id}`, 'Show it with `shown: true` instead of adding it again.')
+    next = { ...next, custom: [...next.custom, id] }
+    customizes = true
+  }
+  if (change.removeModel !== undefined) {
+    const id = change.removeModel
+    if (!next.custom.includes(id)) return yield* invalid(`${id} was not added by hand on ${account.displayName}`, listHint(account.id))
+    next = {
+      ...next,
+      custom: next.custom.filter(candidate => candidate !== id),
+      hidden: next.hidden.filter(candidate => candidate !== id),
+      favorites: next.favorites.filter(candidate => candidate !== id),
+      order: next.order.filter(candidate => candidate !== id),
+    }
+    customizes = true
+  }
+  if (change.showAll !== undefined) {
+    const ids = view.models.map(model => model.id)
+    next = { ...next, hidden: change.showAll ? next.hidden.filter(id => !ids.includes(id)) : [...new Set([...next.hidden, ...ids])] }
+    customizes = true
+  }
+  const perModel = [change.shown, change.favorite, change.effort, change.contextWindow, change.move].some(field => field !== undefined)
+  if (perModel) {
+    const id = change.model
+    if (id === undefined) return yield* invalid('a per-model change needs `model`', listHint(account.id))
+    const row = view.models.find(model => model.id === id)
+    if (row === undefined) return yield* invalid(`${account.displayName} offers no model ${id}`, listHint(account.id))
+    if (change.shown !== undefined) {
+      next = { ...next, hidden: toggled(next.hidden, id, !change.shown) }
+      customizes = true
+    }
+    if (change.favorite !== undefined) {
+      next = { ...next, favorites: toggled(next.favorites, id, change.favorite) }
+      customizes = true
+    }
+    if (change.effort !== undefined) {
+      if (change.effort !== null && !row.efforts.includes(change.effort))
         return yield* invalid(
-          `${account.displayName} takes no reasoning effort ${change.defaultEffort}`,
-          efforts.length === 0 ? 'Leave the default effort on Auto: this account takes no effort.' : `Pick one of ${efforts.join(', ')}, or null for Auto.`,
+          `${id} takes no reasoning effort ${change.effort}`,
+          row.efforts.length === 0 ? `${id} takes no effort: leave it on Auto.` : `Pick one of ${row.efforts.join(', ')}, or null for Auto.`,
         )
-      next = { ...next, defaultEffort: change.defaultEffort }
+      next = { ...next, efforts: withEntry(next.efforts, id, change.effort) }
       customizes = true
     }
-    if (change.addModel !== undefined) {
-      const id = change.addModel
-      if (view.models.some(model => model.id === id))
-        return yield* invalid(`${account.displayName} already offers ${id}`, 'Show it with `shown: true` instead of adding it again.')
-      next = { ...next, custom: [...next.custom, id] }
-      customizes = true
+    if (change.contextWindow !== undefined) {
+      if (change.contextWindow !== null && !row.contextWindowChoices.includes(change.contextWindow))
+        return yield* invalid(
+          `${change.contextWindow} tokens is not a window ${id} can be capped to`,
+          row.contextWindowChoices.length === 0
+            ? `The catalog lists no window for ${id}: leave it on its default.`
+            : `Pick one of ${row.contextWindowChoices.join(', ')}, or null for the default.`,
+        )
+      next = { ...next, contextWindows: withEntry(next.contextWindows, id, change.contextWindow) }
     }
-    if (change.removeModel !== undefined) {
-      const id = change.removeModel
-      if (!next.custom.includes(id)) return yield* invalid(`${id} was not added by hand on ${account.displayName}`, listHint(account.id))
-      next = {
-        ...next,
-        custom: next.custom.filter(candidate => candidate !== id),
-        hidden: next.hidden.filter(candidate => candidate !== id),
-        favorites: next.favorites.filter(candidate => candidate !== id),
-        order: next.order.filter(candidate => candidate !== id),
-      }
-      customizes = true
-    }
-    if (change.showAll !== undefined) {
+    if (change.move !== undefined) {
       const ids = view.models.map(model => model.id)
-      next = { ...next, hidden: change.showAll ? next.hidden.filter(id => !ids.includes(id)) : [...new Set([...next.hidden, ...ids])] }
+      const index = ids.indexOf(id)
+      const target = change.move === 'up' ? index - 1 : index + 1
+      if (target >= 0 && target < ids.length) {
+        const reordered = [...ids]
+        reordered.splice(index, 1)
+        reordered.splice(target, 0, id)
+        next = { ...next, order: reordered }
+      }
       customizes = true
     }
-    const perModel = [change.shown, change.favorite, change.effort, change.contextWindow, change.move].some(field => field !== undefined)
-    if (perModel) {
-      const id = change.model
-      if (id === undefined) return yield* invalid('a per-model change needs `model`', listHint(account.id))
-      const row = view.models.find(model => model.id === id)
-      if (row === undefined) return yield* invalid(`${account.displayName} offers no model ${id}`, listHint(account.id))
-      if (change.shown !== undefined) {
-        next = { ...next, hidden: toggled(next.hidden, id, !change.shown) }
-        customizes = true
-      }
-      if (change.favorite !== undefined) {
-        next = { ...next, favorites: toggled(next.favorites, id, change.favorite) }
-        customizes = true
-      }
-      if (change.effort !== undefined) {
-        if (change.effort !== null && !row.efforts.includes(change.effort))
-          return yield* invalid(
-            `${id} takes no reasoning effort ${change.effort}`,
-            row.efforts.length === 0 ? `${id} takes no effort: leave it on Auto.` : `Pick one of ${row.efforts.join(', ')}, or null for Auto.`,
-          )
-        next = { ...next, efforts: withEntry(next.efforts, id, change.effort) }
-        customizes = true
-      }
-      if (change.contextWindow !== undefined) {
-        if (change.contextWindow !== null && !row.contextWindowChoices.includes(change.contextWindow))
-          return yield* invalid(
-            `${change.contextWindow} tokens is not a window ${id} can be capped to`,
-            row.contextWindowChoices.length === 0
-              ? `The catalog lists no window for ${id}: leave it on its default.`
-              : `Pick one of ${row.contextWindowChoices.join(', ')}, or null for the default.`,
-          )
-        next = { ...next, contextWindows: withEntry(next.contextWindows, id, change.contextWindow) }
-      }
-      if (change.move !== undefined) {
-        const ids = view.models.map(model => model.id)
-        const index = ids.indexOf(id)
-        const target = change.move === 'up' ? index - 1 : index + 1
-        if (target >= 0 && target < ids.length) {
-          const reordered = [...ids]
-          reordered.splice(index, 1)
-          reordered.splice(target, 0, id)
-          next = { ...next, order: reordered }
-        }
-        customizes = true
-      }
-    }
+  }
 
-    if (change.inherit !== undefined) return { ...next, inherit: change.inherit }
-    return customizes ? { ...next, inherit: false } : next
-  })
+  if (change.inherit !== undefined) return { ...next, inherit: change.inherit }
+  return customizes ? { ...next, inherit: false } : next
+})
 
 /** The two operations over the store, with the catalog read the plugin owns. */
 export const makeModelCuration = (deps: { readonly store: Store; readonly catalogOf: (account: Account) => Effect.Effect<AccountCatalog, never, Kernel> }) => {

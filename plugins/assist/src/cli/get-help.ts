@@ -542,64 +542,63 @@ const runSession = (args: {
  * the session the guard plugin protects, and point the boot at a throwaway installation when the helper's line asked for
  * one. `run` then drives the session inside the profile this returns.
  */
-const prepareHelp = (requested: GetHelpOptions): Effect.Effect<CliPreparation<PreparedHelp>, unknown, PrepareServices> =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    if (!Number.isInteger(requested.minutes) || requested.minutes < 1 || requested.minutes > 525_600)
-      return yield* failure(
-        `--minutes must be between 1 and 525600 (one year), got ${requested.minutes}`,
-        'Pass a whole number of minutes, for example --minutes 60.',
-      )
-    const invite =
-      requested.join === undefined
-        ? undefined
-        : (Option.getOrUndefined(Invites.decode(requested.join)) ??
-          (yield* failure(
-            'this is not a `notre-invite-1:` line `notre assist` printed',
-            'Ask the helper to run `notre assist` and send the whole line: it starts with `d=$(mktemp -d)` and ends with `get-help --join notre-invite-1:…`. The blob cannot be repaired by hand.',
-          )))
-    if (requested.temporaryHome === true && invite === undefined)
-      return yield* failure(
-        '--temporary-home needs --join',
-        'A temporary installation has no relay of its own: pass the line a helper printed with `notre assist` (--join), or drop --temporary-home to use this installation.',
-      )
-    // A join decides the scope and lifetime: the host may narrow them on the command line, never widen what it was asked.
-    const options: SessionOptions = {
-      ...requested,
-      scope: invite === undefined ? (requested.scope ?? 'files') : AssistScopes.narrow(invite.scope, requested.scope),
-      minutes: invite === undefined ? requested.minutes : Math.min(requested.minutes, invite.minutes),
-    }
-    const path = yield* Path.Path
-    const project = yield* projectPath
-    const now = yield* Clock.currentTimeMillis
-    const auditPath = path.join(project, `notre-get-help-${new Date(now).toISOString().replace(/[:.]/gu, '-')}.log`)
-    const session = yield* makeAssistSession({ scope: options.scope, trustSession: options.trustSession, auditPath })
-    const plugins = [assistPlugin({ session })]
-    const answer = yield* consent(options, auditPath)
-    if (answer === 'unattended')
-      return yield* failure(
-        'no terminal to ask for consent on',
-        'A piped or scripted `notre get-help` starts nothing unless you pass --yes, because a help session lets someone else act on this machine.',
-      )
-    if (answer === 'refused') {
-      yield* out.status('nothing started: no pairing link was minted and the helper’s access stays closed')
-      return { plugins, value: { admitted: false, session, options, auditPath, invite } }
-    }
-    // Before the profile boots: the relay the peer link names must be in the config the boot reads.
-    const joined = invite === undefined ? Effect.void : prepareJoinRelay(invite)
-    if (requested.temporaryHome !== true) {
-      yield* joined
-      return { plugins, value: { admitted: true, session, options, auditPath, invite } }
-    }
-    const fs = yield* FileSystem.FileSystem
-    // Scoped: the directory (its config, keys and database) is deleted when the session ends, by q, Ctrl-C or a failure.
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-get-help-home-' })
-    yield* out.status(`this session runs in a temporary installation at ${home}; it is deleted when the session ends`)
-    const environment = { NOTRECODE_HOME: home }
-    yield* joined.pipe(Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(environment), { asPrimary: true })))
+const prepareHelp = Effect.fn('help prepare')(function* (requested: GetHelpOptions): Effect.fn.Return<CliPreparation<PreparedHelp>, unknown, PrepareServices> {
+  const out = yield* Output
+  if (!Number.isInteger(requested.minutes) || requested.minutes < 1 || requested.minutes > 525_600)
+    return yield* failure(
+      `--minutes must be between 1 and 525600 (one year), got ${requested.minutes}`,
+      'Pass a whole number of minutes, for example --minutes 60.',
+    )
+  const invite =
+    requested.join === undefined
+      ? undefined
+      : (Option.getOrUndefined(Invites.decode(requested.join)) ??
+        (yield* failure(
+          'this is not a `notre-invite-1:` line `notre assist` printed',
+          'Ask the helper to run `notre assist` and send the whole line: it starts with `d=$(mktemp -d)` and ends with `get-help --join notre-invite-1:…`. The blob cannot be repaired by hand.',
+        )))
+  if (requested.temporaryHome === true && invite === undefined)
+    return yield* failure(
+      '--temporary-home needs --join',
+      'A temporary installation has no relay of its own: pass the line a helper printed with `notre assist` (--join), or drop --temporary-home to use this installation.',
+    )
+  // A join decides the scope and lifetime: the host may narrow them on the command line, never widen what it was asked.
+  const options: SessionOptions = {
+    ...requested,
+    scope: invite === undefined ? (requested.scope ?? 'files') : AssistScopes.narrow(invite.scope, requested.scope),
+    minutes: invite === undefined ? requested.minutes : Math.min(requested.minutes, invite.minutes),
+  }
+  const path = yield* Path.Path
+  const project = yield* projectPath
+  const now = yield* Clock.currentTimeMillis
+  const auditPath = path.join(project, `notre-get-help-${new Date(now).toISOString().replace(/[:.]/gu, '-')}.log`)
+  const session = yield* makeAssistSession({ scope: options.scope, trustSession: options.trustSession, auditPath })
+  const plugins = [assistPlugin({ session })]
+  const answer = yield* consent(options, auditPath)
+  if (answer === 'unattended')
+    return yield* failure(
+      'no terminal to ask for consent on',
+      'A piped or scripted `notre get-help` starts nothing unless you pass --yes, because a help session lets someone else act on this machine.',
+    )
+  if (answer === 'refused') {
+    yield* out.status('nothing started: no pairing link was minted and the helper’s access stays closed')
+    return { plugins, value: { admitted: false, session, options, auditPath, invite } }
+  }
+  // Before the profile boots: the relay the peer link names must be in the config the boot reads.
+  const joined = invite === undefined ? Effect.void : prepareJoinRelay(invite)
+  if (requested.temporaryHome !== true) {
+    yield* joined
+    return { plugins, value: { admitted: true, session, options, auditPath, invite } }
+  }
+  const fs = yield* FileSystem.FileSystem
+  // Scoped: the directory (its config, keys and database) is deleted when the session ends, by q, Ctrl-C or a failure.
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-get-help-home-' })
+  yield* out.status(`this session runs in a temporary installation at ${home}; it is deleted when the session ends`)
+  const environment = { NOTRECODE_HOME: home }
+  yield* joined.pipe(Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(environment), { asPrimary: true })))
 
-    return { plugins, environment, value: { admitted: true, session, options, auditPath, invite } }
-  })
+  return { plugins, environment, value: { admitted: true, session, options, auditPath, invite } }
+})
 
 /** The host's session, once the profile that guards it is up: nothing at all when the host refused consent. */
 const helpSession = (prepared: PreparedHelp) =>

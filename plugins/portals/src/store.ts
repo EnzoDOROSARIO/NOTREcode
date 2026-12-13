@@ -210,8 +210,7 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  const one = (rows: ReadonlyArray<Row>, now: number) =>
-    Option.getOrNull(Option.map(Option.fromUndefinedOr(rows[0]), row => portalOf(storedOf(row), now)))
+  const one = (rows: ReadonlyArray<Row>, now: number) => Option.getOrNull(Option.map(Option.fromUndefinedOr(rows[0]), row => portalOf(storedOf(row), now)))
 
   const byId = (input: { readonly id: string; readonly now: number }) =>
     sql`SELECT ${columns} FROM portals WHERE id = ${input.id}`.pipe(

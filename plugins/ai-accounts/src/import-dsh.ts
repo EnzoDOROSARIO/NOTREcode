@@ -434,7 +434,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
 })
 
 /** One row: reserve its id and home, take the owner's mapping, then DSH's own rule, then check the home is there. */
-const place = (input: {
+const place = Effect.fn('ai-accounts place')(function* (input: {
   readonly fs: FileSystem.FileSystem
   readonly row: DshAccountRow
   readonly options: ImportAccountsOptions
@@ -444,74 +444,73 @@ const place = (input: {
   readonly usedIds: Map<string, string>
   readonly usedHomes: Map<string, string>
   readonly seen: Set<string>
-}): Effect.Effect<Planned> =>
-  Effect.gen(function* () {
-    const { row } = input
-    // A row this run already named keeps base; a second row with the same slug takes a numeric suffix. An id an existing
-    // account holds stays a conflict below: the import never overwrites an account.
-    const base = accountIdOf(row)
-    const account = input.usedIds.has(base) ? AccountSlug.unique(base, new Set([...input.takenIds.keys(), ...input.usedIds.keys()])) : base
-    const done = (placement: Placement) => Effect.succeed({ row, account, placement })
-    if (input.seen.has(row.instanceId))
-      return yield* done(conflicted('this DSH row is listed twice in the store', 'Remove the duplicate row in DSH, then re-run.'))
-    input.seen.add(row.instanceId)
-    input.usedIds.set(account, row.instanceId)
-    const chosen =
-      explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ??
-      placementFor(row, account, input.knownSecrets)
-    // A CLI home is the account: a row naming a home an account of its kind already holds is that account, whatever id
-    // DSH or detection minted for it, so it reads as already here instead of a conflict or a second id.
-    const attachedAs = chosen._tag === 'home' ? input.takenHomes.get(chosen.profileDir) : undefined
-    if (chosen._tag === 'home' && attachedAs !== undefined && attachedAs.kind === chosen.kind)
-      return {
-        row,
-        account: attachedAs.id,
-        placement: stayed(`already here as ${attachedAs.id}: its CLI home ${chosen.profileDir} is that account`, 'Nothing to do.'),
-      }
-    const held = input.takenIds.get(account)
-    if (held !== undefined)
-      return yield* done(
-        conflicted(
-          `an account named ${account} already exists here (a ${held.kind} account)`,
-          `Keep it, or \`notre accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
-        ),
-      )
-    if (chosen._tag !== 'home') return yield* done(chosen)
-    if (attachedAs !== undefined)
-      return yield* done(
-        conflicted(
-          `the home ${chosen.profileDir} is already attached as ${attachedAs.id}, a ${attachedAs.kind} account`,
-          'Attach this row to an official CLI home of its own with --homes, or remove the account that holds this one.',
-        ),
-      )
-    const claimedBy = input.usedHomes.get(chosen.profileDir)
-    if (claimedBy !== undefined)
-      return yield* done(
-        conflicted(
-          `the home ${chosen.profileDir} is already attached by the DSH row ${claimedBy}`,
-          'Give one of the two rows its own home (both DSH rows name the same directory), then re-run.',
-        ),
-      )
-    input.usedHomes.set(chosen.profileDir, row.instanceId)
-    const there = yield* input.fs.stat(chosen.profileDir).pipe(
-      Effect.map(info => info.type === 'Directory'),
-      Effect.orElseSucceed(() => false),
-    )
-    if (there) return yield* done(chosen)
-    if (chosen.privateHome === true)
-      return yield* done(
-        stayed(
-          `the private Codex home (DSH's shadow home) ${chosen.profileDir} does not exist yet`,
-          `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; notrecode never seeds a credential.`,
-        ),
-      )
+}): Effect.fn.Return<Planned> {
+  const { row } = input
+  // A row this run already named keeps base; a second row with the same slug takes a numeric suffix. An id an existing
+  // account holds stays a conflict below: the import never overwrites an account.
+  const base = accountIdOf(row)
+  const account = input.usedIds.has(base) ? AccountSlug.unique(base, new Set([...input.takenIds.keys(), ...input.usedIds.keys()])) : base
+  const done = (placement: Placement) => Effect.succeed({ row, account, placement })
+  if (input.seen.has(row.instanceId))
+    return yield* done(conflicted('this DSH row is listed twice in the store', 'Remove the duplicate row in DSH, then re-run.'))
+  input.seen.add(row.instanceId)
+  input.usedIds.set(account, row.instanceId)
+  const chosen =
+    explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ??
+    placementFor(row, account, input.knownSecrets)
+  // A CLI home is the account: a row naming a home an account of its kind already holds is that account, whatever id
+  // DSH or detection minted for it, so it reads as already here instead of a conflict or a second id.
+  const attachedAs = chosen._tag === 'home' ? input.takenHomes.get(chosen.profileDir) : undefined
+  if (chosen._tag === 'home' && attachedAs !== undefined && attachedAs.kind === chosen.kind)
+    return {
+      row,
+      account: attachedAs.id,
+      placement: stayed(`already here as ${attachedAs.id}: its CLI home ${chosen.profileDir} is that account`, 'Nothing to do.'),
+    }
+  const held = input.takenIds.get(account)
+  if (held !== undefined)
     return yield* done(
-      stayed(
-        `the home ${chosen.profileDir} this row names does not exist`,
-        `Sign the account in once in a profile of its own (${loginSteps(account, chosen.kind)}), or attach the home you mean with --homes.`,
+      conflicted(
+        `an account named ${account} already exists here (a ${held.kind} account)`,
+        `Keep it, or \`notre accounts remove ${account} --confirm\` first: an import never overwrites an account.`,
       ),
     )
-  })
+  if (chosen._tag !== 'home') return yield* done(chosen)
+  if (attachedAs !== undefined)
+    return yield* done(
+      conflicted(
+        `the home ${chosen.profileDir} is already attached as ${attachedAs.id}, a ${attachedAs.kind} account`,
+        'Attach this row to an official CLI home of its own with --homes, or remove the account that holds this one.',
+      ),
+    )
+  const claimedBy = input.usedHomes.get(chosen.profileDir)
+  if (claimedBy !== undefined)
+    return yield* done(
+      conflicted(
+        `the home ${chosen.profileDir} is already attached by the DSH row ${claimedBy}`,
+        'Give one of the two rows its own home (both DSH rows name the same directory), then re-run.',
+      ),
+    )
+  input.usedHomes.set(chosen.profileDir, row.instanceId)
+  const there = yield* input.fs.stat(chosen.profileDir).pipe(
+    Effect.map(info => info.type === 'Directory'),
+    Effect.orElseSucceed(() => false),
+  )
+  if (there) return yield* done(chosen)
+  if (chosen.privateHome === true)
+    return yield* done(
+      stayed(
+        `the private Codex home (DSH's shadow home) ${chosen.profileDir} does not exist yet`,
+        `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; notrecode never seeds a credential.`,
+      ),
+    )
+  return yield* done(
+    stayed(
+      `the home ${chosen.profileDir} this row names does not exist`,
+      `Sign the account in once in a profile of its own (${loginSteps(account, chosen.kind)}), or attach the home you mean with --homes.`,
+    ),
+  )
+})
 
 /**
  * The store names accounts and homes on this machine, so only the person at its keyboard reads it: an agent, a remote

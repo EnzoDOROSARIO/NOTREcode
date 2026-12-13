@@ -619,7 +619,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         yield* trust.setReaction(change => applyTrust(change, { reapply: true }))
 
         const federationRoutes = Effect.map(Ref.get(federationMount), factory =>
-          Option.match(factory, { onNone: (): ReadonlyArray<MountedRoute> => [], onSome: make => [{ prefix: '/federation/', app: make(shape) }] }),
+          Option.toArray(Option.map(factory, (make): MountedRoute => ({ prefix: '/federation/', app: make(shape) }))),
         )
         const serverRef = yield* Ref.make<Option.Option<ServerControl>>(Option.none())
 

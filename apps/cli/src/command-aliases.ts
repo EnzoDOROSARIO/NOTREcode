@@ -466,25 +466,24 @@ const homeEnv = Effect.gen(function* () {
  * the declared letters plus a `problem` the CLI says once, with the command that fixes it. `cli.barePrompt` rides along
  * in the same read, because the refusal it decides happens before any parser or runtime exists.
  */
-const readConfig = (
+const readConfig = Effect.fn('config read')(function* (
   options: { readonly home?: string | undefined } = {},
-): Effect.Effect<AliasConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
+): Effect.fn.Return<AliasConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  const path = yield* Path.Path
+  const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
 
-    if (read.malformed !== undefined)
-      return {
-        configured: undefined,
-        problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`notre config edit\`.`,
-        barePrompt: 'explicit',
-      }
+  if (read.malformed !== undefined)
     return {
-      configured: read.settings.cli?.aliases,
-      problem: undefined,
-      barePrompt: read.settings.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
+      configured: undefined,
+      problem: `${read.malformed} has a cli setting of the wrong shape (cli.aliases is a table of letters to command paths or operation ids, such as {"s": "status"}); the declared aliases run instead. Fix it with \`notre config edit\`.`,
+      barePrompt: 'explicit',
     }
-  })
+  return {
+    configured: read.settings.cli?.aliases,
+    problem: undefined,
+    barePrompt: read.settings.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
+  }
+})
 
 export const commandAliases = {
   declared,

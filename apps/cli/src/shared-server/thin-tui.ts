@@ -129,35 +129,36 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
  * draw no TUI), which is the caller's cue to run the `--url` client; anything that means "attached but broken" fails
  * with a hint instead of pretending it ran.
  */
-export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): Effect.Effect<boolean, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    titleProcess('notre tui')
-    const settings = yield* tuiSettings(options)
-    if (Option.isNone(settings)) return false
-    const target = yield* explicitTarget({ url: options.url, token: settings.value.options.token })
-    if (Option.isNone(target)) return false
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const out = yield* Output
-        const connection = yield* attach({
-          chosen: target.value,
-          env: yield* (yield* Host).env,
-          onDraining: out.status('the shared server is draining; this terminal keeps its session until it ends'),
-        })
-        if (Option.isNone(connection)) return false
-        const tui = runTui({
-          connection: connection.value,
-          place: 'remote',
-          color: settings.value.options.color,
-          mouse: settings.value.mouse,
-          input: processInput,
-        })
-        yield* tui.pipe(Effect.provide(rawTerminal))
+export const runThinTui = Effect.fn('thin tui run')(function* (
+  options: ThinTuiOptions & { readonly url: string },
+): Effect.fn.Return<boolean, CliFailure, CliRequirements> {
+  titleProcess('notre tui')
+  const settings = yield* tuiSettings(options)
+  if (Option.isNone(settings)) return false
+  const target = yield* explicitTarget({ url: options.url, token: settings.value.options.token })
+  if (Option.isNone(target)) return false
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const out = yield* Output
+      const connection = yield* attach({
+        chosen: target.value,
+        env: yield* (yield* Host).env,
+        onDraining: out.status('the shared server is draining; this terminal keeps its session until it ends'),
+      })
+      if (Option.isNone(connection)) return false
+      const tui = runTui({
+        connection: connection.value,
+        place: 'remote',
+        color: settings.value.options.color,
+        mouse: settings.value.mouse,
+        input: processInput,
+      })
+      yield* tui.pipe(Effect.provide(rawTerminal))
 
-        return true
-      }),
-    )
-  })
+      return true
+    }),
+  )
+})
 
 /**
  * The connection the local loop draws on before the boot answers. Its first screen call loads the target, so the loop
@@ -249,14 +250,13 @@ export const runLocalTui = (
  * The slot this project may attach to: `auto` starts one, `attach` only joins, `off` means the in-process TUI, and so does
  * a terminal that asks for another boot than the daemon runs (a profile switch, `--safe`, an LKG rollback).
  */
-const slotTarget = (env: Record.ReadonlyRecord<string, string | undefined>) =>
-  Effect.gen(function* () {
-    if (yield* asksOtherBoot) return Option.none<TuiTarget>()
-    // An unreadable config means `auto`, exactly as `readSharedServerSetting` documents: the runtime reports it at boot.
-    const mode = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
-    if (mode === 'off') return Option.none<TuiTarget>()
-    const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-    const attached = yield* sharedServer({ project, mode, env })
+const slotTarget = Effect.fn('slot target')(function* (env: Record.ReadonlyRecord<string, string | undefined>) {
+  if (yield* asksOtherBoot) return Option.none<TuiTarget>()
+  // An unreadable config means `auto`, exactly as `readSharedServerSetting` documents: the runtime reports it at boot.
+  const mode = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
+  if (mode === 'off') return Option.none<TuiTarget>()
+  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+  const attached = yield* sharedServer({ project, mode, env })
 
   if (Option.isNone(attached)) return Option.none<TuiTarget>()
   return Option.some({ url: attached.value.server.url, token: attached.value.token, project, build: attached.value.server.build })

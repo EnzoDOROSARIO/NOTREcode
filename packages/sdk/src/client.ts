@@ -82,8 +82,13 @@ export const makeClient = (connection: Connection): NotrecodeClient => {
    * The operation objects carry no output type once erased, so the methods build here with the erased output they
    * dispatch to: the `Bound` overloads in `Namespaces` are their typed view (see the SAFETY note at the return).
    */
-  const namespaces = Record.map(surfaces, methods =>
-    Record.map(methods, (operation: AnyOperation) => (...input: ReadonlyArray<unknown>) => callOperation(operation, emptyInput(input))),
+  const namespaces = Record.map(surfaces, (methods: Record.ReadonlyRecord<string, AnyOperation>) =>
+    Record.map(
+      methods,
+      (operation: AnyOperation) =>
+        (...input: ReadonlyArray<unknown>) =>
+          callOperation(operation, emptyInput(input)),
+    ),
   )
   const close = () => runPromise(connection.close)
 

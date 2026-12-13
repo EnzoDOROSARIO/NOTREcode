@@ -33,6 +33,7 @@ const waitForExit = (pid: number) =>
   Effect.gen(function* () {
     const host = yield* Host
     const alive = yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: stillAlive => stillAlive, times: 50 }))
+
     return !alive
   })
 

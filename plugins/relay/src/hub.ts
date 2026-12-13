@@ -232,6 +232,7 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
             }
             return
           }
+
           return Match.valueTags(message, {
             Auth: () => undefined,
             Data: data => room.clients.get(data.client)?.peer.send(data.data),

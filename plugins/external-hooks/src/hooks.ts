@@ -341,8 +341,7 @@ const decodeStopAnswer = Schema.decodeUnknownOption(Schema.Struct({ continue: Sc
 const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /** An operation's value as a JSON record, for a hook that reads named fields of it. */
-const recordOf = (encoded: Schema.Json): Readonly<Record<string, Schema.Json>> =>
-  Option.getOrUndefined(decodeJsonRecord(encoded)) ?? {}
+const recordOf = (encoded: Schema.Json): Readonly<Record<string, Schema.Json>> => Option.getOrUndefined(decodeJsonRecord(encoded)) ?? {}
 
 /** What a lifecycle event's stdin JSON is built from: the call, its encoded input and its encoded output. */
 interface LifecycleParts {

@@ -48,80 +48,80 @@ const decodeKernelCall = Schema.decodeUnknownEffect(Schema.Struct({ operation: S
  * named like it, taking the payload JSON and returning the result JSON. Calls are serialized: Extism resets the module's
  * memory on every call.
  */
-export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: Hello; readonly transport: Transport }, LanguagePluginFault, Scope.Scope> =>
-  Effect.gen(function* () {
-    const plugin = options.plugin
-    const extism = yield* Effect.tryPromise({
-      try: () => import('@extism/extism'),
-      catch: error =>
-        Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall notrecode: @extism/extism ships with @notrecode/language-host.'),
-    })
-    let current: { readonly callbacks: Callbacks; readonly runtime: CallRuntime } | undefined
-    /** A call outside a contribution call still answers, on a runtime that belongs to no call. */
-    const runtimeOf = (): CallRuntime => current?.runtime ?? defaultRuntime
-    const reply = (request: Schema.Json) =>
-      Effect.gen(function* () {
-        const decoded = yield* decodeKernelCall(request)
-        if (current === undefined) return { error: { _tag: 'Defect', message: 'a kernel call outside a contribution call' } } satisfies CallbackReply
-        return yield* current.callbacks(decoded)
-      }).pipe(Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'notrecode_invoke takes {"operation","input"}' } })))
-    const requestOf = (text: string) => Effect.runSync(Effect.orElseSucceed(decodeJson(text), () => null))
-    const invokeMain = (context: CallContext, offset: bigint) => {
-      const exit = runtimeOf().syncExit(reply(requestOf(context.read(offset)?.text() ?? '')))
-      return context.store(JSON.stringify(Exit.isSuccess(exit) ? exit.value : asyncCallback))
-    }
-    const invokeWorker = async (context: CallContext, offset: bigint) =>
-      context.store(JSON.stringify(await runtimeOf().promise(reply(requestOf(context.read(offset)?.text() ?? '')))))
-    const module = yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: () =>
-          extism.createPlugin(
-            { wasm: [{ data: options.bytes }] },
-            {
-              useWasi: false,
-              runInWorker: options.thread === 'worker',
-              memory: { maxPages: options.maxPages },
-              functions: { 'extism:host/user': { notrecode_invoke: options.thread === 'worker' ? invokeWorker : invokeMain } },
-            },
-          ),
-        catch: error =>
-          Bind.fault(
-            plugin,
-            `its WebAssembly module did not load: ${String(error)}`,
-            `Rebuild ${plugin} as an Extism plugin that imports only extism:host/env and extism:host/user notrecode_invoke.`,
-          ),
-      }),
-      loaded => Effect.promise(() => loaded.close()),
-    )
-    const lock = yield* Semaphore.make(1)
-    const run = (name: string, input: string) =>
-      Effect.tryPromise({ try: () => module.call(name, input), catch: error => (error instanceof Error ? error.message : String(error)) })
-    const helloText = yield* run('hello', '').pipe(
-      Effect.mapError(message => Bind.fault(plugin, `its hello export failed: ${message}`, `Export a "hello" function that outputs the hello document.`)),
-    )
-    const hello = yield* decodeJson(helloText?.text() ?? '').pipe(
-      Effect.flatMap(decodeHello),
-      Effect.mapError(error =>
-        Bind.fault(plugin, `its hello is invalid: ${error.message}`, 'Output the hello document of protocol 1 from the "hello" export.'),
-      ),
-    )
-
-    const transport: Transport = {
-      call: request =>
-        lock.withPermit(
-          Effect.gen(function* () {
-            current = { callbacks: request.callbacks, runtime: request.runtime }
-            const output = yield* Effect.exit(run(request.contribution.name, JSON.stringify(request.payload)))
-            current = undefined
-            if (Exit.isFailure(output)) {
-              return yield* exitOfError(Option.getOrElse(Cause.findErrorOption(output.cause), () => 'the module trapped'))
-            }
-            return yield* decodeJson(output.value?.text() ?? 'null').pipe(
-              Effect.map((value): CallExit => ({ _tag: 'Success', value })),
-              Effect.orElseSucceed((): CallExit => ({ _tag: 'Fault', message: `${request.contribution.name} returned something that is not JSON` })),
-            )
-          }),
-        ),
-    }
-    return { hello, transport }
+export const startWasm = Effect.fn('wasm start')(function* (
+  options: WasmStart,
+): Effect.fn.Return<{ readonly hello: Hello; readonly transport: Transport }, LanguagePluginFault, Scope.Scope> {
+  const plugin = options.plugin
+  const extism = yield* Effect.tryPromise({
+    try: () => import('@extism/extism'),
+    catch: error =>
+      Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall notrecode: @extism/extism ships with @notrecode/language-host.'),
   })
+  let current: { readonly callbacks: Callbacks; readonly runtime: CallRuntime } | undefined
+  /** A call outside a contribution call still answers, on a runtime that belongs to no call. */
+  const runtimeOf = (): CallRuntime => current?.runtime ?? defaultRuntime
+  const reply = (request: Schema.Json) =>
+    Effect.gen(function* () {
+      const decoded = yield* decodeKernelCall(request)
+      if (current === undefined) return { error: { _tag: 'Defect', message: 'a kernel call outside a contribution call' } } satisfies CallbackReply
+      return yield* current.callbacks(decoded)
+    }).pipe(Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'notrecode_invoke takes {"operation","input"}' } })))
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- a WASM host import is a sync callback: the guest's request is decoded at this boundary
+  const requestOf = (text: string) => Effect.runSync(Effect.orElseSucceed(decodeJson(text), () => null))
+  const invokeMain = (context: CallContext, offset: bigint) => {
+    const exit = runtimeOf().syncExit(reply(requestOf(context.read(offset)?.text() ?? '')))
+    return context.store(JSON.stringify(Exit.isSuccess(exit) ? exit.value : asyncCallback))
+  }
+  const invokeWorker = async (context: CallContext, offset: bigint) =>
+    context.store(JSON.stringify(await runtimeOf().promise(reply(requestOf(context.read(offset)?.text() ?? '')))))
+  const module = yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () =>
+        extism.createPlugin(
+          { wasm: [{ data: options.bytes }] },
+          {
+            useWasi: false,
+            runInWorker: options.thread === 'worker',
+            memory: { maxPages: options.maxPages },
+            functions: { 'extism:host/user': { notrecode_invoke: options.thread === 'worker' ? invokeWorker : invokeMain } },
+          },
+        ),
+      catch: error =>
+        Bind.fault(
+          plugin,
+          `its WebAssembly module did not load: ${String(error)}`,
+          `Rebuild ${plugin} as an Extism plugin that imports only extism:host/env and extism:host/user notrecode_invoke.`,
+        ),
+    }),
+    loaded => Effect.promise(() => loaded.close()),
+  )
+  const lock = yield* Semaphore.make(1)
+  const run = (name: string, input: string) =>
+    Effect.tryPromise({ try: () => module.call(name, input), catch: error => (error instanceof Error ? error.message : String(error)) })
+  const helloText = yield* run('hello', '').pipe(
+    Effect.mapError(message => Bind.fault(plugin, `its hello export failed: ${message}`, `Export a "hello" function that outputs the hello document.`)),
+  )
+  const hello = yield* decodeJson(helloText?.text() ?? '').pipe(
+    Effect.flatMap(decodeHello),
+    Effect.mapError(error => Bind.fault(plugin, `its hello is invalid: ${error.message}`, 'Output the hello document of protocol 1 from the "hello" export.')),
+  )
+
+  const transport: Transport = {
+    call: request =>
+      lock.withPermit(
+        Effect.gen(function* () {
+          current = { callbacks: request.callbacks, runtime: request.runtime }
+          const output = yield* Effect.exit(run(request.contribution.name, JSON.stringify(request.payload)))
+          current = undefined
+          if (Exit.isFailure(output)) {
+            return yield* exitOfError(Option.getOrElse(Cause.findErrorOption(output.cause), () => 'the module trapped'))
+          }
+          return yield* decodeJson(output.value?.text() ?? 'null').pipe(
+            Effect.map((value): CallExit => ({ _tag: 'Success', value })),
+            Effect.orElseSucceed((): CallExit => ({ _tag: 'Fault', message: `${request.contribution.name} returned something that is not JSON` })),
+          )
+        }),
+      ),
+  }
+  return { hello, transport }
+})

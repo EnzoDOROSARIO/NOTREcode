@@ -138,6 +138,7 @@ const decodeSignedCapability = Effect.fn('signed capability decode')(function* (
   return yield* decodeCapabilityRow(row)
 })
 
+// oxlint-disable-next-line antislop/no-unknown-parameters -- the decoder entry: a SQL row arrives untyped and is decoded here
 const decodeCapabilityRow = Effect.fn('capability row decode')(function* (row: unknown) {
   const signed = (yield* Schema.decodeUnknownEffect(SignedRow)(row).pipe(Effect.mapError(rowFailure))).signed
   return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedCapability))(signed).pipe(Effect.mapError(signedFailure))

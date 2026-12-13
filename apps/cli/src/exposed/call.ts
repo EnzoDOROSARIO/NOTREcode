@@ -171,7 +171,12 @@ const decodeRequestList = Schema.decodeUnknownOption(Schema.Struct({ requests: S
 
 /** The line a `--remote` call that did not wait prints, so the caller can follow what the server keeps running. */
 const readWatchHint = (output: unknown) =>
-  Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(RunIdOutput)(output), started => `the server keeps run ${started.runId} going: follow it with \`notre runs watch ${started.runId}\``))
+  Option.getOrUndefined(
+    Option.map(
+      Schema.decodeUnknownOption(RunIdOutput)(output),
+      started => `the server keeps run ${started.runId} going: follow it with \`notre runs watch ${started.runId}\``,
+    ),
+  )
 
 /**
  * How a generated call reaches the kernel: this process's own runtime, the installation's running `notre serve`, or a shared
@@ -225,27 +230,26 @@ const onServer = <A>(
  * layer are exactly what a thin client must not load, and a generated command reached from a shared server never runs here.
  * A call run from the bundle boots only the built-ins its plan names (`./narrow.ts`).
  */
-const locally = <A>(options: {
+const locally = Effect.fn('cli locally')(function* <A>(options: {
   readonly command: GeneratedCommand
   readonly use: (kernel: KernelShape) => Effect.Effect<A, CliFailure, CliEnvironment>
-}): Effect.Effect<A, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const wanted = options.command.exposed.cli?.capabilities
-    const selected = wanted === undefined ? undefined : capabilities.filter(known => wanted.includes(known))
-    // A generated call is one process that exits when it answers: the queue records what it was asked to do and leaves the
-    // pumping to the installation's long-lived runtime (`ownerTarget` sends it there when one is live).
-    const runtimeOptions: CliRuntimeOptions =
-      selected === undefined ? { submitOnly: true } : { capabilities: selected, readOnly: options.command.exposed.kind === 'query', submitOnly: true }
-    const operations = [options.command.exposed.operation]
-    const only = yield* unlessWidened({
-      operations,
-      only: narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined }),
-    })
-    if (Option.isSome(only))
-      return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, command: options.command.path.join(' '), operations, use: options.use })
-    const runtime = yield* Effect.promise(() => import('../runtime.ts'))
-    return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
+}): Effect.fn.Return<A, CliFailure, CliRequirements> {
+  const wanted = options.command.exposed.cli?.capabilities
+  const selected = wanted === undefined ? undefined : capabilities.filter(known => wanted.includes(known))
+  // A generated call is one process that exits when it answers: the queue records what it was asked to do and leaves the
+  // pumping to the installation's long-lived runtime (`ownerTarget` sends it there when one is live).
+  const runtimeOptions: CliRuntimeOptions =
+    selected === undefined ? { submitOnly: true } : { capabilities: selected, readOnly: options.command.exposed.kind === 'query', submitOnly: true }
+  const operations = [options.command.exposed.operation]
+  const only = yield* unlessWidened({
+    operations,
+    only: narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined }),
   })
+  if (Option.isSome(only))
+    return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, command: options.command.path.join(' '), operations, use: options.use })
+  const runtime = yield* Effect.promise(() => import('../runtime.ts'))
+  return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
+})
 
 /**
  * The two queue mutations an installation's own pump must receive. A landing is a durable run plus a claimed target: forked
@@ -394,7 +398,10 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
    * presentation only: `--json` wants the encoded output and `--quiet` prints no human success at all, so neither calls
    * it (an operation that spends a call, or fails, must not run for text nobody prints).
    */
-  const formatOutput = (output: unknown, format: (formatter: string, formatterInput: FormatterInput) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>) =>
+  const formatOutput = (
+    output: unknown,
+    format: (formatter: string, formatterInput: FormatterInput) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>,
+  ) =>
     Effect.gen(function* () {
       if (spec === undefined || settings.json || settings.quiet) return { output, rendered: undefined }
       if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }

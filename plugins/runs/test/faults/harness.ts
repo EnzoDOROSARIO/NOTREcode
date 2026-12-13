@@ -507,7 +507,12 @@ const readOutcome = (run: FaultRun) =>
       const kernel = yield* makeKernel([runsOptions(), harnessPlugin(run.ledger)]).pipe(Effect.provideContext(services))
       const timeline = yield* kernel.invoke(runsTimeline, { runId: RUN_ID })
 
-      const output = Option.getOrNull(Option.flatMap(Option.flatMap(row, entry => Option.fromNullishOr(entry.output)), decodeOutput))
+      const output = Option.getOrNull(
+        Option.flatMap(
+          Option.flatMap(row, entry => Option.fromNullishOr(entry.output)),
+          decodeOutput,
+        ),
+      )
       const applied = run.ledger.entries
         .filter(entry => entry.outcome === 'applied')
         .map(entry => `${entry.kind}:${entry.key}`)

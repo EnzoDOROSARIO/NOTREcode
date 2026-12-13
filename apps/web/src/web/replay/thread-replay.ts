@@ -117,9 +117,8 @@ const scrubbed = (state: ThreadReplayState, event: typeof ScrubberEvents.Type): 
     Zoomed: (event): ReplayStep => ({ state: { ...state, zoom: { from: event.from, to: event.to } }, effects: [] }),
     Filtered: (event): ReplayStep => ({ state: { ...state, filter: { actor: event.actor, file: event.file } }, effects: [] }),
     SkippedIdle: (event): ReplayStep => ({ state: { ...state, skipIdle: event.on }, effects: [] }),
-    Rejoined: (): ReplayStep => state.follow === null
-      ? { state, effects: [] }
-      : moveTo({ ...state, follow: { ...state.follow, detached: false } }, state.follow.at, { local: false }),
+    Rejoined: (): ReplayStep =>
+      state.follow === null ? { state, effects: [] } : moveTo({ ...state, follow: { ...state.follow, detached: false } }, state.follow.at, { local: false }),
     Closed: (): ReplayStep => ({ state: null, effects: [{ _tag: 'Url', at: null }] }),
   })
 }

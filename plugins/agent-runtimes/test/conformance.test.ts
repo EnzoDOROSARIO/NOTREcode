@@ -78,9 +78,7 @@ describe('every recorded claude session conforms to the claude-code protocol', (
             Option.match(Schema.decodeUnknownOption(TopLevelText)(line), {
               onNone: () => [],
               onSome: assistant =>
-                assistant.message.content.flatMap(block =>
-                  Option.toArray(Option.map(Schema.decodeUnknownOption(TextBlock)(block), text => text.text)),
-                ),
+                assistant.message.content.flatMap(block => Option.toArray(Option.map(Schema.decodeUnknownOption(TextBlock)(block), text => text.text))),
             }),
           )
           const posted = capture.stdout.flatMap(line => textsOf(read(line).events))

@@ -160,8 +160,8 @@ export const CatchUpBarNoDeps = BarDef.make({
         Landed: report => $.evolve({ phase: 'landed', after: report.seq }).run(ReadRecap.make({ after: report.seq })),
         NothingNew: () => $.evolve({ phase: 'quiet' }),
         Scrolled: report => $.evolve({ atBottom: report.atBottom, dividerAbove: report.dividerAbove }),
-        Grew: () => $.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({}),
-        PressedJump: () => $.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({}),
+        Grew: () => ($.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({})),
+        PressedJump: () => ($.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({})),
       })
     },
     GotRecap: ($, { recap, dismissed }) => $.evolve({ recap, dismissed }),

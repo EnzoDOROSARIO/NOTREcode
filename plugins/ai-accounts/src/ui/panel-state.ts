@@ -237,7 +237,8 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
               write.enabled ? 'Shown again: routing and the model picker offer it.' : 'Hidden: routing and the model picker skip it.',
             )
           },
-          Rename: write => Effect.as(client.invoke(accountsUpdate, { account: write.account, displayName: write.displayName }), `Renamed to ${write.displayName}.`),
+          Rename: write =>
+            Effect.as(client.invoke(accountsUpdate, { account: write.account, displayName: write.displayName }), `Renamed to ${write.displayName}.`),
           ExtraUsage: write => {
             return Effect.as(
               client.invoke(accountsUpdate, { account: write.account, allowExtraUsage: write.enabled }),

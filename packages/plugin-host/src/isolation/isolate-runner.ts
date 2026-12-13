@@ -307,13 +307,16 @@ const main = Effect.gen(function* () {
           spec.phase !== 'finalize'
             ? mismatch
             : Effect.gen(function* () {
-                return yield* output(yield* spec.map(yield* Effect.orDie(Codec.decodeValue(operation?.output, finalize.output)), yield* decodeInput(finalize.input)))
+                return yield* output(
+                  yield* spec.map(yield* Effect.orDie(Codec.decodeValue(operation?.output, finalize.output)), yield* decodeInput(finalize.input)),
+                )
               }),
         Observe: observe =>
           spec.phase !== 'observe'
             ? mismatch
             : Effect.gen(function* () {
                 yield* spec.tap(yield* observed(operation, observe.event))
+
                 return null
               }),
       })

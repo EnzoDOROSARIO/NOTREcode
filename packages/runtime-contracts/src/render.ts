@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { Clock, Option, Schema } from 'effect'
 import type { RenderFormatterOutput } from './render-formatter-output.ts'
 import { TextKit } from './text.ts'
 
@@ -487,7 +487,7 @@ export const renderOutput = (options: {
   readonly now?: number
 }): Rendered | undefined => {
   const spec = options.spec
-  const now = options.now ?? Date.now()
+  const now = options.now ?? Clock.Clock.defaultValue().currentTimeMillisUnsafe()
   if (spec._tag === 'Formatter') return undefined
   const output = asJson(options.output)
   const input = asJson(options.input)

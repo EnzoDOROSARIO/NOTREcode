@@ -19,7 +19,7 @@ describe('the Review card', () => {
   })
 
   it('needs the person while a review waits, and each decision carries its review id', () => {
-    const view = ContextCards.view({ card: reviewCard, answer: { review }, threadId: 't1' })
+    const view = ContextCards.view({ card: reviewCard, answer: { review }, threadId: 't1', now: 0 })
     assert.strictEqual(view?.needs, 'coder · round 2 · 3 files · 0 comments')
     assert.deepStrictEqual(
       view?.actions.map(action => [action.command, action.input]),
@@ -32,7 +32,7 @@ describe('the Review card', () => {
   })
 
   it("is the TUI's thread card, whose ctrl+1 accepts the review it names", () => {
-    const view = ContextCards.view({ card: reviewCard, answer: { review }, threadId: 't1' })
+    const view = ContextCards.view({ card: reviewCard, answer: { review }, threadId: 't1', now: 0 })
     if (view === null) return assert.fail('no card')
     assert.strictEqual(TuiContributions.slotOf(view), 'tui.thread.card')
     const [accept] = view.actions
@@ -42,7 +42,7 @@ describe('the Review card', () => {
   })
 
   it('says nothing while no review waits', () => {
-    assert.isNull(ContextCards.view({ card: reviewCard, answer: { review: null }, threadId: 't1' }))
+    assert.isNull(ContextCards.view({ card: reviewCard, answer: { review: null }, threadId: 't1', now: 0 }))
   })
 
   it('runs each decision on the review the card names', () => {

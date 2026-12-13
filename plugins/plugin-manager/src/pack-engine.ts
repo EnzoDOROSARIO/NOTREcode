@@ -187,7 +187,9 @@ const decodeAgent = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String
 /** What a record item says it applied or replaced, read back when the pack is removed. */
 const decodePromptApplied = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, revision: Schema.String }))
 const decodeFilesApplied = Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String }))
-const decodeSkillPrevious = Schema.decodeUnknownOption(Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }))
+const decodeSkillPrevious = Schema.decodeUnknownOption(
+  Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }),
+)
 const decodePluginPrevious = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))
 
 /** A pack document with every part present. */

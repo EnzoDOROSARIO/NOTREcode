@@ -76,9 +76,7 @@ const InvokeElsewhere = Schema.fromJsonString(
 
 /** The `runs.elsewhere` invocations the page sent, decoded: what the panel asked and with which input. */
 const elsewhereCalls = (frames: ReadonlyArray<string>): ReadonlyArray<{ readonly probe: boolean | undefined }> =>
-  frames.flatMap(frame =>
-    Option.toArray(Option.map(Schema.decodeUnknownOption(InvokeElsewhere)(frame), invoke => ({ probe: invoke.input?.probe }))),
-  )
+  frames.flatMap(frame => Option.toArray(Option.map(Schema.decodeUnknownOption(InvokeElsewhere)(frame), invoke => ({ probe: invoke.input?.probe }))))
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
 

@@ -220,12 +220,11 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
 
 const isSecretRef = (value: string) => value.startsWith('secret:')
 
-const resolveValues = (values: Record.ReadonlyRecord<string, string> | undefined) =>
-  Effect.gen(function* () {
-    const secrets = yield* Secrets
-    const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
-      isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
-    )
+const resolveValues = Effect.fn('values resolve')(function* (values: Record.ReadonlyRecord<string, string> | undefined) {
+  const secrets = yield* Secrets
+  const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
+    isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
+  )
 
   return Object.fromEntries(entries)
 })

@@ -112,7 +112,10 @@ export const runSource = triggerSource({
                       yield* Ref.update(state, current => ({ ...current, emitted: true }))
                       const runs = yield* Effect.forEach(runIds, runData)
 
-                      const counts = runs.reduce<Record.ReadonlyRecord<string, number>>((tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }), {})
+                      const counts = runs.reduce<Record.ReadonlyRecord<string, number>>(
+                        (tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }),
+                        {},
+                      )
                       return Option.some<SourceEvent>({
                         key: `runs:all:${runIds.toSorted().join(',')}`,
                         subject: null,

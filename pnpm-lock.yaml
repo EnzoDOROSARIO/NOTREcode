@@ -1555,6 +1555,9 @@ importers:
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../plugins/runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
@@ -1636,6 +1639,9 @@ importers:
       '@notrecode/host':
         specifier: workspace:*
         version: link:../host
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       wabt:
         specifier: 1.0.39
         version: 1.0.39
@@ -2186,6 +2192,9 @@ importers:
 
   packages/sync:
     dependencies:
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../storage
@@ -2302,6 +2311,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../plugins/models
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../web-plugin
@@ -2930,6 +2942,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -9201,6 +9216,9 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@notrecode/ui-control':
         specifier: workspace:*
         version: link:../../packages/ui-control
@@ -9991,6 +10009,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -10009,6 +10030,9 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../plugins/leftovers
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@notrecode/sdk':
         specifier: workspace:*
         version: link:../packages/sdk

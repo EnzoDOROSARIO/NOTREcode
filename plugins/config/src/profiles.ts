@@ -726,9 +726,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     // Ids this installation does not ship are skipped at boot; validate the rest as boot would.
     const checked: ProfileConfig = {
       ...decoded.config,
-      ...(decoded.config?.plugins === undefined
-        ? {}
-        : { plugins: { ...decoded.config.plugins, builtin: Record.filter(builtin, (_, id) => known.has(id)) } }),
+      ...(decoded.config?.plugins === undefined ? {} : { plugins: { ...decoded.config.plugins, builtin: Record.filter(builtin, (_, id) => known.has(id)) } }),
     }
     yield* validateConfig(checked)
     // A snapshot's settings apply through the same registry as the leaf's: validate them like the leaf's own.

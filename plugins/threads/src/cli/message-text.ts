@@ -190,23 +190,22 @@ const chunksOf = (ids: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<strin
  * The display names of a page's authors, in calls of at most 200 ids. A kernel without the participants plugin answers
  * the empty map, so commands print exactly what they printed before the plugin existed; any other failure is reported.
  */
-const authorNames = (caller: CallerShape, messages: ReadonlyArray<Message>): Effect.Effect<AuthorNames, CliFailure> =>
-  Effect.gen(function* () {
-    const found = new Map<string, string>()
-    const ids = uniqueIdsOf(messages)
-    if (ids.length === 0) return found
-    for (const batch of chunksOf(ids)) {
-      const answer = yield* caller.invokeEncoded('participants.resolve', { ids: [...batch] }).pipe(Effect.result)
-      if (Result.isFailure(answer)) {
-        if (pluginOff(answer.failure)) return new Map()
-        return yield* Effect.fail(answer.failure)
-      }
-      const resolved = yield* decodeNames(answer.success)
-      for (const profile of resolved.profiles) found.set(profile.participant, profile.name)
+const authorNames = Effect.fn('author names')(function* (caller: CallerShape, messages: ReadonlyArray<Message>): Effect.fn.Return<AuthorNames, CliFailure> {
+  const found = new Map<string, string>()
+  const ids = uniqueIdsOf(messages)
+  if (ids.length === 0) return found
+  for (const batch of chunksOf(ids)) {
+    const answer = yield* caller.invokeEncoded('participants.resolve', { ids: [...batch] }).pipe(Effect.result)
+    if (Result.isFailure(answer)) {
+      if (pluginOff(answer.failure)) return new Map()
+      return yield* Effect.fail(answer.failure)
     }
+    const resolved = yield* decodeNames(answer.success)
+    for (const profile of resolved.profiles) found.set(profile.participant, profile.name)
+  }
 
-    return found
-  })
+  return found
+})
 
 /** Message rendering shared by the thread commands. */
 export const messageText = { authorNames, authorOf, cellWidth, fitCells, line, narrowColumns, partText, timedLine }

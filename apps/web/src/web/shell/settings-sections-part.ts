@@ -187,10 +187,17 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
     Filtered: (message): SettingsSectionsStep => writing({ ...model, query: message.value }),
     ToggledModified: (): SettingsSectionsStep => writing({ ...model, modified: !model.modified }),
     ChoseOrigin: (message): SettingsSectionsStep => writing({ ...model, origin: message.origin }),
-    UrlState: (message): SettingsSectionsStep => ({ model: { ...model, query: message.query, modified: message.modified, origin: message.origin }, commands: [] }),
+    UrlState: (message): SettingsSectionsStep => ({
+      model: { ...model, query: message.query, modified: message.modified, origin: message.origin },
+      commands: [],
+    }),
     Focused: (message): SettingsSectionsStep => ({ model: { ...model, focused: message.value }, commands: [] }),
     // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
-    OpenedView: (message): SettingsSectionsStep => ({ model, commands: [OpenPanel.make({ kind: message.kind, params: message.params })], selected: message.section }),
+    OpenedView: (message): SettingsSectionsStep => ({
+      model,
+      commands: [OpenPanel.make({ kind: message.kind, params: message.params })],
+      selected: message.section,
+    }),
     Opened: (message): SettingsSectionsStep => {
       // A section picked from the narrowed list stays within those results: the query keeps narrowing the list and the
       // page scrolls to that section there, so the search never disappears from the box (it was cleared here before).
@@ -557,8 +564,8 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         SettingsSectionsChild(h, {
           // One list per Settings panel: two instances of one key are two children at one path.
           key: `settings-sections:${inputs.panel}`,
-          onEmit: event => {
-            return Match.valueTags(event, {
+          onEmit: event =>
+            Match.typeTags<typeof event, M>()({
               ChoseOrigin: event => inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin })),
               Focused: event => inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value })),
               Opened: event => inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push })),
@@ -576,18 +583,18 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
               },
               ClosedPanel: event => inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel })),
               // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
-              PressedSource: event => inputs.layout(
-                LayoutMessage.PressedSource({
-                  source:
-                    event.kind === 'settings-section'
-                      ? { kind: event.kind, params: { section: event.section }, title: event.title }
-                      : { kind: event.kind, params: {}, title: event.title },
-                  x: event.x,
-                  y: event.y,
-                }),
-              ),
-            })
-          },
+              PressedSource: event =>
+                inputs.layout(
+                  LayoutMessage.PressedSource({
+                    source:
+                      event.kind === 'settings-section'
+                        ? { kind: event.kind, params: { section: event.section }, title: event.title }
+                        : { kind: event.kind, params: {}, title: event.title },
+                    x: event.x,
+                    y: event.y,
+                  }),
+                ),
+            })(event),
         }),
     )
   // DSH's section head: the icon and the big title, the origin tag, one line under it, then the search and Modified.

@@ -107,22 +107,24 @@ const decodeWire = Schema.decodeUnknownOption(Codecs.json(WireError))
  * The operation failed on the worker. Its own error crosses encoded with its error Schema, so it fails here exactly as
  * it would have failed locally; a kernel error crosses as itself.
  */
-const failedOperation = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, error: unknown): Effect.Effect<O, E | InvokeError> =>
-  Effect.gen(function* () {
-    const wire = Option.getOrUndefined(decodeWire(error))
-    if (wire !== undefined && wire._tag !== 'OperationFailed') return yield* Effect.fail(wire)
-    if (wire === undefined || operation.error === undefined)
-      return yield* new OperationDenied({
-        operationId: operation.id,
-        reason: 'the worker could not run it, and it reported no typed error',
-        by: 'fleet workspace placement',
-        hint: `Read the worker log on that machine, then retry; ${operation.id} runs on the worker that holds the workspace.`,
-      })
-    return yield* Schema.decodeUnknownEffect(Codecs.json(operation.error))(wire.error).pipe(
-      Effect.orDie,
-      Effect.flatMap(failure => Effect.fail(failure)),
-    )
-  })
+const failedOperation = Effect.fn('failed operation')(function* <I, O, E>(
+  operation: OperationDef<I, O, E, UnaryKind>,
+  error: unknown,
+): Effect.fn.Return<O, E | InvokeError> {
+  const wire = Option.getOrUndefined(decodeWire(error))
+  if (wire !== undefined && wire._tag !== 'OperationFailed') return yield* Effect.fail(wire)
+  if (wire === undefined || operation.error === undefined)
+    return yield* new OperationDenied({
+      operationId: operation.id,
+      reason: 'the worker could not run it, and it reported no typed error',
+      by: 'fleet workspace placement',
+      hint: `Read the worker log on that machine, then retry; ${operation.id} runs on the worker that holds the workspace.`,
+    })
+  return yield* Schema.decodeUnknownEffect(Codecs.json(operation.error))(wire.error).pipe(
+    Effect.orDie,
+    Effect.flatMap(failure => Effect.fail(failure)),
+  )
+})
 
 const decodeOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
   Schema.decodeUnknownEffect(Codecs.json(schema))(output).pipe(

@@ -8,6 +8,7 @@ import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { RequestWire } from '../src/wire.ts'
 import { type Installation, messageCounts, postEnvelope, postSigned, requestPayload, startPair, text } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const allOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
 
@@ -44,7 +45,7 @@ const capabilityFor = (
 ): Effect.Effect<SignedCapability> =>
   Effect.gen(function* () {
     const capability: Capability = {
-      id: crypto.randomUUID(),
+      id: WallClock.randomId(),
       resource: options.resource,
       issuer: installation.did,
       grantee: options.grantee,
@@ -108,7 +109,7 @@ describe.concurrent('federation request envelope: signature, audience, freshness
       })
       assert.include(deniedReason(yield* postSigned({ url: a.url, path: '/federation/call', payload: stale, signer })), 'freshness window')
 
-      const nonce = crypto.randomUUID()
+      const nonce = WallClock.randomId()
       const now = yield* Clock.currentTimeMillis
       const fresh = () =>
         requestPayload({

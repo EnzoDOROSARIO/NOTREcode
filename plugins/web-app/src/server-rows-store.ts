@@ -53,9 +53,7 @@ export const makeServerRowsStore: Effect.Effect<ServerRowsStore> = Effect.gen(fu
       Effect.map(
         stored =>
           new Map(
-            stored.flatMap(row =>
-              Option.toArray(Option.map(decodeRows(row.rows), rows => [row.server, { rows, answeredAt: row.answered_at }] as const)),
-            ),
+            stored.flatMap(row => Option.toArray(Option.map(decodeRows(row.rows), rows => [row.server, { rows, answeredAt: row.answered_at }] as const))),
           ),
       ),
       Effect.catchCause(cause => Effect.as(Effect.logWarning('paired servers’ last rows could not be read', { cause }), new Map<string, LastKnown>())),

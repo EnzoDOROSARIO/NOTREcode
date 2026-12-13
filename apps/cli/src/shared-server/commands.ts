@@ -156,75 +156,74 @@ const projectLines = (project: ServerStatusReport['servers'][number]['projects']
   ),
 ]
 
-const status = (): Effect.Effect<void, never, CliRequirements> =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const { home } = yield* installation
-    const width = widthOf(yield* CliSettings)
-    const lines = (lines: ReadonlyArray<string>) => Effect.forEach(lines, line => out.line(line), { discard: true })
-    if (home === undefined)
-      return yield* lines(
-        presentation.emptyState({
-          subject: presentation.statusLabel('idle', { word: 'no shared server' }),
-          scope: 'in this shell',
-          next: { command: 'set NOTRECODE_HOME', why: 'neither NOTRECODE_HOME nor HOME is set, so there is no installation home to look in' },
-        }),
-      )
-    const slots = yield* sharedServerSlots.allSlots(home)
-    const now = yield* Clock.currentTimeMillis
-    const servers = yield* Effect.forEach(
-      slots,
-      slot =>
-        Effect.gen(function* () {
-          const token = yield* tokenOf(slot.paths.token)
-          const info = Option.isNone(token) ? Option.none<ServerInfo>() : yield* sharedServerSlots.daemonInfo({ url: slot.server.url, token: token.value })
-
-          return {
-            pid: slot.server.pid,
-            build: slot.server.build,
-            url: slot.server.url,
-            startedAt: slot.server.startedAt,
-            uptimeMs: Math.max(0, now - slot.server.startedAt),
-            draining: Option.match(info, { onNone: () => false, onSome: found => found.draining }),
-            reachable: Option.isSome(info),
-            log: slot.paths.log,
-            projects: Option.match(info, { onNone: () => [], onSome: found => found.projects }),
-          } satisfies ServerStatusReport['servers'][number]
-        }),
-      { concurrency: 8 },
-    )
-    const report: ServerStatusReport = { home, servers }
-    yield* render(
-      report,
-      Effect.gen(function* () {
-        if (servers.length === 0) {
-          yield* lines(
-            presentation.emptyState({
-              subject: presentation.statusLabel('idle', { word: 'no shared server' }),
-              scope: `for ${home}`,
-              next: { command: '`notre server restart`', why: 'starts one now (or run `notre` in a project)' },
-            }),
-          )
-          return
-        }
-        for (const server of servers) {
-          yield* lines(daemonLines(server, home, width))
-          if (!server.reachable) {
-            yield* out.line(`  its slot is stale: read ${server.log}`)
-            yield* out.line('  next: `notre server stop --now --yes` signals only that pid')
-            continue
-          }
-          for (const project of server.projects) {
-            yield* lines(projectLines(project, width))
-            // A project keeps the config and scripted-model files it read at boot: name the command that applies an edit.
-            if (project.changedConfig.length > 0)
-              yield* out.line(`    config changed since it loaded (${project.changedConfig.join(', ')}): \`notre server reload ${project.project}\``)
-          }
-          if (server.projects.length === 0) yield* out.line('  no project is loaded; the next attach boots one')
-        }
+const status = Effect.fn('cli status')(function* (): Effect.fn.Return<void, never, CliRequirements> {
+  const out = yield* Output
+  const { home } = yield* installation
+  const width = widthOf(yield* CliSettings)
+  const lines = (lines: ReadonlyArray<string>) => Effect.forEach(lines, line => out.line(line), { discard: true })
+  if (home === undefined)
+    return yield* lines(
+      presentation.emptyState({
+        subject: presentation.statusLabel('idle', { word: 'no shared server' }),
+        scope: 'in this shell',
+        next: { command: 'set NOTRECODE_HOME', why: 'neither NOTRECODE_HOME nor HOME is set, so there is no installation home to look in' },
       }),
     )
-  })
+  const slots = yield* sharedServerSlots.allSlots(home)
+  const now = yield* Clock.currentTimeMillis
+  const servers = yield* Effect.forEach(
+    slots,
+    slot =>
+      Effect.gen(function* () {
+        const token = yield* tokenOf(slot.paths.token)
+        const info = Option.isNone(token) ? Option.none<ServerInfo>() : yield* sharedServerSlots.daemonInfo({ url: slot.server.url, token: token.value })
+
+        return {
+          pid: slot.server.pid,
+          build: slot.server.build,
+          url: slot.server.url,
+          startedAt: slot.server.startedAt,
+          uptimeMs: Math.max(0, now - slot.server.startedAt),
+          draining: Option.match(info, { onNone: () => false, onSome: found => found.draining }),
+          reachable: Option.isSome(info),
+          log: slot.paths.log,
+          projects: Option.match(info, { onNone: () => [], onSome: found => found.projects }),
+        } satisfies ServerStatusReport['servers'][number]
+      }),
+    { concurrency: 8 },
+  )
+  const report: ServerStatusReport = { home, servers }
+  yield* render(
+    report,
+    Effect.gen(function* () {
+      if (servers.length === 0) {
+        yield* lines(
+          presentation.emptyState({
+            subject: presentation.statusLabel('idle', { word: 'no shared server' }),
+            scope: `for ${home}`,
+            next: { command: '`notre server restart`', why: 'starts one now (or run `notre` in a project)' },
+          }),
+        )
+        return
+      }
+      for (const server of servers) {
+        yield* lines(daemonLines(server, home, width))
+        if (!server.reachable) {
+          yield* out.line(`  its slot is stale: read ${server.log}`)
+          yield* out.line('  next: `notre server stop --now --yes` signals only that pid')
+          continue
+        }
+        for (const project of server.projects) {
+          yield* lines(projectLines(project, width))
+          // A project keeps the config and scripted-model files it read at boot: name the command that applies an edit.
+          if (project.changedConfig.length > 0)
+            yield* out.line(`    config changed since it loaded (${project.changedConfig.join(', ')}): \`notre server reload ${project.project}\``)
+        }
+        if (server.projects.length === 0) yield* out.line('  no project is loaded; the next attach boots one')
+      }
+    }),
+  )
+})
 
 /** Waits for a pid to go away, answering whether it did. */
 const waitGone = Effect.fn('gone wait')(function* (pid: number, timeoutMs: number) {
@@ -265,56 +264,55 @@ interface StopOptions {
   readonly yes: boolean
 }
 
-const stop = (options: StopOptions): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const host = yield* Host
-    const { home } = yield* installation
-    if (home === undefined) return yield* out.line('no shared server: neither NOTRECODE_HOME nor HOME is set.')
-    const entries = yield* targetsOf(home)
-    if (entries.length === 0) return yield* out.line(`no shared server runs for ${home}`)
-    if (options.now) {
-      const proceed = yield* confirm({
-        yes: options.yes,
-        question: `Stop the shared server now? It interrupts the turns ${entries.length === 1 ? 'it runs' : 'they run'}.`,
-        unattended: {
-          message: 'stopping the shared server now interrupts the turns it runs',
-          hint: 'Pass `--yes` to agree, or omit `--now` to let it drain and exit once idle.',
-        },
-      })
-      if (!proceed) return yield* out.line('left it running')
-    }
-    yield* Effect.forEach(
-      entries,
-      entry => {
-        const pid = entry.server.pid
-        return Effect.gen(function* () {
-          const drained = yield* sharedServerSlots.daemonCall({ target: { url: entry.server.url, token: entry.token }, operation: 'server.drain', input: {} })
-          if (!options.now) {
-            yield* out.line(
-              drained.status === 200
-                ? `draining pid ${pid} (${entry.server.build}): it takes no new session and exits once idle`
-                : `pid ${pid} did not answer; it exits on its own once its home or slot is gone`,
-            )
-            return
-          }
-          if (!(yield* host.isAlive(pid))) {
-            yield* removeOwnSlot(entry, pid)
-            return yield* out.line(`pid ${pid} was already gone; its stale slot files were removed`)
-          }
-          yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
-          const exited = yield* waitGone(pid, 10_000)
-          if (!exited) {
-            yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-            yield* waitGone(pid, 5_000)
-          }
-          yield* removeOwnSlot(entry, pid)
-          yield* out.line(`stopped pid ${pid} (${entry.server.build})${exited ? '' : ' with SIGKILL'}`)
-        })
+const stop = Effect.fn('cli stop')(function* (options: StopOptions): Effect.fn.Return<void, CliFailure, CliRequirements> {
+  const out = yield* Output
+  const host = yield* Host
+  const { home } = yield* installation
+  if (home === undefined) return yield* out.line('no shared server: neither NOTRECODE_HOME nor HOME is set.')
+  const entries = yield* targetsOf(home)
+  if (entries.length === 0) return yield* out.line(`no shared server runs for ${home}`)
+  if (options.now) {
+    const proceed = yield* confirm({
+      yes: options.yes,
+      question: `Stop the shared server now? It interrupts the turns ${entries.length === 1 ? 'it runs' : 'they run'}.`,
+      unattended: {
+        message: 'stopping the shared server now interrupts the turns it runs',
+        hint: 'Pass `--yes` to agree, or omit `--now` to let it drain and exit once idle.',
       },
-      { concurrency: 1, discard: true },
-    )
-  })
+    })
+    if (!proceed) return yield* out.line('left it running')
+  }
+  yield* Effect.forEach(
+    entries,
+    entry => {
+      const pid = entry.server.pid
+      return Effect.gen(function* () {
+        const drained = yield* sharedServerSlots.daemonCall({ target: { url: entry.server.url, token: entry.token }, operation: 'server.drain', input: {} })
+        if (!options.now) {
+          yield* out.line(
+            drained.status === 200
+              ? `draining pid ${pid} (${entry.server.build}): it takes no new session and exits once idle`
+              : `pid ${pid} did not answer; it exits on its own once its home or slot is gone`,
+          )
+          return
+        }
+        if (!(yield* host.isAlive(pid))) {
+          yield* removeOwnSlot(entry, pid)
+          return yield* out.line(`pid ${pid} was already gone; its stale slot files were removed`)
+        }
+        yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+        const exited = yield* waitGone(pid, 10_000)
+        if (!exited) {
+          yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+          yield* waitGone(pid, 5_000)
+        }
+        yield* removeOwnSlot(entry, pid)
+        yield* out.line(`stopped pid ${pid} (${entry.server.build})${exited ? '' : ' with SIGKILL'}`)
+      })
+    },
+    { concurrency: 1, discard: true },
+  )
+})
 
 const noStart = () =>
   cliErrors.failure(
@@ -367,23 +365,22 @@ const answerInfo = Effect.fn('answer info')(function* (attached: SharedServerAtt
   return found.value.value
 })
 
-const restart = (): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const { home, env } = yield* installation
-    if (home === undefined) return yield* noStart()
-    const withHome = { ...env, NOTRECODE_HOME: home }
-    const environmentKey = yield* homeKey(home).pipe(
-      Effect.flatMap(key => envKey({ key, env: withHome })),
-      Effect.mapError(cliErrors.renderError),
-    )
-    yield* stopSlot({ home, environmentKey })
-    const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-    // The daemon must run in the home this command resolved, even when it came from a config file rather than the shell.
-    const attached = yield* sharedServer({ project, mode: 'auto', env: withHome })
-    if (Option.isNone(attached)) return yield* noStart()
-    const info = yield* answerInfo(attached.value)
-    yield* started({ pid: info.pid, build: info.build, url: attached.value.server.url })
-  })
+const restart = Effect.fn('cli restart')(function* (): Effect.fn.Return<void, CliFailure, CliRequirements> {
+  const { home, env } = yield* installation
+  if (home === undefined) return yield* noStart()
+  const withHome = { ...env, NOTRECODE_HOME: home }
+  const environmentKey = yield* homeKey(home).pipe(
+    Effect.flatMap(key => envKey({ key, env: withHome })),
+    Effect.mapError(cliErrors.renderError),
+  )
+  yield* stopSlot({ home, environmentKey })
+  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+  // The daemon must run in the home this command resolved, even when it came from a config file rather than the shell.
+  const attached = yield* sharedServer({ project, mode: 'auto', env: withHome })
+  if (Option.isNone(attached)) return yield* noStart()
+  const info = yield* answerInfo(attached.value)
+  yield* started({ pid: info.pid, build: info.build, url: attached.value.server.url })
+})
 
 /** The project a reload or unload names: the path the person gave, else the one this shell acts on. */
 const namedProject = Effect.fn('named project')(function* (given: string | undefined) {
@@ -423,9 +420,7 @@ const actOnProject = Effect.fn('act on project')(function* (options: {
         const answer = yield* sharedServerSlots.daemonCall({ target: daemon.target, operation: options.operation, input })
         if (answer.status === 200) return
         const hint =
-          hasHint(answer.body) && typeof answer.body.hint === 'string'
-            ? answer.body.hint
-            : `Read ${daemon.log} for why, or run \`notre server status\`.`
+          hasHint(answer.body) && typeof answer.body.hint === 'string' ? answer.body.hint : `Read ${daemon.log} for why, or run \`notre server status\`.`
         return yield* cliErrors.failure(
           `${options.operation === 'server.reload' ? 'reload' : 'unload'} of ${options.project} failed with HTTP ${answer.status}`,
           hint,
@@ -446,28 +441,26 @@ interface ProjectOptions {
   readonly yes: boolean
 }
 
-const reload = (options: ProjectOptions): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const project = yield* namedProject(options.path)
-    if (options.now) {
-      const proceed = yield* confirm({
-        yes: options.yes,
-        question: `Reload ${project} now? It interrupts the runs of that project.`,
-        unattended: {
-          message: 'reloading a busy project now interrupts its runs',
-          hint: 'Pass `--yes` to agree, or omit `--now` to wait until the project is idle.',
-        },
-      })
-      if (!proceed) return
-    }
-    yield* actOnProject({ operation: 'server.reload', project, now: options.now })
-  })
+const reload = Effect.fn('cli reload')(function* (options: ProjectOptions): Effect.fn.Return<void, CliFailure, CliRequirements> {
+  const project = yield* namedProject(options.path)
+  if (options.now) {
+    const proceed = yield* confirm({
+      yes: options.yes,
+      question: `Reload ${project} now? It interrupts the runs of that project.`,
+      unattended: {
+        message: 'reloading a busy project now interrupts its runs',
+        hint: 'Pass `--yes` to agree, or omit `--now` to wait until the project is idle.',
+      },
+    })
+    if (!proceed) return
+  }
+  yield* actOnProject({ operation: 'server.reload', project, now: options.now })
+})
 
-const unload = (options: { readonly path: string }): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const project = yield* namedProject(options.path)
-    yield* actOnProject({ operation: 'server.unload', project, now: false })
-  })
+const unload = Effect.fn('cli unload')(function* (options: { readonly path: string }): Effect.fn.Return<void, CliFailure, CliRequirements> {
+  const project = yield* namedProject(options.path)
+  yield* actOnProject({ operation: 'server.unload', project, now: false })
+})
 
 /** The five commands a person runs on the shared server, as one namespace: `notre server status|stop|restart|reload|unload`. */
 export const serverCommands = { status, stop, restart, reload, unload }

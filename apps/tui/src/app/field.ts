@@ -138,7 +138,7 @@ const applyFieldEdit = (field: Field, edit: FieldEdit): Field => {
   const { text, caret } = field
   return Match.valueTags(edit, {
     Move: (edit): Field => moveTo(field, editOffset(text, caret, edit.to), edit.extend),
-    SelectAll: (edit): Field => edit.caret === 'start' ? at(text, 0, text.length) : at(text, text.length, 0),
+    SelectAll: (edit): Field => (edit.caret === 'start' ? at(text, 0, text.length) : at(text, text.length, 0)),
     Delete: (edit): Field => {
       const selected = selectionOf(field)
       if (selected !== null) return deleteRange(field, selected.from, selected.to)

@@ -155,10 +155,12 @@ export type OnboardingReport = typeof OnboardingReport.Type
  * here rather than in the plugin's implementation because a channel that runs a step builds the input too, without
  * loading the operations the other steps name (`notre setup`).
  */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 export const fillTemplate = (value: Schema.Json, answers: Record.ReadonlyRecord<string, string>): Schema.Json => {
   if (typeof value === 'string') return value.replace(/\{\{(\w+)\}\}/gu, (whole, key: string) => answers[key] ?? whole)
   if (Array.isArray(value)) return value.map(item => fillTemplate(item, answers))
-  if (value !== null && typeof value === 'object') return Record.map(value, item => fillTemplate(item, answers))
+  if (isJsonObject(value)) return Record.map(value, item => fillTemplate(item, answers))
   return value
 }
 

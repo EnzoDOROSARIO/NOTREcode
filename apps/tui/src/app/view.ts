@@ -1,3 +1,4 @@
+import { Match } from 'effect'
 import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
@@ -469,23 +470,35 @@ interface OverlayDraw {
   readonly rect: Rect | null
 }
 
+/** The palette and the picker: a query line over a list of rows, in one box. */
+const drawRowsOverlay = (options: {
+  readonly screen: Screen
+  readonly model: Model
+  readonly theme: Theme
+  readonly hits: Array<Hit>
+  readonly overlay: { readonly query: Field; readonly index: number }
+  readonly rows: ReadonlyArray<Row<unknown>>
+  readonly title: string
+}): OverlayDraw => {
+  const { screen, model, theme, hits, overlay, rows } = options
+  const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 3)) })
+  overlayBox(screen, rect, theme, hits)
+  Canvas.box(screen, rect, theme.focusBorder, options.title)
+  const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
+  const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
+  drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits, 'overlay', overlay.query.text)
+  return { cursor, rect }
+}
+
 const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): OverlayDraw => {
   const overlay = model.overlay
-  switch (overlay._tag) {
-    case 'None':
-      return { cursor: undefined, rect: null }
-    case 'Palette':
-    case 'Picker': {
-      const rows: ReadonlyArray<Row<unknown>> = overlay._tag === 'Palette' ? Lists.palette(model, overlay.query.text) : Lists.picker(model, overlay.query.text)
-      const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 3)) })
-      overlayBox(screen, rect, theme, hits)
-      Canvas.box(screen, rect, theme.focusBorder, overlay._tag === 'Palette' ? 'palette' : 'agent · model')
-      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
-      const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
-      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits, 'overlay', overlay.query.text)
-      return { cursor, rect }
-    }
-    case 'Dialog': {
+  return Match.valueTags(overlay, {
+    None: (): OverlayDraw => ({ cursor: undefined, rect: null }),
+    Palette: (overlay): OverlayDraw =>
+      drawRowsOverlay({ screen, model, theme, hits, overlay, rows: Lists.palette(model, overlay.query.text), title: 'palette' }),
+    Picker: (overlay): OverlayDraw =>
+      drawRowsOverlay({ screen, model, theme, hits, overlay, rows: Lists.picker(model, overlay.query.text), title: 'agent · model' }),
+    Dialog: (overlay): OverlayDraw => {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
       // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on
       // a wide terminal still reads as a question rather than as a page.
@@ -517,8 +530,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         column = Canvas.put(screen, column, rect.y + rect.height - 2, Text.truncate(`[ ${button.label} ]`, inner.width), style, inner.x + inner.width)
       })
       return { cursor: null, rect }
-    }
-    case 'Help': {
+    },
+    Help: (overlay): OverlayDraw => {
       // The rectangle is as tall as the page it holds, and never taller than the terminal: four rows of keys under a
       // full-height box hide the screen they describe, while a page longer than a short terminal still fills it and
       // scrolls (60×20 keeps its last rows instead of losing them).
@@ -539,8 +552,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, rect.x + 2 + KeyHelp.keysWidth, rect.y + 1 + index, Text.truncate(entry.what, whatWidth), theme.overlay, rect.x + rect.width - 2)
       })
       return { cursor: null, rect }
-    }
-    case 'OpForm': {
+    },
+    OpForm: (overlay): OverlayDraw => {
       const rect = overlayRect(model, { width: 76, height: 12 })
       overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, overlay.tool.operation)
@@ -560,8 +573,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         overlay.confirming ? { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg } : theme.overlay,
       )
       return { cursor, rect }
-    }
-    case 'Screen': {
+    },
+    Screen: (overlay): OverlayDraw => {
       const spec = ScreenRegistry.of(overlay.id)
       const sections = ScreenSpecs.sections(overlay.rows)
       const section = sections[overlay.section] ?? sections[0] ?? ''
@@ -610,8 +623,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       if (overlay.error !== '')
         Canvas.put(screen, inner.x, footer, Text.fit(` ! ${overlay.error}`, inner.width), { ...theme.overlay, ...theme.error, bg: theme.overlay.bg })
       return { cursor, rect }
-    }
-    case 'OpResult': {
+    },
+    OpResult: (overlay): OverlayDraw => {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })
       overlayBox(screen, rect, theme, hits)
       const rows = Results.layout(model, overlay).rows
@@ -635,8 +648,8 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         rect.x + rect.width - 2,
       )
       return { cursor: null, rect }
-    }
-  }
+    },
+  })
 }
 
 /**

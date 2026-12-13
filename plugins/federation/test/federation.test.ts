@@ -165,7 +165,10 @@ describe.concurrent('federation: independent installations share one thread thro
       assert.strictEqual(yield* messageCounts(pathOf('c')), 3)
 
       // A host record not signed by the owner key cannot hijack the resource.
-      const forged = { record: { resource, installation: b.did, url: b.url, version: 99, issuedAt: yield* Clock.currentTimeMillis }, signature: forBob.capability.signature }
+      const forged = {
+        record: { resource, installation: b.did, url: b.url, version: 99, issuedAt: yield* Clock.currentTimeMillis },
+        signature: forBob.capability.signature,
+      }
       const rejected = yield* Effect.flip(b.kernel.invoke(resourcesAnnounce, forged))
       assert.strictEqual(rejected._tag, 'InvalidRecord')
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),

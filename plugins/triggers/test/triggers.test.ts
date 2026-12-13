@@ -246,10 +246,7 @@ describe('triggers', () => {
         }),
       )
       const start = kernel.invokeEncoded('events.publish', { source: 'ping', type: 'start' })
-      const pinged = yield* Effect.raceFirst(
-        fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === ping.id })),
-        publishUntilHeard(start),
-      )
+      const pinged = yield* Effect.raceFirst(fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === ping.id })), publishUntilHeard(start))
       assert.strictEqual(pinged.depth, 0)
       const ponged = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === pong.id }))
       assert.deepStrictEqual([ponged.outcome, ponged.depth], ['fired', 1])

@@ -1030,7 +1030,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       ResizedBottom: message => commit(model, Layouts.resizeBottom(model.layout, { height: message.height })),
       MovedPanel: message => placed(model, { panel: message.panel, to: message.to, copy: message.copy === true }),
       ResizedDockStack: message => commit(model, Layouts.resizeDockStack(model.layout, { side: message.side, split: message.split })),
-      FocusedGroup: message => model.layout.active === message.group ? step(model) : commit(model, Layouts.focusGroup(model.layout, { group: message.group })),
+      FocusedGroup: message =>
+        model.layout.active === message.group ? step(model) : commit(model, Layouts.focusGroup(model.layout, { group: message.group })),
       PressedSplitter: message => {
         const sizes = branchSizes(model.layout, message.path)
         return step({
@@ -1110,8 +1111,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (model.preset === null || name === '' || name === model.preset) return step({ ...model, menu: null, presetForm: null })
         return step(named(model, name), [RenamePreset.make({ from: model.preset, to: name })])
       },
-      DeletedPreset: () => model.preset === null ? step(model) : step(named(model, null), [RemovePreset.make({ name: model.preset })]),
-      RevertedPreset: () => model.preset === null ? step(model) : step({ ...model, menu: null }, [ApplyPreset.make({ name: model.preset })]),
+      DeletedPreset: () => (model.preset === null ? step(model) : step(named(model, null), [RemovePreset.make({ name: model.preset })])),
+      RevertedPreset: () => (model.preset === null ? step(model) : step({ ...model, menu: null }, [ApplyPreset.make({ name: model.preset })])),
       ChosePreset: message => {
         const target = message.index === undefined ? { name: message.name } : { name: message.name, index: message.index }
         const leave = model.preset === null ? {} : { leave: { name: model.preset, document: documentOf(model) } }

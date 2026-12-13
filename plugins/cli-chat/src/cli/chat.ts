@@ -43,42 +43,41 @@ const decodeInfo = Schema.decodeUnknownEffect(Schema.Struct({ project: Schema.Nu
  * reached. Nothing is started and nothing is cancelled: this process is a reader, so it may come and go while the turn
  * runs wherever its driver holds it.
  */
-const followTurn = (options: ChatOptions, calls: ReplCalls) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    if (options.message !== undefined)
-      return yield* failure(
-        '--follow attaches to a running turn and posts nothing',
-        'Drop the message to watch the turn, or drop --follow to start a new one.',
-        'invalid_value',
-      )
-    const threadId = (yield* calls.invoke(threadsGet, { thread: options.thread })).id
-    // The newest turn on the thread, whatever state it is in. Asking only for the running ones is a race this command
-    // cannot win: a turn that finishes between that check and the subscription loses nothing now, because the attach
-    // ends on the run's durable journal, which still holds the terminal state it reached.
-    const [running] = yield* calls.invoke(runsList, { kind: turnRunKind, threadId, limit: 1 })
-    if (running === undefined)
-      return yield* failure(
-        `no turn has started on thread ${threadId}`,
-        `Start one with \`notre chat ${threadId} "<text>"\`, or list what it did with \`notre runs list --thread ${threadId}\`.`,
-        'not_found',
-      )
-    yield* out.status(`following turn ${running.runId} (${running.state}) from cursor ${options.after ?? 'now'}`)
-    const transcript = turns.transcript()
-    const phase = yield* turnRender.progress
-    const attached = yield* turnRender.withProgress(
-      phase,
-      turns.attach({
-        kernel: calls,
-        runId: running.runId,
-        threadId,
-        after: options.after,
-        emit: turnRender.textRenderer(transcript.push, phase),
-      }),
+const followTurn = Effect.fn('follow turn')(function* (options: ChatOptions, calls: ReplCalls) {
+  const out = yield* Output
+  if (options.message !== undefined)
+    return yield* failure(
+      '--follow attaches to a running turn and posts nothing',
+      'Drop the message to watch the turn, or drop --follow to start a new one.',
+      'invalid_value',
     )
-    yield* out.status(`turn ${running.runId} ended: ${attached.state}${attached.reason === null ? '' : ` — ${attached.reason}`}`)
-    yield* out.status(`resume with --after ${attached.cursor ?? options.after ?? 0}`)
-  })
+  const threadId = (yield* calls.invoke(threadsGet, { thread: options.thread })).id
+  // The newest turn on the thread, whatever state it is in. Asking only for the running ones is a race this command
+  // cannot win: a turn that finishes between that check and the subscription loses nothing now, because the attach
+  // ends on the run's durable journal, which still holds the terminal state it reached.
+  const [running] = yield* calls.invoke(runsList, { kind: turnRunKind, threadId, limit: 1 })
+  if (running === undefined)
+    return yield* failure(
+      `no turn has started on thread ${threadId}`,
+      `Start one with \`notre chat ${threadId} "<text>"\`, or list what it did with \`notre runs list --thread ${threadId}\`.`,
+      'not_found',
+    )
+  yield* out.status(`following turn ${running.runId} (${running.state}) from cursor ${options.after ?? 'now'}`)
+  const transcript = turns.transcript()
+  const phase = yield* turnRender.progress
+  const attached = yield* turnRender.withProgress(
+    phase,
+    turns.attach({
+      kernel: calls,
+      runId: running.runId,
+      threadId,
+      after: options.after,
+      emit: turnRender.textRenderer(transcript.push, phase),
+    }),
+  )
+  yield* out.status(`turn ${running.runId} ended: ${attached.state}${attached.reason === null ? '' : ` — ${attached.reason}`}`)
+  yield* out.status(`resume with --after ${attached.cursor ?? options.after ?? 0}`)
+})
 
 /**
  * The project a new thread records on the side that owns it: this machine's for a local turn, the server's own for a
@@ -98,101 +97,98 @@ const threadProjectOf = (caller: CallerShape, here: string) =>
  * the same message, runs the same loop and renders the same text. `project` is where `@mentions` and `--attach` are read
  * here; `threadProject` is the project the new thread records on the side that owns it.
  */
-const chatTurn = (options: ChatOptions, caller: CallerShape) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    if (options.follow) return yield* followTurn(options, caller)
-    if (options.message === undefined)
-      return yield* failure(
-        'a message is required unless --follow is given',
-        'Run `notre chat <thread> "<text>"`, or `notre chat <thread> --follow` to attach to the turn already running there.',
-        'invalid_value',
-      )
-    const project = yield* projectPath
-    // Read before anything is created, so a bad path leaves no empty thread behind.
-    const expanded = yield* expandMentions({ text: options.message, project, attach: options.attach })
-    if (expanded.missing.length > 0)
-      return yield* failure(
-        `--attach names no readable file: ${expanded.missing.join(', ')}`,
-        'Check the path (relative to the project) and retry; nothing was posted.',
-        'invalid_value',
-      )
-    if (expanded.skipped.length > 0 && options.attach.length > 0)
-      return yield* failure(
-        `too large to attach: ${expanded.skipped.join(', ')}`,
-        'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
-        'invalid_value',
-      )
-    const threadProject = yield* threadProjectOf(caller, project)
-    const titled = { title: options.title ?? ThreadTitles.fromMessage(options.message) }
-    const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
-    const threadId =
-      options.thread === 'new' ? (yield* caller.invoke(threadsCreate, created)).id : (yield* caller.invoke(threadsGet, { thread: options.thread })).id
+const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller: CallerShape) {
+  const out = yield* Output
+  if (options.follow) return yield* followTurn(options, caller)
+  if (options.message === undefined)
+    return yield* failure(
+      'a message is required unless --follow is given',
+      'Run `notre chat <thread> "<text>"`, or `notre chat <thread> --follow` to attach to the turn already running there.',
+      'invalid_value',
+    )
+  const project = yield* projectPath
+  // Read before anything is created, so a bad path leaves no empty thread behind.
+  const expanded = yield* expandMentions({ text: options.message, project, attach: options.attach })
+  if (expanded.missing.length > 0)
+    return yield* failure(
+      `--attach names no readable file: ${expanded.missing.join(', ')}`,
+      'Check the path (relative to the project) and retry; nothing was posted.',
+      'invalid_value',
+    )
+  if (expanded.skipped.length > 0 && options.attach.length > 0)
+    return yield* failure(
+      `too large to attach: ${expanded.skipped.join(', ')}`,
+      'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
+      'invalid_value',
+    )
+  const threadProject = yield* threadProjectOf(caller, project)
+  const titled = { title: options.title ?? ThreadTitles.fromMessage(options.message) }
+  const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
+  const threadId =
+    options.thread === 'new' ? (yield* caller.invoke(threadsCreate, created)).id : (yield* caller.invoke(threadsGet, { thread: options.thread })).id
 
-    if (options.workspace) {
-      // By id: the workspace plugin may be off. A thread the boot gave a workspace already has one; otherwise it is created
-      // here, in the project the thread records, instead of failing a workspace the user asked for.
-      const workspace = yield* caller.invokeEncoded('workspaces.get', { thread: threadId }).pipe(
-        Effect.catch(() => caller.invokeEncoded('workspaces.create', { thread: threadId, project: threadProject ?? project })),
-        Effect.flatMap(decodeWorkspace),
-        Effect.catch(() =>
-          failure(
-            `thread ${threadId} was created without a JJ workspace`,
-            `Enable the workspace plugin (\`notre plugins enable workspace-jj\`) or create one with \`notre workspaces create ${threadId}\`. The thread itself exists and is usable.`,
-          ),
+  if (options.workspace) {
+    // By id: the workspace plugin may be off. A thread the boot gave a workspace already has one; otherwise it is created
+    // here, in the project the thread records, instead of failing a workspace the user asked for.
+    const workspace = yield* caller.invokeEncoded('workspaces.get', { thread: threadId }).pipe(
+      Effect.catch(() => caller.invokeEncoded('workspaces.create', { thread: threadId, project: threadProject ?? project })),
+      Effect.flatMap(decodeWorkspace),
+      Effect.catch(() =>
+        failure(
+          `thread ${threadId} was created without a JJ workspace`,
+          `Enable the workspace plugin (\`notre plugins enable workspace-jj\`) or create one with \`notre workspaces create ${threadId}\`. The thread itself exists and is usable.`,
         ),
-      )
-      yield* out.status(`workspace ${workspace.path}`)
-    }
+      ),
+    )
+    yield* out.status(`workspace ${workspace.path}`)
+  }
 
-    if (options.permissionMode !== undefined)
-      // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
-      yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: threadId, mode: options.permissionMode })
+  if (options.permissionMode !== undefined)
+    // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
+    yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: threadId, mode: options.permissionMode })
 
-    if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
-    const transcript = turns.transcript()
-    const phase = yield* turnRender.progress
-    let started = false
-    // A turn refused before it started (an unknown agent, a model no one serves) leaves no thread this command created
-    // for it (QA rerun 2026-12-12 N9): the thread holds only the message just sent, so it goes with the refusal.
-    const discardCreated =
-      options.thread === 'new'
-        ? Effect.andThen(caller.invoke(threadsArchive, { thread: threadId }), caller.invoke(threadsPurge, { threads: [threadId], confirm: true })).pipe(
-            Effect.catch(() => out.status(`thread ${threadId} was left behind; \`notre threads archive ${threadId}\` hides it`)),
-          )
-        : Effect.void
-    const outcome = yield* turnRender
-      .withProgress(
-        phase,
-        turns.run({
-          kernel: caller,
-          threadId,
-          start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
-          agent: options.agent,
-          model: options.model,
-          decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
-          emit: turnRender.textRenderer(transcript.push, phase),
-          onRun: () =>
-            Effect.sync(() => {
-              started = true
-            }),
-        }),
-      )
-      .pipe(Effect.tapError(() => (started ? Effect.void : discardCreated)))
-    const run = outcome.run
-    yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
-    // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
-    if (run.state === 'paused')
-      yield* out.status(
-        `held: \`notre budgets status\` shows a budget that paused it; \`notre runs resume ${run.runId}\` continues it once the hold is lifted.`,
-      )
-    if (run.state === 'failed')
-      return yield* failure(
-        `the turn failed: ${run.reason ?? 'no reason recorded'}`,
-        `Inspect it with \`notre runs show ${run.runId}\`: the reason above names the way out. A new message starts a new turn.`,
-      )
-    yield* render(run, Effect.void)
-  })
+  if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
+  const transcript = turns.transcript()
+  const phase = yield* turnRender.progress
+  let started = false
+  // A turn refused before it started (an unknown agent, a model no one serves) leaves no thread this command created
+  // for it (QA rerun 2026-12-12 N9): the thread holds only the message just sent, so it goes with the refusal.
+  const discardCreated =
+    options.thread === 'new'
+      ? Effect.andThen(caller.invoke(threadsArchive, { thread: threadId }), caller.invoke(threadsPurge, { threads: [threadId], confirm: true })).pipe(
+          Effect.catch(() => out.status(`thread ${threadId} was left behind; \`notre threads archive ${threadId}\` hides it`)),
+        )
+      : Effect.void
+  const outcome = yield* turnRender
+    .withProgress(
+      phase,
+      turns.run({
+        kernel: caller,
+        threadId,
+        start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
+        agent: options.agent,
+        model: options.model,
+        decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
+        emit: turnRender.textRenderer(transcript.push, phase),
+        onRun: () =>
+          Effect.sync(() => {
+            started = true
+          }),
+      }),
+    )
+    .pipe(Effect.tapError(() => (started ? Effect.void : discardCreated)))
+  const run = outcome.run
+  yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
+  // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
+  if (run.state === 'paused')
+    yield* out.status(`held: \`notre budgets status\` shows a budget that paused it; \`notre runs resume ${run.runId}\` continues it once the hold is lifted.`)
+  if (run.state === 'failed')
+    return yield* failure(
+      `the turn failed: ${run.reason ?? 'no reason recorded'}`,
+      `Inspect it with \`notre runs show ${run.runId}\`: the reason above names the way out. A new message starts a new turn.`,
+    )
+  yield* render(run, Effect.void)
+})
 
 /**
  * `notre chat [<thread>] [<message>]`: one turn, its text streamed to stdout and its progress to stderr. One argument alone

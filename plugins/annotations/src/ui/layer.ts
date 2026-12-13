@@ -63,10 +63,12 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
 
       const call = (threadId: string, write: typeof Write.Type, key: string): Effect.Effect<void, string> => {
         return Match.valueTags(write, {
-          Add: write => client
-            .invoke(annotationsAdd, { threadId, text: write.text, comment: write.comment, messageId: write.messageId, idempotencyKey: key })
-            .pipe(Effect.asVoid, Effect.mapError(describeError)),
-          Update: write => client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid, Effect.mapError(describeError)),
+          Add: write =>
+            client
+              .invoke(annotationsAdd, { threadId, text: write.text, comment: write.comment, messageId: write.messageId, idempotencyKey: key })
+              .pipe(Effect.asVoid, Effect.mapError(describeError)),
+          Update: write =>
+            client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid, Effect.mapError(describeError)),
           Remove: write => client.invoke(annotationsRemove, { threadId, id: write.id, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError)),
         })
       }
@@ -303,7 +305,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
           // The comment box holds its passage while the person types: a new selection does not move it.
           return $.model.composing ? $.evolve({}) : $.evolve({ selection: report.passage, active: null, error: '' })
         },
-        Unselected: () => $.model.composing ? $.evolve({}) : $.evolve({ selection: null }),
+        Unselected: () => ($.model.composing ? $.evolve({}) : $.evolve({ selection: null })),
         Placed: report => $.evolve({ pins: report.pins, active: followPin($.model.active, report) }),
         PressedMark: report => $.evolve({ active: { id: report.id, anchor: report.line, pinned: true, editing: null }, selection: null }),
         Dismissed: () => $.evolve({ active: null }),

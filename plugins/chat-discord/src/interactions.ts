@@ -137,13 +137,12 @@ interface FollowUpBody {
  * created, and `@original` is that placeholder. A refused follow-up is logged, never retried blindly: a duplicate
  * answer in a thread is worse than a missing one the operator can see.
  */
-const followUp = (options: DiscordInteractionsOptions, token: string, body: FollowUpBody) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const url = `${options.apiBaseUrl ?? defaultApiBaseUrl}/webhooks/${options.applicationId}/${token}/messages/@original`
-    const response = yield* client.execute(HttpClientRequest.patch(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
-    if (response.status >= 400) yield* Effect.logWarning('a discord follow-up was refused', { status: response.status })
-  })
+const followUp = Effect.fn('follow up')(function* (options: DiscordInteractionsOptions, token: string, body: FollowUpBody) {
+  const client = yield* HttpClient.HttpClient
+  const url = `${options.apiBaseUrl ?? defaultApiBaseUrl}/webhooks/${options.applicationId}/${token}/messages/@original`
+  const response = yield* client.execute(HttpClientRequest.patch(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
+  if (response.status >= 400) yield* Effect.logWarning('a discord follow-up was refused', { status: response.status })
+})
 
 /** Discord's raw body already arrived; a body that is not JSON is not an interaction anyone signed. */
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))

@@ -101,6 +101,7 @@ const boundAddress = (logFile: string) =>
     const readLine = Effect.gen(function* () {
       if (!(yield* fs.exists(logFile))) return Option.none<string>()
       const written = yield* fs.readFileString(logFile)
+
       return Option.fromNullishOr(/^http:\/\/127\.0\.0\.1:\d+$/mu.exec(written)?.[0])
     })
     return yield* readLine.pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: Option.isSome, times: 159 }))

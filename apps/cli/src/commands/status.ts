@@ -102,6 +102,8 @@ const roleOf = (tone: StatusItemText['tone']) => (tone === 'danger' ? 'error' : 
  * With `--remote` it describes the running server instead (its mode, its boot time, the participant its token runs
  * as); the `NOTRE_*` variables stay this shell's, because they say where this command ran.
  */
+const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText))
+
 export const runStatus = (target: RemoteTarget, probe: boolean) =>
   // Only the config capability: `Elsewhere` names the servers this installation pairs, and that setting is what `notre
   // servers list` already reads this way. Everything else a status line shows comes from the runtime.
@@ -113,7 +115,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
       const context = (yield* contextFromEnvironment).filter(([, value]) => value !== undefined)
       // A runtime without the layout plugin serves no status items: `null` in `--json`, and one line saying so below.
       const statusItems = yield* caller.invokeEncoded('ui.statusItems', probe ? { probe: true } : {}).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(StatusItemText))),
+        Effect.flatMap(decodeStatusItems),
         Effect.orElseSucceed(() => null),
       )
       // `runtime.info` names `local`/`server`/`worker` a `profile`; this command may not, because `notre profiles` owns

@@ -146,36 +146,35 @@ export class CompositionBuiltins {
 }
 
 /** Every workspace manifest, keyed by package name: the two directories a package of this repository lives in. */
-const manifestsOf = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const found = new Map<string, PackageManifestEntry>()
-    for (const directory of ['packages', 'plugins']) {
-      for (const file of yield* fs.glob('*/package.json', { root: path.join(root, directory) })) {
-        const where = `${directory}/${file.replace('/package.json', '')}`
-        const manifest = yield* fs
-          .readFileString(path.join(root, directory, file))
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PackageManifest))))
-        // A subpath is a module path or a map of conditions: a row needs the path, so a conditional `./builtin` is named
-        // here rather than silently leaving its package out of the table.
-        const builtin = manifest.exports?.['./builtin']
-        if (builtin !== undefined && typeof builtin !== 'string')
-          return yield* new StaleBuiltinEntries({
-            message: `${where} declares ./builtin as a condition map, not a module path`,
-            hint: `Write "./builtin": "./src/builtin.ts" in ${where}/package.json: the table imports the module directly.`,
-          })
-        found.set(manifest.name, {
-          name: manifest.name,
-          id: manifest.notrecode?.id ?? builtinIdOf(manifest.name),
-          exports: manifest.exports === undefined ? {} : Record.filter(manifest.exports, (value): value is string => typeof value === 'string'),
-          directory: where,
+const manifestsOf = Effect.fn('manifests of')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const found = new Map<string, PackageManifestEntry>()
+  for (const directory of ['packages', 'plugins']) {
+    for (const file of yield* fs.glob('*/package.json', { root: path.join(root, directory) })) {
+      const where = `${directory}/${file.replace('/package.json', '')}`
+      const manifest = yield* fs
+        .readFileString(path.join(root, directory, file))
+        .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PackageManifest))))
+      // A subpath is a module path or a map of conditions: a row needs the path, so a conditional `./builtin` is named
+      // here rather than silently leaving its package out of the table.
+      const builtin = manifest.exports?.['./builtin']
+      if (builtin !== undefined && typeof builtin !== 'string')
+        return yield* new StaleBuiltinEntries({
+          message: `${where} declares ./builtin as a condition map, not a module path`,
+          hint: `Write "./builtin": "./src/builtin.ts" in ${where}/package.json: the table imports the module directly.`,
         })
-      }
+      found.set(manifest.name, {
+        name: manifest.name,
+        id: manifest.notrecode?.id ?? builtinIdOf(manifest.name),
+        exports: manifest.exports === undefined ? {} : Record.filter(manifest.exports, (value): value is string => typeof value === 'string'),
+        directory: where,
+      })
     }
+  }
 
-    return found
-  })
+  return found
+})
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

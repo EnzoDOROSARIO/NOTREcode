@@ -4,7 +4,24 @@ import { errorHints } from '@notrecode/kernel/hints'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { type GenerationInfo, type PinRef } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, Latch, Match, Option, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+import {
+  Cause,
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Latch,
+  Match,
+  Option,
+  Predicate,
+  Queue,
+  Schedule,
+  Schema,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from 'effect'
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'

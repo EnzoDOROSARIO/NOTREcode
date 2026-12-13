@@ -714,27 +714,23 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return Match.value(decoded.value).pipe(
       // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well; the model
       // picker's own reports (`picker.applied`, `picker.newthreads`) leave it to say whether it closes.
-      Match.tag(
-        'RunCommand',
-        (asked): ShellStep =>
-          runCommand(
-            {
-              ...model,
-              settings: { ...model.settings, isOpen: false },
-              composerPopover: asked.command === 'composer.popover' || keepsPicker(asked.command) ? model.composerPopover : '',
-            },
-            { id: pageCommandId(asked.command), input: asked.input },
-          ),
+      Match.tag('RunCommand', (asked): ShellStep =>
+        runCommand(
+          {
+            ...model,
+            settings: { ...model.settings, isOpen: false },
+            composerPopover: asked.command === 'composer.popover' || keepsPicker(asked.command) ? model.composerPopover : '',
+          },
+          { id: pageCommandId(asked.command), input: asked.input },
+        ),
       ),
       Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
       // A plugin list's row pressed: the layout takes it, and past the drag threshold drags it over its drop targets.
-      Match.tag(
-        'PressedSource',
-        (asked): ShellStep =>
-          update(
-            model,
-            toPanels(LayoutMessage.PressedSource({ source: { kind: asked.kind, params: asked.params, title: asked.title }, x: asked.x, y: asked.y })),
-          ),
+      Match.tag('PressedSource', (asked): ShellStep =>
+        update(
+          model,
+          toPanels(LayoutMessage.PressedSource({ source: { kind: asked.kind, params: asked.params, title: asked.title }, x: asked.x, y: asked.y })),
+        ),
       ),
       Match.orElse(() => undefined),
     )
@@ -821,7 +817,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(ran.model, [...lifted(reopened.commands, toPanels), ...ran.commands])
       },
       SettledRailUndo: (message): ShellStep => step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model),
-      Followed: (message): ShellStep => step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } }),
+      Followed: (message): ShellStep =>
+        step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } }),
       // A tucked tag still follows: only the frame's tag goes, into the status bar's chip.
       FoldedFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: true } }),
       RestoredFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: false } }),
@@ -863,33 +860,39 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       LocatedUi: (message): ShellStep => step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })]),
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
       ChangedUrl: (message): ShellStep => appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search)),
-      RequestedUrl: (message): ShellStep => message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search)),
-      WebMcpPairRequested: (): ShellStep => step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
+      RequestedUrl: (message): ShellStep => (message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))),
+      WebMcpPairRequested: (): ShellStep =>
+        step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
       WebMcpAutoChecked: (message): ShellStep => {
         // Turning auto-pair off is still writing the setting: an answer from before the write changes nothing.
         if (model.webmcpAuto === 'off') return step(model)
         if (model.webmcpAuto !== 'unchecked' || model.webmcpRequested || !message.pair) return step({ ...model, webmcpAuto: 'checked' })
         return step({ ...model, webmcpRequested: true, webmcpAuto: 'pairing', webmcpError: '', webmcpHidden: message.folded, webmcpMenuOpen: false })
       },
-      WebMcpAutoPairOff: (): ShellStep => step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpAuto: 'off', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
+      WebMcpAutoPairOff: (): ShellStep =>
+        step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpAuto: 'off', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
       WebMcpAutoPairSaved: (message): ShellStep => step({ ...model, webmcpAuto: 'checked', webmcpError: message.error }),
-      WebMcpPaired: (message): ShellStep => step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model),
-      WebMcpPairEnded: (message): ShellStep => step({
-        ...model,
-        webmcpRequested: false,
-        webmcpAuto: 'checked',
-        webmcpPairing: null,
-        webmcpError: message.error,
-        webmcpHidden: false,
-        webmcpMenuOpen: false,
-      }),
+      WebMcpPaired: (message): ShellStep =>
+        step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model),
+      WebMcpPairEnded: (message): ShellStep =>
+        step({
+          ...model,
+          webmcpRequested: false,
+          webmcpAuto: 'checked',
+          webmcpPairing: null,
+          webmcpError: message.error,
+          webmcpHidden: false,
+          webmcpMenuOpen: false,
+        }),
       WebMcpHid: (): ShellStep => step({ ...model, webmcpHidden: true, webmcpMenuOpen: false }),
       WebMcpShown: (): ShellStep => step({ ...model, webmcpHidden: false, webmcpMenuOpen: false }),
       WebMcpMenuToggled: (): ShellStep => step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen }),
-      ToggledSidebar: (): ShellStep => step({ ...model, sidebarOpen: !model.sidebarOpen }, [
-        MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
-      ]),
-      ClosedSidebar: (): ShellStep => model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
+      ToggledSidebar: (): ShellStep =>
+        step({ ...model, sidebarOpen: !model.sidebarOpen }, [
+          MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
+        ]),
+      ClosedSidebar: (): ShellStep =>
+        model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
       MovedFocus: (): ShellStep => step(model),
       ReceivedBadge: (message): ShellStep => {
         const known = model.badges[message.kind]
@@ -901,14 +904,15 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
         return rememberKinds(pluginsLoaded(model, loaded))
       },
-      RequestedThreadPanel: (message): ShellStep => step({ ...model, threadPanelRequest: null }, [
-        OpenThreadPanel.make({
-          threadId: message.request.threadId,
-          title: message.request.title,
-          replace: !message.request.newTab,
-          panel: message.request.panel,
-        }),
-      ]),
+      RequestedThreadPanel: (message): ShellStep =>
+        step({ ...model, threadPanelRequest: null }, [
+          OpenThreadPanel.make({
+            threadId: message.request.threadId,
+            title: message.request.title,
+            replace: !message.request.newTab,
+            panel: message.request.panel,
+          }),
+        ]),
       ClosedThreadTabs: (message): ShellStep => {
         const panels = Object.values(model.panels.layout.panels).filter(
           candidate => candidate.kind === shellKinds.thread && message.threads.includes(ShellLayout.threadOf(candidate)),
@@ -962,17 +966,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       OpenedSettingsTab: (): ShellStep => step(closeSettings(model), [OpenSettingsTab.make(settingsTabArgs(model)), ...loadingSettings()]),
       ToggledSettingsSize: (): ShellStep => step({ ...model, settingsExpanded: !model.settingsExpanded }),
       DialogChanged: (message): ShellStep => step({ ...model, dialog: message.dialog, dialogDrawn: message.dialog ?? model.dialogDrawn }),
-      AnsweredDialog: (message): ShellStep => model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model),
+      AnsweredDialog: (message): ShellStep =>
+        model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model),
       DialogAnswered: (): ShellStep => step(model),
       // The models plugin's picker hangs above the card as a composer popover; closing it hands the focus back to the chip.
-      ToggledPicker: (): ShellStep => model.composerPopover === modelPickerItem
-        ? step({ ...model, composerPopover: '' }, [focusChip(model)])
-        : step({ ...model, composerPopover: modelPickerItem, palette: paletteInitial }),
+      ToggledPicker: (): ShellStep =>
+        model.composerPopover === modelPickerItem
+          ? step({ ...model, composerPopover: '' }, [focusChip(model)])
+          : step({ ...model, composerPopover: modelPickerItem, palette: paletteInitial }),
       // One popover at a time over the card, the picker included; closing it gives the caret back to the draft (the
       // picker's, to its chip). Only the close that found it open moves the caret.
-      OpenedComposerPopover: (message): ShellStep => message.item === ''
-        ? step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
-        : step({ ...model, composerPopover: message.item, palette: paletteInitial }),
+      OpenedComposerPopover: (message): ShellStep =>
+        message.item === ''
+          ? step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
+          : step({ ...model, composerPopover: message.item, palette: paletteInitial }),
       // The picker wrote the thread's route (a new thread takes it with its first message): the chip shows the pick.
       PickerApplied: (message): ShellStep => {
         const item = ShellRead.currentThread(model)
@@ -1038,7 +1045,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       PickerSaved: (): ShellStep => step(model),
       // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
-      InstallationRouteSaved: (): ShellStep => step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })]),
+      InstallationRouteSaved: (): ShellStep =>
+        step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })]),
       ReceivedInstallationRoute: (message): ShellStep => step({ ...model, installationRoute: message.route }),
       // The effort row keeps the picker open: the model is the next thing a person often changes.
       PickerEffort: (message): ShellStep => {
@@ -1098,7 +1106,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const loaded = options.shellActions.loaded()
         return loaded === undefined ? step(listed) : ranPage(listed, loaded)
       },
-      FinishedPageRun: (message): ShellStep => step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) }),
+      FinishedPageRun: (message): ShellStep =>
+        step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) }),
       PaletteRan: (message): ShellStep => paletteRan(model, message.action),
       // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
       WroteDraft: (message): ShellStep => {
@@ -1143,12 +1152,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // list, so none overwrites another before the tabs close.
       ThreadLeftList: (message): ShellStep => step({ ...model, closedThreads: [...model.closedThreads, message.threadId] }),
       GotConfigMessage: (): ShellStep => step(model),
-      GotSettingsMessage: (message): ShellStep => step({
-        ...model,
-        settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' },
-        settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
-        settingsOpening: false,
-      }),
+      GotSettingsMessage: (message): ShellStep =>
+        step({
+          ...model,
+          settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' },
+          settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
+          settingsOpening: false,
+        }),
       GotOnboardingMessage: (message): ShellStep => step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) }),
       GotShortcutsMessage: (message): ShellStep => {
         const shortcuts = ChromeParts.shortcutsUpdate(model.shortcuts, message.message)
@@ -1237,9 +1247,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (panel === undefined) return step(model)
         return step({ ...model, tabTitle: { panel: panel.id, value: shownTitle(model, panel) } })
       },
-      TypedTabTitle: (message): ShellStep => model.tabTitle === null ? step(model) : step({ ...model, tabTitle: { ...model.tabTitle, value: message.value } }),
+      TypedTabTitle: (message): ShellStep =>
+        model.tabTitle === null ? step(model) : step({ ...model, tabTitle: { ...model.tabTitle, value: message.value } }),
       CommittedTabTitle: (): ShellStep => committedTitle(model),
-      CancelledTabTitle: (): ShellStep => model.tabTitle === null ? step(model) : step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${model.tabTitle.panel}` })]),
+      CancelledTabTitle: (): ShellStep =>
+        model.tabTitle === null ? step(model) : step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${model.tabTitle.panel}` })]),
       // A new title shows at once: the thread list's titles are what a thread tab reads, and `threads.watch` confirms it.
       ActedOnThread: (message): ShellStep => {
         const act = message.act
@@ -1310,7 +1322,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return Match.valueTags(action, {
       OpenTool: toolForm,
       RunTool: toolForm,
-      Page: (action): ShellStep => step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
+      Page: (action): ShellStep =>
+        step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
       Approve: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Reject: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Interrupt: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
@@ -1325,10 +1338,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') }),
         ])
       },
-      SwitchThread: (action): ShellStep => step(
-        openThreadFrom(model, action.threadId, action.title),
-        action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
-      ),
+      SwitchThread: (action): ShellStep =>
+        step(
+          openThreadFrom(model, action.threadId, action.title),
+          action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
+        ),
       ChangeModel: (): ShellStep => step({ ...model, palette: paletteInitial, composerPopover: modelPickerItem }),
     })
   }

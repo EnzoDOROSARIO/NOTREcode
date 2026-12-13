@@ -2,6 +2,7 @@ import { WireError } from '@notrecode/kernel/errors'
 import { type Participant as ParticipantType } from '@notrecode/kernel/invocation'
 import { type GenerationInfo as GenerationInfoType, type PinRef as PinRefType } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 
 /**
  * Wire protocol: one JSON frame per WebSocket message. `input` and `output` carry values encoded with the operation's
@@ -186,7 +187,7 @@ export const encodeHttpWireError = Schema.encodeSync(HttpWireError)
  */
 export const defectCorrelationId: Effect.Effect<string> = Effect.currentSpan.pipe(
   Effect.map(span => span.traceId),
-  Effect.orElseSucceed(() => crypto.randomUUID()),
+  Effect.orElseSucceed(() => SecureRandom.uuidV4Unsafe()),
 )
 
 export const decodeClientFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientFrame))

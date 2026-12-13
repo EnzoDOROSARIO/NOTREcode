@@ -8,6 +8,7 @@ import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { FederatedParticipant, SignedCapability } from '../src/contracts.ts'
 import { type Installation, startInstallation } from '../src/node.ts'
 import { type RequestPayload, RequestWire } from '../src/wire.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export { startInstallation, type Installation } from '../src/node.ts'
 
@@ -163,9 +164,9 @@ export const requestPayload = (options: RawRequestOptions): RequestPayload => ({
   capability: options.capability,
   audience: options.audience,
   correlationId: options.correlationId ?? 'raw-correlation',
-  nonce: options.nonce ?? crypto.randomUUID(),
-  // oxlint-disable-next-line no-restricted-properties, notrecode/no-wall-clock-in-tests -- sync helper (protocol.test.ts calls it outside an Effect); the live server checks freshness against real time, and this package has no runtime-contracts dependency for WallClock
-  issuedAt: options.issuedAt ?? Date.now(),
+  nonce: options.nonce ?? WallClock.randomId(),
+  // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- sync helper (protocol.test.ts calls it outside an Effect); the live server checks freshness against real time
+  issuedAt: options.issuedAt ?? WallClock.currentTimeMillis(),
 })
 
 export interface SignedCall {

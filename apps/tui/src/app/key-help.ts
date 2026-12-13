@@ -1,4 +1,4 @@
-import type { Schema } from 'effect'
+import { Match, type Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import type { Model } from './model.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -222,27 +222,21 @@ const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
   return [hint(keys.escape, 'close'), ...navigation, ...screenActionHints(model, overlay.id)]
 }
 
-const overlayHints = (model: Model): ReadonlyArray<KeyHint> => {
-  const overlay = model.overlay
-  switch (overlay._tag) {
-    case 'None':
-      return []
-    case 'Palette':
-      return [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
-    case 'Picker':
-      return [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
-    case 'Dialog':
-      return [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')]
-    case 'Help':
-      return [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')]
-    case 'OpForm':
-      return [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')]
-    case 'OpResult':
-      return [hint(keys.escape, overlay.screen === '' ? 'close' : 'back'), hint(keys.upDown, 'scroll'), hint(`${keys.pageUp} ${keys.pageDown}`, 'page')]
-    case 'Screen':
-      return screenHints(model)
-  }
-}
+const overlayHints = (model: Model): ReadonlyArray<KeyHint> =>
+  Match.valueTags(model.overlay, {
+    None: (): ReadonlyArray<KeyHint> => [],
+    Palette: () => [hint(keys.escape, 'close'), hint(keys.enter, 'run'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
+    Picker: () => [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')],
+    Dialog: () => [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')],
+    Help: () => [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')],
+    OpForm: overlay => [hint(keys.escape, 'close'), hint(keys.enter, overlay.confirming ? 'run it' : 'run')],
+    OpResult: overlay => [
+      hint(keys.escape, overlay.screen === '' ? 'close' : 'back'),
+      hint(keys.upDown, 'scroll'),
+      hint(`${keys.pageUp} ${keys.pageDown}`, 'page'),
+    ],
+    Screen: () => screenHints(model),
+  })
 
 /** The context the keys act in: the overlay owns the keys, else an open completion list, else the focused panel. */
 const contextOf = (model: Model): KeyContext => {

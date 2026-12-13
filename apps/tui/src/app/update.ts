@@ -8,7 +8,7 @@ import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@notrecode/threads/contracts'
 import { ThreadTitles } from '@notrecode/threads/contracts'
-import type { Schema } from 'effect'
+import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { FieldEditor } from './field.ts'
@@ -76,14 +76,11 @@ const setPanes = (model: Model, mode: Extract<Msg, { _tag: 'PanesSet' }>['mode']
 }
 
 const applyThreads = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): ReadonlyArray<Thread> => {
-  switch (event._tag) {
-    case 'Snapshot':
-      return event.threads
-    case 'Upserted':
-      return [event.thread, ...threads.filter(thread => thread.id !== event.thread.id)].sort((left, right) => right.updatedAt - left.updatedAt)
-    case 'Removed':
-      return threads.filter(thread => thread.id !== event.thread)
-  }
+  return Match.valueTags(event, {
+    Snapshot: event => event.threads,
+    Upserted: event => [event.thread, ...threads.filter(thread => thread.id !== event.thread.id)].sort((left, right) => right.updatedAt - left.updatedAt),
+    Removed: event => threads.filter(thread => thread.id !== event.thread),
+  })
 }
 
 const upsertMessage = (messages: ReadonlyArray<Message>, message: Message): ReadonlyArray<Message> =>
@@ -104,35 +101,27 @@ const upsertMessages = (messages: ReadonlyArray<Message>, arrived: ReadonlyArray
 
 const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
   const live = model.live.runId === event.runId ? model.live : { ...emptyLive, runId: event.runId }
-  switch (event._tag) {
-    case 'StepStarted':
-      return {
-        ...model,
-        live: { ...emptyLive, runId: event.runId, step: event.step },
-        run: model.run !== null && model.run.runId === event.runId ? { ...model.run, step: event.step } : model.run,
-      }
-    case 'TextDelta':
-      return { ...model, live: { ...live, step: event.step, text: live.text + event.delta } }
-    case 'ToolCalled':
-      return {
-        ...model,
-        live: { ...live, calls: [...live.calls, { callId: event.callId, operationId: event.operationId, input: event.input }] },
-        toolStatus: { ...model.toolStatus, [event.callId]: 'running' },
-      }
-    case 'ToolFinished':
-      return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: event.isError ? 'failed' : 'done' } }
-    case 'ApprovalNeeded':
-      return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' } }
-    case 'SteerDelivery':
-      return { ...model, steers: { ...model.steers, [event.messageId]: { state: event.state, mode: event.mode } } }
-    case 'TurnFinished':
-    case 'Interrupted':
-      return { ...model, live: emptyLive }
-    case 'StepFinished':
-    case 'ReasoningDelta':
-    case 'Compacted':
-      return model
-  }
+  return Match.valueTags(event, {
+    StepStarted: (event): Model => ({
+      ...model,
+      live: { ...emptyLive, runId: event.runId, step: event.step },
+      run: model.run !== null && model.run.runId === event.runId ? { ...model.run, step: event.step } : model.run,
+    }),
+    TextDelta: (event): Model => ({ ...model, live: { ...live, step: event.step, text: live.text + event.delta } }),
+    ToolCalled: (event): Model => ({
+      ...model,
+      live: { ...live, calls: [...live.calls, { callId: event.callId, operationId: event.operationId, input: event.input }] },
+      toolStatus: { ...model.toolStatus, [event.callId]: 'running' },
+    }),
+    ToolFinished: (event): Model => ({ ...model, toolStatus: { ...model.toolStatus, [event.callId]: event.isError ? 'failed' : 'done' } }),
+    ApprovalNeeded: (event): Model => ({ ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' } }),
+    SteerDelivery: (event): Model => ({ ...model, steers: { ...model.steers, [event.messageId]: { state: event.state, mode: event.mode } } }),
+    TurnFinished: (): Model => ({ ...model, live: emptyLive }),
+    Interrupted: (): Model => ({ ...model, live: emptyLive }),
+    StepFinished: (): Model => model,
+    ReasoningDelta: (): Model => model,
+    Compacted: (): Model => model,
+  })
 }
 
 /** The defaults: no agent and no model named, so the thread runs on what the installation configured. */
@@ -528,45 +517,29 @@ const setArchivedFilter = (model: Model, archived: boolean): Next => {
 
 const runPalette = (model: Model, action: PaletteAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
-  switch (action._tag) {
-    case 'NewThread':
-      return openThread(closed, null)
-    case 'Picker':
-      return openPicker(closed)
-    case 'ToggleSidebar':
-      return setPanes(closed, 'toggle')
-    case 'ToggleArchived':
-      return setArchivedFilter(closed, !closed.sidebar.archived)
-    case 'Search':
-      return stay(startSearch(closed))
-    case 'Find':
-      return openFind(closed)
-    case 'EditDraft':
-      return run(closed, { _tag: 'EditDraft', text: Pastes.expand(closed.composer.text, closed.pastes) })
-    case 'Approve':
-      return approve(closed)
-    case 'Reject':
-      return reject(closed)
-    case 'Interrupt':
-      return interrupt(closed)
-    case 'SteerNow':
-      return submit(closed, 'now')
-    case 'Help':
-      return openHelp(closed)
-    case 'Screen':
-      return openScreen(closed, action.id)
-    case 'Pairing':
-      return revokePairing(closed)
-    case 'Quit':
-      return stay({ ...closed, quit: true })
-    case 'OpenThread':
-      return openThread(closed, action.id)
-    case 'Operation':
-      return stay({
+  return Match.valueTags(action, {
+    NewThread: (): Next => openThread(closed, null),
+    Picker: (): Next => openPicker(closed),
+    ToggleSidebar: (): Next => setPanes(closed, 'toggle'),
+    ToggleArchived: (): Next => setArchivedFilter(closed, !closed.sidebar.archived),
+    Search: (): Next => stay(startSearch(closed)),
+    Find: (): Next => openFind(closed),
+    EditDraft: (): Next => run(closed, { _tag: 'EditDraft', text: Pastes.expand(closed.composer.text, closed.pastes) }),
+    Approve: (): Next => approve(closed),
+    Reject: (): Next => reject(closed),
+    Interrupt: (): Next => interrupt(closed),
+    SteerNow: (): Next => submit(closed, 'now'),
+    Help: (): Next => openHelp(closed),
+    Screen: (action): Next => openScreen(closed, action.id),
+    Pairing: (): Next => revokePairing(closed),
+    Quit: (): Next => stay({ ...closed, quit: true }),
+    OpenThread: (action): Next => openThread(closed, action.id),
+    Operation: (action): Next =>
+      stay({
         ...closed,
         overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool, closed.selected), confirming: false, error: '', screen: '', at: null },
-      })
-  }
+      }),
+  })
 }
 
 /**
@@ -742,7 +715,7 @@ const argvShapeOf = (tool: ToolDescriptor) => {
     return name === undefined ? field : { ...field, flag: typeof name === 'string' ? name : name.name }
   })
   const flagAliases = Object.fromEntries(
-    Object.entries(renames).flatMap(([, name]) => (typeof name === 'string' || name.aliases.length === 0 ? [] : [[name.name, name.aliases] as const])),
+    Object.values(renames).flatMap(name => (typeof name === 'string' || name.aliases.length === 0 ? [] : [[name.name, name.aliases] as const])),
   )
   const positionals = (tool.cli?.positional ?? []).flatMap(entry => {
     const path = typeof entry === 'string' ? entry : entry.field
@@ -753,9 +726,9 @@ const argvShapeOf = (tool: ToolDescriptor) => {
 }
 
 /** `input` with `value` at the dotted `path`, nothing mutated: `/handoff codex` sets `to.agent`. */
-const setPath = (input: Readonly<Record<string, Schema.Json>>, path: ReadonlyArray<string>, value: Schema.Json): Record<string, Schema.Json> => {
+const setPath = (input: Schema.JsonObject, path: ReadonlyArray<string>, value: Schema.Json): Schema.JsonObject => {
   const [head, ...rest] = path
-  if (head === undefined) return Object.fromEntries(Object.entries(input))
+  if (head === undefined) return input
   const current = input[head]
   const next = rest.length === 0 ? value : setPath(isJsonRecord(current) ? current : {}, rest, value)
   return Object.fromEntries([...Object.entries(input).filter(([key]) => key !== head), [head, next]])
@@ -833,20 +806,18 @@ const nativeAgentFor = (model: Model, agent: string | null): string | null => {
 
 const runPicker = (model: Model, action: PickerAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
-  switch (action._tag) {
-    case 'Agent':
-      return stay({ ...chose(closed, { ...closed.choice, agent: action.id }), notice: `agent ${action.id} for the next turns` })
-    case 'Model': {
+  return Match.valueTags(action, {
+    Agent: (action): Next => stay({ ...chose(closed, { ...closed.choice, agent: action.id }), notice: `agent ${action.id} for the next turns` }),
+    Model: (action): Next => {
       // A CLI's own id runs on the CLI that listed it: the pick is the pair, never the id alone on another runtime.
       const agent = action.agent ?? nativeAgentFor(closed, closed.choice.agent)
       return stay({
         ...chose(closed, { ...closed.choice, agent, model: action.id }),
         notice: `model ${action.id}${agent === null ? '' : ` on ${agent}`} for the next turns`,
       })
-    }
-    case 'Defaults':
-      return stay({ ...chose(closed, noChoice), notice: 'default agent and model' })
-  }
+    },
+    Defaults: (): Next => stay({ ...chose(closed, noChoice), notice: 'default agent and model' }),
+  })
 }
 
 /** Arrow keys in a list overlay, wrapping. */
@@ -910,8 +881,8 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       ? openScreen(model, overlay.screen, overlay.at ?? undefined)
       : stay({ ...model, overlay: { _tag: 'None' } })
   }
-  switch (overlay._tag) {
-    case 'Dialog': {
+  return Match.valueTags(overlay, {
+    Dialog: (overlay): Next => {
       // Every button is a key: tab and the arrows walk them, Enter presses the focused one, esc cancels, and a number picks
       // the choice it names -- so nothing is mouse-only.
       const buttons = overlay.dialog.request.choices.length + 1
@@ -926,10 +897,9 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       if (key.id !== 'char') return stay(model)
       const picked = overlay.dialog.request.choices[Number(key.text) - 1]
       return picked === undefined ? stay(model) : answerDialog(model, overlay, picked.id)
-    }
-    case 'Help':
-      return updateHelp(model, overlay, key)
-    case 'Palette': {
+    },
+    Help: (overlay): Next => updateHelp(model, overlay, key),
+    Palette: (overlay): Next => {
       const rows = Lists.palette(model, overlay.query.text)
       const delta = listKey(key)
       if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
@@ -939,8 +909,8 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
-    }
-    case 'Picker': {
+    },
+    Picker: (overlay): Next => {
       const rows = Lists.picker(model, overlay.query.text)
       const delta = listKey(key)
       if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length) } })
@@ -950,8 +920,8 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
-    }
-    case 'OpForm': {
+    },
+    OpForm: (overlay): Next => {
       if (key.id === 'return') {
         if (overlay.tool.destructive && !overlay.confirming) return stay({ ...model, overlay: { ...overlay, confirming: true } })
         // The form remembers the screen it came from, for Esc; its answer belongs to no screen, which closes to the
@@ -969,8 +939,8 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const input = FieldEditor.key(overlay.input, key, { multiline: false })
       return input === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, input, confirming: false, error: '' } })
-    }
-    case 'OpResult': {
+    },
+    OpResult: (overlay): Next => {
       const viewed = Results.layout(model, overlay)
       const page = Math.max(1, viewed.height - 2)
       const move = (delta: number) =>
@@ -1002,8 +972,8 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         return refusal !== null ? stay({ ...model, notice: refusal }) : { model, commands: [], copy: { _tag: 'Text', text: overlay.text } }
       }
       return overlay.screen === '' ? stay({ ...model, overlay: { _tag: 'None' } }) : openScreen(model, overlay.screen, overlay.at ?? undefined)
-    }
-    case 'Screen': {
+    },
+    Screen: (overlay): Next => {
       const rows = overlay.rows
       const spec = ScreenRegistry.of(overlay.id)
       // `/` narrows a screen that declares a filter: the read re-runs with the query on every change, so the list keeps up.
@@ -1092,8 +1062,8 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
           patch: action.patch,
         },
       )
-    }
-  }
+    },
+  })
 }
 
 /** Scrolls the transcript `back` rows from where the reader is (a negative value goes towards the newest); the anchor is what moves, never the tail. */
@@ -1416,10 +1386,9 @@ const updateKey = (model: Model, key: KeyPress): Next => {
 }
 
 const updateInput = (model: Model, event: InputEvent): Next => {
-  switch (event._tag) {
-    case 'Key':
-      return updateKey(model, event.key)
-    case 'Paste': {
+  return Match.valueTags(event, {
+    Key: (event): Next => updateKey(model, event.key),
+    Paste: (event): Next => {
       if (model.overlay._tag === 'Palette')
         return stay({ ...model, overlay: { ...model.overlay, query: FieldEditor.insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
       if (model.overlay._tag === 'OpForm')
@@ -1427,24 +1396,19 @@ const updateInput = (model: Model, event: InputEvent): Next => {
       if (!Pastes.collapses(event.text)) return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, event.text))
       const block: PasteBlock = { marker: Pastes.markerFor(event.text), text: event.text, expanded: false }
       return editComposer({ ...model, focus: 'composer', pastes: [...model.pastes, block] }, FieldEditor.insert(model.composer, block.marker))
-    }
-    case 'Mouse':
-      // The runtime resolves mouse events against the last frame (`Pointer`); a bare one has nothing to land on.
-      return stay(model)
-  }
+    },
+    // The runtime resolves mouse events against the last frame (`Pointer`); a bare one has nothing to land on.
+    Mouse: (): Next => stay(model),
+  })
 }
 
 /** The list the wheel and clicks move in the open overlay, and its length. */
-const overlayListLength = (model: Model, overlay: Overlay): number | undefined => {
-  switch (overlay._tag) {
-    case 'Palette':
-      return Lists.palette(model, overlay.query.text).length
-    case 'Picker':
-      return Lists.picker(model, overlay.query.text).length
-    default:
-      return undefined
-  }
-}
+const overlayListLength = (model: Model, overlay: Overlay): number | undefined =>
+  Match.value(overlay).pipe(
+    Match.tag('Palette', palette => Lists.palette(model, palette.query.text).length),
+    Match.tag('Picker', picker => Lists.picker(model, picker.query.text).length),
+    Match.orElse(() => undefined),
+  )
 
 const withOverlayIndex = (model: Model, index: number): Model => {
   const overlay = model.overlay
@@ -1598,33 +1562,27 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
   const selectsText = target._tag === 'Item' || (target._tag === 'Region' && target.focus === 'timeline')
   const cell = selectsText ? clampCell(model, x, y) : null
   const pressed: Model = cell === null ? cleared : { ...cleared, pointerDrag: 'transcript', selection: { anchor: cell, head: cell } }
-  switch (target._tag) {
-    case 'Thread':
-      return openThread(pressed, target.id, 'sidebar')
-    case 'Item': {
+  return Match.valueTags(target, {
+    Thread: (target): Next => openThread(pressed, target.id, 'sidebar'),
+    Item: (target): Next => {
       const focused: Model = { ...pressed, focus: 'timeline' }
       // A press on the selected tool row folds or unfolds it, as enter does.
       if (model.focus === 'timeline' && model.timeline.selected === target.index) return updateTimeline(focused, press('return'))
       return stay({ ...focused, timeline: { ...model.timeline, selected: target.index } })
-    }
-    case 'CardKey':
-      return updateCard({ ...pressed, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
-    case 'Paste':
-      return stay({
+    },
+    CardKey: (target): Next => updateCard({ ...pressed, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key)),
+    Paste: (target): Next =>
+      stay({
         ...pressed,
         focus: 'composer',
         pastes: pressed.pastes.map((block, index) => (index === target.index ? { ...block, expanded: !block.expanded } : block)),
-      })
-    case 'ComposerLine':
-      return stay({ ...pressed, focus: 'composer', pointerDrag: 'composer', composer: composerAt(pressed, target, x, false) })
-    case 'Suggestion':
-      return pickSuggestion({ ...pressed, focus: 'composer' }, target.index)
-    case 'Region':
-      return stay({ ...pressed, focus: target.focus })
-    case 'Row':
-    case 'Overlay':
-      return stay(pressed)
-  }
+      }),
+    ComposerLine: (target): Next => stay({ ...pressed, focus: 'composer', pointerDrag: 'composer', composer: composerAt(pressed, target, x, false) }),
+    Suggestion: (target): Next => pickSuggestion({ ...pressed, focus: 'composer' }, target.index),
+    Region: (target): Next => stay({ ...pressed, focus: target.focus }),
+    Row: (): Next => stay(pressed),
+    Overlay: (): Next => stay(pressed),
+  })
 }
 
 /** The first sidebar row drawn, so the selected one stays visible. Shared with the view. */
@@ -1640,21 +1598,18 @@ const markUnavailable = (model: Model, feature: Feature): Model =>
 
 /** The pure transition: the next model and the kernel calls it needs. */
 const update = (model: Model, msg: Msg): Next => {
-  switch (msg._tag) {
-    case 'Input':
-      return updateInput(model, msg.event)
-    case 'Pointer':
-      return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target, msg.x, msg.y)
-    case 'Resized': {
+  return Match.valueTags(msg, {
+    Input: (msg): Next => updateInput(model, msg.event),
+    Pointer: (msg): Next => updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target, msg.x, msg.y),
+    Resized: (msg): Next => {
       const sized: Model = { ...model, width: msg.width, height: msg.height, pointerDrag: null, selection: null }
       const frame = Layout.of(sized)
       const next: Model = { ...sized, focus: frame.focus }
       const transcript = Timeline.of(next, Math.max(1, frame.timeline.width - 2), darkTheme)
       return stay({ ...next, timeline: { ...next.timeline, view: TranscriptViewport.rewrap(next.timeline.view, transcript.blocks) } })
-    }
-    case 'InputEnded':
-      return stay({ ...model, quit: true })
-    case 'Connected': {
+    },
+    InputEnded: (): Next => stay({ ...model, quit: true }),
+    Connected: (msg): Next => {
       // A terminal that can pair shows its lease from the first frame; a server without the plugin hides it like a
       // missing feature, so nothing retries a channel this connection does not expose.
       const paired = model.pairing !== null || model.unavailable.includes('pairing') ? [] : [{ _tag: 'PairOpen' } as const]
@@ -1664,53 +1619,42 @@ const update = (model: Model, msg: Msg): Next => {
         { _tag: 'LoadSuggestions' },
         ...paired,
       )
-    }
-    case 'ConnectFailed':
-      return stay({ ...model, connection: 'failed', error: msg.message })
-    case 'ScreenOpen':
-      return openScreen(model, msg.id)
+    },
+    ConnectFailed: (msg): Next => stay({ ...model, connection: 'failed', error: msg.message }),
+    ScreenOpen: (msg): Next => openScreen(model, msg.id),
     // A filter as a command: the read a keystroke starts, with the line left to the screen's keys, since a caller has no
     // Enter to press before acting on the rows the query kept.
-    case 'ScreenFilter': {
+    ScreenFilter: (msg): Next => {
       const overlay = model.overlay
       return overlay._tag === 'Screen' && overlay.id === msg.screen
         ? narrowScreen(model, overlay, { text: msg.query, caret: msg.query.length }, false)
         : stay(model)
-    }
-    case 'ThreadSelect':
-      return msg.id === null || model.threads.some(thread => thread.id === msg.id)
+    },
+    ThreadSelect: (msg): Next =>
+      msg.id === null || model.threads.some(thread => thread.id === msg.id)
         ? openThread(model, msg.id)
-        : stay({ ...model, notice: `unknown thread ${msg.id}` })
-    case 'PanesSet':
-      return setPanes(model, msg.mode)
-    case 'ComposerType':
-      return editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text))
+        : stay({ ...model, notice: `unknown thread ${msg.id}` }),
+    PanesSet: (msg): Next => setPanes(model, msg.mode),
+    ComposerType: (msg): Next => editComposer({ ...model, focus: 'composer' }, FieldEditor.insert(model.composer, msg.text)),
     // The editor wrote the whole draft: no marker survives, so the paste blocks go with it.
-    case 'DraftEdited':
-      return stay({ ...model, focus: 'composer', composer: { text: msg.text, caret: msg.text.length }, pastes: [], notice: '' })
-    case 'ComposerEdit':
-      return editComposer({ ...model, notice: '' }, FieldEditor.apply(model.composer, msg.edit))
-    case 'PaletteRun': {
+    DraftEdited: (msg): Next => stay({ ...model, focus: 'composer', composer: { text: msg.text, caret: msg.text.length }, pastes: [], notice: '' }),
+    ComposerEdit: (msg): Next => editComposer({ ...model, notice: '' }, FieldEditor.apply(model.composer, msg.edit)),
+    PaletteRun: (msg): Next => {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
-    }
-    case 'ThreadRename':
-      return renameThread(model, msg.thread)
-    case 'ThreadArchive':
-      return runThreadOperation(model, 'threads.archive', msg.thread, false)
-    case 'ThreadRestore':
-      return runThreadOperation(model, 'threads.unarchive', msg.thread, true)
-    case 'ThreadsListed': {
+    },
+    ThreadRename: (msg): Next => renameThread(model, msg.thread),
+    ThreadArchive: (msg): Next => runThreadOperation(model, 'threads.archive', msg.thread, false),
+    ThreadRestore: (msg): Next => runThreadOperation(model, 'threads.unarchive', msg.thread, true),
+    ThreadsListed: (msg): Next => {
       // Only the archived rows are kept: a live thread is the watch's own list, and holding it twice would draw it twice.
       const archivedThreads = msg.threads.filter(thread => thread.archivedAt !== null)
       const index = Math.min(model.sidebar.index, Math.max(0, archivedThreads.length - 1))
       return stay({ ...model, archivedThreads, sidebar: { ...model.sidebar, index } })
-    }
-    case 'Paired':
-      return stay({ ...model, pairing: { id: msg.pairing, expiresAt: msg.expiresAt } })
-    case 'PairEnded':
-      return stay({ ...model, pairing: null, notice: msg.message })
-    case 'Generation': {
+    },
+    Paired: (msg): Next => stay({ ...model, pairing: { id: msg.pairing, expiresAt: msg.expiresAt } }),
+    PairEnded: (msg): Next => stay({ ...model, pairing: null, notice: msg.message }),
+    Generation: (): Next => {
       /**
        * A plugin generation changed: every catalog read is stale, nothing the user owns is. The draft, the timeline's
        * scroll, the open palette and the selected thread stay as they are; the reads that were done run again.
@@ -1739,15 +1683,15 @@ const update = (model: Model, msg: Msg): Next => {
         commands.push(spec === undefined ? { _tag: 'LoadScreenSpec', id: model.overlay.id } : screenLoad(spec, model))
       }
       return run(next, ...commands)
-    }
-    case 'Threads': {
+    },
+    Threads: (msg): Next => {
       const threads = applyThreads(model.threads, msg.event)
       const index = Math.min(model.sidebar.index, Math.max(0, threads.length - 1))
       return stay({ ...model, threads, sidebar: { ...model.sidebar, index } })
-    }
-    case 'SearchHits':
-      return msg.query === model.sidebar.query.text.trim() ? stay({ ...model, sidebar: { ...model.sidebar, hits: msg.hits } }) : stay(model)
-    case 'Messages': {
+    },
+    SearchHits: (msg): Next =>
+      msg.query === model.sidebar.query.text.trim() ? stay({ ...model, sidebar: { ...model.sidebar, hits: msg.hits } }) : stay(model),
+    Messages: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       // `messages.watch` restarts on a generation change and resumes from the last seq it delivered, so the snapshot a
       // switch (a profile, a setting) produces carries only what came after it: merging keeps the transcript, and a
@@ -1766,12 +1710,12 @@ const update = (model: Model, msg: Msg): Next => {
       return asksQuestion(msg.event.message) && !next.unavailable.includes('questions')
         ? run(next, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 })
         : stay(next)
-    }
-    case 'MessagesOlder': {
+    },
+    MessagesOlder: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       return stay({ ...model, messages: upsertMessages(model.messages, msg.messages), earlier: msg.earlier, earlierLoading: false })
-    }
-    case 'Agent': {
+    },
+    Agent: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       const next = applyAgentEvent(model, msg.event)
       // A turn started elsewhere (another shell, a trigger) is followed like our own.
@@ -1779,8 +1723,8 @@ const update = (model: Model, msg: Msg): Next => {
         next.run === null && msg.event._tag === 'StepStarted' ? { ...next, run: { runId: msg.event.runId, state: 'running', step: msg.event.step } } : next
       const asked = msg.event._tag === 'ToolCalled' && msg.event.operationId === 'questions.ask'
       return asked && !followed.unavailable.includes('questions') ? run(followed, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 }) : stay(followed)
-    }
-    case 'RunFound':
+    },
+    RunFound: (msg): Next => {
       if (msg.thread !== model.selected || msg.run === null) return stay(model)
       return stay({
         ...model,
@@ -1788,13 +1732,14 @@ const update = (model: Model, msg: Msg): Next => {
         pending: msg.run.pendingApproval === null ? null : pendingOf(msg.run.runId, msg.run.pendingApproval),
         focus: msg.run.pendingApproval === null ? model.focus : 'card',
       })
-    case 'RunStarted': {
+    },
+    RunStarted: (msg): Next => {
       // The send landed: the transcript holds the prompt, so the draft the composer cleared is owed to no one.
       const landed: Model = { ...model, drafts: DraftHistory.landed(model.drafts) }
       if (msg.thread !== model.selected) return stay(landed)
       return stay({ ...landed, run: { runId: msg.runId, state: 'queued', step: 0 }, lastRun: null, notice: '' })
-    }
-    case 'RunState': {
+    },
+    RunState: (msg): Next => {
       if (model.run === null || model.run.runId !== msg.runId) return stay(model)
       if (!TuiModel.isActive(msg.state)) {
         const ended: Model = {
@@ -1833,8 +1778,8 @@ const update = (model: Model, msg: Msg): Next => {
         ...(parkedOn === null ? [] : [{ _tag: 'LoadStatusItems', thread: parkedOn } as const]),
         ...(parkedOn === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: parkedOn } as const]),
       )
-    }
-    case 'RunRead': {
+    },
+    RunRead: (msg): Next => {
       if (model.run === null || model.run.runId !== msg.run.runId) return stay(model)
       const pending = msg.run.pendingApproval
       if (pending === null) return stay(msg.run.state === 'waiting' ? { ...model, run: { ...model.run, wait: msg.run.pendingWait } } : model)
@@ -1843,27 +1788,26 @@ const update = (model: Model, msg: Msg): Next => {
         pending: pendingOf(msg.run.runId, pending),
         focus: 'card',
       })
-    }
-    case 'ThreadCreated': {
+    },
+    ThreadCreated: (msg): Next => {
       const threads = model.threads.some(thread => thread.id === msg.thread.id) ? model.threads : [msg.thread, ...model.threads]
       // The new thread takes over the slot the prompt was typed in, so a send it still owes the person goes back to the
       // thread the open composer belongs to (`draft-history.ts`). The choice goes to the id the command returned, from the
       // command itself: a pick made while the answer was on its way belongs to the thread it was made in.
       const choices = { ...model.choices, [msg.thread.id]: { agent: msg.agent, model: msg.model } }
       return openThread({ ...model, notice: '', threads, choices, drafts: DraftHistory.retarget(model.drafts, msg.thread.id) }, msg.thread.id)
-    }
-    case 'Steered':
-      return msg.delivered === 'new-run' && model.run?.runId !== msg.runId
+    },
+    Steered: (msg): Next =>
+      msg.delivered === 'new-run' && model.run?.runId !== msg.runId
         ? stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, notice: 'the turn had ended: started a new one' })
         : stay({
             ...model,
             notice: msg.delivered === 'queued' ? 'queued: sent as the next turn' : msg.mode === 'now' ? 'steered now' : 'steer queued for the next step',
-          })
+          }),
     // A command that has nothing to do with a send failed: the banner says so, and the draft the composer cleared while a
     // send is out stays out, because that send is still the one the person is waiting on.
-    case 'Failed':
-      return stay({ ...model, error: msg.message, notice: '' })
-    case 'SendFailed': {
+    Failed: (msg): Next => stay({ ...model, error: msg.message, notice: '' }),
+    SendFailed: (msg): Next => {
       const send = model.drafts.inFlight
       if (send === undefined) return stay({ ...model, error: msg.message, notice: '' })
       // A refused send gives back exactly what the composer cleared: the text, the caret, the collapsed pastes. The banner
@@ -1887,44 +1831,38 @@ const update = (model: Model, msg: Msg): Next => {
         error: `${msg.message} — the draft is back in the composer: press enter to retry`,
         notice: '',
       })
-    }
-    case 'Unavailable':
-      return stay(markUnavailable(model, msg.feature))
-    case 'AgentsLoaded':
-      return stay({ ...model, agents: msg.agents })
-    case 'ModelsLoaded':
-      return stay({ ...model, models: msg.models })
-    case 'ToolsLoaded':
-      return stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands })
+    },
+    Unavailable: (msg): Next => stay(markUnavailable(model, msg.feature)),
+    AgentsLoaded: (msg): Next => stay({ ...model, agents: msg.agents }),
+    ModelsLoaded: (msg): Next => stay({ ...model, models: msg.models }),
+    ToolsLoaded: (msg): Next =>
+      stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands }),
     // Two reads can cross (thread opened, an action ran): only the open thread's cards are kept.
-    case 'CardsLoaded':
-      return stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards } } : model)
+    CardsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards } } : model),
     // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
-    case 'SuggestionsLoaded':
-      return stay({ ...model, suggestions: msg.rows })
-    case 'MentionsLoaded':
-      // A read answers for the query it was asked for: a newer query never shows an older read's paths.
-      return stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model)
-    case 'DialogChanged':
-      // A request takes the frame, and keeps what it covered: a plugin that asks while a screen is open does not cost the
-      // person the list they were reading.
+    SuggestionsLoaded: (msg): Next => stay({ ...model, suggestions: msg.rows }),
+    // A read answers for the query it was asked for: a newer query never shows an older read's paths.
+    MentionsLoaded: (msg): Next =>
+      stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model),
+    // A request takes the frame, and keeps what it covered: a plugin that asks while a screen is open does not cost the
+    // person the list they were reading.
+    DialogChanged: (msg): Next => {
       if (msg.dialog === undefined) return stay(model)
       return stay({
         ...model,
         overlay: { _tag: 'Dialog', dialog: msg.dialog, focus: 0 },
         dialogUnder: model.overlay._tag === 'Dialog' ? model.dialogUnder : model.overlay,
       })
-    case 'DialogSettled':
-      return stay(closeDialog(model, msg.id))
-    case 'StatusItemsLoaded':
-      // Items read for a thread the user already left never draw over the open one's.
-      return stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model)
-    case 'ContextLoaded':
-      // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
-      return stay(
+    },
+    DialogSettled: (msg): Next => stay(closeDialog(model, msg.id)),
+    // Items read for a thread the user already left never draw over the open one's.
+    StatusItemsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model),
+    // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
+    ContextLoaded: (msg): Next =>
+      stay(
         msg.thread === model.selected && (model.context === null || msg.context.through >= model.context.through) ? { ...model, context: msg.context } : model,
-      )
-    case 'QuestionsLoaded': {
+      ),
+    QuestionsLoaded: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       // A new question takes the keys; the same one reloaded leaves the user's picks and focus alone.
       const fresh = msg.question !== null && msg.question.id !== model.question?.id
@@ -1935,21 +1873,21 @@ const update = (model: Model, msg: Msg): Next => {
         questionPick: msg.question === null ? [] : fresh ? [] : model.questionPick,
         focus: fresh ? 'card' : released ? 'composer' : model.focus,
       })
-    }
-    case 'QuestionAnswered': {
+    },
+    QuestionAnswered: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       return run(
         { ...model, question: null, questionPick: [], focus: model.focus === 'card' ? 'composer' : model.focus },
         { _tag: 'LoadQuestions', thread: msg.thread, attempts: 2 },
       )
-    }
-    case 'ScreenSpecLoaded': {
+    },
+    ScreenSpecLoaded: (msg): Next => {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       const spec = ScreenRegistry.of(msg.id)
       return spec === undefined ? stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } }) : run(model, screenLoad(spec, model))
-    }
-    case 'ScreenLoaded': {
+    },
+    ScreenLoaded: (msg): Next => {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       if (!answersCurrentQuery(overlay, msg.query)) return stay(model)
@@ -1967,14 +1905,14 @@ const update = (model: Model, msg: Msg): Next => {
       } catch (error) {
         return stay({ ...model, overlay: { ...overlay, rows: [], error: error instanceof Error ? error.message : String(error), loading: false } })
       }
-    }
-    case 'ScreenFailed': {
+    },
+    ScreenFailed: (msg): Next => {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       // A read that failed for a query the line has moved past says nothing about what the screen shows now.
       return answersCurrentQuery(overlay, msg.query) ? stay({ ...model, overlay: { ...overlay, error: msg.message, loading: false } }) : stay(model)
-    }
-    case 'ScreenActionDone': {
+    },
+    ScreenActionDone: (msg): Next => {
       const overlay = model.overlay
       if (msg.after === 'result') {
         // The answer belongs to the screen that asked: a poll that lands after Esc must not reopen a closed view.
@@ -2011,8 +1949,8 @@ const update = (model: Model, msg: Msg): Next => {
       const formatted = spec.actions.some(entry => entry.operation === msg.operation && entry.after === 'reload' && entry.format !== undefined)
       const notice = formatted && msg.text !== '' ? msg.text : model.notice
       return run({ ...model, notice, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
-    }
-    case 'Invoked': {
+    },
+    Invoked: (msg): Next => {
       const next: Model = {
         ...model,
         notice: '',
@@ -2039,10 +1977,9 @@ const update = (model: Model, msg: Msg): Next => {
       // good, is read again.
       const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive' || msg.operation === 'threads.purge'
       return !msg.isError && model.sidebar.archived && moved ? run(next, { _tag: 'LoadThreads' }) : stay(next)
-    }
-    case 'Notice':
-      return stay({ ...model, notice: msg.text })
-  }
+    },
+    Notice: (msg): Next => stay({ ...model, notice: msg.text }),
+  })
 }
 
 /** The pure transition and what the view shares with it. */

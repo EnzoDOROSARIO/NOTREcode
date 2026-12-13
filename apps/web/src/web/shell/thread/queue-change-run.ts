@@ -58,17 +58,20 @@ export const runQueueChange = (
   const done: Changed = { error: '', edited: null }
   const change = input.change
   const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {
-      Move: change => Effect.as(client.invoke(agentQueueMove, { ...target, index: change.index }), done),
-      Remove: () => Effect.as(client.invoke(agentQueueRemove, target), done),
-      SendNow: () => Effect.as(client.invoke(agentQueueSend, target), done),
-      RunNext: () => input.busy ? Effect.as(client.invoke(agentQueueMove, { ...target, index: 0 }), done) : Effect.as(client.invoke(agentQueueSend, target), done),
-      Edit: () => Effect.flatMap(client.invoke(agentQueueRemove, target), found =>
+    Move: change => Effect.as(client.invoke(agentQueueMove, { ...target, index: change.index }), done),
+    Remove: () => Effect.as(client.invoke(agentQueueRemove, target), done),
+    SendNow: () => Effect.as(client.invoke(agentQueueSend, target), done),
+    RunNext: () =>
+      input.busy ? Effect.as(client.invoke(agentQueueMove, { ...target, index: 0 }), done) : Effect.as(client.invoke(agentQueueSend, target), done),
+    Edit: () =>
+      Effect.flatMap(client.invoke(agentQueueRemove, target), found =>
         found.removed === null
           ? Effect.succeed(done)
           : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
       ),
-      Retry: () => Effect.as(client.invoke(agentQueueSend, target), done),
-      SendAgain: () => dialogs
+    Retry: () => Effect.as(client.invoke(agentQueueSend, target), done),
+    SendAgain: () =>
+      dialogs
         .confirm({
           plugin: 'agent-loop',
           title: 'Send this message again?',

@@ -105,19 +105,18 @@ const updatesOf = (message: Message): ReadonlyArray<SessionUpdate> =>
   })
 
 /** Replays one page of a thread, then the next one the cursor names, so history arrives oldest first. */
-const replayPage = (
+const replayPage = Effect.fn('page replay')(function* (
   kernel: KernelShape,
   sessionId: string,
   cursor: number | undefined,
   emit: (update: SessionUpdate) => Effect.Effect<void>,
-): Effect.Effect<void, AcpRpcError> =>
-  Effect.gen(function* () {
-    const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: 500 }
-    const page = yield* kernel.invoke(messagesList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
-    yield* Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit), { discard: true })
-    if (page.next === null) return
-    return yield* replayPage(kernel, sessionId, page.next, emit)
-  })
+): Effect.fn.Return<void, AcpRpcError> {
+  const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: 500 }
+  const page = yield* kernel.invoke(messagesList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
+  yield* Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit), { discard: true })
+  if (page.next === null) return
+  return yield* replayPage(kernel, sessionId, page.next, emit)
+})
 
 /** Replays every message of a thread, oldest first. */
 const replay = (kernel: KernelShape, sessionId: string, emit: (update: SessionUpdate) => Effect.Effect<void>) => replayPage(kernel, sessionId, undefined, emit)

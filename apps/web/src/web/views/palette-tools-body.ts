@@ -299,8 +299,7 @@ const notRunHere = () => Effect.succeed(failed('the palette asked for an action 
  */
 const answer = (client: TransportClient, request: PaletteAction) =>
   Match.valueTags(request, {
-    Approve: request =>
-      Effect.map(client.invoke(runsApprove, approveInput(request), correlated(request)), result => answered(answerState(result))),
+    Approve: request => Effect.map(client.invoke(runsApprove, approveInput(request), correlated(request)), result => answered(answerState(result))),
     Reject: request =>
       Effect.map(
         client.invoke(
@@ -332,6 +331,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
           Effect.map((result): PaletteAnswer => ({ _tag: 'Tool', result })),
           Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
         )
+
         return result
       }),
     ChangeModel: notRunHere,

@@ -54,8 +54,7 @@ type RefusalByTag = { readonly [Tag in ClaimRefusal['_tag']]: Extract<ClaimRefus
 /** One wording per refusal tag: a new tag without its wording does not compile. */
 type RefusalWordings = { readonly [Tag in keyof RefusalByTag]: (refusal: RefusalByTag[Tag]) => ClaimDescription }
 
-const wordingOf = <Tag extends keyof RefusalByTag>(wordings: RefusalWordings, tag: Tag, refusal: RefusalByTag[Tag]): ClaimDescription =>
-  wordings[tag](refusal)
+const wordingOf = <Tag extends keyof RefusalByTag>(wordings: RefusalWordings, tag: Tag, refusal: RefusalByTag[Tag]): ClaimDescription => wordings[tag](refusal)
 
 /** The DAG-independent claim rules both an orders batch and a swarm apply. */
 export class PathClaims {

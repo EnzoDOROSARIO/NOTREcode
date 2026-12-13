@@ -208,6 +208,7 @@ describe('ContextCard', () => {
       },
       answer: { run: { checkId: 'c7', status: 'failed', summary: 'failed', threadId: 'not-this-one' }, threadId: 'not-this-one' },
       threadId: 't1',
+      now: 0,
     })
     assert.deepStrictEqual(view?.actions[0]?.input, { check: 'c7', thread: 't1' }, "the column's thread wins over an answer field of that name")
   })

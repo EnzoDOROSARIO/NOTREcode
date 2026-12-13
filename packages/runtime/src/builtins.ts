@@ -283,7 +283,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution({
  * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
  * only the user profile names is skipped, since one profile serves entry points that ship different built-ins.
  */
-export const resolveBuiltins = (options: {
+export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options: {
   readonly builtins: ReadonlyArray<BuiltinPlugin>
   readonly config: NotrecodeConfig
   /**
@@ -293,87 +293,86 @@ export const resolveBuiltins = (options: {
   readonly only?: ReadonlyArray<string>
   /** The profile booting: an entry whose `profiles` leave it out stays declared and never loads. Absent: every entry. */
   readonly profile?: BuiltinProfile
-}) =>
-  Effect.gen(function* () {
-    const known = new Set(options.builtins.map(entry => entry.id))
-    const profile = options.profile
-    const hosted = options.builtins.filter(entry => profile === undefined || entry.profiles === undefined || entry.profiles.includes(profile))
-    const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
-    const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
-    if (unknown.length > 0)
-      return yield* invalidConfig({
-        file: null,
-        problem: `plugins.builtin names unknown plugins: ${unknown.join(', ')}`,
-        hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
-      })
-    // `requires.plugins` is a dependency, not a note: enabling an entry enables the built-ins it needs, transitively,
-    // so a runtime that contributes to `agent.run` never loads without the loop that defines it (the generation would be
-    // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
-    // (`plugins.list` missing), never a silent half-load.
-    const byId = new Map(hosted.map(entry => [entry.id, entry]))
-    const withRequirements = (ids: Iterable<string>) => {
-      const closed = new Set(ids)
-      const pending = [...closed]
-      while (pending.length > 0) {
-        const entry = byId.get(pending.pop() ?? '')
-        if (entry === undefined) continue
-        for (const required of requiredPlugins(entry.manifest ?? {})) {
-          if (!byId.has(required.id) || closed.has(required.id)) continue
-          // An explicit `enabled: false` wins over another entry's requirement: the user turned that built-in off, and a
-          // dependency must not turn it back on behind their back (`withoutOrphans` then leaves the dependent out).
-          if (options.config.plugins.builtin[required.id]?.enabled === false) continue
-          closed.add(required.id)
-          pending.push(required.id)
-        }
+}) {
+  const known = new Set(options.builtins.map(entry => entry.id))
+  const profile = options.profile
+  const hosted = options.builtins.filter(entry => profile === undefined || entry.profiles === undefined || entry.profiles.includes(profile))
+  const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
+  const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
+  if (unknown.length > 0)
+    return yield* invalidConfig({
+      file: null,
+      problem: `plugins.builtin names unknown plugins: ${unknown.join(', ')}`,
+      hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
+    })
+  // `requires.plugins` is a dependency, not a note: enabling an entry enables the built-ins it needs, transitively,
+  // so a runtime that contributes to `agent.run` never loads without the loop that defines it (the generation would be
+  // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
+  // (`plugins.list` missing), never a silent half-load.
+  const byId = new Map(hosted.map(entry => [entry.id, entry]))
+  const withRequirements = (ids: Iterable<string>) => {
+    const closed = new Set(ids)
+    const pending = [...closed]
+    while (pending.length > 0) {
+      const entry = byId.get(pending.pop() ?? '')
+      if (entry === undefined) continue
+      for (const required of requiredPlugins(entry.manifest ?? {})) {
+        if (!byId.has(required.id) || closed.has(required.id)) continue
+        // An explicit `enabled: false` wins over another entry's requirement: the user turned that built-in off, and a
+        // dependency must not turn it back on behind their back (`withoutOrphans` then leaves the dependent out).
+        if (options.config.plugins.builtin[required.id]?.enabled === false) continue
+        closed.add(required.id)
+        pending.push(required.id)
       }
-      return closed
     }
-    // An entry whose required built-in stays off is left out too, transitively: loaded, it would contribute to operations
-    // nobody defines and the whole generation would be rejected, every surface and `notre plugins enable` with it (golden
-    // rule 1). `plugins.list` reports such an entry as enabled but not serving.
-    const withoutOrphans = (ids: Set<string>) => {
-      const kept = new Set(ids)
-      let dropped = true
-      while (dropped) {
-        dropped = false
-        for (const id of kept) {
-          const missing = requiredPlugins(byId.get(id)?.manifest ?? {}).some(required => byId.has(required.id) && !kept.has(required.id))
-          if (!missing) continue
-          kept.delete(id)
-          dropped = true
-        }
+    return closed
+  }
+  // An entry whose required built-in stays off is left out too, transitively: loaded, it would contribute to operations
+  // nobody defines and the whole generation would be rejected, every surface and `notre plugins enable` with it (golden
+  // rule 1). `plugins.list` reports such an entry as enabled but not serving.
+  const withoutOrphans = (ids: Set<string>) => {
+    const kept = new Set(ids)
+    let dropped = true
+    while (dropped) {
+      dropped = false
+      for (const id of kept) {
+        const missing = requiredPlugins(byId.get(id)?.manifest ?? {}).some(required => byId.has(required.id) && !kept.has(required.id))
+        if (!missing) continue
+        kept.delete(id)
+        dropped = true
       }
-      return kept
     }
-    const enabledIds = withoutOrphans(withRequirements(hosted.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
-    const only = options.only
-    const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
-    const enabled = hosted.filter(entry => kept.has(entry.id))
-    const attempted = yield* Effect.forEach(enabled, entry =>
-      BootTrace.phase('plugin resolve', entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}), entry.id).pipe(
-        Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
-        // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
-        // enabled but not serving.
-        Effect.catchTag('BuiltinNotInstalled', () => Effect.succeed({ id: entry.id, plugins: [], installed: false })),
-        Effect.mapError(error =>
-          invalidConfig({
-            file: null,
-            problem: `plugins.builtin.${entry.id}.config is invalid: ${error.message}`,
-            hint: `Fix it with \`notre plugins configure ${entry.id}\`, or turn the entry off with \`notre plugins disable ${entry.id}\`.`,
-          }),
-        ),
+    return kept
+  }
+  const enabledIds = withoutOrphans(withRequirements(hosted.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
+  const only = options.only
+  const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
+  const enabled = hosted.filter(entry => kept.has(entry.id))
+  const attempted = yield* Effect.forEach(enabled, entry =>
+    BootTrace.phase('plugin resolve', entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}), entry.id).pipe(
+      Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
+      // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
+      // enabled but not serving.
+      Effect.catchTag('BuiltinNotInstalled', () => Effect.succeed({ id: entry.id, plugins: [], installed: false })),
+      Effect.mapError(error =>
+        invalidConfig({
+          file: null,
+          problem: `plugins.builtin.${entry.id}.config is invalid: ${error.message}`,
+          hint: `Fix it with \`notre plugins configure ${entry.id}\`, or turn the entry off with \`notre plugins disable ${entry.id}\`.`,
+        }),
       ),
-    )
+    ),
+  )
 
-    // An entry that requires one left out is left out too, transitively, like a requirement switched off.
-    const serving = withoutOrphans(new Set(attempted.filter(entry => entry.installed).map(entry => entry.id)))
-    const resolved = attempted.filter(entry => serving.has(entry.id))
-    return {
-      ids: resolved.map(entry => entry.id),
-      plugins: resolved.flatMap(entry => entry.plugins),
-      /** Built-in id → the plugin ids it loaded (one entry may load several plugins). */
-      members: Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.map(plugin => plugin.id)])),
-      definitions: () =>
-        Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id))])),
-    }
-  })
+  // An entry that requires one left out is left out too, transitively, like a requirement switched off.
+  const serving = withoutOrphans(new Set(attempted.filter(entry => entry.installed).map(entry => entry.id)))
+  const resolved = attempted.filter(entry => serving.has(entry.id))
+  return {
+    ids: resolved.map(entry => entry.id),
+    plugins: resolved.flatMap(entry => entry.plugins),
+    /** Built-in id → the plugin ids it loaded (one entry may load several plugins). */
+    members: Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.map(plugin => plugin.id)])),
+    definitions: () =>
+      Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id))])),
+  }
+})

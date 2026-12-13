@@ -11,7 +11,7 @@ import { modelsList } from '@notrecode/models/contracts'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
 import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
-import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
+import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Match, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
@@ -409,22 +409,20 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
             return undefined
           }
           const step = threadPicker.step(state, pressed.value)
-          switch (step._tag) {
-            case 'Redraw':
-              state = step.state
-              yield* erase()
-              yield* out.diagnostic(yield* draw(state))
-              break
-            case 'Pick':
-              yield* erase()
-              return step.thread
-            case 'Cancel':
-              yield* erase()
-              yield* out.status('[no thread picked: starting a new thread]')
-              return undefined
-            case 'None':
-              break
-          }
+          const settled = yield* Match.valueTags(step, {
+            Redraw: redraw =>
+              Effect.gen(function* () {
+                state = redraw.state
+                yield* erase()
+                yield* out.diagnostic(yield* draw(state))
+
+                return Option.none()
+              }),
+            Pick: pick => Effect.as(erase(), Option.some(pick.thread)),
+            Cancel: () => erase().pipe(Effect.andThen(out.status('[no thread picked: starting a new thread]')), Effect.as(Option.some(undefined))),
+            None: () => Effect.succeed(Option.none()),
+          })
+          if (Option.isSome(settled)) return settled.value
         }
       })
       // `--resume <id>` opens that thread (a unique id prefix is enough); `-c` opens the most recently updated thread of
@@ -539,31 +537,26 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           if (Option.isNone(key)) return Option.none<string>()
           const step = lineEditor.step(yield* Ref.get(editor), key.value)
           yield* Ref.set(editor, step.state)
-          switch (step.action._tag) {
-            case 'Submit':
-              yield* out.diagnostic('\n')
-              return Option.some(step.action.line)
-            case 'Exit':
-              yield* out.diagnostic('\n')
-              return Option.none<string>()
-            case 'ArmExit':
-              yield* out.diagnostic(`\n(Ctrl-C again to leave; threads and runs stay)\n${lineEditor.render(shown, step.state)}`)
-              break
-            case 'Complete': {
-              const completed =
-                lineEditor.mentionTyping(step.state) === null
-                  ? lineEditor.complete(step.state, step.state.buffer.startsWith('/') ? slashNames : [])
-                  : lineEditor.completeMention(step.state, yield* mentionRows(step.state))
-              yield* Ref.set(editor, completed)
-              yield* out.diagnostic(lineEditor.render(shown, completed))
-              break
-            }
-            case 'Redraw':
-              yield* out.diagnostic(lineEditor.render(shown, step.state))
-              break
-            case 'None':
-              break
-          }
+          const submitted = yield* Match.valueTags(step.action, {
+            Submit: submit => Effect.as(out.diagnostic('\n'), Option.some(Option.some(submit.line))),
+            Exit: () => Effect.as(out.diagnostic('\n'), Option.some(Option.none<string>())),
+            ArmExit: () =>
+              Effect.as(out.diagnostic(`\n(Ctrl-C again to leave; threads and runs stay)\n${lineEditor.render(shown, step.state)}`), Option.none()),
+            Complete: () =>
+              Effect.gen(function* () {
+                const completed =
+                  lineEditor.mentionTyping(step.state) === null
+                    ? lineEditor.complete(step.state, step.state.buffer.startsWith('/') ? slashNames : [])
+                    : lineEditor.completeMention(step.state, yield* mentionRows(step.state))
+                yield* Ref.set(editor, completed)
+                yield* out.diagnostic(lineEditor.render(shown, completed))
+
+                return Option.none()
+              }),
+            Redraw: () => Effect.as(out.diagnostic(lineEditor.render(shown, step.state)), Option.none()),
+            None: () => Effect.succeed(Option.none()),
+          })
+          if (Option.isSome(submitted)) return submitted.value
         }
       }).pipe(Effect.provideService(Terminal.Terminal, yield* Terminal.Terminal))
 

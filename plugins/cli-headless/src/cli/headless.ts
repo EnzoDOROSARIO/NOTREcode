@@ -53,32 +53,30 @@ const readPrompt = Effect.fn('headless prompt read')(function* (prompt: string |
   return text
 })
 
-const readFile = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs
-      .readFileString(file)
-      .pipe(Effect.mapError(() => failure(`--json-schema file ${file} cannot be read`, 'Pass the schema inline or a readable path.', 'invalid_value')))
-  })
+const readFile = Effect.fn('file read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs
+    .readFileString(file)
+    .pipe(Effect.mapError(() => failure(`--json-schema file ${file} cannot be read`, 'Pass the schema inline or a readable path.', 'invalid_value')))
+})
 
 /** `--json-schema` takes the schema inline; a value that is not JSON is read as a file path (`--json-schema schema.json`). */
-const loadSchema = (value: string) =>
-  Effect.gen(function* () {
-    const text = value.trimStart().startsWith('{') ? value : yield* readFile(value)
-    const parsed = yield* parseJson(text).pipe(
-      Effect.mapError(error => failure(`--json-schema is not JSON: ${error.message}`, 'Pass a JSON Schema object or a path to one.', 'invalid_value')),
-    )
-    const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
-    const document = yield* Schema.decodeUnknownEffect(JsonObject)(parsed).pipe(
-      Effect.mapError(() => failure('--json-schema must be a JSON Schema object', 'Pass e.g. \'{"type":"object","properties":{…}}\'.', 'invalid_value')),
-    )
-    const definitions = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Record(Schema.String, JsonObject)))(document['$defs']).pipe(
-      Effect.orElseSucceed(() => undefined),
-    )
+const loadSchema = Effect.fn('schema load')(function* (value: string) {
+  const text = value.trimStart().startsWith('{') ? value : yield* readFile(value)
+  const parsed = yield* parseJson(text).pipe(
+    Effect.mapError(error => failure(`--json-schema is not JSON: ${error.message}`, 'Pass a JSON Schema object or a path to one.', 'invalid_value')),
+  )
+  const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
+  const document = yield* Schema.decodeUnknownEffect(JsonObject)(parsed).pipe(
+    Effect.mapError(() => failure('--json-schema must be a JSON Schema object', 'Pass e.g. \'{"type":"object","properties":{…}}\'.', 'invalid_value')),
+  )
+  const definitions = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Record(Schema.String, JsonObject)))(document['$defs']).pipe(
+    Effect.orElseSucceed(() => undefined),
+  )
 
-    const schema = SchemaRepresentation.fromJsonSchemaDocument({ dialect: 'draft-2020-12', schema: document, definitions: definitions ?? {} })
-    return { text: JSON.stringify(document), schema }
-  })
+  const schema = SchemaRepresentation.fromJsonSchemaDocument({ dialect: 'draft-2020-12', schema: document, definitions: definitions ?? {} })
+  return { text: JSON.stringify(document), schema }
+})
 
 /** The final answer as JSON: the whole text, or the first fenced block when the model wrapped it. */
 const extractJson = (text: string): string => {
@@ -86,21 +84,20 @@ const extractJson = (text: string): string => {
   return (fenced?.[1] ?? text).trim()
 }
 
-const structuredOutput = (schema: Schema.Top, answer: string) =>
-  Effect.gen(function* () {
-    const parsed = yield* parseJson(extractJson(answer)).pipe(
-      Effect.mapError(() =>
-        failure('the final answer is not JSON, so it cannot match --json-schema', 'Retry, or make the prompt ask for JSON only; the text is in `result`.'),
-      ),
+const structuredOutput = Effect.fn('structured output')(function* (schema: Schema.Top, answer: string) {
+  const parsed = yield* parseJson(extractJson(answer)).pipe(
+    Effect.mapError(() =>
+      failure('the final answer is not JSON, so it cannot match --json-schema', 'Retry, or make the prompt ask for JSON only; the text is in `result`.'),
+    ),
+  )
+  if (!Schema.is(schema)(parsed))
+    return yield* failure(
+      'the final answer does not match --json-schema',
+      'Retry, or loosen the schema; the raw answer is in `result` (`--output-format json`).',
     )
-    if (!Schema.is(schema)(parsed))
-      return yield* failure(
-        'the final answer does not match --json-schema',
-        'Retry, or loosen the schema; the raw answer is in `result` (`--output-format json`).',
-      )
 
-    return parsed
-  })
+  return parsed
+})
 
 /** What `-p` reads of `usage.report`, called by id so a turn still answers with the observability plugin off (zero usage). */
 const decodeUsage = Schema.decodeUnknownEffect(
@@ -169,48 +166,46 @@ const answerFromThread = (caller: CallerShape, threadId: string, since: number) 
 const decodeWorkspace = Schema.decodeUnknownEffect(Schema.Struct({ path: Schema.String }))
 
 /** The thread this turn posts to: `--resume`, `-c` (latest in the project), or a new one titled from the prompt. */
-const threadFor = (caller: CallerShape, options: HeadlessOptions, project: string, prompt: string) =>
-  Effect.gen(function* () {
-    if (options.resume !== undefined && options.resume.length > 0) return yield* caller.invoke(threadsGet, { thread: options.resume })
-    if (options.continueLast || options.resume === '') {
-      const page = yield* caller.invoke(threadsList, { project, limit: 1 })
-      const [latest] = page.threads
-      if (latest === undefined)
-        return yield* failure(
-          `no thread in ${project} to continue`,
-          'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
-          'not_found',
-        )
-      return latest
-    }
-    const created = yield* caller.invoke(threadsCreate, { title: ThreadTitles.fromMessage(prompt), project })
-    if (!options.workspace) return created
-    // A thread the boot gave a workspace already has one; otherwise it is created here, in this project.
-    yield* caller.invokeEncoded('workspaces.get', { thread: created.id }).pipe(
-      Effect.catch(() => caller.invokeEncoded('workspaces.create', { thread: created.id, project })),
-      Effect.flatMap(decodeWorkspace),
-      Effect.catch(() =>
-        failure(
-          `thread ${created.id} was created without a JJ workspace`,
-          `Enable the workspace plugin (\`notre plugins enable workspace-jj\`) or create one with \`notre workspaces create ${created.id}\`.`,
-        ),
+const threadFor = Effect.fn('thread for')(function* (caller: CallerShape, options: HeadlessOptions, project: string, prompt: string) {
+  if (options.resume !== undefined && options.resume.length > 0) return yield* caller.invoke(threadsGet, { thread: options.resume })
+  if (options.continueLast || options.resume === '') {
+    const page = yield* caller.invoke(threadsList, { project, limit: 1 })
+    const [latest] = page.threads
+    if (latest === undefined)
+      return yield* failure(
+        `no thread in ${project} to continue`,
+        'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
+        'not_found',
+      )
+    return latest
+  }
+  const created = yield* caller.invoke(threadsCreate, { title: ThreadTitles.fromMessage(prompt), project })
+  if (!options.workspace) return created
+  // A thread the boot gave a workspace already has one; otherwise it is created here, in this project.
+  yield* caller.invokeEncoded('workspaces.get', { thread: created.id }).pipe(
+    Effect.catch(() => caller.invokeEncoded('workspaces.create', { thread: created.id, project })),
+    Effect.flatMap(decodeWorkspace),
+    Effect.catch(() =>
+      failure(
+        `thread ${created.id} was created without a JJ workspace`,
+        `Enable the workspace plugin (\`notre plugins enable workspace-jj\`) or create one with \`notre workspaces create ${created.id}\`.`,
       ),
-    )
+    ),
+  )
 
-    return created
-  })
+  return created
+})
 
 /**
  * The trigger supervisor, unless `triggers.supervise` turned it off: a delegated turn's subagents report through trigger
  * fires, so this process runs them while it waits, with the REPL's own supervisor (loaded only when a turn delegated).
  */
-const superviseTriggers = (kernel: KernelShape) =>
-  Effect.gen(function* () {
-    const setting = yield* kernel.invoke(configResolve, { key: 'triggers.supervise' }).pipe(Effect.option)
-    if (Option.exists(setting, resolved => resolved.value === false)) return
-    const loop = yield* Effect.promise(() => import('@notrecode/cli-repl/loop'))
-    yield* loop.superviseTriggers(kernel)
-  })
+const superviseTriggers = Effect.fn('supervise triggers')(function* (kernel: KernelShape) {
+  const setting = yield* kernel.invoke(configResolve, { key: 'triggers.supervise' }).pipe(Effect.option)
+  if (Option.exists(setting, resolved => resolved.value === false)) return
+  const loop = yield* Effect.promise(() => import('@notrecode/cli-repl/loop'))
+  yield* loop.superviseTriggers(kernel)
+})
 
 /** What `-p` reads of `delegation.settled`, called by id so a turn ends at once with the delegation plugin off. */
 const decodeSettled = Schema.decodeUnknownEffect(
@@ -317,164 +312,159 @@ const payloadOf = (emitted: Emitted) => {
  * result object; `stream-json` prints one JSON line per event, then the result. The thread and run are durable:
  * `notre -c -p …` continues the same thread, `notre runs show <runId>` inspects the run.
  */
-const runHeadless = (options: HeadlessOptions) =>
-  Effect.gen(function* () {
-    if (options.continueLast && options.resume !== undefined)
-      return yield* failure(
-        '-c and --resume both pick a thread',
-        'Use one: -c for the latest thread here, --resume [<id>] for a given thread.',
-        'invalid_value',
-      )
-    if (options.workspace && (options.continueLast || options.resume !== undefined))
-      return yield* failure('--workspace creates a workspace with a new thread', 'Drop -c/--resume, or drop --workspace.', 'invalid_value')
-    const prompt = yield* readPrompt(options.prompt)
-    const schema = options.jsonSchema === undefined ? undefined : yield* loadSchema(options.jsonSchema)
-    const caller = yield* Caller
-    const here = yield* cliKernel
-    const project = here.project
-    const out = yield* Output
-    const settings = yield* CliSettings
-    const startedAt = yield* Clock.currentTimeMillis
-    const thread = yield* threadFor(caller, options, project, prompt)
-    // `--json` is the global "print the document" flag; a `-p` run honors it by answering with the result object,
-    // instead of a mode that suppresses the transcript with no document to replace it and printed nothing at all.
-    const format = options.outputFormat === 'text' && settings.json ? 'json' : options.outputFormat
-    if (format !== options.outputFormat)
-      yield* out.status('[--json: printing the result document · `--output-format json|stream-json` picks the mode explicitly]')
-    if (options.resume === '') yield* out.status(`[--resume with no thread: continuing the most recent thread ${thread.id}]`)
-    if (options.permissionMode !== undefined)
-      // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
-      yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: thread.id, mode: options.permissionMode })
-    const expanded = yield* expandMentions({ text: prompt, project })
-    const parts =
-      schema === undefined
-        ? expanded.parts
-        : [...expanded.parts, { _tag: 'Text' as const, text: `Answer with only one JSON value, no prose, matching this JSON Schema:\n${schema.text}` }]
-    const agents = yield* caller.invoke(agentsList, {})
-    const agent = agents.find(candidate => (options.agent === undefined ? candidate.isDefault : candidate.id === options.agent))
-    const model = options.model ?? agent?.model ?? null
+const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOptions) {
+  if (options.continueLast && options.resume !== undefined)
+    return yield* failure('-c and --resume both pick a thread', 'Use one: -c for the latest thread here, --resume [<id>] for a given thread.', 'invalid_value')
+  if (options.workspace && (options.continueLast || options.resume !== undefined))
+    return yield* failure('--workspace creates a workspace with a new thread', 'Drop -c/--resume, or drop --workspace.', 'invalid_value')
+  const prompt = yield* readPrompt(options.prompt)
+  const schema = options.jsonSchema === undefined ? undefined : yield* loadSchema(options.jsonSchema)
+  const caller = yield* Caller
+  const here = yield* cliKernel
+  const project = here.project
+  const out = yield* Output
+  const settings = yield* CliSettings
+  const startedAt = yield* Clock.currentTimeMillis
+  const thread = yield* threadFor(caller, options, project, prompt)
+  // `--json` is the global "print the document" flag; a `-p` run honors it by answering with the result object,
+  // instead of a mode that suppresses the transcript with no document to replace it and printed nothing at all.
+  const format = options.outputFormat === 'text' && settings.json ? 'json' : options.outputFormat
+  if (format !== options.outputFormat)
+    yield* out.status('[--json: printing the result document · `--output-format json|stream-json` picks the mode explicitly]')
+  if (options.resume === '') yield* out.status(`[--resume with no thread: continuing the most recent thread ${thread.id}]`)
+  if (options.permissionMode !== undefined)
+    // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
+    yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: thread.id, mode: options.permissionMode })
+  const expanded = yield* expandMentions({ text: prompt, project })
+  const parts =
+    schema === undefined
+      ? expanded.parts
+      : [...expanded.parts, { _tag: 'Text' as const, text: `Answer with only one JSON value, no prose, matching this JSON Schema:\n${schema.text}` }]
+  const agents = yield* caller.invoke(agentsList, {})
+  const agent = agents.find(candidate => (options.agent === undefined ? candidate.isDefault : candidate.id === options.agent))
+  const model = options.model ?? agent?.model ?? null
 
-    const transcript = turns.transcript()
-    const phase = yield* turnRender.progress
-    const streamLine = (emitted: Emitted, seq: number, at: number) =>
-      out.line(JSON.stringify({ type: emitted.event.type, seq, at, session_id: thread.id, threadId: thread.id, runId: emitted.runId, ...payloadOf(emitted) }))
-    const emitter = yield* turns.sequencedEmitter((emitted: Emitted, seq: number) =>
-      Effect.gen(function* () {
-        if (format === 'text') return yield* turnRender.textRenderer(transcript.push, phase)(emitted)
-        transcript.push(emitted.event)
-        if (format !== 'stream-json') return
-        const partial = emitted.event.type === 'reasoning_delta' || emitted.event.type === 'run_activity'
-        if (partial && !options.includePartialMessages) return
-        yield* streamLine(emitted, seq, yield* Clock.currentTimeMillis)
+  const transcript = turns.transcript()
+  const phase = yield* turnRender.progress
+  const streamLine = (emitted: Emitted, seq: number, at: number) =>
+    out.line(JSON.stringify({ type: emitted.event.type, seq, at, session_id: thread.id, threadId: thread.id, runId: emitted.runId, ...payloadOf(emitted) }))
+  const emitter = yield* turns.sequencedEmitter((emitted: Emitted, seq: number) =>
+    Effect.gen(function* () {
+      if (format === 'text') return yield* turnRender.textRenderer(transcript.push, phase)(emitted)
+      transcript.push(emitted.event)
+      if (format !== 'stream-json') return
+      const partial = emitted.event.type === 'reasoning_delta' || emitted.event.type === 'run_activity'
+      if (partial && !options.includePartialMessages) return
+      yield* streamLine(emitted, seq, yield* Clock.currentTimeMillis)
+    }),
+  )
+  if (format === 'stream-json')
+    yield* out.line(
+      JSON.stringify({
+        type: 'system',
+        subtype: 'init',
+        seq: 0,
+        at: startedAt,
+        session_id: thread.id,
+        threadId: thread.id,
+        runId: null,
+        agent: agent?.id ?? options.agent ?? null,
+        model,
+        cwd: project,
+        attached: expanded.attached,
       }),
     )
+  if (expanded.attached.length > 0 && format === 'text') yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
+
+  const result = <S>(outcome: TurnOutcome | undefined, failed: CliFailure | undefined, structured: S, answer: string) =>
+    Effect.gen(function* () {
+      const usage = yield* usageOf(caller, thread.id, startedAt)
+      const state = outcome?.run.state ?? 'failed'
+      const finishedAt = yield* Clock.currentTimeMillis
+
+      // An external agent's one CLI turn is one turn, even though no step event announced it.
+      const counted = outcome?.steps ?? 0
+      const external = outcome !== undefined && outcome.run.kind.startsWith(externalRunPrefix)
+      return {
+        type: 'result',
+        subtype: failed === undefined ? subtypeOf(state) : 'error',
+        is_error: failed !== undefined || state !== 'completed',
+        result: answer,
+        ...(structured === undefined ? {} : { structured_output: structured }),
+        session_id: thread.id,
+        threadId: thread.id,
+        runId: outcome?.run.runId ?? null,
+        state,
+        reason: outcome?.run.reason ?? null,
+        num_turns: external && state === 'completed' ? Math.max(1, counted) : counted,
+        duration_ms: finishedAt - startedAt,
+        usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cached_tokens: usage.cached_tokens },
+        total_cost_usd: usage.cost_micros / 1_000_000,
+        ...(failed === undefined ? {} : { error: { code: failed.code, message: failed.message, hint: failed.hint } }),
+      }
+    })
+
+  const turn = yield* turnRender
+    .withProgress(
+      phase,
+      turns.run({
+        kernel: caller,
+        threadId: thread.id,
+        start: { _tag: 'message', parts, attachments: expanded.attachments },
+        agent: options.agent,
+        model: options.model,
+        decide: turnRender.oneShotDecide({ yes: options.yes, interactive: format === 'text' }),
+        emit: emitter.emit,
+      }),
+    )
+    .pipe(Effect.result)
+
+  if (turn._tag === 'Failure') {
+    // A failed turn can still have answered before it failed: the thread holds it.
+    const partial = yield* answerFromThread(caller, thread.id, startedAt)
+    if (format === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined, partial)))
     if (format === 'stream-json')
       yield* out.line(
-        JSON.stringify({
-          type: 'system',
-          subtype: 'init',
-          seq: 0,
-          at: startedAt,
-          session_id: thread.id,
-          threadId: thread.id,
-          runId: null,
-          agent: agent?.id ?? options.agent ?? null,
-          model,
-          cwd: project,
-          attached: expanded.attached,
-        }),
+        JSON.stringify({ ...(yield* result(undefined, turn.failure, undefined, partial)), seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }),
       )
-    if (expanded.attached.length > 0 && format === 'text') yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
-
-    const result = <S>(outcome: TurnOutcome | undefined, failed: CliFailure | undefined, structured: S, answer: string) =>
-      Effect.gen(function* () {
-        const usage = yield* usageOf(caller, thread.id, startedAt)
-        const state = outcome?.run.state ?? 'failed'
-        const finishedAt = yield* Clock.currentTimeMillis
-
-        // An external agent's one CLI turn is one turn, even though no step event announced it.
-        const counted = outcome?.steps ?? 0
-        const external = outcome !== undefined && outcome.run.kind.startsWith(externalRunPrefix)
-        return {
-          type: 'result',
-          subtype: failed === undefined ? subtypeOf(state) : 'error',
-          is_error: failed !== undefined || state !== 'completed',
-          result: answer,
-          ...(structured === undefined ? {} : { structured_output: structured }),
-          session_id: thread.id,
+    return yield* turn.failure
+  }
+  // A turn that delegated rests before its subagents finish: wait for them and for the turns their reports wake.
+  const woken =
+    turn.success.run.state === 'completed'
+      ? yield* awaitDelegated({
+          caller,
+          kernel: here.kernel,
           threadId: thread.id,
-          runId: outcome?.run.runId ?? null,
-          state,
-          reason: outcome?.run.reason ?? null,
-          num_turns: external && state === 'completed' ? Math.max(1, counted) : counted,
-          duration_ms: finishedAt - startedAt,
-          usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cached_tokens: usage.cached_tokens },
-          total_cost_usd: usage.cost_micros / 1_000_000,
-          ...(failed === undefined ? {} : { error: { code: failed.code, message: failed.message, hint: failed.hint } }),
-        }
-      })
-
-    const turn = yield* turnRender
-      .withProgress(
-        phase,
-        turns.run({
-          kernel: caller,
-          threadId: thread.id,
-          start: { _tag: 'message', parts, attachments: expanded.attachments },
-          agent: options.agent,
-          model: options.model,
-          decide: turnRender.oneShotDecide({ yes: options.yes, interactive: format === 'text' }),
-          emit: emitter.emit,
-        }),
-      )
-      .pipe(Effect.result)
-
-    if (turn._tag === 'Failure') {
-      // A failed turn can still have answered before it failed: the thread holds it.
-      const partial = yield* answerFromThread(caller, thread.id, startedAt)
-      if (format === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined, partial)))
-      if (format === 'stream-json')
-        yield* out.line(
-          JSON.stringify({ ...(yield* result(undefined, turn.failure, undefined, partial)), seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }),
-        )
-      return yield* turn.failure
-    }
-    // A turn that delegated rests before its subagents finish: wait for them and for the turns their reports wake.
-    const woken =
-      turn.success.run.state === 'completed'
-        ? yield* awaitDelegated({
-            caller,
-            kernel: here.kernel,
-            threadId: thread.id,
-            firstRunId: turn.success.run.runId,
-            follow: runId => Effect.ignore(turns.attach({ kernel: caller, threadId: thread.id, runId, after: undefined, emit: emitter.emit })),
-          })
-        : Option.none<RunSummary>()
-    const outcome = Option.match(woken, { onNone: () => turn.success, onSome: run => ({ ...turn.success, run }) })
-    // The event transcript holds the streamed answer. A turn whose deltas never reached this process (an event fiber
-    // cut before delivery) still posted its answer as thread messages, so the printer reads it back there; a woken
-    // coordinator's answer is the thread's last word, whatever part of its stream the follow caught.
-    const answer = Option.isSome(woken)
-      ? yield* answerFromThread(caller, thread.id, woken.value.createdAt)
-      : transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
-        ? yield* answerFromThread(caller, thread.id, startedAt)
-        : transcript.text()
-    const structured =
-      schema !== undefined && outcome.run.state === 'completed'
-        ? yield* structuredOutput(schema.schema, transcript.finalAnswer() === '' ? answer : transcript.finalAnswer()).pipe(Effect.result)
-        : undefined
-    const structuredFailure = structured?._tag === 'Failure' ? structured.failure : undefined
-    const summary = yield* result(outcome, structuredFailure, structured?._tag === 'Success' ? structured.success : undefined, answer)
-    if (format === 'json') yield* out.line(JSON.stringify(summary))
-    if (format === 'stream-json') yield* out.line(JSON.stringify({ ...summary, seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }))
-    if (format === 'text') {
-      // Nothing streamed the answer, so print the one read back from the thread before the run line.
-      if (transcript.text() === '' && answer !== '') yield* out.line(answer)
-      yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}`)
-    }
-    if (structuredFailure !== undefined) return yield* structuredFailure
-    return yield* stateFailure(outcome)
-  })
+          firstRunId: turn.success.run.runId,
+          follow: runId => Effect.ignore(turns.attach({ kernel: caller, threadId: thread.id, runId, after: undefined, emit: emitter.emit })),
+        })
+      : Option.none<RunSummary>()
+  const outcome = Option.match(woken, { onNone: () => turn.success, onSome: run => ({ ...turn.success, run }) })
+  // The event transcript holds the streamed answer. A turn whose deltas never reached this process (an event fiber
+  // cut before delivery) still posted its answer as thread messages, so the printer reads it back there; a woken
+  // coordinator's answer is the thread's last word, whatever part of its stream the follow caught.
+  const answer = Option.isSome(woken)
+    ? yield* answerFromThread(caller, thread.id, woken.value.createdAt)
+    : transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
+      ? yield* answerFromThread(caller, thread.id, startedAt)
+      : transcript.text()
+  const structured =
+    schema !== undefined && outcome.run.state === 'completed'
+      ? yield* structuredOutput(schema.schema, transcript.finalAnswer() === '' ? answer : transcript.finalAnswer()).pipe(Effect.result)
+      : undefined
+  const structuredFailure = structured?._tag === 'Failure' ? structured.failure : undefined
+  const summary = yield* result(outcome, structuredFailure, structured?._tag === 'Success' ? structured.success : undefined, answer)
+  if (format === 'json') yield* out.line(JSON.stringify(summary))
+  if (format === 'stream-json') yield* out.line(JSON.stringify({ ...summary, seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }))
+  if (format === 'text') {
+    // Nothing streamed the answer, so print the one read back from the thread before the run line.
+    if (transcript.text() === '' && answer !== '') yield* out.line(answer)
+    yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}`)
+  }
+  if (structuredFailure !== undefined) return yield* structuredFailure
+  return yield* stateFailure(outcome)
+})
 
 export const headless = defineCliCommand({
   args: Schema.Struct({

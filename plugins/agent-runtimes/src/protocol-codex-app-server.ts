@@ -723,69 +723,68 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
  * the stored thread), answers the turn's `turn/start`, and stops with the turn. A server killed by a cancel ends the turn
  * as a signal, which the run settles as cancelled instead of failed.
  */
-export const runCodexAppServerTurn = <E>(
+export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(function* <E>(
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
   request: ProcessRequest<E>,
-): Effect.Effect<
+): Effect.fn.Return<
   { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string; readonly unhandledLines: number; readonly events: number },
   E | ExternalAgentFailure
-> =>
-  Effect.gen(function* () {
-    const killed = yield* Ref.make(false)
-    const events = yield* Ref.make(0)
-    const unhandled = yield* Ref.make(0)
-    /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
-    const rows = new Map<string, Deferred.Deferred<void>>()
-    const rowOf = (callId: string) => {
-      const known = rows.get(callId)
-      if (known !== undefined) return known
-      const made = Deferred.makeUnsafe<void>()
-      rows.set(callId, made)
-      return made
-    }
-    const ask = request.askPermission
-    const askAfterRow =
-      ask === undefined
-        ? undefined
-        : (asked: PermissionRequest) =>
-            asked.tool === 'shell' || asked.tool === 'file_change'
-              ? Effect.andThen(Deferred.await(rowOf(asked.callId)).pipe(Effect.timeout(rowGrace), Effect.ignore), ask(asked))
-              : ask(asked)
-    const turn = Effect.scoped(
-      Effect.gen(function* () {
-        const server = yield* codexAppServerThread({
-          spawner,
-          binary: request.binary,
-          extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
-          cwd: request.cwd,
-          environment: request.environment,
-          model: request.model,
-          threadId: request.sessionId,
-          fullAccess: request.fullAccess,
-          permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
-          question: request.askQuestion,
-          register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
-          unregister: request.unregister,
-        })
-        yield* Stream.runForEach(server.turn(request.prompt, request.images ?? []), event =>
-          Effect.andThen(
-            Ref.update(events, count => count + 1),
-            Effect.andThen(request.onEvents([event]), event._tag === 'ToolCall' ? Deferred.succeed(rowOf(event.callId), undefined) : Effect.void),
-          ),
-        ).pipe(Effect.ensuring(Effect.flatMap(server.unhandledLines, count => Ref.set(unhandled, count))))
-      }),
-    )
-    // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
-    const stopped = yield* turn.pipe(
-      Effect.andThen(Ref.get(killed)),
-      Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
-    )
+> {
+  const killed = yield* Ref.make(false)
+  const events = yield* Ref.make(0)
+  const unhandled = yield* Ref.make(0)
+  /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
+  const rows = new Map<string, Deferred.Deferred<void>>()
+  const rowOf = (callId: string) => {
+    const known = rows.get(callId)
+    if (known !== undefined) return known
+    const made = Deferred.makeUnsafe<void>()
+    rows.set(callId, made)
+    return made
+  }
+  const ask = request.askPermission
+  const askAfterRow =
+    ask === undefined
+      ? undefined
+      : (asked: PermissionRequest) =>
+          asked.tool === 'shell' || asked.tool === 'file_change'
+            ? Effect.andThen(Deferred.await(rowOf(asked.callId)).pipe(Effect.timeout(rowGrace), Effect.ignore), ask(asked))
+            : ask(asked)
+  const turn = Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* codexAppServerThread({
+        spawner,
+        binary: request.binary,
+        extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
+        cwd: request.cwd,
+        environment: request.environment,
+        model: request.model,
+        threadId: request.sessionId,
+        fullAccess: request.fullAccess,
+        permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
+        question: request.askQuestion,
+        register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
+        unregister: request.unregister,
+      })
+      yield* Stream.runForEach(server.turn(request.prompt, request.images ?? []), event =>
+        Effect.andThen(
+          Ref.update(events, count => count + 1),
+          Effect.andThen(request.onEvents([event]), event._tag === 'ToolCall' ? Deferred.succeed(rowOf(event.callId), undefined) : Effect.void),
+        ),
+      ).pipe(Effect.ensuring(Effect.flatMap(server.unhandledLines, count => Ref.set(unhandled, count))))
+    }),
+  )
+  // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
+  const stopped = yield* turn.pipe(
+    Effect.andThen(Ref.get(killed)),
+    Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
+  )
 
-    return {
-      exitCode: stopped ? null : 0,
-      signal: stopped ? 'SIGTERM' : null,
-      stderr: '',
-      unhandledLines: yield* Ref.get(unhandled),
-      events: yield* Ref.get(events),
-    }
-  })
+  return {
+    exitCode: stopped ? null : 0,
+    signal: stopped ? 'SIGTERM' : null,
+    stderr: '',
+    unhandledLines: yield* Ref.get(unhandled),
+    events: yield* Ref.get(events),
+  }
+})

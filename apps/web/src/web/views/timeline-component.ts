@@ -274,7 +274,10 @@ const steerWords = {
  * and a row whose turn was stopped before it answered. The other states keep the dot alone, with the word for screen
  * readers.
  */
-const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true } satisfies Record.ReadonlyRecord<ToolRow['status'], boolean>
+const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true } satisfies Record.ReadonlyRecord<
+  ToolRow['status'],
+  boolean
+>
 
 /** A 14 px mask glyph of a group's head and lines: they load with the timeline, not with the page's own icons. */
 const glyphBase = {
@@ -2040,33 +2043,33 @@ export const Timeline = TimelineDef.make({
           ]
         },
         Prose: item => [
-            h.div
-              .key(item.key)
-              .class(classes(styles.turnAgent, 'group'))
-              .attr('data-turn', 'agent')
-              .attr('data-message-id', item.live ? undefined : item.messageId)
-              .attr('id', item.live ? id('thread-streaming') : undefined)
-              .attr('aria-busy', item.live ? 'true' : undefined)
-              .children(
-                ...(item.author === undefined
-                  ? []
-                  : [
-                      h.p
-                        .class(styles.author)
-                        .attr('data-tip', item.authorName?.handle ?? undefined)
-                        .children(item.author),
-                    ]),
-                h.div.class(classes(prose, item.live && styles.liveCaret)).children(
-                  ...markdownNodes(
-                    h,
-                    item.text,
-                    // An agent's single newlines are line breaks (QA 2026-12-12 #3: a 3-line answer drew on one line).
-                    { ...refsOf(item.key, triggerOf, { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes }), breaks: true },
-                  ),
+          h.div
+            .key(item.key)
+            .class(classes(styles.turnAgent, 'group'))
+            .attr('data-turn', 'agent')
+            .attr('data-message-id', item.live ? undefined : item.messageId)
+            .attr('id', item.live ? id('thread-streaming') : undefined)
+            .attr('aria-busy', item.live ? 'true' : undefined)
+            .children(
+              ...(item.author === undefined
+                ? []
+                : [
+                    h.p
+                      .class(styles.author)
+                      .attr('data-tip', item.authorName?.handle ?? undefined)
+                      .children(item.author),
+                  ]),
+              h.div.class(classes(prose, item.live && styles.liveCaret)).children(
+                ...markdownNodes(
+                  h,
+                  item.text,
+                  // An agent's single newlines are line breaks (QA 2026-12-12 #3: a 3-line answer drew on one line).
+                  { ...refsOf(item.key, triggerOf, { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes }), breaks: true },
                 ),
-                ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
-          ],
+              ...(item.live ? [] : [actionsView(item, 'agent')]),
+            ),
+        ],
         Tool: item => toolView(item),
         Calls: item => callsView(item),
         Part: item => {
@@ -2086,19 +2089,20 @@ export const Timeline = TimelineDef.make({
                   .children(...drawn),
               ]
         },
-        Notice: item => item.receipt === true
+        Notice: item =>
+          item.receipt === true
             ? [h.p.key(item.key).class(styles.receipt).attr('data-part', 'answer-receipt').children(item.text)]
             : [h.p.key(item.key).class(styles.notice).children(item.text)],
         Divider: item => [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))],
         Since: item => [
-            h.p
-              .key(item.key)
-              .class(styles.since)
-              .attr('data-part', 'since')
-              .attr('data-seq', String(item.seq))
-              .attr('role', 'separator')
-              .children('Since you left'),
-          ],
+          h.p
+            .key(item.key)
+            .class(styles.since)
+            .attr('data-part', 'since')
+            .attr('data-seq', String(item.seq))
+            .attr('role', 'separator')
+            .children('Since you left'),
+        ],
         Working: item => {
           const live =
             item.runId === ''
@@ -2135,44 +2139,44 @@ export const Timeline = TimelineDef.make({
           ]
         },
         Fold: item => [
-            h.button
-              .key(item.key)
-              .attr('type', 'button')
-              .class(classes(item.open ? styles.foldSticky : styles.foldHead, styles.process))
-              .attr('data-part', 'fold')
-              .attr('data-run', item.runId)
-              .attr('aria-expanded', item.open ? 'true' : 'false')
-              .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
-              .children(
-                h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
-                [
-                  `Worked for ${TextKit.duration({ millis: item.ms })}`,
-                  ...(item.count === 0 ? [] : [TextKit.plural({ count: item.count, one: 'tool call' })]),
-                ].join(' · '),
-                ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
-              ),
-          ],
+          h.button
+            .key(item.key)
+            .attr('type', 'button')
+            .class(classes(item.open ? styles.foldSticky : styles.foldHead, styles.process))
+            .attr('data-part', 'fold')
+            .attr('data-run', item.runId)
+            .attr('aria-expanded', item.open ? 'true' : 'false')
+            .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
+            .children(
+              h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
+              [
+                `Worked for ${TextKit.duration({ millis: item.ms })}`,
+                ...(item.count === 0 ? [] : [TextKit.plural({ count: item.count, one: 'tool call' })]),
+              ].join(' · '),
+              ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
+            ),
+        ],
         Thought: item => [
-            h.div
-              .key(item.key)
-              .class(styles.process)
-              .attr('data-part', 'thought')
-              .children(
-                h.button
-                  .attr('type', 'button')
-                  .class(styles.thoughtHead)
-                  .attr('data-part', 'thought-head')
-                  .attr('aria-expanded', item.open ? 'true' : 'false')
-                  .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
-                  .children(
-                    h.span.class(glyphs.lightbulb).attr('data-part', 'thought-icon').attr('aria-hidden', 'true'),
-                    h.span.class(styles.toolName).children('Thought'),
-                    h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                    h.span.class(classes(styles.thoughtLine, truncate)).children(firstLine(item.text)),
-                  ),
-                ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
-              ),
-          ],
+          h.div
+            .key(item.key)
+            .class(styles.process)
+            .attr('data-part', 'thought')
+            .children(
+              h.button
+                .attr('type', 'button')
+                .class(styles.thoughtHead)
+                .attr('data-part', 'thought-head')
+                .attr('aria-expanded', item.open ? 'true' : 'false')
+                .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
+                .children(
+                  h.span.class(glyphs.lightbulb).attr('data-part', 'thought-icon').attr('aria-hidden', 'true'),
+                  h.span.class(styles.toolName).children('Thought'),
+                  h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                  h.span.class(classes(styles.thoughtLine, truncate)).children(firstLine(item.text)),
+                ),
+              ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
+            ),
+        ],
         TurnEnd: item => {
           const footer = slotItems(h, {
             slot: 'timeline.turn.footer',

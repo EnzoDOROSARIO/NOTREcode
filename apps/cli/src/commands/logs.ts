@@ -44,34 +44,31 @@ const homeOf = Effect.gen(function* () {
 })
 
 /** The slot `notre logs` reads: the daemon of this home that started last, which is the one a terminal would attach to. */
-const slotsOf = (home: string) =>
-  Effect.gen(function* () {
-    const slots = yield* sharedServerSlots.allSlots(home)
+const slotsOf = Effect.fn('slots of')(function* (home: string) {
+  const slots = yield* sharedServerSlots.allSlots(home)
 
-    return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)
-  })
+  return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)
+})
 
 /** One slot's files and the record a started daemon left. */
 type Slot = { readonly paths: SlotPaths; readonly server: ServerFile }
 
 /** The slots that left a log this run does not read: `notre logs` reads the newest start, and says so when it skips one. */
-const unreadLogs = (options: { readonly slots: ReadonlyArray<Slot>; readonly read: Slot }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const candidates = options.slots.filter(slot => slot.paths.directory !== options.read.paths.directory)
-    const exists = yield* Effect.forEach(candidates, slot => fs.exists(slot.paths.log), { concurrency: 4 })
+const unreadLogs = Effect.fn('unread logs')(function* (options: { readonly slots: ReadonlyArray<Slot>; readonly read: Slot }) {
+  const fs = yield* FileSystem.FileSystem
+  const candidates = options.slots.filter(slot => slot.paths.directory !== options.read.paths.directory)
+  const exists = yield* Effect.forEach(candidates, slot => fs.exists(slot.paths.log), { concurrency: 4 })
 
-    return candidates.filter((_slot, index) => exists[index] === true)
-  })
+  return candidates.filter((_slot, index) => exists[index] === true)
+})
 
-const noServer = (home: string) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(`No shared server for ${home}: nothing has started one there yet.`)
-    yield* out.status(
-      'hint: run `notre server status` to see this home’s slots, or `notre` once with `cli.sharedServer auto` to start one; `notre serve` logs to its own terminal.',
-    )
-  })
+const noServer = Effect.fn('no server')(function* (home: string) {
+  const out = yield* Output
+  yield* out.line(`No shared server for ${home}: nothing has started one there yet.`)
+  yield* out.status(
+    'hint: run `notre server status` to see this home’s slots, or `notre` once with `cli.sharedServer auto` to start one; `notre serve` logs to its own terminal.',
+  )
+})
 
 /** What one read prints: the lines it keeps, redacted, above the wanted level. */
 const readable = (options: { readonly text: string; readonly level: string | undefined }) => {
@@ -106,24 +103,28 @@ const emptyHint = (options: { readonly total: number; readonly kept: number; rea
 }
 
 /** `-f`: print what the daemon appends until the file goes away, one poll per interval. */
-const followFile = (options: { readonly file: string; readonly offset: number; readonly level: string | undefined; readonly intervalMs: number }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const out = yield* Output
-    const offset = yield* Ref.make({ seen: options.offset, pending: '' })
-    while (true) {
-      yield* Effect.sleep(options.intervalMs)
-      const current = yield* Ref.get(offset)
-      const text = yield* fs.readFileString(options.file).pipe(Effect.option)
-      if (Option.isNone(text)) return yield* out.status('[the shared server is gone: its log file was removed]')
-      if (text.value.length <= current.seen) continue
-      const chunk = `${current.pending}${text.value.slice(current.seen)}`
-      const complete = chunk.split('\n')
-      const pending = complete.pop() ?? ''
-      yield* Ref.set(offset, { seen: text.value.length, pending })
-      for (const line of readable({ text: complete.join('\n'), level: options.level })) yield* out.line(line)
-    }
-  })
+const followFile = Effect.fn('follow file')(function* (options: {
+  readonly file: string
+  readonly offset: number
+  readonly level: string | undefined
+  readonly intervalMs: number
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const out = yield* Output
+  const offset = yield* Ref.make({ seen: options.offset, pending: '' })
+  while (true) {
+    yield* Effect.sleep(options.intervalMs)
+    const current = yield* Ref.get(offset)
+    const text = yield* fs.readFileString(options.file).pipe(Effect.option)
+    if (Option.isNone(text)) return yield* out.status('[the shared server is gone: its log file was removed]')
+    if (text.value.length <= current.seen) continue
+    const chunk = `${current.pending}${text.value.slice(current.seen)}`
+    const complete = chunk.split('\n')
+    const pending = complete.pop() ?? ''
+    yield* Ref.set(offset, { seen: text.value.length, pending })
+    for (const line of readable({ text: complete.join('\n'), level: options.level })) yield* out.line(line)
+  }
+})
 
 export interface LogsOptions {
   /** Lines from the end (default 200). */
@@ -135,56 +136,55 @@ export interface LogsOptions {
 }
 
 /** `notre logs`: the shared server's redacted tail. */
-const logs = (options: LogsOptions) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const out = yield* Output
-    const lines = options.lines ?? defaultLines
-    const home = yield* homeOf
-    if (home === undefined)
-      return yield* cliErrors.failure(
-        'No installation home: neither NOTRECODE_HOME nor HOME is set.',
-        'Set NOTRECODE_HOME to the directory `notre` keeps its state in, then run `notre logs` again.',
-        'missing_required',
-      )
-    const slots = yield* slotsOf(home)
-    const slot = slots[0]
-    if (slot === undefined) return yield* noServer(home)
-    const exists = yield* fs.exists(slot.paths.log)
-    if (!exists)
-      return yield* Effect.gen(function* () {
-        yield* out.line(`No log for ${home}’s shared server (${slot.server.build}, pid ${slot.server.pid}) yet.`)
-        yield* out.status('hint: it writes its log on the next start: run `notre server restart`, or `notre server status` to see the slots of this home.')
-      })
-    const text = yield* fs
-      .readFileString(slot.paths.log)
-      .pipe(
-        Effect.mapError(() =>
-          cliErrors.failure(
-            `Could not read ${slot.paths.log}.`,
-            'Run `notre server status` to see this home’s slots, or check the file’s permissions; the daemon writes it on its next start.',
-            'invalid_value',
-          ),
+const logs = Effect.fn('cli logs')(function* (options: LogsOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const out = yield* Output
+  const lines = options.lines ?? defaultLines
+  const home = yield* homeOf
+  if (home === undefined)
+    return yield* cliErrors.failure(
+      'No installation home: neither NOTRECODE_HOME nor HOME is set.',
+      'Set NOTRECODE_HOME to the directory `notre` keeps its state in, then run `notre logs` again.',
+      'missing_required',
+    )
+  const slots = yield* slotsOf(home)
+  const slot = slots[0]
+  if (slot === undefined) return yield* noServer(home)
+  const exists = yield* fs.exists(slot.paths.log)
+  if (!exists)
+    return yield* Effect.gen(function* () {
+      yield* out.line(`No log for ${home}’s shared server (${slot.server.build}, pid ${slot.server.pid}) yet.`)
+      yield* out.status('hint: it writes its log on the next start: run `notre server restart`, or `notre server status` to see the slots of this home.')
+    })
+  const text = yield* fs
+    .readFileString(slot.paths.log)
+    .pipe(
+      Effect.mapError(() =>
+        cliErrors.failure(
+          `Could not read ${slot.paths.log}.`,
+          'Run `notre server status` to see this home’s slots, or check the file’s permissions; the daemon writes it on its next start.',
+          'invalid_value',
         ),
-      )
-    const tail = tailOf({ text, lines })
-    const kept = readable({ text: tail, level: options.level })
-    const total = countLines(tail)
-    // The counts and the file come first, so a reader knows what the rows below are before reading them.
-    yield* out.status(summaryLine({ total, kept: kept.length, level: options.level, slot }))
-    yield* out.status(`[${slot.paths.log}]`)
-    for (const line of kept) yield* out.line(line)
-    const empty = emptyHint({ total, kept: kept.length, level: options.level })
-    if (empty !== undefined) yield* out.status(empty)
-    const unread = yield* unreadLogs({ slots, read: slot })
-    if (unread.length > 0)
-      yield* out.status(
-        `hint: ${TextKit.plural({ count: unread.length, one: 'older shared server slot' })} not read: this reads the newest start, and \`notre server status\` lists every slot of this home.`,
-      )
-    if (!options.follow) return
-    // Follow from where the printed tail ended, so no line is printed twice.
-    return yield* followFile({ file: slot.paths.log, offset: text.length, level: options.level, intervalMs: options.intervalMs ?? defaultIntervalMs })
-  })
+      ),
+    )
+  const tail = tailOf({ text, lines })
+  const kept = readable({ text: tail, level: options.level })
+  const total = countLines(tail)
+  // The counts and the file come first, so a reader knows what the rows below are before reading them.
+  yield* out.status(summaryLine({ total, kept: kept.length, level: options.level, slot }))
+  yield* out.status(`[${slot.paths.log}]`)
+  for (const line of kept) yield* out.line(line)
+  const empty = emptyHint({ total, kept: kept.length, level: options.level })
+  if (empty !== undefined) yield* out.status(empty)
+  const unread = yield* unreadLogs({ slots, read: slot })
+  if (unread.length > 0)
+    yield* out.status(
+      `hint: ${TextKit.plural({ count: unread.length, one: 'older shared server slot' })} not read: this reads the newest start, and \`notre server status\` lists every slot of this home.`,
+    )
+  if (!options.follow) return
+  // Follow from where the printed tail ended, so no line is printed twice.
+  return yield* followFile({ file: slot.paths.log, offset: text.length, level: options.level, intervalMs: options.intervalMs ?? defaultIntervalMs })
+})
 
 /** The logs command, grouped so the module has one export. */
 export const logsCommand = { logs }

@@ -114,45 +114,48 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
       Effect.gen(function* () {
         if (!(yield* fs.exists(local.path)))
           return yield* Store.failed(`${local.path} does not exist`, 'Pass an existing directory, or install from git or npm.')
+
         return { root: local.path, resolved: {} satisfies Resolved }
       }),
     Git: git =>
       Effect.gen(function* () {
-      const checkout = path.join(options.stage, 'git')
+        const checkout = path.join(options.stage, 'git')
         yield* runCommand({ command: 'git', args: ['clone', '--quiet', git.url, checkout], cwd: options.stage, hint: gitHint })
         const target = options.pin?.commit ?? git.ref
-      if (target !== undefined) yield* runCommand({ command: 'git', args: ['checkout', '--quiet', '--detach', target], cwd: checkout, hint: gitHint })
-      const commit = yield* runCommand({ command: 'git', args: ['rev-parse', 'HEAD'], cwd: checkout, hint: gitHint })
+        if (target !== undefined) yield* runCommand({ command: 'git', args: ['checkout', '--quiet', '--detach', target], cwd: checkout, hint: gitHint })
+        const commit = yield* runCommand({ command: 'git', args: ['rev-parse', 'HEAD'], cwd: checkout, hint: gitHint })
+
         return { root: git.path === undefined ? checkout : path.join(checkout, git.path), resolved: { commit } satisfies Resolved }
       }),
     Npm: npm =>
       Effect.gen(function* () {
-      // A tarball URL is its own pin: the lock's integrity proves the bytes did not change.
+        // A tarball URL is its own pin: the lock's integrity proves the bytes did not change.
         const spec = options.pin?.version === undefined || tarballUrl.test(npm.spec) ? npm.spec : `${packageName(npm.spec)}@${options.pin.version}`
-      const packed = yield* runCommand({
-        command: 'npm',
-        args: ['pack', spec, '--json', '--pack-destination', options.stage],
-        cwd: options.stage,
-        hint: npmHint,
-      })
+        const packed = yield* runCommand({
+          command: 'npm',
+          args: ['pack', spec, '--json', '--pack-destination', options.stage],
+          cwd: options.stage,
+          hint: npmHint,
+        })
         const decoded = yield* decodePacked(packed).pipe(Effect.mapError(() => Store.failed(`npm pack printed an unexpected result for ${spec}`, npmHint)))
-      const first = decoded[0]
-      if (first === undefined) return yield* Store.failed(`npm pack produced nothing for ${spec}`, npmHint)
-      const unpacked = path.join(options.stage, 'npm')
-      yield* fs.makeDirectory(unpacked, { recursive: true })
-      yield* runCommand({
-        command: 'tar',
-        args: ['-xzf', path.join(options.stage, first.filename), '-C', unpacked],
-        cwd: options.stage,
-        hint: 'Check that tar is installed.',
-      })
-      return { root: path.join(unpacked, 'package'), resolved: { version: first.version } satisfies Resolved }
+        const first = decoded[0]
+        if (first === undefined) return yield* Store.failed(`npm pack produced nothing for ${spec}`, npmHint)
+        const unpacked = path.join(options.stage, 'npm')
+        yield* fs.makeDirectory(unpacked, { recursive: true })
+        yield* runCommand({
+          command: 'tar',
+          args: ['-xzf', path.join(options.stage, first.filename), '-C', unpacked],
+          cwd: options.stage,
+          hint: 'Check that tar is installed.',
+        })
+
+        return { root: path.join(unpacked, 'package'), resolved: { version: first.version } satisfies Resolved }
       }),
     Standard: standard =>
       Effect.fail(
         Store.failed(
           `${standard.package} comes from the standard pack, which is installed together with the notre binary`,
-        'Reinstall notrecode with its installer (install.sh), which installs the binary and its standard pack as one pair.',
+          'Reinstall notrecode with its installer (install.sh), which installs the binary and its standard pack as one pair.',
         ),
       ),
   })

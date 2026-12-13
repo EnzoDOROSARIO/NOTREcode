@@ -43,8 +43,7 @@ const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path
  * its macOS keychain entry by `CLAUDE_CONFIG_DIR`, and OpenCode's default lives under the XDG roots, not one directory.
  * Credential variables are still removed (`null`), so an inherited key never bills instead of the login.
  */
-const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment =>
-  Record.filter(environment, value => value === null)
+const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment => Record.filter(environment, value => value === null)
 
 const labels = {
   claude: 'Claude Code',
@@ -57,64 +56,63 @@ const labels = {
 /** The kinds `accounts.adopt` handles, in the order setup offers them. */
 const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe']
 
-const detectLogins = <R>(options: {
+const detectLogins = Effect.fn('logins detect')(function* <R>(options: {
   readonly loginStatus: (kind: CliKind) => Effect.Effect<AuthStatus['state'] | null, never, R>
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly defaults: DefaultProfiles
   readonly accounts: ReadonlyArray<Account>
-}) =>
-  Effect.gen(function* () {
-    const exists = (directory: string) => options.fs.exists(directory).pipe(Effect.orElseSucceed(() => false))
-    const present = yield* Effect.forEach(cliKinds, kind => Effect.map(exists(options.defaults[kind]), here => (here ? [kind] : [])), {
-      concurrency: 'unbounded',
-    })
-    const found: Array<DetectedLogin> = yield* Effect.forEach(
-      present.flat(),
-      kind =>
-        Effect.gen(function* () {
-          const directory = options.defaults[kind]
-          const account = options.accounts.find(each => each.kind === kind && each.host === 'local' && each.profileDir === directory)
-          const state = account === undefined ? yield* options.loginStatus(kind) : null
+}) {
+  const exists = (directory: string) => options.fs.exists(directory).pipe(Effect.orElseSucceed(() => false))
+  const present = yield* Effect.forEach(cliKinds, kind => Effect.map(exists(options.defaults[kind]), here => (here ? [kind] : [])), {
+    concurrency: 'unbounded',
+  })
+  const found: Array<DetectedLogin> = yield* Effect.forEach(
+    present.flat(),
+    kind =>
+      Effect.gen(function* () {
+        const directory = options.defaults[kind]
+        const account = options.accounts.find(each => each.kind === kind && each.host === 'local' && each.profileDir === directory)
+        const state = account === undefined ? yield* options.loginStatus(kind) : null
 
-          if (state === 'unauthenticated') {
-            const driver = drivers[kind]
-            return {
-              kind,
-              profileDir: directory,
-              adoptable: false,
-              account: null,
-              hint: `signed out; run ${[driver.binary, ...driver.login].join(' ')} then notre accounts adopt.`,
-            }
-          }
+        if (state === 'unauthenticated') {
+          const driver = drivers[kind]
           return {
             kind,
             profileDir: directory,
-            adoptable: true,
-            account: account?.id ?? null,
-            hint:
-              account === undefined
-                ? `${state === 'unknown' ? 'Sign-in unknown. ' : ''}Adopt it to route ${labels[kind]} turns through this login (accounts.adopt); notrecode keeps using the CLI's own profile and never reads its tokens.`
-                : `Adopted as ${account.id}; check the sign-in with accounts.status.`,
+            adoptable: false,
+            account: null,
+            hint: `signed out; run ${[driver.binary, ...driver.login].join(' ')} then notre accounts adopt.`,
           }
-        }),
-      { concurrency: 'unbounded' },
-    )
-    // The `gh copilot` extension stores its login with gh, which the Copilot CLI driver cannot select: report it only.
-    const extension = options.path.join(options.path.dirname(options.defaults.opencode), 'gh', 'extensions', 'gh-copilot')
-    if (!found.some(each => each.kind === 'copilot') && (yield* exists(extension)))
-      found.push({
-        kind: 'copilot',
-        profileDir: extension,
-        adoptable: false,
-        account: null,
-        hint: `The gh copilot extension is installed, not the Copilot CLI: install \`copilot\`, sign in once (it creates ${options.defaults.copilot}), then run setup again.`,
-      })
+        }
+        return {
+          kind,
+          profileDir: directory,
+          adoptable: true,
+          account: account?.id ?? null,
+          hint:
+            account === undefined
+              ? `${state === 'unknown' ? 'Sign-in unknown. ' : ''}Adopt it to route ${labels[kind]} turns through this login (accounts.adopt); notrecode keeps using the CLI's own profile and never reads its tokens.`
+              : `Adopted as ${account.id}; check the sign-in with accounts.status.`,
+        }
+      }),
+    { concurrency: 'unbounded' },
+  )
+  // The `gh copilot` extension stores its login with gh, which the Copilot CLI driver cannot select: report it only.
+  const extension = options.path.join(options.path.dirname(options.defaults.opencode), 'gh', 'extensions', 'gh-copilot')
+  if (!found.some(each => each.kind === 'copilot') && (yield* exists(extension)))
+    found.push({
+      kind: 'copilot',
+      profileDir: extension,
+      adoptable: false,
+      account: null,
+      hint: `The gh copilot extension is installed, not the Copilot CLI: install \`copilot\`, sign in once (it creates ${options.defaults.copilot}), then run setup again.`,
+    })
 
-    const pending = found.filter(each => each.adoptable && each.account === null).length
-    const adopted = found.filter(each => each.account !== null).length
-    return { logins: found, pending, adopted, settled: pending === 0 }
-  })
+  const pending = found.filter(each => each.adoptable && each.account === null).length
+  const adopted = found.filter(each => each.account !== null).length
+  return { logins: found, pending, adopted, settled: pending === 0 }
+})
 
 /** The official CLIs' default profiles on this machine, and how an account on one of them runs. */
 export class Logins {

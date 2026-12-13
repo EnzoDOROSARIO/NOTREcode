@@ -111,12 +111,11 @@ const browserExposures: ReadonlyArray<ToolExposure> = [
   },
 ]
 
-const closeOn = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    // A thread with no browser has nothing to close, and an archived thread must still archive: a refusal is the answer.
-    yield* kernel.invokeEncoded('browser.close', { threadId }).pipe(Effect.ignore)
-  })
+const closeOn = Effect.fn('on close')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  // A thread with no browser has nothing to close, and an archived thread must still archive: a refusal is the answer.
+  yield* kernel.invokeEncoded('browser.close', { threadId }).pipe(Effect.ignore)
+})
 
 /**
  * What the plugin adds beside its operations, on or off: the exposure, and the thread's browser closing with the thread

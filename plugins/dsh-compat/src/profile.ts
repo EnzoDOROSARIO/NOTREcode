@@ -98,10 +98,12 @@ const keysOf = (value: RowValue | undefined, prefix = ''): ReadonlyArray<string>
 }
 
 /** The config without secret-looking keys or `!!js` values, as JSON; what an import may pass to the plugin. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const safeConfig = (value: RowValue | undefined): Schema.Json => {
   if (isExpression(value)) return null
   if (Array.isArray(value)) return value.map(safeConfig)
-  if (typeof value === 'object' && value !== null)
+  if (value !== undefined && isJsonObject(value))
     return Record.filterMap(value, (child, key) => (DshNaming.isSecretKey(key) || isExpression(child) ? Result.failVoid : Result.succeed(safeConfig(child))))
   if (value === undefined) return null
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null ? value : String(value)

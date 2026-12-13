@@ -5,7 +5,7 @@ import type {
   WebSocket as WorkerWebSocket,
   WebSocketPair as WorkerWebSocketPair,
 } from '@cloudflare/workers-types'
-import { Effect, ManagedRuntime, Match, Redacted, Schema } from 'effect'
+import { Clock, Effect, ManagedRuntime, Match, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { answerInteraction, discordApi, pageSize, readPage } from './discord.ts'
 import { routeInteraction } from './interactions.ts'
@@ -19,6 +19,9 @@ import {
   type RelayEvent,
   type RelayRequest,
 } from '@notrecode/chat-discord/relay-wire'
+
+/** The Durable Object's callbacks are sync: they read Effect's default clock, the one `Clock.currentTimeMillis` yields. */
+const currentTimeMillis = (): number => Clock.Clock.defaultValue().currentTimeMillisUnsafe()
 
 // workerd globals, typed by @cloudflare/workers-types; `declare` emits nothing, so the bundle imports nothing for them.
 declare const WebSocketPair: typeof WorkerWebSocketPair
@@ -185,14 +188,18 @@ export class ChatBridgeObject {
   }
 
   #arm() {
-    const at = Cadence.nextAlarm({ places: this.#places(), now: Date.now(), globalBlockedUntil: Number(this.#meta('globalBlockedUntil') ?? '0') })
+    const at = Cadence.nextAlarm({
+      places: this.#places(),
+      now: currentTimeMillis(),
+      globalBlockedUntil: Number(this.#meta('globalBlockedUntil') ?? '0'),
+    })
     if (at === null) return this.#state.storage.deleteAlarm()
     return this.#state.storage.setAlarm(at)
   }
 
   #touch(place: string) {
     const state = this.#places().find(each => each.place === place)
-    if (state !== undefined) this.#savePlace(Cadence.touch(state, this.#schedule, Date.now()), state.problem)
+    if (state !== undefined) this.#savePlace(Cadence.touch(state, this.#schedule, currentTimeMillis()), state.problem)
   }
 
   /** One server request, from the socket or HTTP. `Hello` is handled by the socket only. */
@@ -211,7 +218,7 @@ export class ChatBridgeObject {
         return this.#arm()
       },
       Watch: watch => {
-        const now = Date.now()
+        const now = currentTimeMillis()
         const known = new Map(this.#places().map(state => [state.place, state]))
         const wanted = new Set(watch.places.map(each => each.place))
         this.#setMeta('bot', watch.bot)
@@ -238,7 +245,7 @@ export class ChatBridgeObject {
 
   async #answer(request: Extract<RelayRequest, { readonly _tag: 'Answer' | 'Update' }>) {
     const sql = this.#state.storage.sql
-    sql.exec('DELETE FROM interactions WHERE expires_at < ?', Date.now())
+    sql.exec('DELETE FROM interactions WHERE expires_at < ?', currentTimeMillis())
     const held = decodeInteractionRows(sql.exec("SELECT token, kind FROM interactions WHERE id = ? AND token <> ''", request.id).toArray())[0]
     const applicationId = this.#env.DISCORD_APPLICATION_ID
     if (held === undefined || applicationId === undefined) return
@@ -265,7 +272,7 @@ export class ChatBridgeObject {
   async #tick() {
     const token = this.#env.DISCORD_BOT_TOKEN
     if (token === undefined || token === '') return
-    const now = Date.now()
+    const now = currentTimeMillis()
     this.#state.storage.sql.exec('DELETE FROM interactions WHERE expires_at < ?', now)
     const places = this.#places()
     const due = Cadence.duePlaces({ places, schedule: this.#schedule, now, globalBlockedUntil: Number(this.#meta('globalBlockedUntil') ?? '0') })
@@ -280,7 +287,7 @@ export class ChatBridgeObject {
       for (const [index, state] of due.entries()) {
         const result = results[index]
         if (result === undefined) continue
-        const at = Date.now()
+        const at = currentTimeMillis()
         if (result._tag === 'Failure') {
           this.#savePlace({ ...state, dueAt: at + this.#schedule.idleMs }, 'Discord could not be reached', state)
           continue
@@ -369,7 +376,7 @@ export class ChatBridgeObject {
         decision.id,
         decision.token,
         decision.event._tag === 'Command' ? 'command' : 'component',
-        Date.now() + interactionLifetimeMs,
+        currentTimeMillis() + interactionLifetimeMs,
       )
       this.#enqueue(decision.id, { ...decision.event, seq: 0 })
       this.#touch(decision.place)

@@ -424,7 +424,10 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: resumed.model, commands: [...wrapped(step.commands, fromRunControl), ...resumed.commands] }
     },
     // The rail's own scroll-to-turn, shared with the composer statistics' jump list (`@notrecode/web-plugin/scroll-to-turn`).
-    PressedTurn: (message): ThreadPanelStep => ({ model, commands: [Command.map(ScrollToTurn.make({ elementId: message.elementId }), () => ThreadPanelMessage.ScrolledToTurn())] }),
+    PressedTurn: (message): ThreadPanelStep => ({
+      model,
+      commands: [Command.map(ScrollToTurn.make({ elementId: message.elementId }), () => ThreadPanelMessage.ScrolledToTurn())],
+    }),
     PickedTurnScope: (message): ThreadPanelStep => ({
       model: { ...model, turnScope: message.scope },
       commands: [saveTurnScope.make({ panel: message.panel, scope: message.scope })],
@@ -436,13 +439,17 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       model: message.threadId === model.threadView.threadId ? { ...model, reading: message.place } : model,
       commands: [],
     }),
-    OpenedPanel: (message): ThreadPanelStep => ({ model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }, commands: [] }),
-    ChangedQueue: (message): ThreadPanelStep => model.threadView.threadId === ''
-      ? { model, commands: [] }
-      : {
-          model,
-          commands: [ChangeQueue.make({ threadId: model.threadView.threadId, id: message.id, change: message.change, busy: model.threadView.busy })],
-        },
+    OpenedPanel: (message): ThreadPanelStep => ({
+      model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } },
+      commands: [],
+    }),
+    ChangedQueue: (message): ThreadPanelStep =>
+      model.threadView.threadId === ''
+        ? { model, commands: [] }
+        : {
+            model,
+            commands: [ChangeQueue.make({ threadId: model.threadView.threadId, id: message.id, change: message.change, busy: model.threadView.busy })],
+          },
     // A failed change says why where a failed send does; an edit puts the words and the files back in the composer.
     QueueChanged: (message): ThreadPanelStep => {
       const next = { ...model, queue: model.queue + 1 }
@@ -462,7 +469,10 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     DragEntered: (): ThreadPanelStep => ({ model: model.dropping ? model : { ...model, dropping: true }, commands: [] }),
     DragLeft: (): ThreadPanelStep => ({ model: model.dropping ? { ...model, dropping: false } : model, commands: [] }),
     HeaderFitted: (message): ThreadPanelStep => ({ model: model.headerFit === message.pinned ? model : { ...model, headerFit: message.pinned }, commands: [] }),
-    ContextMeasured: (message): ThreadPanelStep => ({ model: model.contextShown === message.shown ? model : { ...model, contextShown: message.shown }, commands: [] }),
+    ContextMeasured: (message): ThreadPanelStep => ({
+      model: model.contextShown === message.shown ? model : { ...model, contextShown: message.shown },
+      commands: [],
+    }),
     DroppedFiles: (message): ThreadPanelStep => {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -1180,17 +1190,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
    * What a composer item asks of the panel: an attachment-row item holds something a message carries without words (Send
    * reads it); a new thread's item drafts a setting (its tools) that `CreateThread` writes before the first turn.
    */
-  const itemEvent = (item: string, event: Schema.Json) =>
+  const itemEvent = (item: string, event: Schema.Json): M | undefined =>
     Option.getOrUndefined(
-      Option.flatMap(decodeIslandEvent(event), decoded =>
-        Match.value(decoded).pipe(
-          Match.tag('SendableChanged', changed =>
-            toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: changed.count })),
-          ),
-          Match.tag('ThreadSettingDrafted', drafted => toThreadView(ThreadViewMessage.DraftedSetting({ key: drafted.key, value: drafted.value }))),
-          Match.option,
-        ),
-      ),
+      Option.flatMap(decodeIslandEvent(event), (decoded): Option.Option<M> => {
+        if (decoded._tag === 'SendableChanged')
+          return Option.some(toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count })))
+        if (decoded._tag === 'ThreadSettingDrafted')
+          return Option.some(toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value })))
+        return Option.none()
+      }),
     )
   // The new-thread page puts the composer first, so Tab reaches the draft before the first-run card (R13-N item 4); a
   // thread puts it after the timeline it answers, as Slack's and Linear's do, behind a skip link. Both are keyed, so the
@@ -1573,16 +1581,15 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
           pending: connecting === null ? null : { name: connecting.name, failed: connecting.failed },
           openHost: model.threadView.reopenHost,
         },
-        onEmit: event => {
-          return Match.valueTags(event, {
+        onEmit: event =>
+          Match.typeTags<typeof event, M>()({
             Loaded: event => toThreadView(ThreadViewMessage.LoadedStart(event)),
             ChoseWhere: event => toThreadView(ThreadViewMessage.ChoseWhere({ mode: event.mode, base: event.base })),
             ChoseFolder: event => toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })),
             ChoseHost: event => toThreadView(ThreadViewMessage.ChoseHost({ host: event.host })),
             RequestedAddMachine: () => toThreadView(ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })),
             AnsweredHost: () => toThreadView(ThreadViewMessage.AnsweredHostMenu()),
-          })
-        },
+          })(event),
       }),
       addFlow(h, model, panel, toThreadView),
     )
@@ -1621,13 +1628,12 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
           // A background pairing's refusal, shown under the fields of the draft it was sent with.
           error: model.threadView.connecting?.failed === true ? model.threadView.connecting.error : '',
         },
-        onEmit: event => {
-          return Match.valueTags(event, {
+        onEmit: event =>
+          Match.typeTags<typeof event, M>()({
             Closed: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: event.name, machineDraft: event.draft })),
             WentBack: event => toThreadView(ThreadViewMessage.ClosedAdd({ result: '', machineDraft: event.draft, back: true })),
             Connecting: event => toThreadView(ThreadViewMessage.ConnectMachine({ name: event.name, url: event.url, code: event.code, draft: event.draft })),
-          })
-        },
+          })(event),
       })
 }
 

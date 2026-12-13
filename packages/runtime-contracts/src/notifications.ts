@@ -201,20 +201,19 @@ const audienceUnreachable = (audience: string, reason: string) =>
  * The notification seams' one audience resolver: `notifications.audience`, which each roster plugin wraps for the
  * audiences it decides (membership: Owner, Thread, Participant, Caller; team: Team). The inbox and the router both ask it.
  */
-const resolveNotificationAudience = (input: {
+const resolveNotificationAudience = Effect.fn('notification audience resolve')(function* (input: {
   readonly request: RouteRequest
   readonly invocation: Invocation
-}): Effect.Effect<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    return yield* kernel
-      .invoke(notificationsAudience, input.request)
-      .pipe(
-        Effect.catch(error =>
-          Effect.fail(error._tag === 'NotificationAudienceUnsupported' ? error : audienceUnreachable(input.request.audience._tag, error._tag)),
-        ),
-      )
-  })
+}): Effect.fn.Return<ReadonlyArray<NotificationRecipient>, NotificationAudienceUnsupported, Kernel> {
+  const kernel = yield* Kernel
+  return yield* kernel
+    .invoke(notificationsAudience, input.request)
+    .pipe(
+      Effect.catch(error =>
+        Effect.fail(error._tag === 'NotificationAudienceUnsupported' ? error : audienceUnreachable(input.request.audience._tag, error._tag)),
+      ),
+    )
+})
 
 /**
  * The in-app record is not an interruption channel: it is the row a person reads later, so no rule can switch it off and
@@ -289,19 +288,18 @@ const routeFailed = (message: string): RouteOutcome => ({ _tag: 'Failed', messag
  * Ask the selected router for one event, the way a producer asks the neutral receiver to publish: absent, the answer is
  * `NoAdapter` and no work happens, and a router that throws is reported as `Failed` instead of a fabricated delivery.
  */
-const routeNotification = (input: RouteRequest): Effect.Effect<RouteOutcome, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const registered = yield* Effect.option(kernel.operation(notifyRoute.id))
-    if (Option.isNone(registered)) return { _tag: 'NoAdapter' } satisfies RouteOutcome
-    return yield* kernel.invoke(notifyRoute, input).pipe(
-      // One tag, one answer: an unexpected failure stays visible instead of turning into "nobody to notify".
-      Effect.catchTag('ResolutionError', error => Effect.succeed(routeFailed(`${error.kind}: ${error.message}`))),
-      Effect.catchTag('InvalidInput', error => Effect.succeed(routeFailed(`InvalidInput: ${error.message}`))),
-      Effect.catchTag('PlanDrift', error => Effect.succeed(routeFailed(`PlanDrift: ${error.message}`))),
-      Effect.catchCause(cause => Effect.succeed(routeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
-    )
-  })
+const routeNotification = Effect.fn('route notification')(function* (input: RouteRequest): Effect.fn.Return<RouteOutcome, never, Kernel> {
+  const kernel = yield* Kernel
+  const registered = yield* Effect.option(kernel.operation(notifyRoute.id))
+  if (Option.isNone(registered)) return { _tag: 'NoAdapter' } satisfies RouteOutcome
+  return yield* kernel.invoke(notifyRoute, input).pipe(
+    // One tag, one answer: an unexpected failure stays visible instead of turning into "nobody to notify".
+    Effect.catchTag('ResolutionError', error => Effect.succeed(routeFailed(`${error.kind}: ${error.message}`))),
+    Effect.catchTag('InvalidInput', error => Effect.succeed(routeFailed(`InvalidInput: ${error.message}`))),
+    Effect.catchTag('PlanDrift', error => Effect.succeed(routeFailed(`PlanDrift: ${error.message}`))),
+    Effect.catchCause(cause => Effect.succeed(routeFailed(Cause.pretty(cause).split('\n')[0] ?? 'unknown cause'))),
+  )
+})
 
 /** `Resolved`: the source closed the ask deliberately; `Expired`: its `expiresAt` passed first. */
 export const NotificationResolution = Schema.Literals(['resolved', 'expired'])

@@ -302,42 +302,40 @@ const foldPart = (state: Folded, part: ModelPart): Folded =>
 const emptyUsage = { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 }
 
 /** Collects a model stream on the owner: only the answer and its measured usage leave this installation. */
-const modelWork = (request: ModelRequest): Effect.Effect<Ran, InvokeError | ModelError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const folded = yield* Stream.runFold(kernel.stream(modelsInvoke, request), (): Folded => ({ text: '', toolCalls: [], finish: Option.none() }), foldPart)
+const modelWork = Effect.fn('model work')(function* (request: ModelRequest): Effect.fn.Return<Ran, InvokeError | ModelError, Kernel> {
+  const kernel = yield* Kernel
+  const folded = yield* Stream.runFold(kernel.stream(modelsInvoke, request), (): Folded => ({ text: '', toolCalls: [], finish: Option.none() }), foldPart)
 
-    const finish = Option.getOrElse(folded.finish, () => ({ model: request.model, usage: emptyUsage, costMicros: 0, measured: false }))
-    return {
-      output: {
-        _tag: 'Model',
-        result: { text: folded.text, toolCalls: folded.toolCalls, model: finish.model, usage: finish.usage, measured: finish.measured },
-      },
-      tokens: finish.usage.inputTokens + finish.usage.outputTokens,
-      costMicros: finish.costMicros,
-      measured: finish.measured,
-      slotMillis: 0,
-    }
-  })
+  const finish = Option.getOrElse(folded.finish, () => ({ model: request.model, usage: emptyUsage, costMicros: 0, measured: false }))
+  return {
+    output: {
+      _tag: 'Model',
+      result: { text: folded.text, toolCalls: folded.toolCalls, model: finish.model, usage: finish.usage, measured: finish.measured },
+    },
+    tokens: finish.usage.inputTokens + finish.usage.outputTokens,
+    costMicros: finish.costMicros,
+    measured: finish.measured,
+    slotMillis: 0,
+  }
+})
 
 /** Runs a command through the owner's fleet (`fleet.run`): its duration is the slot time the receipt charges. */
-const commandWork = (use: Extract<Use, { readonly _tag: 'Command' }>): Effect.Effect<Ran, WireError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const input: FleetCommand = use.timeoutMs === undefined ? { command: use.command } : { command: use.command, timeoutMs: use.timeoutMs }
-    const raw = yield* kernel.invokeEncoded('fleet.run', input)
-    const decoded = yield* Schema.decodeUnknownEffect(FleetRunOutput)(raw).pipe(Effect.orDie)
+const commandWork = Effect.fn('command work')(function* (use: Extract<Use, { readonly _tag: 'Command' }>): Effect.fn.Return<Ran, WireError, Kernel> {
+  const kernel = yield* Kernel
+  const input: FleetCommand = use.timeoutMs === undefined ? { command: use.command } : { command: use.command, timeoutMs: use.timeoutMs }
+  const raw = yield* kernel.invokeEncoded('fleet.run', input)
+  const decoded = yield* Schema.decodeUnknownEffect(FleetRunOutput)(raw).pipe(Effect.orDie)
 
-    const { exitCode, status, stdout, stderr } = decoded.result
-    const durationMs = Math.max(0, Math.round(decoded.result.durationMs))
-    return {
-      output: { _tag: 'Command', result: { exitCode, status, stdout, stderr, durationMs } },
-      tokens: 0,
-      costMicros: 0,
-      measured: true,
-      slotMillis: durationMs,
-    }
-  })
+  const { exitCode, status, stdout, stderr } = decoded.result
+  const durationMs = Math.max(0, Math.round(decoded.result.durationMs))
+  return {
+    output: { _tag: 'Command', result: { exitCode, status, stdout, stderr, durationMs } },
+    tokens: 0,
+    costMicros: 0,
+    measured: true,
+    slotMillis: durationMs,
+  }
+})
 
 const modelOf = (use: Use) => (use._tag === 'Model' ? use.request.model : undefined)
 

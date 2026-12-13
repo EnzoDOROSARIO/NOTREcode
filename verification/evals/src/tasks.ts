@@ -281,7 +281,9 @@ const revenue: Types.Mutable<Record.ReadonlyRecord<string, number>> = {}
 for (const order of orders) revenue[order.customer] = (revenue[order.customer] ?? 0) + order.items.reduce((sum, item) => sum + item.qty * item.price, 0)
 const roundedRevenue = Record.map(revenue, total => Math.round(total * 100) / 100)
 const topCustomer = Object.entries(roundedRevenue).reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0]
-const orderFiles: Record.ReadonlyRecord<string, string> = Object.fromEntries(orders.map(order => [`orders/${order.id}.json`, `${JSON.stringify(order, null, 2)}\n`]))
+const orderFiles: Record.ReadonlyRecord<string, string> = Object.fromEntries(
+  orders.map(order => [`orders/${order.id}.json`, `${JSON.stringify(order, null, 2)}\n`]),
+)
 
 const Totals = Schema.Record(Schema.String, Schema.Finite)
 const decodeTotals = Schema.decodeUnknownEffect(Schema.fromJsonString(Totals))

@@ -381,15 +381,14 @@ const enable = Effect.fn('cli enable')(function* (input: { readonly flavor: Serv
 })
 
 /** Polls a probe until it holds or the attempts run out: the unit's start job and the server's boot both take a moment. */
-const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number): Effect.Effect<boolean, never, R> =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (yield* probe) return true
-      yield* Effect.sleep('250 millis')
-    }
+const waitFor = Effect.fn('for wait')(function* <R>(probe: Effect.Effect<boolean, never, R>, attempts: number): Effect.fn.Return<boolean, never, R> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (yield* probe) return true
+    yield* Effect.sleep('250 millis')
+  }
 
-    return false
-  })
+  return false
+})
 
 /** `true` once the service manager keeps the unit running: systemd's `is-active`, launchd's `print`. */
 const activeProbe = (flavor: ServiceFlavor): Effect.Effect<boolean, never, ChildProcessSpawner.ChildProcessSpawner> =>

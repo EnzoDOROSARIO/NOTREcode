@@ -49,7 +49,7 @@ const kernel = (): ReplCalls => ({
   invoke: (operation, input) => {
     if (operation.id !== runsGet.id) return Effect.die(`the fake kernel was not asked for ${operation.id}`)
     const asked = Schema.decodeUnknownOption(runsGet.input)(input)
-    return answering(operation, Option.match(asked, { onNone: () => null, onSome: each => runs.get(each.runId) ?? null }))
+    return answering(operation, Option.getOrNull(Option.flatMapNullishOr(asked, each => runs.get(each.runId))))
   },
   stream: operation =>
     operation.id === runsWatch.id

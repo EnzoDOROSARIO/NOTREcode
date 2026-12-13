@@ -359,43 +359,43 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   const reconcileMillis = options.reconcileMillis ?? 0
   if (reconcileMillis > 0) yield* Effect.forkScoped(Effect.repeat(Effect.sync(reconcile), Schedule.spaced(reconcileMillis)))
 
-    let bound = false
-    yield* client.stream(draftsWatch, cursors === undefined ? { draftId } : { draftId, session: cursors.session }).pipe(
-      Stream.runForEach(event =>
-        Effect.sync(() => {
-          return Match.valueTags(event, {
-            Snapshot: event => {
-              applyRemote(event.state)
-              field.readOnly = false
-              const seed = options.seed?.() ?? ''
-              if (text.length === 0 && seed !== '') doc.transact(() => text.insert(0, seed))
-              if (!bound) {
-                bound = true
-                options.onBound?.()
-              }
-              // Opening the composer tells the others where this tab's caret is; a tab that is not focused stays quiet.
-              if (globalThis.document.activeElement === field) {
-                focused = true
-                announce()
-              }
-              return emit({ _tag: 'Synced', title: titleOf() || event.draft.title, characters: text.length, seq: event.seq, draft: event.draft })
-            },
-            Updated: event => {
-              applyRemote(event.update)
-              return emit({ _tag: 'Synced', title: event.title, characters: text.length, seq: event.seq, draft: undefined })
-            },
-            Removed: () => {
-              field.readOnly = true
-              return emit({ _tag: 'Removed' })
-            },
-            Cursor: event => {
-              folded = foldCursors(folded, event, WallClock.currentTimeMillis())
-              heardCaret(event.participant.id)
-              return renderCarets()
-            },
-          })
-        }),
-      ),
-      Effect.catch(error => Effect.sync(() => emit({ _tag: 'Failed', message: `${describeError(error)}; reopen the draft to follow it again` }))),
-    )
-  })
+  let bound = false
+  yield* client.stream(draftsWatch, cursors === undefined ? { draftId } : { draftId, session: cursors.session }).pipe(
+    Stream.runForEach(event =>
+      Effect.sync(() => {
+        return Match.valueTags(event, {
+          Snapshot: event => {
+            applyRemote(event.state)
+            field.readOnly = false
+            const seed = options.seed?.() ?? ''
+            if (text.length === 0 && seed !== '') doc.transact(() => text.insert(0, seed))
+            if (!bound) {
+              bound = true
+              options.onBound?.()
+            }
+            // Opening the composer tells the others where this tab's caret is; a tab that is not focused stays quiet.
+            if (globalThis.document.activeElement === field) {
+              focused = true
+              announce()
+            }
+            return emit({ _tag: 'Synced', title: titleOf() || event.draft.title, characters: text.length, seq: event.seq, draft: event.draft })
+          },
+          Updated: event => {
+            applyRemote(event.update)
+            return emit({ _tag: 'Synced', title: event.title, characters: text.length, seq: event.seq, draft: undefined })
+          },
+          Removed: () => {
+            field.readOnly = true
+            return emit({ _tag: 'Removed' })
+          },
+          Cursor: event => {
+            folded = foldCursors(folded, event, WallClock.currentTimeMillis())
+            heardCaret(event.participant.id)
+            return renderCarets()
+          },
+        })
+      }),
+    ),
+    Effect.catch(error => Effect.sync(() => emit({ _tag: 'Failed', message: `${describeError(error)}; reopen the draft to follow it again` }))),
+  )
+})

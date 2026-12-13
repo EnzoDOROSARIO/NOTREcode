@@ -63,46 +63,45 @@ export const normalizeEndpoint = (raw: string): { readonly ok: true; readonly en
 }
 
 /** What one endpoint answered. The token is the credential this installation stored, so a refusal is about that token. */
-const probeEndpoint = (options: {
+const probeEndpoint = Effect.fn('endpoint probe')(function* (options: {
   readonly endpoint: Endpoint
   readonly tokenRef: string
   readonly secrets: SecretsShape
   /** What a person runs to replace the credential, named by the surface that recorded it. */
   readonly repair: string
-}): Effect.Effect<ElsewhereProbe, never, HttpClient.HttpClient> =>
-  Effect.gen(function* () {
-    const token = yield* options.secrets.resolve(options.tokenRef).pipe(
-      Effect.mapError(() => null),
-      Effect.orElseSucceed(() => null),
-    )
-    if (token === null) return { state: 'refused', hint: tokenHint }
-    const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(endpointOf(options.endpoint.url, 'runs.list')).pipe(
-      HttpClientRequest.setHeader('authorization', `Bearer ${Redacted.value(token)}`),
-      HttpClientRequest.setHeader('accept', 'application/json'),
-      HttpClientRequest.bodyJsonUnsafe(statusInput),
-    )
-    // `fetch` follows redirects itself by default; the probe opts into manual explicitly, so a 3xx is an answer to
-    // repair and never a request to wherever it points.
-    const answer = yield* client.execute(request).pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
-      Effect.flatMap(response => response.text.pipe(Effect.map(body => ({ status: response.status, body })))),
-      Effect.result,
-    )
+}): Effect.fn.Return<ElsewhereProbe, never, HttpClient.HttpClient> {
+  const token = yield* options.secrets.resolve(options.tokenRef).pipe(
+    Effect.mapError(() => null),
+    Effect.orElseSucceed(() => null),
+  )
+  if (token === null) return { state: 'refused', hint: tokenHint }
+  const client = yield* HttpClient.HttpClient
+  const request = HttpClientRequest.post(endpointOf(options.endpoint.url, 'runs.list')).pipe(
+    HttpClientRequest.setHeader('authorization', `Bearer ${Redacted.value(token)}`),
+    HttpClientRequest.setHeader('accept', 'application/json'),
+    HttpClientRequest.bodyJsonUnsafe(statusInput),
+  )
+  // `fetch` follows redirects itself by default; the probe opts into manual explicitly, so a 3xx is an answer to
+  // repair and never a request to wherever it points.
+  const answer = yield* client.execute(request).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
+    Effect.flatMap(response => response.text.pipe(Effect.map(body => ({ status: response.status, body })))),
+    Effect.result,
+  )
 
-    if (answer._tag === 'Failure') return { state: 'unreachable', hint: unreachableHint }
-    const { status, body } = answer.success
-    if (status >= 300 && status < 400) return { state: 'unknown', hint: redirectHint(options.repair) }
-    if (status === 401) return { state: 'refused', hint: options.repair }
-    if (status === 403) return { state: 'refused', hint: forbiddenHint }
-    if (status === 404) return { state: 'unknown', hint: olderHint }
-    if (status !== 200) return { state: 'unknown', hint: unreachableHint }
-    // Decoded against the very states the query sent, so a state this probe never asked for is a listing it cannot read:
-    // `unknown`, never a claim about that endpoint.
-    const listed = Schema.decodeUnknownOption(Schema.fromJsonString(ElsewhereListedRuns))(body)
-    if (Option.isNone(listed)) return { state: 'unknown', hint: unexpectedHint }
-    return { state: listed.value.length === 0 ? 'idle' : 'running' }
-  })
+  if (answer._tag === 'Failure') return { state: 'unreachable', hint: unreachableHint }
+  const { status, body } = answer.success
+  if (status >= 300 && status < 400) return { state: 'unknown', hint: redirectHint(options.repair) }
+  if (status === 401) return { state: 'refused', hint: options.repair }
+  if (status === 403) return { state: 'refused', hint: forbiddenHint }
+  if (status === 404) return { state: 'unknown', hint: olderHint }
+  if (status !== 200) return { state: 'unknown', hint: unreachableHint }
+  // Decoded against the very states the query sent, so a state this probe never asked for is a listing it cannot read:
+  // `unknown`, never a claim about that endpoint.
+  const listed = Schema.decodeUnknownOption(Schema.fromJsonString(ElsewhereListedRuns))(body)
+  if (Option.isNone(listed)) return { state: 'unknown', hint: unexpectedHint }
+  return { state: listed.value.length === 0 ? 'idle' : 'running' }
+})
 
 /**
  * One configuration document, in the one path this probe reads: `plugins.builtin.web-app.config.servers`. Decoded with the
@@ -121,15 +120,14 @@ const SettingsDocument = Schema.Struct({
  * name an address, a name or a token reference, and none of them reaches a probe: the pairs to spend a stored credential
  * on are the installation's own, written by `notre servers add`.
  */
-const pairedServers = (store: InstallationDocuments): Effect.Effect<ReadonlyArray<WebServer>> =>
-  Effect.gen(function* () {
-    const document = yield* store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none()))
+const pairedServers = Effect.fn('paired servers')(function* (store: InstallationDocuments): Effect.fn.Return<ReadonlyArray<WebServer>> {
+  const document = yield* store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none()))
 
-    if (Option.isNone(document)) return []
-    const decoded = Schema.decodeUnknownOption(SettingsDocument)(document.value)
-    if (Option.isNone(decoded)) return []
-    return decoded.value.plugins?.builtin?.['web-app']?.config?.servers ?? []
-  })
+  if (Option.isNone(document)) return []
+  const decoded = Schema.decodeUnknownOption(SettingsDocument)(document.value)
+  if (Option.isNone(decoded)) return []
+  return decoded.value.plugins?.builtin?.['web-app']?.config?.servers ?? []
+})
 
 /**
  * One enrolled machine, in the fields a probe reads: `harness.peers` keeps the address and the token reference under
@@ -202,10 +200,12 @@ const machineJob = (options: { readonly secrets: SecretsShape }, peer: EnrolledP
  * schedule — and two jobs that resolve to the same origin share that host's window instead of being combined into one
  * call, so a grant or a token is never spent for another endpoint.
  */
-export const elsewhereProbeJobs = (options: { readonly store: InstallationDocuments; readonly secrets: SecretsShape }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const [paired, enrolled] = yield* Effect.all([pairedServers(options.store), enrolledMachines(kernel)], { concurrency: 'unbounded' })
+export const elsewhereProbeJobs = Effect.fn('elsewhere probe jobs')(function* (options: {
+  readonly store: InstallationDocuments
+  readonly secrets: SecretsShape
+}) {
+  const kernel = yield* Kernel
+  const [paired, enrolled] = yield* Effect.all([pairedServers(options.store), enrolledMachines(kernel)], { concurrency: 'unbounded' })
 
-    return [...paired.map(server => serverJob(options, server)), ...enrolled.map(peer => machineJob(options, peer))] satisfies ReadonlyArray<ElsewhereProbeJob>
-  })
+  return [...paired.map(server => serverJob(options, server)), ...enrolled.map(peer => machineJob(options, peer))] satisfies ReadonlyArray<ElsewhereProbeJob>
+})

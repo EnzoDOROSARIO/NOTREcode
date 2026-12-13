@@ -70,40 +70,39 @@ const offered = (options: PairingLoopOptions): ReadonlyArray<TuiActionTool> => {
 }
 
 /** One claimed request, answered through the terminal's controller: a list, a readiness check, or the call itself. */
-const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.Effect<TuiAnswer> =>
-  Effect.gen(function* () {
-    if (dispatch._tag === 'List') {
-      const listed: TuiAnswer = { _tag: 'Listed', tools: [...offered(options)] }
-      return listed
-    }
-    if (dispatch._tag === 'Check') {
-      const ready: TuiAnswer = { _tag: 'Checked' }
-      return ready
-    }
-    // A command: the controller decodes the input, checks this caller and the frame, applies the Messages the key press
-    // sends and records it. Its refusal names the code and the step that works instead, which is the whole answer.
-    if (options.control.commands().some(command => command.id === dispatch.action)) {
-      const ran = yield* options.control.run(dispatch.action, dispatch.input, pairedCaller).pipe(Effect.result)
-      if (ran._tag === 'Failure') {
-        const refused: TuiAnswer = { _tag: 'Refused', message: `${ran.failure.code}: ${ran.failure.message} ${ran.failure.hint}` }
-        return refused
-      }
-      const called: TuiAnswer = { _tag: 'Called', text: yield* options.drawn() }
-      return called
-    }
-
-    // Every other action of the catalogue -- the frame read and the three row tools, until each one is a command -- runs
-    // in the loop as the person's own key does, and answers with the frame it drew.
-    const listed = offered(options)
-    if (!listed.some(tool => tool.name === dispatch.action)) {
-      const refused: TuiAnswer = {
-        _tag: 'Refused',
-        message: `unknown action ${dispatch.action}: this terminal offers ${listed.map(tool => tool.name).join(', ')}`,
-      }
+const answerFor = Effect.fn('answer for')(function* (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.fn.Return<TuiAnswer> {
+  if (dispatch._tag === 'List') {
+    const listed: TuiAnswer = { _tag: 'Listed', tools: [...offered(options)] }
+    return listed
+  }
+  if (dispatch._tag === 'Check') {
+    const ready: TuiAnswer = { _tag: 'Checked' }
+    return ready
+  }
+  // A command: the controller decodes the input, checks this caller and the frame, applies the Messages the key press
+  // sends and records it. Its refusal names the code and the step that works instead, which is the whole answer.
+  if (options.control.commands().some(command => command.id === dispatch.action)) {
+    const ran = yield* options.control.run(dispatch.action, dispatch.input, pairedCaller).pipe(Effect.result)
+    if (ran._tag === 'Failure') {
+      const refused: TuiAnswer = { _tag: 'Refused', message: `${ran.failure.code}: ${ran.failure.message} ${ran.failure.hint}` }
       return refused
     }
-    return answerOf(yield* options.invoke({ action: dispatch.action, input: dispatch.input }))
-  })
+    const called: TuiAnswer = { _tag: 'Called', text: yield* options.drawn() }
+    return called
+  }
+
+  // Every other action of the catalogue -- the frame read and the three row tools, until each one is a command -- runs
+  // in the loop as the person's own key does, and answers with the frame it drew.
+  const listed = offered(options)
+  if (!listed.some(tool => tool.name === dispatch.action)) {
+    const refused: TuiAnswer = {
+      _tag: 'Refused',
+      message: `unknown action ${dispatch.action}: this terminal offers ${listed.map(tool => tool.name).join(', ')}`,
+    }
+    return refused
+  }
+  return answerOf(yield* options.invoke({ action: dispatch.action, input: dispatch.input }))
+})
 
 /**
  * Polls one lease until it ends. Every answer is claimed first and finished once, the way the channel insists: a ticket
@@ -113,22 +112,21 @@ const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.E
  * so the loop returns rather than fails. Anything else — a defect in the channel, an interrupt — is not a lease ending
  * and is left to surface: the fiber above decides what to do with it.
  */
-const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
-  Effect.gen(function* () {
-    while (true) {
-      const polled = yield* options.connection.invoke(tuiPairOp, { _tag: 'Poll', pairing: options.pairing }).pipe(Effect.result)
-      // A revoked, expired or replaced lease is the normal end of this fiber: the status line already says so.
-      if (polled._tag === 'Failure') return
-      if (polled.success._tag !== 'Offered') continue
-      const ticket = polled.success.ticket
-      const claimed = yield* options.connection.invoke(tuiPairOp, { _tag: 'Claim', pairing: options.pairing, ticket }).pipe(Effect.result)
-      if (claimed._tag === 'Failure') return
-      if (claimed.success._tag !== 'Claimed') continue
-      const dispatch = claimed.success.dispatch
-      const answer: TuiAnswer = yield* answerFor(dispatch, options)
-      yield* options.connection.invoke(tuiPairOp, { _tag: 'Finish', pairing: options.pairing, ticket, answer }).pipe(Effect.ignore)
-    }
-  })
+const pairingLoop = Effect.fn('pairing loop')(function* (options: PairingLoopOptions): Effect.fn.Return<void> {
+  while (true) {
+    const polled = yield* options.connection.invoke(tuiPairOp, { _tag: 'Poll', pairing: options.pairing }).pipe(Effect.result)
+    // A revoked, expired or replaced lease is the normal end of this fiber: the status line already says so.
+    if (polled._tag === 'Failure') return
+    if (polled.success._tag !== 'Offered') continue
+    const ticket = polled.success.ticket
+    const claimed = yield* options.connection.invoke(tuiPairOp, { _tag: 'Claim', pairing: options.pairing, ticket }).pipe(Effect.result)
+    if (claimed._tag === 'Failure') return
+    if (claimed.success._tag !== 'Claimed') continue
+    const dispatch = claimed.success.dispatch
+    const answer: TuiAnswer = yield* answerFor(dispatch, options)
+    yield* options.connection.invoke(tuiPairOp, { _tag: 'Finish', pairing: options.pairing, ticket, answer }).pipe(Effect.ignore)
+  }
+})
 
 /** A lease the terminal now holds, or the channel's answer that it gave none. */
 type LeaseOpened = { readonly _tag: 'Opened'; readonly pairing: string; readonly expiresAt: number } | { readonly _tag: 'NoLease' }

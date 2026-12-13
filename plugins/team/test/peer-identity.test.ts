@@ -12,6 +12,7 @@ import { nodeFederationLayer } from '../../federation/src/platform.ts'
 import { type RequestPayload, RequestWire } from '../../federation/src/wire.ts'
 import { teamCreate, teamFeed, teamInvite, teamJoin, teamList, teamPeerFeed, teamPeerJoin, teamPeerRoster, teamVisibility } from '../src/contracts.ts'
 import { teamPlugin } from '../src/plugin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id.slice(-6)}` })
@@ -89,8 +90,8 @@ const strangerCall = (options: {
       input: options.input,
       participant: { id: options.identity.did, kind: 'human', installation: options.installation },
       audience: options.audience,
-      correlationId: `stranger-${crypto.randomUUID()}`,
-      nonce: crypto.randomUUID(),
+      correlationId: `stranger-${WallClock.randomId()}`,
+      nonce: WallClock.randomId(),
       issuedAt: yield* Clock.currentTimeMillis,
     }
     const encoded = RequestWire.encode(payload)

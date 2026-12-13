@@ -56,15 +56,17 @@ export const runThreadAct = (options: {
 }): Effect.Effect<void> => {
   const act = options.act
   return Match.valueTags(act, {
-    Rename: act => options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }).pipe(
-      Effect.asVoid,
-      Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
-    ),
-    Mark: act => Clock.currentTimeMillis.pipe(
-      Effect.flatMap(now => options.client.invoke(threadsMark, { thread: options.threadId, ...markInput(act.mark, now) })),
-      Effect.asVoid,
-      Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
-    ),
+    Rename: act =>
+      options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }).pipe(
+        Effect.asVoid,
+        Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
+      ),
+    Mark: act =>
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap(now => options.client.invoke(threadsMark, { thread: options.threadId, ...markInput(act.mark, now) })),
+        Effect.asVoid,
+        Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
+      ),
     Copy: act => copied({ client: options.client, threadId: options.threadId, what: act.what }),
   })
 }

@@ -63,8 +63,7 @@ export const boardUrl = PanelUrl.make({
 })
 
 /** The view the address bar names; a value this build does not know opens the default. */
-export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView =>
-  BoardViews.fromParams(Record.filter(values, value => value !== ''))
+export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView => BoardViews.fromParams(Record.filter(values, value => value !== ''))
 
 /** A property menu: what the next pick sets on the picked items (or the caret's item). */
 const MenuKind = Schema.Literals(['status', 'priority', 'assignee', 'labels', 'estimate', 'due'])

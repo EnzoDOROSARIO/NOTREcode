@@ -30,6 +30,7 @@ import {
   type ServerFrame,
   supportedProtocol,
 } from './protocol.ts'
+import { SecureRandom } from 'effect/crypto'
 
 export interface TransportOptions {
   /** Required: the operations this server serves. Everything else is denied. */
@@ -433,23 +434,22 @@ const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
     : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (notre upgrade on that installation), or connect with an older client.`
 
 /** The contract fingerprints of every operation this participant may call: what the client compares its own against. */
-const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprints> =>
-  Effect.gen(function* () {
-    const exposure = dispatch.exposure
-    const participant = dispatch.authenticated.participant
-    const ceiling = dispatch.authenticated.ceiling
-    const operations = (yield* dispatch.kernel.operations).filter(
-      operation =>
-        (ceiling === undefined || ceiling.has(operation.id)) &&
-        reachableBy(operation, dispatch.authenticated.owner === true) &&
-        (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
-    )
-    const entries = yield* Effect.forEach(operations, operation =>
-      Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
-    )
+const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dispatch): Effect.fn.Return<ContractFingerprints> {
+  const exposure = dispatch.exposure
+  const participant = dispatch.authenticated.participant
+  const ceiling = dispatch.authenticated.ceiling
+  const operations = (yield* dispatch.kernel.operations).filter(
+    operation =>
+      (ceiling === undefined || ceiling.has(operation.id)) &&
+      reachableBy(operation, dispatch.authenticated.owner === true) &&
+      (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
+  )
+  const entries = yield* Effect.forEach(operations, operation =>
+    Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
+  )
 
-    return Object.fromEntries(entries)
-  })
+  return Object.fromEntries(entries)
+})
 
 /** Elements the client still accepts on one stream: the sender takes one per element and waits at zero. */
 interface CreditGate {
@@ -866,7 +866,7 @@ const serveHttp = (options: {
     const token = bearer(request.headers.authorization)
     if (token === undefined) return yield* new Unauthenticated({ reason: 'send Authorization: Bearer <token>' })
     const authenticated = yield* options.authenticate.authenticate(token)
-    const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
+    const correlationId = request.headers['x-correlation-id'] ?? `http:${SecureRandom.uuidV4Unsafe()}`
     const remoteAddress = Option.getOrUndefined(request.remoteAddress)
     const client = clientOf(request.headers['x-notrecode-client'])
     const text = yield* request.text.pipe(Effect.orElseSucceed(() => ''))

@@ -110,9 +110,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           yield* sql`SELECT COUNT(*) AS entries, COALESCE(SUM(LENGTH(body)), 0) AS characters FROM cache_entries`.pipe(
             Effect.flatMap(rows => decodeStatsRows(rows)),
           )
-        const [oldest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at ASC, seq ASC LIMIT 1`.pipe(
-          Effect.flatMap(rows => decodeSummaryRows(rows)),
-        )
+        const [oldest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at ASC, seq ASC LIMIT 1`.pipe(Effect.flatMap(rows => decodeSummaryRows(rows)))
         const [newest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at DESC, seq DESC LIMIT 1`.pipe(
           Effect.flatMap(rows => decodeSummaryRows(rows)),
         )

@@ -13,7 +13,7 @@ import {
   RunWaits,
 } from '@notrecode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@notrecode/threads/contracts'
-import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Deferred, Effect, Fiber, Match, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '../contracts.ts'
 
 /**
@@ -82,49 +82,35 @@ export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => E
 /** A tool call's input as the stream line carries it: the JSON it is, and nothing when it is not JSON at all. */
 const parseToolInput = (value: unknown): Schema.Json | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
 
-const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
-  switch (event._tag) {
-    case 'StepStarted':
-      return { type: 'step_start', step: event.step }
-    case 'TextDelta':
-      return { type: 'delta', text: event.delta }
-    case 'ReasoningDelta':
-      return { type: 'reasoning_delta', text: event.delta }
-    case 'ToolCalled':
-      return { type: 'tool_call', callId: event.callId, operationId: event.operationId, input: parseToolInput(event.input) }
-    case 'ToolFinished':
-      return { type: 'tool_result', callId: event.callId, isError: event.isError }
-    case 'ApprovalNeeded':
-      return { type: 'approval', callId: event.callId, reason: event.reason }
-    case 'Compacted':
-      return { type: 'compacted', pruned: event.pruned, summarizedThrough: event.summarizedThrough }
-    case 'StepFinished':
-      return { type: 'step_finish', step: event.step, finishReason: event.finishReason }
-    case 'TurnFinished':
-      return { type: 'turn_finish', stopReason: event.stopReason }
-    case 'SteerDelivery':
-      return { type: 'steer', messageId: event.messageId, mode: event.mode, state: event.state }
-  }
-}
+const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined =>
+  Match.valueTags(event, {
+    StepStarted: (started): TurnEvent => ({ type: 'step_start', step: started.step }),
+    TextDelta: (delta): TurnEvent => ({ type: 'delta', text: delta.delta }),
+    ReasoningDelta: (delta): TurnEvent => ({ type: 'reasoning_delta', text: delta.delta }),
+    ToolCalled: (called): TurnEvent => ({ type: 'tool_call', callId: called.callId, operationId: called.operationId, input: parseToolInput(called.input) }),
+    ToolFinished: (finished): TurnEvent => ({ type: 'tool_result', callId: finished.callId, isError: finished.isError }),
+    ApprovalNeeded: (needed): TurnEvent => ({ type: 'approval', callId: needed.callId, reason: needed.reason }),
+    Compacted: (compacted): TurnEvent => ({ type: 'compacted', pruned: compacted.pruned, summarizedThrough: compacted.summarizedThrough }),
+    StepFinished: (finished): TurnEvent => ({ type: 'step_finish', step: finished.step, finishReason: finished.finishReason }),
+    TurnFinished: (finished): TurnEvent => ({ type: 'turn_finish', stopReason: finished.stopReason }),
+    SteerDelivery: (delivery): TurnEvent => ({ type: 'steer', messageId: delivery.messageId, mode: delivery.mode, state: delivery.state }),
+    Interrupted: () => undefined,
+  })
 
-const fromRunEvent = (entry: RunEvent): TurnEvent | undefined => {
-  switch (entry.event._tag) {
-    case 'Progress':
-      return undefined
-    case 'Lifecycle': {
+const fromRunEvent = (entry: RunEvent): TurnEvent | undefined =>
+  Match.valueTags(entry.event, {
+    Progress: () => undefined,
+    Lifecycle: (lifecycle): TurnEvent => {
       // An explained wait (a rate limit the run waits out) prints the line every surface draws, and how to end it now.
-      const wait = entry.event.state === 'waiting' ? entry.event.pendingWait : null
+      const wait = lifecycle.state === 'waiting' ? lifecycle.pendingWait : null
       const reason = wait?.reason
-      if (wait === null || wait === undefined || reason === undefined) return { type: 'run', state: entry.event.state, reason: entry.event.reason }
+      if (wait === null || wait === undefined || reason === undefined) return { type: 'run', state: lifecycle.state, reason: lifecycle.reason }
       const retryNow = reason.retryNow === null ? '' : ` Retry now: notre runs signal --event ${reason.retryNow} --run-id ${entry.runId}`
-      return { type: 'run', state: entry.event.state, reason: `${RunWaits.line({ reason, until: wait.until, now: entry.at })}.${retryNow}` }
-    }
-    case 'Activity':
-      return { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
-    case 'Compensation':
-      return { type: 'run_compensation', state: entry.event.state, steps: entry.event.steps, error: entry.event.error }
-  }
-}
+      return { type: 'run', state: lifecycle.state, reason: `${RunWaits.line({ reason, until: wait.until, now: entry.at })}.${retryNow}` }
+    },
+    Activity: (activity): TurnEvent => ({ type: 'run_activity', name: activity.name, status: activity.status, error: activity.error }),
+    Compensation: (compensation): TurnEvent => ({ type: 'run_compensation', state: compensation.state, steps: compensation.steps, error: compensation.error }),
+  })
 
 /**
  * Text written to stdout per event, so text mode and the `result` text are the same string by construction: deltas
@@ -213,11 +199,10 @@ const afterWait = (calls: ReplCalls, runId: string, key: string) =>
     .pipe(Stream.dropUntil(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval' && entry.event.pendingApproval?.key === key))
 
 /** Follows the journal past the answered wait `key` to the run's next rest, then reads the run again. */
-const pastWait = (calls: ReplCalls, runId: string, key: string) =>
-  Effect.gen(function* () {
-    yield* RunStates.untilResting(afterWait(calls, runId, key))
-    return yield* calls.invoke(runsGet, { runId })
-  })
+const pastWait = Effect.fn('past wait')(function* (calls: ReplCalls, runId: string, key: string) {
+  yield* RunStates.untilResting(afterWait(calls, runId, key))
+  return yield* calls.invoke(runsGet, { runId })
+})
 
 /**
  * Completes once the wait `key` moved on without this process (`notre runs approve` in another shell, the web card): a
@@ -230,38 +215,37 @@ const answeredElsewhere = (calls: ReplCalls, runId: string, key: string) =>
     Effect.flatMap(moved => (Option.isSome(moved) ? Effect.succeed('elsewhere' as const) : Effect.never)),
   )
 
-const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
-  Effect.gen(function* () {
-    let run: RunSummary = yield* calls.invoke(runsGet, { runId })
-    const pastLiveWait = (key: string) => pastWait(calls, runId, key)
-    while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
-      const pending = run.pendingApproval
-      const answer = yield* decide(pending, run).pipe(Effect.raceFirst(answeredElsewhere(calls, runId, pending.key)))
-      if (answer === 'park') return run
-      // The CLI that asked runs under this process's drive: leaving would end the only process that can hand it the
-      // answer, so this one stays until the answer given on another surface moved the run on.
-      if (answer === 'elsewhere') {
-        run = yield* pastLiveWait(pending.key)
-        continue
-      }
-      const signalled =
-        answer === 'approve'
-          ? // Bound to the call `decide` was shown (multiplayer M6).
-            yield* calls.invoke(
-              runsApprove,
-              pending.request === undefined
-                ? { runId: run.runId, approval: pending.key }
-                : { runId: run.runId, approval: pending.key, request: pending.request.digest },
-            )
-          : yield* calls.invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
-      run = signalled.run
-      // A live wait (an agent CLI asking mid-turn) hands the answer to the drive that asked, which keeps going on its
-      // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
-      if (pending.live === true) run = yield* pastLiveWait(pending.key)
+const settle = Effect.fn('agent-loop settle')(function* <R>(calls: ReplCalls, runId: string, decide: Decide<R>) {
+  let run: RunSummary = yield* calls.invoke(runsGet, { runId })
+  const pastLiveWait = (key: string) => pastWait(calls, runId, key)
+  while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
+    const pending = run.pendingApproval
+    const answer = yield* decide(pending, run).pipe(Effect.raceFirst(answeredElsewhere(calls, runId, pending.key)))
+    if (answer === 'park') return run
+    // The CLI that asked runs under this process's drive: leaving would end the only process that can hand it the
+    // answer, so this one stays until the answer given on another surface moved the run on.
+    if (answer === 'elsewhere') {
+      run = yield* pastLiveWait(pending.key)
+      continue
     }
+    const signalled =
+      answer === 'approve'
+        ? // Bound to the call `decide` was shown (multiplayer M6).
+          yield* calls.invoke(
+            runsApprove,
+            pending.request === undefined
+              ? { runId: run.runId, approval: pending.key }
+              : { runId: run.runId, approval: pending.key, request: pending.request.digest },
+          )
+        : yield* calls.invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
+    run = signalled.run
+    // A live wait (an agent CLI asking mid-turn) hands the answer to the drive that asked, which keeps going on its
+    // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
+    if (pending.live === true) run = yield* pastLiveWait(pending.key)
+  }
 
-    return run
-  })
+  return run
+})
 
 /** The approval a person was shown: its key and the digest of the call it named. */
 export interface ShownApproval {
@@ -303,19 +287,18 @@ const isParkedOnApproval = (resting: Option.Option<RunEvent>): boolean =>
  * After Ctrl-C: `agent.interrupt` ends the turn at its next step boundary (a parked one at once), then wait for that
  * terminal state, so the run never stays `running` behind a closed process. Bounded: a hung driver cannot hold the exit.
  */
-const interruptRun = (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unknown, unknown>) =>
-  Effect.gen(function* () {
-    yield* calls.invoke(agentInterrupt, { runId, reason: 'interrupted from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
-    // This process may be the run's driver (`runs.approve` drives the resumed run here): let it reach the boundary where
-    // the interrupt cancels the run, instead of killing it mid-step and leaving the run `running` with no driver.
-    const terminal = calls.stream(runsWatch, { runId }).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-      Stream.runHead,
-      Effect.ignore,
-    )
-    yield* Effect.all([terminal, Fiber.await(driver)], { concurrency: 'unbounded', discard: true }).pipe(Effect.timeoutOption('10 seconds'))
-    yield* Fiber.interrupt(driver)
-  })
+const interruptRun = Effect.fn('interrupt run')(function* (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unknown, unknown>) {
+  yield* calls.invoke(agentInterrupt, { runId, reason: 'interrupted from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
+  // This process may be the run's driver (`runs.approve` drives the resumed run here): let it reach the boundary where
+  // the interrupt cancels the run, instead of killing it mid-step and leaving the run `running` with no driver.
+  const terminal = calls.stream(runsWatch, { runId }).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.runHead,
+    Effect.ignore,
+  )
+  yield* Effect.all([terminal, Fiber.await(driver)], { concurrency: 'unbounded', discard: true }).pipe(Effect.timeoutOption('10 seconds'))
+  yield* Fiber.interrupt(driver)
+})
 
 /** The failure a truncated turn reports: what stopped, and the command that shows the rest of the transcript. */
 const incompleteTurn = (threadId: string, what: string): CliFailure =>
@@ -330,25 +313,24 @@ const incompleteTurn = (threadId: string, what: string): CliFailure =>
  * that is not a failure; any other cause — a dropped transport, an undecodable delivery, a defect — is recorded once,
  * and the turn fails with it instead of printing what reached it and exiting 0.
  */
-const followerStops = (threadId: string) =>
-  Effect.gen(function* () {
-    const stopped = yield* Ref.make<Option.Option<CliFailure>>(Option.none())
-    /** Completed when a follower stopped, so the turn need not wait out a flush bound nothing can fill. */
-    const signalled = yield* Deferred.make<void>()
+const followerStops = Effect.fn('follower stops')(function* (threadId: string) {
+  const stopped = yield* Ref.make<Option.Option<CliFailure>>(Option.none())
+  /** Completed when a follower stopped, so the turn need not wait out a flush bound nothing can fill. */
+  const signalled = yield* Deferred.make<void>()
 
-    return {
-      signalled,
-      failure: Ref.get(stopped),
-      /** The `catchCause` handler: ignores an interrupted follower, records any other cause, first one wins. */
-      record: (what: string) => (cause: Cause.Cause<unknown>) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : Effect.andThen(
-              Ref.update(stopped, current => (Option.isSome(current) ? current : Option.some(incompleteTurn(threadId, what)))),
-              Deferred.succeed(signalled, undefined).pipe(Effect.asVoid),
-            ),
-    }
-  })
+  return {
+    signalled,
+    failure: Ref.get(stopped),
+    /** The `catchCause` handler: ignores an interrupted follower, records any other cause, first one wins. */
+    record: (what: string) => (cause: Cause.Cause<unknown>) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : Effect.andThen(
+            Ref.update(stopped, current => (Option.isSome(current) ? current : Option.some(incompleteTurn(threadId, what)))),
+            Deferred.succeed(signalled, undefined).pipe(Effect.asVoid),
+          ),
+  }
+})
 
 /** How long the run `agent.run` named may take to reach the journal before the turn reports that it never started. */
 const runRecordedWithin = '30 seconds'
@@ -374,150 +356,148 @@ const awaitRecorded = Effect.fn('turn run recorded wait')(function* (calls: Repl
  * native loop without blocking (`wait: false`, so the run id is known at once and Ctrl-C can interrupt it), follow
  * the run's journal, answer approvals with `decide`, and return the run once it rests.
  */
-const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFailure, R> =>
-  Effect.gen(function* () {
-    const calls = options.kernel
-    const currentRun = yield* Ref.make<string | null>(null)
-    const steps = yield* Ref.make(0)
-    const turnFinished = yield* Deferred.make<void>()
-    /** One entry per `approval` line rendered, taken by the park it announced. */
-    const approvalsRendered = yield* Queue.unbounded<void>()
-    const parkRendered = yield* Deferred.make<void>()
-    const subscribed = yield* Deferred.make<void>()
-    const restingSeen = yield* Queue.unbounded<RunState>()
-    const followerDone = yield* Deferred.make<void>()
-    const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
-    const follower = yield* followerStops(options.threadId)
-    /** Waits until the journal follower rendered the resting state the run ended in; a follower that ended is not waited for. */
-    const drainFollower = (state: RunState) =>
-      Effect.gen(function* () {
-        while (true) {
-          const seen = yield* Queue.take(restingSeen)
-          if (seen === state) return
-        }
-      }).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'), Effect.asVoid)
-
-    const events = yield* calls.stream(agentEvents, { threadId: options.threadId }).pipe(
-      Stream.filter(isAgentProgress),
-      Stream.map(delivery => delivery.event),
-      Stream.onStart(Deferred.succeed(subscribed, undefined)),
-      Stream.runForEach(event =>
-        Effect.gen(function* () {
-          const mapped = fromAgentEvent(event)
-          if (mapped === undefined) return
-          if (mapped.type === 'step_finish') yield* Ref.update(steps, count => count + 1)
-          yield* options.emit({ runId: event.runId, event: mapped })
-          if (mapped.type === 'turn_finish') yield* Deferred.succeed(turnFinished, undefined)
-          if (mapped.type === 'approval') yield* Queue.offer(approvalsRendered, undefined)
-        }),
-      ),
-      Effect.catchCause(follower.record('the live event stream')),
-      Effect.forkChild({ startImmediately: true }),
-    )
-    yield* Deferred.await(subscribed)
-
-    const start = options.start
-    const opened =
-      start._tag !== 'message'
-        ? Effect.succeed({ runId: start.runId, launched: false })
-        : Effect.gen(function* () {
-            const attachments = start.attachments ?? []
-            if (start.parts.length > 0 || attachments.length > 0)
-              yield* calls.invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
-            const started = yield* calls.invoke(agentRun, {
-              threadId: options.threadId,
-              wait: false,
-              ...(options.agent === undefined ? {} : { agent: options.agent }),
-              ...(options.model === undefined ? {} : { model: options.model }),
-            })
-
-            return { runId: started.runId, launched: started.started }
-          })
-    const { runId, launched } = yield* opened
-    yield* Ref.set(currentRun, runId)
-    if (options.onRun !== undefined) yield* options.onRun(runId)
-    // The wait an answer takes: its journal is followed from past that park, which the terminal already showed (QA
-    // 2026-12-12: `[run waitingApproval]` came back after `y`, as if the run still waited).
-    const answered = start._tag === 'answer' ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId })).pendingApproval?.key) : undefined
-
-    const following = yield* (answered === undefined ? calls.stream(runsWatch, { runId }) : afterWait(calls, runId, answered)).pipe(
-      Stream.runForEach(entry =>
-        Effect.gen(function* () {
-          const event = fromRunEvent(entry)
-          // The approval line and the park come from two streams (the agent bus, the run's journal) that race to this
-          // renderer. A run this turn started publishes `ApprovalNeeded` before it parks, so the park waits (bounded) for
-          // that line: the transcript reads tool, approval, park in that order on every machine.
-          if (launched && entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval')
-            yield* Queue.take(approvalsRendered).pipe(Effect.timeoutOption('5 seconds'))
-          if (event !== undefined) yield* emit(event)
-          // Offered after the line is rendered, so the driver can tell its renderer caught up with the journal.
-          if (entry.event._tag === 'Lifecycle') yield* Queue.offer(restingSeen, entry.event.state)
-          if (entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval') yield* Deferred.succeed(parkRendered, undefined)
-        }),
-      ),
-      Effect.catchCause(follower.record("the run's journal")),
-      Effect.ensuring(Effect.ignore(Deferred.succeed(followerDone, undefined))),
-      Effect.forkChild({ startImmediately: true }),
-    )
-
-    // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
-    const driver = yield* Effect.gen(function* () {
-      if (start._tag === 'answer') {
-        yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown, remember: start.remember })
-        // A live wait (an agent CLI that asked mid-turn) goes on in the drive that asked, not in `runs.approve`: follow the
-        // journal to the turn's next rest, so the answer it writes is printed here (the REPL's `/approve`).
-        if (answered !== undefined) yield* pastWait(calls, runId, answered)
-      } else {
-        if (start._tag === 'message') yield* awaitRecorded(calls, runId)
-        const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId }))
-        // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on
-        // their way when the journal reports the park: wait (bounded) until the follower rendered both instead of letting
-        // the interrupt below drop them — `decide` may fail at once (a pipe), which skips the drain after the join and
-        // would strand the caller's `result` line as the only account of the approval.
-        if (launched && isParkedOnApproval(resting))
-          yield* Deferred.await(parkRendered).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'))
+const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Effect.fn.Return<TurnOutcome, CliFailure, R> {
+  const calls = options.kernel
+  const currentRun = yield* Ref.make<string | null>(null)
+  const steps = yield* Ref.make(0)
+  const turnFinished = yield* Deferred.make<void>()
+  /** One entry per `approval` line rendered, taken by the park it announced. */
+  const approvalsRendered = yield* Queue.unbounded<void>()
+  const parkRendered = yield* Deferred.make<void>()
+  const subscribed = yield* Deferred.make<void>()
+  const restingSeen = yield* Queue.unbounded<RunState>()
+  const followerDone = yield* Deferred.make<void>()
+  const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
+  const follower = yield* followerStops(options.threadId)
+  /** Waits until the journal follower rendered the resting state the run ended in; a follower that ended is not waited for. */
+  const drainFollower = (state: RunState) =>
+    Effect.gen(function* () {
+      while (true) {
+        const seen = yield* Queue.take(restingSeen)
+        if (seen === state) return
       }
-      const run = yield* settle(calls, runId, options.decide)
-      // Both the native loop and an external runtime publish TurnFinished before their run settles, so waiting for it
-      // flushes queued deltas and closes the streamed answer's line. Bounded, and cut short by a follower that stopped,
-      // since nothing is left to flush.
-      if (run.state === 'completed')
-        yield* Deferred.await(turnFinished).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
+    }).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'), Effect.asVoid)
 
-      return { run, steps: yield* Ref.get(steps) }
-    }).pipe(Effect.forkDetach({ startImmediately: true }))
-    // The two followers outlive the driver, so drain both on every exit (success, failure, interruption) before returning:
-    // a failing `decide` used to fail straight out of the `join`, skipping these interrupts, and the still-subscribed
-    // event fiber wrote its pending `approval` line after the caller had printed its `result` line.
-    const outcome = yield* Fiber.join(driver).pipe(
-      Effect.onInterrupt(() => interruptRun(calls, runId, driver)),
-      // Interrupting the follower while it still holds journal events dropped their lines: wait (bounded) until it rendered
-      // the resting state the run ended in. A follower that ended on its own is not waited for.
-      Effect.tap(outcome => drainFollower(outcome.run.state)),
-      Effect.ensuring(Effect.all([Fiber.interrupt(following), Fiber.interrupt(events)], { concurrency: 'unbounded', discard: true })),
-    )
-    // A follower that stopped before `turn_finish` printed a truncated transcript: the turn says so instead of exiting 0.
-    const stopped = yield* follower.failure
-    if (Option.isSome(stopped) && !(yield* Deferred.isDone(turnFinished))) return yield* Effect.fail(stopped.value)
+  const events = yield* calls.stream(agentEvents, { threadId: options.threadId }).pipe(
+    Stream.filter(isAgentProgress),
+    Stream.map(delivery => delivery.event),
+    Stream.onStart(Deferred.succeed(subscribed, undefined)),
+    Stream.runForEach(event =>
+      Effect.gen(function* () {
+        const mapped = fromAgentEvent(event)
+        if (mapped === undefined) return
+        if (mapped.type === 'step_finish') yield* Ref.update(steps, count => count + 1)
+        yield* options.emit({ runId: event.runId, event: mapped })
+        if (mapped.type === 'turn_finish') yield* Deferred.succeed(turnFinished, undefined)
+        if (mapped.type === 'approval') yield* Queue.offer(approvalsRendered, undefined)
+      }),
+    ),
+    Effect.catchCause(follower.record('the live event stream')),
+    Effect.forkChild({ startImmediately: true }),
+  )
+  yield* Deferred.await(subscribed)
 
-    return outcome
-  })
+  const start = options.start
+  const opened =
+    start._tag !== 'message'
+      ? Effect.succeed({ runId: start.runId, launched: false })
+      : Effect.gen(function* () {
+          const attachments = start.attachments ?? []
+          if (start.parts.length > 0 || attachments.length > 0)
+            yield* calls.invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
+          const started = yield* calls.invoke(agentRun, {
+            threadId: options.threadId,
+            wait: false,
+            ...(options.agent === undefined ? {} : { agent: options.agent }),
+            ...(options.model === undefined ? {} : { model: options.model }),
+          })
+
+          return { runId: started.runId, launched: started.started }
+        })
+  const { runId, launched } = yield* opened
+  yield* Ref.set(currentRun, runId)
+  if (options.onRun !== undefined) yield* options.onRun(runId)
+  // The wait an answer takes: its journal is followed from past that park, which the terminal already showed (QA
+  // 2026-12-12: `[run waitingApproval]` came back after `y`, as if the run still waited).
+  const answered = start._tag === 'answer' ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId })).pendingApproval?.key) : undefined
+
+  const following = yield* (answered === undefined ? calls.stream(runsWatch, { runId }) : afterWait(calls, runId, answered)).pipe(
+    Stream.runForEach(entry =>
+      Effect.gen(function* () {
+        const event = fromRunEvent(entry)
+        // The approval line and the park come from two streams (the agent bus, the run's journal) that race to this
+        // renderer. A run this turn started publishes `ApprovalNeeded` before it parks, so the park waits (bounded) for
+        // that line: the transcript reads tool, approval, park in that order on every machine.
+        if (launched && entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval')
+          yield* Queue.take(approvalsRendered).pipe(Effect.timeoutOption('5 seconds'))
+        if (event !== undefined) yield* emit(event)
+        // Offered after the line is rendered, so the driver can tell its renderer caught up with the journal.
+        if (entry.event._tag === 'Lifecycle') yield* Queue.offer(restingSeen, entry.event.state)
+        if (entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval') yield* Deferred.succeed(parkRendered, undefined)
+      }),
+    ),
+    Effect.catchCause(follower.record("the run's journal")),
+    Effect.ensuring(Effect.ignore(Deferred.succeed(followerDone, undefined))),
+    Effect.forkChild({ startImmediately: true }),
+  )
+
+  // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
+  const driver = yield* Effect.gen(function* () {
+    if (start._tag === 'answer') {
+      yield* answer(calls, { runId, answer: start.answer, reason: start.reason, shown: start.shown, remember: start.remember })
+      // A live wait (an agent CLI that asked mid-turn) goes on in the drive that asked, not in `runs.approve`: follow the
+      // journal to the turn's next rest, so the answer it writes is printed here (the REPL's `/approve`).
+      if (answered !== undefined) yield* pastWait(calls, runId, answered)
+    } else {
+      if (start._tag === 'message') yield* awaitRecorded(calls, runId)
+      const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId }))
+      // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on
+      // their way when the journal reports the park: wait (bounded) until the follower rendered both instead of letting
+      // the interrupt below drop them — `decide` may fail at once (a pipe), which skips the drain after the join and
+      // would strand the caller's `result` line as the only account of the approval.
+      if (launched && isParkedOnApproval(resting))
+        yield* Deferred.await(parkRendered).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'))
+    }
+    const run = yield* settle(calls, runId, options.decide)
+    // Both the native loop and an external runtime publish TurnFinished before their run settles, so waiting for it
+    // flushes queued deltas and closes the streamed answer's line. Bounded, and cut short by a follower that stopped,
+    // since nothing is left to flush.
+    if (run.state === 'completed')
+      yield* Deferred.await(turnFinished).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
+
+    return { run, steps: yield* Ref.get(steps) }
+  }).pipe(Effect.forkDetach({ startImmediately: true }))
+  // The two followers outlive the driver, so drain both on every exit (success, failure, interruption) before returning:
+  // a failing `decide` used to fail straight out of the `join`, skipping these interrupts, and the still-subscribed
+  // event fiber wrote its pending `approval` line after the caller had printed its `result` line.
+  const outcome = yield* Fiber.join(driver).pipe(
+    Effect.onInterrupt(() => interruptRun(calls, runId, driver)),
+    // Interrupting the follower while it still holds journal events dropped their lines: wait (bounded) until it rendered
+    // the resting state the run ended in. A follower that ended on its own is not waited for.
+    Effect.tap(outcome => drainFollower(outcome.run.state)),
+    Effect.ensuring(Effect.all([Fiber.interrupt(following), Fiber.interrupt(events)], { concurrency: 'unbounded', discard: true })),
+  )
+  // A follower that stopped before `turn_finish` printed a truncated transcript: the turn says so instead of exiting 0.
+  const stopped = yield* follower.failure
+  if (Option.isSome(stopped) && !(yield* Deferred.isDone(turnFinished))) return yield* Effect.fail(stopped.value)
+
+  return outcome
+})
 
 /**
  * Numbers events as they are emitted, so `seq` is strictly increasing across the two concurrent sources (agent events, run journal).
  */
-const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.Effect<void, never, R>) =>
-  Effect.gen(function* () {
-    const seq = yield* Ref.make(0)
-    const lock = yield* Semaphore.make(1)
+const sequencedEmitter = Effect.fn('sequenced emitter')(function* <R>(handle: (emitted: Emitted, seq: number) => Effect.Effect<void, never, R>) {
+  const seq = yield* Ref.make(0)
+  const lock = yield* Semaphore.make(1)
 
-    const next = Ref.updateAndGet(seq, value => value + 1)
-    return {
-      emit: (emitted: Emitted) => lock.withPermit(Effect.flatMap(next, value => handle(emitted, value))),
-      /** A seq for a line written outside `emit` (the final `result`), still after every emitted event. */
-      next: lock.withPermit(next),
-    }
-  })
+  const next = Ref.updateAndGet(seq, value => value + 1)
+  return {
+    emit: (emitted: Emitted) => lock.withPermit(Effect.flatMap(next, value => handle(emitted, value))),
+    /** A seq for a line written outside `emit` (the final `result`), still after every emitted event. */
+    next: lock.withPermit(next),
+  }
+})
 
 /**
  * A turn this CLI did not start: follow the progress another process is streaming, from the last `cursor` this client
@@ -530,63 +510,60 @@ const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.E
  * for events that will never arrive again, and a turn an external runtime drove — which publishes no `agent.events` at
  * all — ends the same way.
  */
-const attachTurn = <R>(options: {
+const attachTurn = Effect.fn('turn attach')(function* <R>(options: {
   readonly kernel: ReplCalls
   readonly threadId: string
   /** The turn's run: its journal reaching a terminal state is the follow's end. */
   readonly runId: string
   readonly after: number | undefined
   readonly emit: (emitted: Emitted) => Effect.Effect<void, never, R>
-}) =>
-  Effect.gen(function* () {
-    const cursor = yield* Ref.make<number | undefined>(options.after)
-    const flushed = yield* Deferred.make<void>()
-    const follower = yield* followerStops(options.threadId)
-    const events = yield* options.kernel
-      .stream(agentEvents, options.after === undefined ? { threadId: options.threadId } : { threadId: options.threadId, after: options.after })
-      .pipe(
-        Stream.filter(isAgentProgress),
-        Stream.runForEach(delivery =>
-          Effect.gen(function* () {
-            yield* Ref.set(cursor, delivery.cursor)
-            const mapped = fromAgentEvent(delivery.event)
-            if (mapped === undefined) return
-            yield* options.emit({ runId: delivery.event.runId, event: mapped })
-            if (mapped.type === 'turn_finish') yield* Deferred.succeed(flushed, undefined)
-          }),
-        ),
-        Effect.catchCause(follower.record('the live event stream')),
-        Effect.forkChild({ startImmediately: true }),
-      )
-    const ended = yield* options.kernel.stream(runsWatch, { runId: options.runId }).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-      Stream.runHead,
-      Effect.map(head =>
-        Option.flatMap(head, entry =>
-          entry.event._tag === 'Lifecycle' ? Option.some({ state: entry.event.state, reason: entry.event.reason }) : Option.none(),
-        ),
+}) {
+  const cursor = yield* Ref.make<number | undefined>(options.after)
+  const flushed = yield* Deferred.make<void>()
+  const follower = yield* followerStops(options.threadId)
+  const events = yield* options.kernel
+    .stream(agentEvents, options.after === undefined ? { threadId: options.threadId } : { threadId: options.threadId, after: options.after })
+    .pipe(
+      Stream.filter(isAgentProgress),
+      Stream.runForEach(delivery =>
+        Effect.gen(function* () {
+          yield* Ref.set(cursor, delivery.cursor)
+          const mapped = fromAgentEvent(delivery.event)
+          if (mapped === undefined) return
+          yield* options.emit({ runId: delivery.event.runId, event: mapped })
+          if (mapped.type === 'turn_finish') yield* Deferred.succeed(flushed, undefined)
+        }),
       ),
+      Effect.catchCause(follower.record('the live event stream')),
+      Effect.forkChild({ startImmediately: true }),
     )
-    // Every agent runtime publishes `TurnFinished` before its run settles, so waiting for that delivery (bounded) flushes
-    // the deltas the journal's terminal state overtook; a failed or cancelled run publishes none, so the bound is the whole
-    // wait, cut short by a follower that stopped, since no delivery is coming to flush.
-    yield* Deferred.await(flushed).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
-    yield* Fiber.interrupt(events)
-    const lastSeen = yield* Ref.get(cursor)
-    // A follower that stopped before `turn_finish` delivered a truncated transcript: the follow says so instead of
-    // returning the last cursor it happened to read.
-    const stopped = yield* follower.failure
-    if (Option.isSome(stopped) && !(yield* Deferred.isDone(flushed))) return yield* Effect.fail(stopped.value)
-    return yield* Option.match(ended, {
-      onNone: () =>
-        failure(
-          `the journal of run ${options.runId} ended without a terminal state`,
-          `Inspect it with \`notre runs show ${options.runId}\`, and continue it with \`notre runs resume ${options.runId}\` once the cause is fixed.`,
-          'not_found',
-        ),
-      onSome: ending => Effect.succeed({ cursor: lastSeen, state: ending.state, reason: ending.reason }),
-    })
+  const ended = yield* options.kernel.stream(runsWatch, { runId: options.runId }).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.runHead,
+    Effect.map(head =>
+      Option.flatMap(head, entry => (entry.event._tag === 'Lifecycle' ? Option.some({ state: entry.event.state, reason: entry.event.reason }) : Option.none())),
+    ),
+  )
+  // Every agent runtime publishes `TurnFinished` before its run settles, so waiting for that delivery (bounded) flushes
+  // the deltas the journal's terminal state overtook; a failed or cancelled run publishes none, so the bound is the whole
+  // wait, cut short by a follower that stopped, since no delivery is coming to flush.
+  yield* Deferred.await(flushed).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
+  yield* Fiber.interrupt(events)
+  const lastSeen = yield* Ref.get(cursor)
+  // A follower that stopped before `turn_finish` delivered a truncated transcript: the follow says so instead of
+  // returning the last cursor it happened to read.
+  const stopped = yield* follower.failure
+  if (Option.isSome(stopped) && !(yield* Deferred.isDone(flushed))) return yield* Effect.fail(stopped.value)
+  return yield* Option.match(ended, {
+    onNone: () =>
+      failure(
+        `the journal of run ${options.runId} ended without a terminal state`,
+        `Inspect it with \`notre runs show ${options.runId}\`, and continue it with \`notre runs resume ${options.runId}\` once the cause is fixed.`,
+        'not_found',
+      ),
+    onSome: ending => Effect.succeed({ cursor: lastSeen, state: ending.state, reason: ending.reason }),
   })
+})
 
 /** The native loop's turn, or a CLI runtime's (`agent.external.claude-code`). */
 const isTurnKind = (kind: string) => kind === turnRunKind || kind.startsWith('agent.external.')

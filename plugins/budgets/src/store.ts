@@ -177,10 +177,7 @@ export const makeStore = Effect.gen(function* () {
             }),
         ),
       )
-  const rows =
-    <S extends Schema.Top>(schema: S) =>
-    (raw: ReadonlyArray<unknown>) =>
-      Schema.decodeUnknownEffect(Schema.Array(schema))(raw)
+  const rows = <S extends Schema.Top>(schema: S) => Schema.decodeUnknownEffect(Schema.Array(schema))
 
   /** `column = key`, or every row when the scope is the installation. */
   const subjectFilter = (column: SpendColumn | null, key: string | null) => (column === null || key === null ? sql`1 = 1` : sql`${sql(column)} = ${key}`)

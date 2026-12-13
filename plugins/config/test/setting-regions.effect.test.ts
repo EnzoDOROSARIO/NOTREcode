@@ -19,9 +19,11 @@ const jsonOf = (schema: Schema.Top): Schema.Json =>
   Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema)))
 
 /** The same JSON Schema as a record: a document's own shape, checked here rather than asserted at each use. */
-const jsonRecordOf = (schema: Schema.Top): Readonly<Record<string, Schema.Json>> => {
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const jsonRecordOf = (schema: Schema.Top): Schema.JsonObject => {
   const json = jsonOf(schema)
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) throw new Error('a JSON Schema document is an object')
+  if (!isJsonObject(json)) throw new Error('a JSON Schema document is an object')
   return json
 }
 

@@ -146,30 +146,29 @@ export const walkStrings = (value: Json, text: (input: string) => string): Json 
 const identity: Redactor = { text: text => ({ text, redactions: 0, rules: [] }), json: value => value }
 
 /** Builds the redactor once at setup: env values are read then, so a rule cannot leak a value set later. */
-export const makeRedactor = (settings: RedactionSettings | undefined): Effect.Effect<Redactor> =>
-  Effect.gen(function* () {
-    if (settings?.enabled === false) return identity
-    const home = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-    const defaults: ReadonlyArray<RedactionRule> = [
-      { _tag: 'Secrets' },
-      ...(Option.isSome(home) && home.value.length > 1 ? [{ _tag: 'Paths' as const, prefixes: [home.value], replacement: '~' }] : []),
-    ]
-    const rules = [...(settings?.rules ?? defaults), ...(settings?.extraRules ?? [])]
-    const compiled = (yield* Effect.forEach(rules, compile)).flat()
+export const makeRedactor = Effect.fn('redactor make')(function* (settings: RedactionSettings | undefined): Effect.fn.Return<Redactor> {
+  if (settings?.enabled === false) return identity
+  const home = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const defaults: ReadonlyArray<RedactionRule> = [
+    { _tag: 'Secrets' },
+    ...(Option.isSome(home) && home.value.length > 1 ? [{ _tag: 'Paths' as const, prefixes: [home.value], replacement: '~' }] : []),
+  ]
+  const rules = [...(settings?.rules ?? defaults), ...(settings?.extraRules ?? [])]
+  const compiled = (yield* Effect.forEach(rules, compile)).flat()
 
-    const text = (input: string) => {
-      let current = input
-      let redactions = 0
-      const fired: Array<string> = []
-      for (const rule of compiled) {
-        const result = rule.apply(current)
-        if (result.count > 0) {
-          redactions += result.count
-          fired.push(rule.name)
-          current = result.text
-        }
+  const text = (input: string) => {
+    let current = input
+    let redactions = 0
+    const fired: Array<string> = []
+    for (const rule of compiled) {
+      const result = rule.apply(current)
+      if (result.count > 0) {
+        redactions += result.count
+        fired.push(rule.name)
+        current = result.text
       }
-      return { text: current, redactions, rules: fired }
     }
-    return { text, json: value => walkStrings(value, input => text(input).text) }
-  })
+    return { text: current, redactions, rules: fired }
+  }
+  return { text, json: value => walkStrings(value, input => text(input).text) }
+})

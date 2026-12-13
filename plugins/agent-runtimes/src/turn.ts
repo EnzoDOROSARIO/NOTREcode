@@ -137,7 +137,7 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
   return Match.value(event).pipe(
     Match.withReturnType<MessagePart | undefined>(),
     Match.tags({
-      Text: event => event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text },
+      Text: event => (event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text }),
       Reasoning: event => ({ _tag: 'Extension', kind: 'agent.reasoning', data: { text: event.text } }),
       ToolCall: event => ({ _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }),
       ToolResult: event => ({ _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }),

@@ -164,9 +164,8 @@ const arrangementOf = (resolved: ResolvedComposition): ArrangementSpec => ({
 /** Applies `changes` to a document: each change upserts its rule (fields merged), `reset` removes it; options merge per key. */
 const applyChanges = (document: CompositionDocument, changes: ReadonlyArray<ConfigureChange>): CompositionDocument => {
   const rules = new Map((document.contributions ?? []).map(rule => [ruleKey(rule), rule]))
-  const operations = Record.map(
-    document.operations ?? {},
-    (settings): { options?: Record.ReadonlyRecord<string, Schema.Json> } => (settings.options === undefined ? {} : { options: { ...settings.options } }),
+  const operations = Record.map(document.operations ?? {}, (settings): { options?: Record.ReadonlyRecord<string, Schema.Json> } =>
+    settings.options === undefined ? {} : { options: { ...settings.options } },
   )
   for (const change of changes) {
     if (change.contribution !== undefined) {

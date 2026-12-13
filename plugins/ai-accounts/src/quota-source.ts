@@ -175,11 +175,7 @@ export const accountQuotaSource = triggerSource({
     const everyMs = config.everyMs ?? 300_000
     // `levels: null` is the first poll of this run: it records where every account stands and fires nothing.
     const start = {
-      levels: Option.getOrNull(
-        Option.map(decodeCursor(context.cursor), cursor =>
-          Record.map(cursor.levels, trackOf),
-        ),
-      ),
+      levels: Option.getOrNull(Option.map(decodeCursor(context.cursor), cursor => Record.map(cursor.levels, trackOf))),
     }
     return Stream.paginate(start, state =>
       Effect.gen(function* () {

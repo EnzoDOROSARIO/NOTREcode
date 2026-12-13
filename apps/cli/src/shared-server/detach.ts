@@ -1,7 +1,7 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
 import { connect, type TransportClient } from '@notrecode/transport/client'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Record, Schema, Stdio, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'

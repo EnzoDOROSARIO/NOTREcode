@@ -314,7 +314,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
           const kernel = yield* Kernel
           const invocation: Invocation = yield* CurrentInvocation
           // The request is named here, once: retrying the same call is answered with the same child instead of a copy.
-          const requestId = input.requestId ?? crypto.randomUUID()
+          const requestId = input.requestId ?? (yield* deps.random.uuidV4())
           const answer = yield* PeerClient.call(deps, {
             resource: input.threadId,
             operation: peersThreadFork.id,

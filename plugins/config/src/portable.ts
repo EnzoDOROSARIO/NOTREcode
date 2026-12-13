@@ -46,6 +46,7 @@ const encodeShare = (document: ConfigExport) => pack(sharePrefix, document)
 const decodeExport = Schema.decodeUnknownEffect(ConfigExport)
 
 /** A document as JSON, from a file, stdin or the `document` input: checked against the versioned format once, here. */
+// oxlint-disable-next-line antislop/no-unknown-parameters -- the decoder entry: a file, stdin or the `document` input arrives as any JSON
 const decodeDocument = Effect.fn('document decode')(function* (input: unknown) {
   if (
     typeof input === 'object' &&
@@ -78,6 +79,8 @@ const credentialField = /(token|secret|password|passwd|apikey|api_key|credential
  * Replaces anything that looks like a credential with a `secret:` placeholder and reports where. Config files only hold
  * references by Schema, so this is the fail-closed backstop for a value that slipped through (an untyped plugin config).
  */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const redactSecrets = (value: Schema.Json, at: string, redacted: Array<string>, field = ''): Schema.Json => {
   if (typeof value === 'string') {
     // An environment variable name (`secrets.CLI_TOKEN: "MY_TOKEN_VAR"`) names where a secret lives; it is not one.
@@ -89,8 +92,7 @@ const redactSecrets = (value: Schema.Json, at: string, redacted: Array<string>, 
     return value
   }
   if (Array.isArray(value)) return value.map((item, index) => redactSecrets(item, `${at}[${index}]`, redacted, field))
-  if (typeof value === 'object' && value !== null)
-    return Record.map(value, (item, key) => redactSecrets(item, `${at}.${key}`, redacted, key))
+  if (isJsonObject(value)) return Record.map(value, (item, key) => redactSecrets(item, `${at}.${key}`, redacted, key))
   return value
 }
 

@@ -86,7 +86,11 @@ const untilSettled = (connection: Local, batch: string): Effect.Effect<void> =>
     const settled = (compared: typeof Attempts.Type) => compared.candidates.length > 0 && compared.candidates.every(entry => RunStates.isTerminal(entry.state))
     const compared = yield* connection
       .invokeEncoded('bestof.compare', { batch })
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Attempts)), Effect.orDie, Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: settled, times: 399 }))
+      .pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Attempts)),
+        Effect.orDie,
+        Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: settled, times: 399 }),
+      )
     if (settled(compared)) return
     return yield* Effect.die(new Error(`no attempt of ${batch} settled after 10 s`))
   })

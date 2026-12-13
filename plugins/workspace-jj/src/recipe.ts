@@ -92,18 +92,17 @@ type TrustRead = 'trusted' | 'untrusted' | 'changed' | 'failed'
  * store is the runtime's to read, not this plugin's. A kernel that registers no `trust.status` has no trust model at all
  * (a plugin test, an embedding), so nothing is withheld there; every runtime registers it.
  */
-const projectTrust = (project: string): Effect.Effect<TrustRead, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return 'trusted' satisfies TrustRead
-    const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
+const projectTrust = Effect.fn('project trust')(function* (project: string): Effect.fn.Return<TrustRead, never, Kernel> {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return 'trusted' satisfies TrustRead
+  const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
 
-    if (Option.isNone(report)) return 'failed' satisfies TrustRead
-    return Option.match(decodeTrustVerdict(report.value), {
-      onNone: (): TrustRead => 'failed',
-      onSome: verdict => verdict.status,
-    })
+  if (Option.isNone(report)) return 'failed' satisfies TrustRead
+  return Option.match(decodeTrustVerdict(report.value), {
+    onNone: (): TrustRead => 'failed',
+    onSome: verdict => verdict.status,
   })
+})
 
 /** The row that says what a recipe withheld, why, and the one command that loads it. */
 const refusalOf = (options: {
@@ -130,64 +129,65 @@ const refusalOf = (options: {
  * opening a thread on it cannot run its shell. Nothing to run and nothing to export means no trust query at all: a plain
  * create stays as fast as before.
  */
-const gateRecipe = (options: { readonly project: string; readonly definition: RecipeDefinition }): Effect.Effect<RecipeRefusal | undefined, never, Kernel> =>
-  Effect.gen(function* () {
-    const { definition } = options
-    if (definition.setup.length === 0 && Object.keys(definition.env).length === 0) return undefined
-    const status = yield* projectTrust(options.project)
-    if (status === 'trusted') return undefined
-    const refusal = refusalOf({ project: options.project, status, definition })
-    yield* Effect.logWarning(`${refusal.reason}: ${refusal.hint}`)
+const gateRecipe = Effect.fn('gate recipe')(function* (options: {
+  readonly project: string
+  readonly definition: RecipeDefinition
+}): Effect.fn.Return<RecipeRefusal | undefined, never, Kernel> {
+  const { definition } = options
+  if (definition.setup.length === 0 && Object.keys(definition.env).length === 0) return undefined
+  const status = yield* projectTrust(options.project)
+  if (status === 'trusted') return undefined
+  const refusal = refusalOf({ project: options.project, status, definition })
+  yield* Effect.logWarning(`${refusal.reason}: ${refusal.hint}`)
 
-    return refusal
-  })
+  return refusal
+})
 
 /**
  * Reads the project's recipe. `.notrecode/workspace.json` is the source; `.worktreeinclude` next to it (the file Claude
  * Code uses) adds copy patterns. A missing recipe means the defaults: nothing to run, nothing to copy, no ports. The
  * commands and the environment are withheld in a project the runtime does not trust, with a row saying so.
  */
-const loadRecipe = (options: {
+const loadRecipe = Effect.fn('recipe load')(function* (options: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly project: string
-}): Effect.Effect<LoadedRecipe, WorkspaceRecipeInvalid, Kernel> =>
-  Effect.gen(function* () {
-    const { fs, path, project } = options
-    const recipeFile = path.join(project, '.notrecode', 'workspace.json')
-    const includeFile = path.join(project, '.worktreeinclude')
-    const decodeRecipe = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkspaceRecipe))
-    const parsed = yield* Effect.gen(function* () {
-      if (!(yield* fs.exists(recipeFile).pipe(Effect.orElseSucceed(() => false)))) return { source: undefined, recipe: emptyRecipe }
-      const text = yield* fs.readFileString(recipeFile).pipe(Effect.mapError(error => recipeFailure(recipeFile, error.message)))
-      const decoded = yield* decodeRecipe(text, { onExcessProperty: 'error' }).pipe(Effect.mapError(error => recipeFailure(recipeFile, error.message)))
+}): Effect.fn.Return<LoadedRecipe, WorkspaceRecipeInvalid, Kernel> {
+  const { fs, path, project } = options
+  const recipeFile = path.join(project, '.notrecode', 'workspace.json')
+  const includeFile = path.join(project, '.worktreeinclude')
+  const decodeRecipe = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkspaceRecipe))
+  const parsed = yield* Effect.gen(function* () {
+    if (!(yield* fs.exists(recipeFile).pipe(Effect.orElseSucceed(() => false)))) return { source: undefined, recipe: emptyRecipe }
+    const text = yield* fs.readFileString(recipeFile).pipe(Effect.mapError(error => recipeFailure(recipeFile, error.message)))
+    const decoded = yield* decodeRecipe(text, { onExcessProperty: 'error' }).pipe(Effect.mapError(error => recipeFailure(recipeFile, error.message)))
 
-      return { source: recipeFile, recipe: decoded }
-    })
-    const includes = yield* Effect.gen(function* () {
-      if (!(yield* fs.exists(includeFile).pipe(Effect.orElseSucceed(() => false)))) return []
-      const text = yield* fs.readFileString(includeFile).pipe(Effect.orElseSucceed(() => ''))
-
-      return readLines(text)
-    })
-    const recipe = parsed.recipe
-    const definition: RecipeDefinition = {
-      setup: recipe.setup ?? [],
-      copy: [...new Set([...(recipe.copy ?? []), ...includes])],
-      ports: recipe.ports ?? {},
-      env: recipe.env ?? {},
-      allowSecrets: recipe.allowSecrets ?? false,
-    }
-    const refusal = yield* gateRecipe({ project, definition })
-
-    if (refusal === undefined) return { source: parsed.source, definition }
-    // The workspace is still created: only the commands and the exported variables are withheld, and the row says why.
-    return {
-      source: parsed.source,
-      definition: { ...definition, setup: [], env: {} },
-      refusal,
-    }
+    return { source: recipeFile, recipe: decoded }
   })
+  const includes = yield* Effect.gen(function* () {
+    if (!(yield* fs.exists(includeFile).pipe(Effect.orElseSucceed(() => false)))) return []
+    const text = yield* fs.readFileString(includeFile).pipe(Effect.orElseSucceed(() => ''))
+
+    return readLines(text)
+  })
+  const recipe = parsed.recipe
+  const definition: RecipeDefinition = {
+    setup: recipe.setup ?? [],
+    copy: [...new Set([...(recipe.copy ?? []), ...includes])],
+    ports: recipe.ports ?? {},
+    env: recipe.env ?? {},
+    allowSecrets: recipe.allowSecrets ?? false,
+  }
+  const refusal = yield* gateRecipe({ project, definition })
+
+  if (refusal === undefined) return { source: parsed.source, definition }
+  // The workspace is still created: only the commands and the exported variables are withheld, and the row says why.
+  return {
+    source: parsed.source,
+    definition: { ...definition, setup: [], env: {} },
+    refusal,
+  }
+})
 
 /** The lowest slot no other workspace of this project holds; a removed workspace frees its slot for reuse. */
 const nextSlot = (used: ReadonlyArray<number>): number => {
@@ -216,14 +216,18 @@ const recipeEnvironment = (options: {
   readonly thread: string
 }) => {
   const ports = resolvedPorts(options.definition.ports, options.slot)
-  const environment = Object.assign({}, options.definition.env, portEnvironment(ports), {
-    NOTRECODE_WORKSPACE_SLOT: String(options.slot),
-    NOTRECODE_WORKSPACE_PATH: options.workspacePath,
-    NOTRECODE_WORKSPACE_THREAD: options.thread,
-  })
   const [first] = Object.values(ports)
-  if (first !== undefined) environment.PORT = String(first)
-  return environment
+  return Object.assign(
+    {},
+    options.definition.env,
+    portEnvironment(ports),
+    {
+      NOTRECODE_WORKSPACE_SLOT: String(options.slot),
+      NOTRECODE_WORKSPACE_PATH: options.workspacePath,
+      NOTRECODE_WORKSPACE_THREAD: options.thread,
+    },
+    first === undefined ? {} : { PORT: String(first) },
+  )
 }
 
 /** Directories a copy glob never walks: they are large, generated, or the VCS metadata itself. */
@@ -294,78 +298,76 @@ interface CopyMatches {
  * and listed as withheld so the preview can say what stayed behind. Sorted and capped, so one broad glob cannot copy a
  * whole disk.
  */
-const matchCopy = (options: {
+const matchCopy = Effect.fn('match copy')(function* (options: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly project: string
   readonly patterns: ReadonlyArray<string>
   readonly tracked: ReadonlySet<string>
   readonly allowSecrets: boolean
-}): Effect.Effect<CopyMatches, WorkspaceIoFailure> =>
-  Effect.gen(function* () {
-    const { fs, path, project, patterns, tracked, allowSecrets } = options
-    if (patterns.length === 0) return { files: [], withheld: [] } satisfies CopyMatches
-    const matches = yield* Effect.forEach(
-      patterns,
-      pattern =>
-        fs.glob(pattern, { root: project, dot: true, exclude: defaultCopyExcludes }).pipe(
-          Effect.mapError(
-            error =>
-              new WorkspaceIoFailure({
-                path: project,
-                message: `could not match copy pattern ${pattern}: ${error.message}`,
-                hint: 'Patterns are relative to the project root and use glob syntax (`**/*.pem`). Fix the recipe and retry.',
-              }),
-          ),
+}): Effect.fn.Return<CopyMatches, WorkspaceIoFailure> {
+  const { fs, path, project, patterns, tracked, allowSecrets } = options
+  if (patterns.length === 0) return { files: [], withheld: [] } satisfies CopyMatches
+  const matches = yield* Effect.forEach(
+    patterns,
+    pattern =>
+      fs.glob(pattern, { root: project, dot: true, exclude: defaultCopyExcludes }).pipe(
+        Effect.mapError(
+          error =>
+            new WorkspaceIoFailure({
+              path: project,
+              message: `could not match copy pattern ${pattern}: ${error.message}`,
+              hint: 'Patterns are relative to the project root and use glob syntax (`**/*.pem`). Fix the recipe and retry.',
+            }),
         ),
-      { concurrency: 'unbounded' },
-    )
-    const unique = [...new Set(matches.flat())].sort()
-    const eligible = yield* Effect.forEach(
-      unique,
-      relative =>
-        Effect.map(fs.stat(path.join(project, relative)), info => (info.type === 'File' && !tracked.has(relative) ? relative : undefined)).pipe(
-          Effect.orElseSucceed(() => undefined),
-        ),
-      { concurrency: 8 },
-    )
+      ),
+    { concurrency: 'unbounded' },
+  )
+  const unique = [...new Set(matches.flat())].sort()
+  const eligible = yield* Effect.forEach(
+    unique,
+    relative =>
+      Effect.map(fs.stat(path.join(project, relative)), info => (info.type === 'File' && !tracked.has(relative) ? relative : undefined)).pipe(
+        Effect.orElseSucceed(() => undefined),
+      ),
+    { concurrency: 8 },
+  )
 
-    const found = eligible.filter(file => file !== undefined)
-    if (allowSecrets) return { files: found.slice(0, maxCopiedFiles), withheld: [] } satisfies CopyMatches
-    const secrets = found.filter(isSecretFile)
-    return { files: found.filter(file => !isSecretFile(file)).slice(0, maxCopiedFiles), withheld: secrets } satisfies CopyMatches
-  })
+  const found = eligible.filter(file => file !== undefined)
+  if (allowSecrets) return { files: found.slice(0, maxCopiedFiles), withheld: [] } satisfies CopyMatches
+  const secrets = found.filter(isSecretFile)
+  return { files: found.filter(file => !isSecretFile(file)).slice(0, maxCopiedFiles), withheld: secrets } satisfies CopyMatches
+})
 
 /** Copies matched files into the workspace, creating parents. Returns the relative paths written. */
-const copyInto = (options: {
+const copyInto = Effect.fn('copy into')(function* (options: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly project: string
   readonly workspacePath: string
   readonly files: ReadonlyArray<string>
-}): Effect.Effect<ReadonlyArray<string>, WorkspaceIoFailure> =>
-  Effect.gen(function* () {
-    const { fs, path, project, workspacePath, files } = options
-    const failure = (file: string, message: string) =>
-      new WorkspaceIoFailure({
-        path: path.join(workspacePath, file),
-        message,
-        hint: 'Check that the workspace directory is writable and that the project still has the file; fix the recipe or the copy pattern and retry.',
-      })
-    yield* Effect.forEach(
-      files,
-      file =>
-        Effect.gen(function* () {
-          const target = path.join(workspacePath, file)
-          const bytes = yield* fs.readFile(path.join(project, file)).pipe(Effect.mapError(error => failure(file, error.message)))
-          yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(error => failure(file, error.message)))
-          yield* fs.writeFile(target, bytes).pipe(Effect.mapError(error => failure(file, error.message)))
-        }),
-      { concurrency: 8, discard: true },
-    )
+}): Effect.fn.Return<ReadonlyArray<string>, WorkspaceIoFailure> {
+  const { fs, path, project, workspacePath, files } = options
+  const failure = (file: string, message: string) =>
+    new WorkspaceIoFailure({
+      path: path.join(workspacePath, file),
+      message,
+      hint: 'Check that the workspace directory is writable and that the project still has the file; fix the recipe or the copy pattern and retry.',
+    })
+  yield* Effect.forEach(
+    files,
+    file =>
+      Effect.gen(function* () {
+        const target = path.join(workspacePath, file)
+        const bytes = yield* fs.readFile(path.join(project, file)).pipe(Effect.mapError(error => failure(file, error.message)))
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(error => failure(file, error.message)))
+        yield* fs.writeFile(target, bytes).pipe(Effect.mapError(error => failure(file, error.message)))
+      }),
+    { concurrency: 8, discard: true },
+  )
 
-    return files
-  })
+  return files
+})
 
 /**
  * Recipe provisioning, grouped so the package exports a capability instead of a bag of helpers. `create` and

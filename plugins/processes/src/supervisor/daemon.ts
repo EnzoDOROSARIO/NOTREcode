@@ -3,7 +3,26 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Record,
+  Ref,
+  Schema,
+  Scope,
+  Semaphore,
+  Stdio,
+} from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -85,43 +104,41 @@ const definedOnly = (env: Record.ReadonlyRecord<string, string | undefined>): Re
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-const waitGone = (pid: number, deadline: number): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    if (!(yield* host.isGroupAlive(pid))) return true
-    if ((yield* Clock.currentTimeMillis) >= deadline) return false
-    yield* Effect.sleep(Duration.millis(25))
-    return yield* waitGone(pid, deadline)
-  })
+const waitGone = Effect.fn('gone wait')(function* (pid: number, deadline: number): Effect.fn.Return<boolean> {
+  const host = yield* Host
+  if (!(yield* host.isGroupAlive(pid))) return true
+  if ((yield* Clock.currentTimeMillis) >= deadline) return false
+  yield* Effect.sleep(Duration.millis(25))
+  return yield* waitGone(pid, deadline)
+})
 
 /** SIGTERM the group, wait for it, then SIGKILL what is left. A group that is already gone counts as stopped. */
-const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Effect<void, ProcessSignalFailed> =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const signal = (kind: 'SIGTERM' | 'SIGKILL'): Effect.Effect<void, ProcessSignalFailed> =>
-      host.signalGroup({ pid, signal: kind }).pipe(
-        // A group that exited while being signalled is stopped, not a failure.
-        Effect.catch(error =>
-          Effect.flatMap(host.isGroupAlive(pid), alive =>
-            alive
-              ? Effect.fail(
-                  new ProcessSignalFailed({
-                    name,
-                    pid,
-                    message: error.message,
-                    hint: 'The process group may belong to another user, or it exited while being signalled. `notre processes list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
-                  }),
-                )
-              : Effect.void,
-          ),
+const terminateGroup = Effect.fn('terminate group')(function* (name: string, pid: number, timeoutMs: number): Effect.fn.Return<void, ProcessSignalFailed> {
+  const host = yield* Host
+  const signal = (kind: 'SIGTERM' | 'SIGKILL'): Effect.Effect<void, ProcessSignalFailed> =>
+    host.signalGroup({ pid, signal: kind }).pipe(
+      // A group that exited while being signalled is stopped, not a failure.
+      Effect.catch(error =>
+        Effect.flatMap(host.isGroupAlive(pid), alive =>
+          alive
+            ? Effect.fail(
+                new ProcessSignalFailed({
+                  name,
+                  pid,
+                  message: error.message,
+                  hint: 'The process group may belong to another user, or it exited while being signalled. `notre processes list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
+                }),
+              )
+            : Effect.void,
         ),
-      )
-    if (!(yield* host.isGroupAlive(pid))) return
-    yield* signal('SIGTERM')
-    const gone = yield* waitGone(pid, (yield* Clock.currentTimeMillis) + timeoutMs)
-    if (!gone) yield* signal('SIGKILL')
-    yield* waitGone(pid, (yield* Clock.currentTimeMillis) + 2_000)
-  })
+      ),
+    )
+  if (!(yield* host.isGroupAlive(pid))) return
+  yield* signal('SIGTERM')
+  const gone = yield* waitGone(pid, (yield* Clock.currentTimeMillis) + timeoutMs)
+  if (!gone) yield* signal('SIGKILL')
+  yield* waitGone(pid, (yield* Clock.currentTimeMillis) + 2_000)
+})
 
 /** Marks records a previous supervisor left behind: the children may still run, but their output is not captured. */
 const reconcile = Effect.fn('processes reconcile')(function* (registry: Registry) {
@@ -147,44 +164,43 @@ const reconcile = Effect.fn('processes reconcile')(function* (registry: Registry
   )
 })
 
-const claimLock = (
+const claimLock = Effect.fn('claim lock')(function* (
   fs: FileSystem.FileSystem,
   paths: ProcessPaths,
   control: ReturnType<typeof supervisorControl>,
-): Effect.Effect<'owned' | 'busy', SupervisorStartFailed> =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const at = yield* Clock.currentTimeMillis
-    const body = JSON.stringify({ pid: host.pid, startedAt: at })
-    const create = fs.writeFileString(paths.lock, body, { flag: 'wx' }).pipe(
-      Effect.as(true),
-      Effect.catch(() => Effect.succeed(false)),
+): Effect.fn.Return<'owned' | 'busy', SupervisorStartFailed> {
+  const host = yield* Host
+  const at = yield* Clock.currentTimeMillis
+  const body = JSON.stringify({ pid: host.pid, startedAt: at })
+  const create = fs.writeFileString(paths.lock, body, { flag: 'wx' }).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false)),
+  )
+  if (yield* create) return 'owned'
+  const existing = yield* control.lockedPid
+  if (existing !== undefined && existing !== host.pid && (yield* host.isAlive(existing))) {
+    // Another supervisor holds the slot; it may still be publishing its registration, so ask before failing.
+    const answered = yield* control.ping(3_000)
+    if (answered !== undefined) return 'busy'
+    return yield* Effect.fail(
+      new SupervisorStartFailed({
+        message: `supervisor pid ${existing} holds ${paths.lock} but does not answer on ${paths.control}`,
+        hint: 'Stop that pid, or run `processes.shutdown` to clear the installation’s supervisor slot before a new supervisor can start.',
+      }),
     )
-    if (yield* create) return 'owned'
-    const existing = yield* control.lockedPid
-    if (existing !== undefined && existing !== host.pid && (yield* host.isAlive(existing))) {
-      // Another supervisor holds the slot; it may still be publishing its registration, so ask before failing.
-      const answered = yield* control.ping(3_000)
-      if (answered !== undefined) return 'busy'
-      return yield* Effect.fail(
-        new SupervisorStartFailed({
-          message: `supervisor pid ${existing} holds ${paths.lock} but does not answer on ${paths.control}`,
-          hint: 'Stop that pid, or run `processes.shutdown` to clear the installation’s supervisor slot before a new supervisor can start.',
-        }),
-      )
-    }
-    // A stale lock from a supervisor that died: take the slot.
-    yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
-    if (!(yield* create))
-      return yield* Effect.fail(
-        new SupervisorStartFailed({
-          message: `could not claim ${paths.lock}: another supervisor created it at the same time`,
-          hint: 'Another supervisor won the slot, so this one exits. Retry the call that needed it: it reaches the supervisor that owns the installation.',
-        }),
-      )
+  }
+  // A stale lock from a supervisor that died: take the slot.
+  yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
+  if (!(yield* create))
+    return yield* Effect.fail(
+      new SupervisorStartFailed({
+        message: `could not claim ${paths.lock}: another supervisor created it at the same time`,
+        hint: 'Another supervisor won the slot, so this one exits. Retry the call that needed it: it reaches the supervisor that owns the installation.',
+      }),
+    )
 
-    return 'owned'
-  })
+  return 'owned'
+})
 
 const releaseLock = Effect.fn('release lock')(function* (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>) {
   const host = yield* Host

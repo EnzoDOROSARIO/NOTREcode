@@ -603,71 +603,70 @@ const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
  * TUI's 229 KB index), so a person reads the app while the attach or the boot runs. A refused `--url`, a thin client that
  * cannot connect or a boot that fails then hands the shell its screen back before the hint prints.
  */
-const tuiCommand = (options: {
+const tuiCommand = Effect.fn('tui command')(function* (options: {
   readonly url: string | undefined
   readonly tokenEnv: string | undefined
   readonly color: string | undefined
   readonly mouse: boolean | undefined
   readonly hot: boolean | undefined
-}) =>
-  Effect.gen(function* () {
-    const argv = [
-      ...(options.url === undefined ? [] : ['--url', options.url]),
-      ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
-      ...(options.color === undefined ? [] : ['--color', options.color]),
-      ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
-    ]
-    const env = yield* Effect.flatMap(Host, host => host.env)
-    const painted = yield* Effect.flatMap(
-      Effect.promise(() => import('@notrecode/tui/first-paint')),
-      module =>
-        module.firstPaint({ argv, env }).pipe(
-          Effect.provide(rawTerminal),
-          Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
-        ),
-    )
-    // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
-    const loopOwnsScreen = yield* Ref.make(false)
-    const rest = Effect.gen(function* () {
-      // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
-      // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
-      const url = options.url
-      const thin =
-        options.hot === true
-          ? false
-          : yield* Effect.flatMap(
-              Effect.promise(() => import('./shared-server/thin-tui.ts')),
-              module =>
-                url === undefined
-                  ? module.runLocalTui({
-                      ...options,
-                      onLoop: Ref.set(loopOwnsScreen, true),
-                      inProcess: boot =>
-                        Effect.flatMap(
-                          Effect.promise(() => import('./commands/tui.ts')),
-                          module => module.inProcessConnection(boot),
-                        ),
-                    })
-                  : module.runThinTui({ ...options, url }),
-            ).pipe(Effect.mapError(cliErrors.renderError))
-      if (thin) return
-      return yield* run(
-        () => import('./commands/tui.ts'),
-        module => module.tui(options),
-      )
-    })
-    if (painted === false) return yield* rest
-    const exit = painted.exit({ mouse: painted.mouse })
-    return yield* rest.pipe(
-      Effect.onError(() =>
-        Effect.gen(function* () {
-          if (yield* Ref.get(loopOwnsScreen)) return
-          const terminal = yield* Terminal.Terminal
-          yield* terminal.display(exit)
-        }).pipe(Effect.provide(rawTerminal), Effect.ignore),
+}) {
+  const argv = [
+    ...(options.url === undefined ? [] : ['--url', options.url]),
+    ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
+    ...(options.color === undefined ? [] : ['--color', options.color]),
+    ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
+  ]
+  const env = yield* Effect.flatMap(Host, host => host.env)
+  const painted = yield* Effect.flatMap(
+    Effect.promise(() => import('@notrecode/tui/first-paint')),
+    module =>
+      module.firstPaint({ argv, env }).pipe(
+        Effect.provide(rawTerminal),
+        Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
       ),
+  )
+  // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
+  const loopOwnsScreen = yield* Ref.make(false)
+  const rest = Effect.gen(function* () {
+    // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
+    // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
+    const url = options.url
+    const thin =
+      options.hot === true
+        ? false
+        : yield* Effect.flatMap(
+            Effect.promise(() => import('./shared-server/thin-tui.ts')),
+            module =>
+              url === undefined
+                ? module.runLocalTui({
+                    ...options,
+                    onLoop: Ref.set(loopOwnsScreen, true),
+                    inProcess: boot =>
+                      Effect.flatMap(
+                        Effect.promise(() => import('./commands/tui.ts')),
+                        module => module.inProcessConnection(boot),
+                      ),
+                  })
+                : module.runThinTui({ ...options, url }),
+          ).pipe(Effect.mapError(cliErrors.renderError))
+    if (thin) return
+    return yield* run(
+      () => import('./commands/tui.ts'),
+      module => module.tui(options),
     )
   })
+  if (painted === false) return yield* rest
+  const exit = painted.exit({ mouse: painted.mouse })
+  return yield* rest.pipe(
+    Effect.onError(() =>
+      Effect.gen(function* () {
+        if (yield* Ref.get(loopOwnsScreen)) return
+        const terminal = yield* Terminal.Terminal
+        yield* terminal.display(exit)
+      }).pipe(Effect.provide(rawTerminal), Effect.ignore),
+    ),
+  )
+})
 
 const tui = Command.make(
   'tui',
@@ -741,38 +740,37 @@ const resumeThreadId = (resume: string | undefined): string | undefined => (resu
  * a failure to reach one, `--safe`, `--profile` and an LKG rollback; every other failure is a hint, never a silent second
  * runtime.
  */
-const replCommand = (options: {
+const replCommand = Effect.fn('repl command')(function* (options: {
   readonly agent: string | undefined
   readonly model: string | undefined
   readonly thread: string | undefined
   readonly continueLast: boolean
   readonly resumePick: boolean
   readonly initialPrompt: string | undefined
-}) =>
-  Effect.gen(function* () {
-    if (options.continueLast && (options.thread !== undefined || options.resumePick))
-      return yield* cliErrors.failure(
-        '-c and --resume both pick a thread',
-        'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
-        'invalid_value',
-      )
-    const thin = yield* Effect.flatMap(
-      Effect.promise(() => import('./shared-server/thin-repl.ts')),
-      module =>
-        module.runThinRepl({
-          repl: options,
-          inProcess: Effect.flatMap(
-            Effect.promise(() => import('./commands/repl.ts')),
-            repl => repl.inProcessRepl,
-          ).pipe(Effect.mapError(cliErrors.renderError)),
-        }),
-    ).pipe(Effect.mapError(cliErrors.renderError))
-    if (thin) return
-    return yield* run(
-      () => import('./commands/repl.ts'),
-      module => module.runRepl(options),
+}) {
+  if (options.continueLast && (options.thread !== undefined || options.resumePick))
+    return yield* cliErrors.failure(
+      '-c and --resume both pick a thread',
+      'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
+      'invalid_value',
     )
-  })
+  const thin = yield* Effect.flatMap(
+    Effect.promise(() => import('./shared-server/thin-repl.ts')),
+    module =>
+      module.runThinRepl({
+        repl: options,
+        inProcess: Effect.flatMap(
+          Effect.promise(() => import('./commands/repl.ts')),
+          repl => repl.inProcessRepl,
+        ).pipe(Effect.mapError(cliErrors.renderError)),
+      }),
+  ).pipe(Effect.mapError(cliErrors.renderError))
+  if (thin) return
+  return yield* run(
+    () => import('./commands/repl.ts'),
+    module => module.runRepl(options),
+  )
+})
 
 const repl = Command.make(
   'repl',
@@ -875,7 +873,7 @@ const defaultInterface = Effect.gen(function* () {
   return yield* setting.readDefaultInterface({ env })
 })
 
-const rootHandler = (config: {
+const rootHandler = Effect.fn('root handler')(function* (config: {
   readonly prompt: Option.Option<string>
   readonly print: boolean
   readonly detach: boolean
@@ -883,55 +881,54 @@ const rootHandler = (config: {
   readonly resume: Option.Option<string>
   readonly agent: Option.Option<string>
   readonly model: Option.Option<string>
-}) =>
-  Effect.gen(function* () {
-    const prompt = Option.getOrUndefined(config.prompt)
-    if (config.continueLast && Option.isSome(config.resume))
-      return yield* cliErrors.failure(
-        '-c and --resume both pick a thread',
-        'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
-        'invalid_value',
-      )
-    if (config.detach && !config.print) return yield* detachRefusal('`notre` on its own opens the REPL.', 'invalid_value')
-    // A `-p` without `--detach` never reaches the root: `printToHeadless` hands it to the cli-headless plugin.
-    if (config.print)
-      return yield* run(
-        () => import('./shared-server/detach.ts'),
-        module =>
-          module.detachPrompt({
-            prompt,
-            thread: Option.getOrUndefined(config.resume),
-            continueLast: config.continueLast,
-            agent: Option.getOrUndefined(config.agent),
-            model: Option.getOrUndefined(config.model),
-          }),
-      )
-    const stdio = yield* Stdio.Stdio
-    const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
-    // `cli.barePrompt: explicit` (the default) refuses a prompt here too, so the answer is the same whether the words came
-    // before or after `--`: one refusal, one hint, on a terminal and in a pipe alike. The guard refused the plain spellings
-    // before any boot; this catches what it leaves to the parser (`notre -- <prompt>`, a word after a global flag).
-    if (prompt !== undefined && (yield* barePromptOf) === 'explicit') return yield* unknownCommand(prompt)
-    if (!interactive) {
-      if (prompt !== undefined) return yield* unknownCommand(prompt)
-      // The same screen `notre --help` prints, from the same tables: a bare `notre` in a pipe is a person asking what to do.
-      const generated = yield* generatedFor.args(['--help'])
-      const out = yield* Output
-      return yield* out.line(helpTiers.render({ generated }))
-    }
-    // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
-    const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
-    if (plain && (yield* defaultInterface) === 'tui')
-      return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined, hot: undefined })
-    return yield* replCommand({
-      agent: Option.getOrUndefined(config.agent),
-      model: Option.getOrUndefined(config.model),
-      thread: resumeThreadId(Option.getOrUndefined(config.resume)),
-      continueLast: config.continueLast,
-      resumePick: bareResume(Option.getOrUndefined(config.resume)),
-      initialPrompt: prompt,
-    })
+}) {
+  const prompt = Option.getOrUndefined(config.prompt)
+  if (config.continueLast && Option.isSome(config.resume))
+    return yield* cliErrors.failure(
+      '-c and --resume both pick a thread',
+      'Use one: -c for the latest thread here, --resume [<id>] for a given thread or a picker.',
+      'invalid_value',
+    )
+  if (config.detach && !config.print) return yield* detachRefusal('`notre` on its own opens the REPL.', 'invalid_value')
+  // A `-p` without `--detach` never reaches the root: `printToHeadless` hands it to the cli-headless plugin.
+  if (config.print)
+    return yield* run(
+      () => import('./shared-server/detach.ts'),
+      module =>
+        module.detachPrompt({
+          prompt,
+          thread: Option.getOrUndefined(config.resume),
+          continueLast: config.continueLast,
+          agent: Option.getOrUndefined(config.agent),
+          model: Option.getOrUndefined(config.model),
+        }),
+    )
+  const stdio = yield* Stdio.Stdio
+  const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
+  // `cli.barePrompt: explicit` (the default) refuses a prompt here too, so the answer is the same whether the words came
+  // before or after `--`: one refusal, one hint, on a terminal and in a pipe alike. The guard refused the plain spellings
+  // before any boot; this catches what it leaves to the parser (`notre -- <prompt>`, a word after a global flag).
+  if (prompt !== undefined && (yield* barePromptOf) === 'explicit') return yield* unknownCommand(prompt)
+  if (!interactive) {
+    if (prompt !== undefined) return yield* unknownCommand(prompt)
+    // The same screen `notre --help` prints, from the same tables: a bare `notre` in a pipe is a person asking what to do.
+    const generated = yield* generatedFor.args(['--help'])
+    const out = yield* Output
+    return yield* out.line(helpTiers.render({ generated }))
+  }
+  // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
+  const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
+  if (plain && (yield* defaultInterface) === 'tui')
+    return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined, hot: undefined })
+  return yield* replCommand({
+    agent: Option.getOrUndefined(config.agent),
+    model: Option.getOrUndefined(config.model),
+    thread: resumeThreadId(Option.getOrUndefined(config.resume)),
+    continueLast: config.continueLast,
+    resumePick: bareResume(Option.getOrUndefined(config.resume)),
+    initialPrompt: prompt,
   })
+})
 
 /** Every hand-written top-level command, in help order, by name: a subtree builds only the one an argv names. */
 const builders = [
@@ -1061,32 +1058,31 @@ const missingSpelling = (message: string): string | undefined => {
   return option?.[1] === undefined ? undefined : `--${option[1].replace(/^--/u, '')}`
 }
 
-const fromParseError = (error: CliError.ShowHelp) =>
-  Effect.gen(function* () {
-    const formatter = yield* CliOutput.Formatter
-    const [first] = error.errors
-    const path = error.commandPath.join(' ')
-    // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
-    // nearest local flag (`notre chat --attach`) does something else entirely.
-    if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
-      return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
+const fromParseError = Effect.fn('from parse error')(function* (error: CliError.ShowHelp) {
+  const formatter = yield* CliOutput.Formatter
+  const [first] = error.errors
+  const path = error.commandPath.join(' ')
+  // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
+  // nearest local flag (`notre chat --attach`) does something else entirely.
+  if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
+    return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
 
-    const formatted = error.errors.map(each =>
-      formatter
-        .formatCliError(each)
-        .replace(/^\s*(?:error:\s*)?/iu, '')
-        .trim(),
-    )
-    const spelled = formatted.map(missingSpelling)
-    const message = spelled.length > 0 && spelled.every(each => each !== undefined) ? `${path} needs ${spelled.join(', ')}` : formatted.join('; ')
-    const suggestion = globalFlagSuggestion(error)
-    const hint = `Run \`${path} --help\` for its arguments and flags; \`notre guide commands\` lists every command.`
-    return cliErrors.failure(
-      message.length === 0 ? `invalid invocation of ${path}` : message,
-      suggestion === undefined ? hint : `Did you mean ${suggestion}? ${hint}`,
-      usageCodeOf(first?._tag ?? '') ?? 'invalid_value',
-    )
-  })
+  const formatted = error.errors.map(each =>
+    formatter
+      .formatCliError(each)
+      .replace(/^\s*(?:error:\s*)?/iu, '')
+      .trim(),
+  )
+  const spelled = formatted.map(missingSpelling)
+  const message = spelled.length > 0 && spelled.every(each => each !== undefined) ? `${path} needs ${spelled.join(', ')}` : formatted.join('; ')
+  const suggestion = globalFlagSuggestion(error)
+  const hint = `Run \`${path} --help\` for its arguments and flags; \`notre guide commands\` lists every command.`
+  return cliErrors.failure(
+    message.length === 0 ? `invalid invocation of ${path}` : message,
+    suggestion === undefined ? hint : `Did you mean ${suggestion}? ${hint}`,
+    usageCodeOf(first?._tag ?? '') ?? 'invalid_value',
+  )
+})
 
 /** Help and version go to stdout through `Output`; invalid invocations are rendered by `main` from the failure. */
 const presenterFor = (out: typeof Output.Service, afterHelp?: string) =>
