@@ -83,3 +83,31 @@ export const rowBadge = {
   title: 'Unread notices',
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/row-badge' },
 } satisfies UiContribution
+
+/**
+ * The inbox's status-line badge (`✉ 3`, then `!1` while something needs the person): data only, so the TUI status line
+ * and `notre status` draw it with every other plugin's item, and `/inbox` opens the list. Hidden on the web by default,
+ * where the rail's bell already counts the same rows.
+ */
+export const unreadStatus = {
+  _tag: 'StatusItem',
+  plugin: 'inbox',
+  id: 'unread',
+  title: 'Inbox',
+  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
+  label: ['✉ {count}'],
+  rank: 100,
+  hiddenByDefault: true,
+} satisfies UiContribution
+
+export const needsYouStatus = {
+  _tag: 'StatusItem',
+  plugin: 'inbox',
+  id: 'needs-you',
+  title: 'Inbox · needs you',
+  query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.watch' },
+  label: ['!{count}'],
+  tone: 'warning',
+  rank: 101,
+  hiddenByDefault: true,
+} satisfies UiContribution

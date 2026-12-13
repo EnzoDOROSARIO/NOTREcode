@@ -5,7 +5,6 @@ import type { RenderSpec } from '@notrecode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
-import type { InboxCounts, InboxItem } from '@notrecode/inbox/contracts'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import type { ModelInfo } from '@notrecode/models/contracts'
 import type { ReviewSummary } from '@notrecode/reviews/contracts'
@@ -67,7 +66,6 @@ export type Overlay =
   | { readonly _tag: 'None' }
   | { readonly _tag: 'Palette'; readonly query: Field; readonly index: number }
   | { readonly _tag: 'Picker'; readonly query: Field; readonly index: number }
-  | { readonly _tag: 'Inbox'; readonly index: number }
   /**
    * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
    * Cancel, then the request's own choices). The web panel draws the same `PendingDialog`, so the two surfaces cannot
@@ -126,8 +124,8 @@ export type Overlay =
       readonly filtering: boolean
     }
 
-/** What a status-line chip or a panel header opens: the inbox, the agent and model picker, the mode form, the connection details, the thread list. */
-export type AffordanceAction = 'inbox' | 'picker' | 'mode' | 'connection' | 'threads' | 'pairing' | 'latest'
+/** What a status-line chip or a panel header opens: the agent and model picker, the mode form, the connection details, the thread list. */
+export type AffordanceAction = 'picker' | 'mode' | 'connection' | 'threads' | 'pairing' | 'latest'
 
 /** What a mouse event lands on; the view records one per drawn region, row and button (`Frame.hits`). */
 export type Target =
@@ -175,7 +173,7 @@ export interface StarterTask {
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'inbox' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
+export type Feature = 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
 
 /** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
 export interface ThreadChoice {
@@ -295,8 +293,6 @@ export interface Model {
   readonly cards: { readonly thread: string; readonly views: ReadonlyArray<ContextCardView> } | null
   /** The current project's starter tasks, shown only on the new-thread draft (`starters.list`). */
   readonly starters: ReadonlyArray<StarterTask>
-  readonly inbox: InboxCounts | null
-  readonly inboxItems: ReadonlyArray<InboxItem>
   /**
    * The plugins' status items (`StatusItem`) with a text now for the open thread, in their declared order: drawn among the
    * status line's numbers (the budget, the context share).
@@ -306,7 +302,7 @@ export interface Model {
   readonly context: { readonly through: number; readonly mode: 'build' | 'plan' } | null
   readonly overlay: Overlay
   /**
-   * The overlay a dialog covered when it opened: answering a confirmation puts the inbox (or the screen) back rather than
+   * The overlay a dialog covered when it opened: answering a confirmation puts the screen back rather than
    * dropping the person on the thread behind it. `null` when no dialog is open.
    */
   readonly dialogUnder: Overlay | null
@@ -367,8 +363,6 @@ const initialModel = (options: {
   tuiCommands: [],
   cards: null,
   starters: [],
-  inbox: null,
-  inboxItems: [],
   statusItems: [],
   context: null,
   overlay: { _tag: 'None' },
@@ -429,13 +423,10 @@ export type Msg =
   | { readonly _tag: 'MentionsLoaded'; readonly thread: string | null; readonly query: string; readonly files: ReadonlyArray<string>; readonly error: string }
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
   | { readonly _tag: 'Generation'; readonly id: number }
-  | { readonly _tag: 'InboxChanged' }
   /** The dialog host asked or settled a request: `dialog` is what the box shows now, `undefined` once nobody asks. */
   | { readonly _tag: 'DialogChanged'; readonly dialog: PendingDialog | undefined }
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
   | { readonly _tag: 'DialogSettled'; readonly id: string }
-  | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
-  | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
@@ -521,10 +512,6 @@ export type Command =
   | { readonly _tag: 'LoadThreads' }
   /** The workspace paths a composer's `@` menu offers for one query. */
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
-  | { readonly _tag: 'LoadInbox' }
-  | { readonly _tag: 'LoadInboxItems' }
-  | { readonly _tag: 'MarkRead'; readonly id: string }
-  | { readonly _tag: 'DecideInbox'; readonly id: string; readonly eventId: string; readonly action: string; readonly confirm?: boolean }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
   | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
@@ -594,7 +581,6 @@ export type Subscription =
   | { readonly _tag: 'Messages'; readonly key: string; readonly thread: string }
   | { readonly _tag: 'AgentEvents'; readonly key: string; readonly thread: string }
   | { readonly _tag: 'Run'; readonly key: string; readonly runId: string }
-  | { readonly _tag: 'Inbox'; readonly key: 'inbox' }
   /** The kernel's plugin generations: absent from a connection that cannot see them, and then the stream ends at once. */
   | { readonly _tag: 'Generations'; readonly key: 'generations' }
   /** One open result that re-reads its operation every `everyMs`: the log view a screen's action opened. */
@@ -614,7 +600,7 @@ const activeRunStates: ReadonlyArray<RunState> = ['queued', 'running', 'waiting'
 const isActive = (state: RunState) => activeRunStates.includes(state)
 
 /**
- * The streams the current model needs: the thread list and inbox once connected, the open thread's, the run's, and one
+ * The streams the current model needs: the thread list and generations once connected, the open thread's, the run's, and one
  * result that keeps reading itself (a log view).
  */
 const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
@@ -623,7 +609,6 @@ const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
     { _tag: 'Threads', key: 'threads' },
     { _tag: 'Generations', key: 'generations' },
   ]
-  if (!model.unavailable.includes('inbox')) wanted.push({ _tag: 'Inbox', key: 'inbox' })
   if (model.selected !== null) {
     wanted.push({ _tag: 'Messages', key: `messages:${model.selected}`, thread: model.selected })
     wanted.push({ _tag: 'AgentEvents', key: `events:${model.selected}`, thread: model.selected })

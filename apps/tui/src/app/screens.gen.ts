@@ -25,6 +25,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "fleet", title: "Fleet", slash: "fleet", operations: ["fleet.workers"], load: () => import('@notrecode/fleet/tui/fleet').then(module => module.default) },
   { screen: "goals", title: "Goals", slash: "goals", operations: ["goals.list","goals.get","goals.pause","goals.resume"], load: () => import('@notrecode/goals/tui/goals').then(module => module.default) },
   { screen: "handoff", title: "Handoff", slash: "handoff", operations: ["handoff.list","agents.list","handoff.brief","threads.handoff"], load: () => import('@notrecode/handoff/tui/handoff').then(module => module.default) },
+  { screen: "inbox", title: "Inbox", slash: "inbox", operations: ["inbox.list","inbox.markRead","inbox.act"], load: () => import('@notrecode/inbox/tui/inbox').then(module => module.default) },
   { screen: "queue", title: "Landing queue", slash: "queue", operations: ["integrations.list","integrations.cancel"], load: () => import('@notrecode/integration-queue/tui/queue').then(module => module.default) },
   { screen: "awake", title: "Awake", slash: "awake", operations: ["keepAwake.status"], load: () => import('@notrecode/keep-awake/tui/awake').then(module => module.default) },
   { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@notrecode/leftovers/tui/leftovers').then(module => module.default) },

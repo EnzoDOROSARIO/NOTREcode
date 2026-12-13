@@ -1,6 +1,5 @@
-import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
-import type { TuiActionTool, TuiAnswer, TuiDispatch } from '@notrecode/tui-mcp/contracts'
-import type { Connection } from '@notrecode/sdk/client'
+import { type TuiActionTool, type TuiAnswer, type TuiDispatch, tuiPairOp } from './contracts.ts'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import type { UiCaller, UiController } from '@notrecode/ui-control'
 import { Effect, type Schema } from 'effect'
 
@@ -11,7 +10,18 @@ import { Effect, type Schema } from 'effect'
  * log a replay reads -- and the refusal an agent gets is the controller's own code, not a policy string guessed from the
  * action's name. What no command covers yet (the frame read, the three row tools) runs in the loop, as a key press does.
  * This file owns only the connection side, and it ends quietly the moment the lease is gone.
+ *
+ * The terminal imports this module by its own subpath (`@notrecode/tui-mcp/terminal`) until the TUI has a plugin-module
+ * hook to load it from the manifest instead.
  */
+
+/**
+ * What the terminal's half needs of its connection: one typed unary call. The TUI's SDK `Connection` is one; naming the
+ * method here keeps this plugin off the SDK, which boots the runtime that loads this plugin.
+ */
+export interface PairingConnection {
+  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown>
+}
 
 /** Who a paired call travels as: one name in the controller's log for the channel that answers it. */
 const pairedCaller: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
@@ -20,7 +30,7 @@ const pairedCaller: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
 export type ActionOutcome = { readonly text: string } | { readonly reason: string }
 
 export interface PairingLoopOptions {
-  readonly connection: Connection
+  readonly connection: PairingConnection
   readonly pairing: string
   /**
    * The terminal as a controller: the commands a key press, the palette and a paired agent share, with the authority each
@@ -119,3 +129,20 @@ export const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
       yield* options.connection.invoke(tuiPairOp, { _tag: 'Finish', pairing: options.pairing, ticket, answer }).pipe(Effect.ignore)
     }
   })
+
+/** A lease the terminal now holds, or the channel's answer that it gave none. */
+export type LeaseOpened = { readonly _tag: 'Opened'; readonly pairing: string; readonly expiresAt: number } | { readonly _tag: 'NoLease' }
+
+/** Asks the channel for a lease: a random id, five minutes, revocable from the status line. */
+export const openLease = (connection: PairingConnection) =>
+  connection
+    .invoke(tuiPairOp, { _tag: 'Open' })
+    .pipe(
+      Effect.map((opened): LeaseOpened =>
+        opened._tag === 'Opened' ? { _tag: 'Opened', pairing: opened.pairing, expiresAt: opened.expiresAt } : { _tag: 'NoLease' },
+      ),
+    )
+
+/** Revokes the terminal's own lease; the caller says it is gone once this answers, never before. */
+export const closeLease = (options: { readonly connection: PairingConnection; readonly pairing: string }) =>
+  Effect.asVoid(options.connection.invoke(tuiPairOp, { _tag: 'Close', pairing: options.pairing }))

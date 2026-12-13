@@ -9,11 +9,13 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./policy": "./src/policy.ts"
+    "./policy": "./src/policy.ts",
+    "./terminal": "./src/terminal.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
+    "@notrecode/ui-control": "workspace:*",
     "effect": "catalog:"
   }
 }

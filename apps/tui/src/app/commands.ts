@@ -5,7 +5,6 @@ import { TuiContributions } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
-import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@notrecode/inbox/contracts'
 import { toolsList } from '@notrecode/mcp/contracts'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
@@ -14,7 +13,7 @@ import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
-import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
+import { closeLease, openLease } from '@notrecode/tui-mcp/terminal'
 import { Cause, Clock, Effect, Option, Result, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -121,28 +120,17 @@ const asSendFailure = (emit: Emit, send: Effect.Effect<void, unknown>): Effect.E
     }),
   )
 
-/** The `inbox.act` input: the row and event reference, plus `confirm` only when the card already printed its prompt. */
-const decideInput = (command: Extract<Command, { _tag: 'DecideInbox' }>) => {
-  const input = { id: command.id, eventId: command.eventId, action: command.action }
-  return command.confirm === true ? { ...input, confirm: true as const } : input
-}
-
 /** The thread's context cards with something to say now; a server without the layout, or a failed card, reads as none. */
 const readCards = (connection: Connection, emit: Emit, thread: string) =>
   Effect.flatMap(
     ContextCards.read((operation, input) => connection.invokeEncoded(operation, input), { threadId: thread, since: null }),
     cards => emit({ _tag: 'CardsLoaded', thread, cards }),
   )
-
 /** What `ui.statusItems` answers, decoded once per answer with a Schema hoisted here. */
 const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText))
 
 const featureOf = (command: Command): Feature | undefined => {
   switch (command._tag) {
-    case 'LoadInbox':
-    case 'LoadInboxItems':
-    case 'MarkRead':
-      return 'inbox'
     case 'LoadContext':
       return 'context'
     case 'LoadReview':
@@ -300,20 +288,6 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           Effect.flatMap(emit),
         ),
       )
-    case 'LoadInbox':
-      return Effect.flatMap(connection.invoke(inboxCounts, {}), counts => emit({ _tag: 'InboxLoaded', counts }))
-    case 'LoadInboxItems':
-      return Effect.flatMap(connection.invoke(inboxList, { status: 'unread', limit: 50 }), result => emit({ _tag: 'InboxItems', items: result.items }))
-    case 'MarkRead':
-      return Effect.asVoid(connection.invoke(inboxMarkRead, { ids: [command.id] }))
-    case 'DecideInbox':
-      return Effect.andThen(
-        connection.invoke(inboxAct, decideInput(command)),
-        emit({
-          _tag: 'Notice',
-          text: command.action === 'approve' ? 'Sign-in approved' : command.action === 'deny' ? 'Sign-in denied' : 'Update started',
-        }),
-      )
     // The plugins' status items as the layout reads them (`ui.statusItems`), by id, for the open thread: the budget and the
     // context share are items their plugins declare. A server without the layout serves none.
     case 'LoadStatusItems':
@@ -377,15 +351,15 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       })
     case 'PairOpen':
       return Effect.gen(function* () {
-        const opened = yield* connection.invoke(tuiPairOp, { _tag: 'Open' }).pipe(Effect.result)
+        const opened = yield* openLease(connection).pipe(Effect.result)
         if (opened._tag === 'Failure') return yield* emit(failure(opened.failure, featureOf(command)))
-        if (opened.success._tag !== 'Opened') return yield* emit({ _tag: 'PairEnded', message: 'the terminal channel answered no lease' })
+        if (opened.success._tag === 'NoLease') return yield* emit({ _tag: 'PairEnded', message: 'the terminal channel answered no lease' })
         yield* emit({ _tag: 'Paired', pairing: opened.success.pairing, expiresAt: opened.success.expiresAt })
       })
     // The notice is written by the answer, so the status line never claims a lease is gone before the kernel says so.
     case 'PairClose':
       return Effect.gen(function* () {
-        const closed = yield* connection.invoke(tuiPairOp, { _tag: 'Close', pairing: command.pairing }).pipe(Effect.timeout('2 seconds'), Effect.result)
+        const closed = yield* closeLease({ connection, pairing: command.pairing }).pipe(Effect.timeout('2 seconds'), Effect.result)
         yield* emit({ _tag: 'PairEnded', message: closed._tag === 'Failure' ? describe(closed.failure) : 'pairing revoked' })
       })
     case 'LoadScreenSpec':
@@ -544,8 +518,6 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
           const msg: Msg = { _tag: 'RunState', runId: subscription.runId, state: entry.event.state, reason: entry.event.reason }
           return Stream.make(msg)
         })
-      case 'Inbox':
-        return Stream.map(connection.stream(inboxWatch, { status: 'unread' }), (): Msg => ({ _tag: 'InboxChanged' }))
       case 'Generations':
         return connection.generations === undefined
           ? Stream.empty
@@ -576,11 +548,10 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
         )
     }
   })()
-  const feature: Feature | undefined = subscription._tag === 'Inbox' ? 'inbox' : undefined
   return source.pipe(
     Stream.catchCause(cause => {
       if (Cause.hasInterruptsOnly(cause)) return Stream.empty
-      return Stream.make(failure(Cause.squash(cause), feature))
+      return Stream.make(failure(Cause.squash(cause), undefined))
     }),
   )
 }

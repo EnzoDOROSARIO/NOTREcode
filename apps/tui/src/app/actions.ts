@@ -325,7 +325,7 @@ const runPaletteRow = dispatchAction({
   name: 'tui.palette.run',
   title: 'Run a palette action',
   description:
-    'Runs one command-palette row by its key, exactly as choosing it would — new thread, the inbox, search, a screen (`screen:<id>`), a plugin’s command. The rows that decide or end something (approve, reject, steer now, interrupt, quit) are refused: a person answers those.',
+    'Runs one command-palette row by its key, exactly as choosing it would — new thread, search, a screen (`screen:<id>`), a plugin’s command. The rows that decide or end something (approve, reject, steer now, interrupt, quit) are refused: a person answers those.',
   input: Schema.Struct({ action: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64)) }),
   messages: (input, model) => {
     if (humanOnly.has(input.action)) return `${input.action} decides what happens in this terminal: the person presses it, not a channel.`

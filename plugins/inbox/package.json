@@ -14,12 +14,14 @@
     "./ui/bell": "./src/ui/bell.ts",
     "./ui/notifications": "./src/ui/notifications.ts",
     "./ui/push": "./src/ui/push.ts",
-    "./ui/row-badge": "./src/ui/row-badge.ts"
+    "./ui/row-badge": "./src/ui/row-badge.ts",
+    "./tui/inbox": "./src/tui/inbox.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -35,6 +37,19 @@
     "@notrecode/kernel-test": "workspace:*"
   },
   "notrecode": {
-    "id": "inbox"
+    "id": "inbox",
+    "tui": [
+      {
+        "screen": "inbox",
+        "title": "Inbox",
+        "slash": "inbox",
+        "module": "./tui/inbox",
+        "operations": [
+          "inbox.list",
+          "inbox.markRead",
+          "inbox.act"
+        ]
+      }
+    ]
   }
 }

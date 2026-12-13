@@ -169,7 +169,6 @@ describe('escape closes what is on top', () => {
   const opened: ReadonlyArray<readonly [string, (tui: ReturnType<typeof drive>) => void, Model['overlay']['_tag'] | 'Slash' | 'Search']> = [
     ['the palette (ctrl+p)', tui => tui.press('ctrl+p'), 'Palette'],
     ['the agent and model picker (ctrl+o)', tui => tui.press('ctrl+o'), 'Picker'],
-    ['the inbox (ctrl+t)', tui => tui.press('ctrl+t'), 'Inbox'],
     ['the keys (f1)', tui => tui.press('f1'), 'Help'],
     ['an operation form', tui => (tui.press('ctrl+p'), tui.type('memory.search'), tui.press('return')), 'OpForm'],
     ['an operation result', tui => tui.send({ _tag: 'Invoked', operation: 'threads.list', text: 'nothing', isError: false, screen: '', at: null }), 'OpResult'],

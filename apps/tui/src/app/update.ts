@@ -4,12 +4,10 @@ import type { PendingApproval } from '@notrecode/runs/contracts'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { type TuiCommand, TuiContributions } from '@notrecode/cli-plugin/tui'
-import { InboxActions, type InboxItem } from '@notrecode/inbox/contracts'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@notrecode/threads/contracts'
 import { ThreadTitles } from '@notrecode/threads/contracts'
-import type { DialogRequest, PendingDialog } from '@notrecode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -48,7 +46,6 @@ import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
 import { emptyLive, Timeline } from './timeline.ts'
 import { TuiDialogs } from './ui-control.ts'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface Next {
   readonly model: Model
@@ -332,10 +329,6 @@ const openPicker = (model: Model): Next => {
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
-/** The inbox, from ctrl+t, `/inbox`, the palette or the status line's badge: one overlay, loaded the same way. */
-const openInbox = (model: Model): Next =>
-  model.unavailable.includes('inbox') ? stay(model) : run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
-
 /**
  * The keys, on the page of what is happening now (the same key opens it again, from anywhere) or on the page of the
  * screen that asked for them (`KeyHelp.screenPage`).
@@ -552,8 +545,6 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return openFind(closed)
     case 'EditDraft':
       return run(closed, { _tag: 'EditDraft', text: Pastes.expand(closed.composer.text, closed.pastes) })
-    case 'Inbox':
-      return openInbox(closed)
     case 'Approve':
       return approve(closed)
     case 'Reject':
@@ -664,8 +655,6 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'steer':
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
-    case 'inbox':
-      return openInbox(model)
     case 'palette':
       return openPalette(model)
     case 'help':
@@ -896,43 +885,17 @@ const closeHelp = (model: Model, overlay: Extract<Overlay, { _tag: 'Help' }>): N
   return place === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openScreen(model, place.id, place)
 }
 
-/**
- * The dialog one inbox action asks for: the descriptor's own words, one choice, and the warning tone a destructive action
- * deserves. It is the terminal's own request -- no host holds it -- so this update is what answers it (`answerDialog`).
- */
-const confirmationDialog = (
-  item: InboxItem,
-  confirmation: { readonly title: string; readonly confirm: string; readonly cancel?: string | undefined },
-): PendingDialog => {
-  const request: DialogRequest = {
-    plugin: 'inbox',
-    title: confirmation.title,
-    choices: [{ id: 'confirm', label: confirmation.confirm, tone: 'danger' }],
-    decidedBy: 'human',
-  }
-  return { id: `inbox-${item.id}`, request: confirmation.cancel === undefined ? request : { ...request, cancelLabel: confirmation.cancel } }
-}
-
 /** The dialog `id` closed: the overlay it covered comes back, so answering never drops the person a screen back. */
 const closeDialog = (model: Model, id: string): Model =>
   model.overlay._tag === 'Dialog' && model.overlay.dialog.id === id ? { ...model, overlay: model.dialogUnder ?? { _tag: 'None' }, dialogUnder: null } : model
 
 /**
- * Answers the open dialog with the button the keys are on. A request the host holds is settled there in one step: the
- * host hands the decision to the fiber that asked, and the box closes with it. A request this update asked itself -- an
- * inbox action's confirmation -- is answered here, and the choice is what runs the action.
+ * Answers the open dialog with the button the keys are on: the host hands the decision to the fiber that asked, and the
+ * box closes with it, putting back what it covered.
  */
 const answerDialog = (model: Model, overlay: Extract<Overlay, { readonly _tag: 'Dialog' }>, choice: string): Next => {
-  if (TuiDialogs.settle({ id: overlay.dialog.id, choice, by: 'human' })) return stay(closeDialog(model, overlay.dialog.id))
-  const answered = closeDialog(model, overlay.dialog.id)
-  const under = model.dialogUnder
-  if (under === null || under._tag !== 'Inbox' || choice !== 'confirm') return stay(answered)
-  const item = model.inboxItems[under.index]
-  if (item === undefined) return stay(answered)
-  const now = WallClock.currentTimeMillis()
-  const [action] = InboxActions.confirmed(item, now)
-  const call = action === undefined ? undefined : InboxActions.callConfirmed(item, action.id, now)
-  return call === undefined ? stay({ ...answered, notice: 'that action is no longer offered' }) : run(answered, { _tag: 'DecideInbox', ...call })
+  TuiDialogs.settle({ id: overlay.dialog.id, choice, by: 'human' })
+  return stay(closeDialog(model, overlay.dialog.id))
 }
 
 const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
@@ -989,29 +952,6 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       }
       const query = FieldEditor.key(overlay.query, key, { multiline: false })
       return query === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, query, index: 0 } })
-    }
-    case 'Inbox': {
-      const delta = listKey(key)
-      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length) } })
-      const item = model.inboxItems[overlay.index]
-      if (item === undefined) return stay(model)
-      if (item.notification?.kind === 'web.access-request' && key.id === 'char' && (key.text === 'a' || key.text === 'd')) {
-        const action = key.text === 'a' ? 'approve' : 'deny'
-        const call = InboxActions.call(item, action, WallClock.currentTimeMillis())
-        return call === undefined ? stay(model) : run(model, { _tag: 'DecideInbox', ...call })
-      }
-      // A confirmed action asks its own question: the press opens the action's dialog, and answering it is what runs it.
-      if (key.id === 'char' && key.text === 'u') {
-        const [action] = InboxActions.confirmed(item, WallClock.currentTimeMillis())
-        const confirmation = action?.confirmation
-        if (confirmation === undefined) return stay(model)
-        return stay({ ...model, overlay: { _tag: 'Dialog', dialog: confirmationDialog(item, confirmation), focus: 0 }, dialogUnder: overlay })
-      }
-      if (key.id === 'return') {
-        const opened = item.thread === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openThread(model, item.thread)
-        return run(opened.model, ...opened.commands, { _tag: 'MarkRead', id: item.id })
-      }
-      return stay(model)
     }
     case 'OpForm': {
       if (key.id === 'return') {
@@ -1414,8 +1354,6 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     // Ctrl+G hands the draft to the person's own editor; what it saved comes back as `DraftEdited`.
     case 'ctrl+g':
       return model.focus === 'composer' ? run(model, { _tag: 'EditDraft', text: Pastes.expand(model.composer.text, model.pastes) }) : undefined
-    case 'ctrl+t':
-      return model.unavailable.includes('inbox') ? undefined : openInbox(model)
     case 'f1':
       return openHelp(model)
     case 'tab':
@@ -1512,8 +1450,6 @@ const overlayListLength = (model: Model, overlay: Overlay): number | undefined =
       return Lists.palette(model, overlay.query.text).length
     case 'Picker':
       return Lists.picker(model, overlay.query.text).length
-    case 'Inbox':
-      return model.inboxItems.length
     default:
       return undefined
   }
@@ -1521,7 +1457,7 @@ const overlayListLength = (model: Model, overlay: Overlay): number | undefined =
 
 const withOverlayIndex = (model: Model, index: number): Model => {
   const overlay = model.overlay
-  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'Inbox' ? { ...model, overlay: { ...overlay, index } } : model
+  return overlay._tag === 'Palette' || overlay._tag === 'Picker' ? { ...model, overlay: { ...overlay, index } } : model
 }
 
 const press = (id: string): KeyPress => ({ id, text: '' })
@@ -1553,14 +1489,12 @@ const operationAffordance = (model: Model, operation: string, form: boolean): Ne
 }
 
 /**
- * A click on a status-line chip or a panel header opens what the label names: the inbox overlay for `✉`, the agent and
- * model picker for the chip naming them, the mode form for `plan`, the runtime details for the connection, the thread
+ * A click on a status-line chip or a panel header opens what the label names: the agent and model picker for the chip
+ * naming them, the mode form for `plan`, the runtime details for the connection, the thread
  * list for a thread's title.
  */
 const runAffordance = (model: Model, action: AffordanceAction): Next => {
   switch (action) {
-    case 'inbox':
-      return openInbox(model)
     case 'picker':
       return openPicker(model)
     case 'mode':
@@ -1735,7 +1669,6 @@ const update = (model: Model, msg: Msg): Next => {
       const paired = model.pairing !== null || model.unavailable.includes('pairing') ? [] : [{ _tag: 'PairOpen' } as const]
       return run(
         { ...model, connection: 'ready', me: msg.me, error: '' },
-        { _tag: 'LoadInbox' },
         { _tag: 'LoadStatusItems', thread: model.selected },
         { _tag: 'LoadStarters' },
         ...paired,
@@ -1982,7 +1915,7 @@ const update = (model: Model, msg: Msg): Next => {
       // A read answers for the query it was asked for: a newer query never shows an older read's paths.
       return stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model)
     case 'DialogChanged':
-      // A request takes the frame, and keeps what it covered: a plugin that asks while the inbox is open does not cost the
+      // A request takes the frame, and keeps what it covered: a plugin that asks while a screen is open does not cost the
       // person the list they were reading.
       if (msg.dialog === undefined) return stay(model)
       return stay({
@@ -1992,19 +1925,6 @@ const update = (model: Model, msg: Msg): Next => {
       })
     case 'DialogSettled':
       return stay(closeDialog(model, msg.id))
-    case 'InboxChanged':
-      return run(
-        model,
-        { _tag: 'LoadInbox' },
-        ...(model.overlay._tag === 'Inbox' ? [{ _tag: 'LoadInboxItems' } as const] : []),
-        ...(model.selected === null || model.unavailable.includes('questions')
-          ? []
-          : [{ _tag: 'LoadQuestions', thread: model.selected, attempts: 1 } as const]),
-      )
-    case 'InboxLoaded':
-      return stay({ ...model, inbox: msg.counts })
-    case 'InboxItems':
-      return stay({ ...model, inboxItems: msg.items })
     case 'StatusItemsLoaded':
       // Items read for a thread the user already left never draw over the open one's.
       return stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model)

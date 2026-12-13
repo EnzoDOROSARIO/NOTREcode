@@ -1,4 +1,3 @@
-import { InboxActions } from '@notrecode/inbox/contracts'
 import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
@@ -350,16 +349,6 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     { text: ` ${label.text} `, style: clickable(bar(theme[label.style])), action: 'connection' },
     { text: ` ${choice} `, style: clickable(theme.statusBar), action: 'picker' },
     ...(model.context?.mode === 'plan' ? [{ text: ' plan ', style: clickable(bar(theme.warn)), action: 'mode' as const }] : []),
-    // An unread row, or one nobody has seen yet: the badge shows at 0 too, because something is waiting to be opened.
-    ...(model.inbox !== null && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0)
-      ? [
-          {
-            text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `,
-            style: clickable(theme.badge),
-            action: 'inbox' as const,
-          },
-        ]
-      : []),
     ...(model.pairing === null ? [] : [{ text: ` pair ${model.pairing.id.slice(0, 8)} `, style: clickable(theme.statusKey), action: 'pairing' as const }]),
     ...(model.notice === '' ? [] : [{ text: ` ${model.notice} `, style: bar(theme.accent), action: null }]),
   ]
@@ -496,43 +485,6 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
       drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits, 'overlay', overlay.query.text)
       return { cursor, rect }
-    }
-    case 'Inbox': {
-      const rect = overlayRect(model, { width: 76, height: 16 })
-      overlayBox(screen, rect, theme, hits)
-      Canvas.box(screen, rect, theme.focusBorder, `inbox ${model.inbox?.unread ?? 0}`)
-      const rows: ReadonlyArray<Row<string>> = model.inboxItems.map(item => ({
-        key: item.id,
-        label: `${item.needsYou ? '!' : ' '} ${item.title}`,
-        // Who asks comes first, as the web row's reason does (`codex asked you`).
-        detail: [item.reason, item.body.replace(/\s+/gu, ' ')].filter(part => part !== undefined && part !== '').join(' · '),
-        action: item.id,
-      }))
-      const selected = model.inboxItems[overlay.index]
-      const now = WallClock.currentTimeMillis()
-      // `a`/`d` are the sign-in answer; a confirmed action takes `u`, and only the first one, so the single key the card
-      // shows is the single action the key asks its own dialog for (`update.ts`).
-      const confirmed = selected === undefined ? [] : InboxActions.confirmed(selected, now).slice(0, 1)
-      const keys =
-        selected === undefined
-          ? []
-          : [
-              ...InboxActions.oneClick(selected, now).flatMap(action =>
-                action.id === 'approve' ? [`a ${action.label}`] : action.id === 'deny' ? [`d ${action.label}`] : [],
-              ),
-              ...confirmed.map(action => `u ${action.label}`),
-            ]
-      const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }
-      if (keys.length === 0) {
-        drawList(screen, inner, rows, overlay.index, theme, hits)
-        return { cursor: null, rect }
-      }
-      const code = selected?.notification?.kind === 'web.access-request' ? (selected.notification.subject.label ?? '') : ''
-      drawList(screen, { ...inner, height: inner.height - (1 + (code === '' ? 0 : 1)) }, rows, overlay.index, theme, hits)
-      const bottom = inner.y + inner.height
-      Canvas.put(screen, inner.x, bottom - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
-      if (code !== '') Canvas.put(screen, inner.x, bottom - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
-      return { cursor: null, rect }
     }
     case 'Dialog': {
       // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel

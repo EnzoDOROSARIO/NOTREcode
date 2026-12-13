@@ -13,7 +13,6 @@ export type PaletteAction =
   | { readonly _tag: 'Search' }
   | { readonly _tag: 'Find' }
   | { readonly _tag: 'EditDraft' }
-  | { readonly _tag: 'Inbox' }
   | { readonly _tag: 'Approve' }
   | { readonly _tag: 'Reject' }
   | { readonly _tag: 'Interrupt' }
@@ -58,7 +57,6 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
       action: { _tag: 'ToggleArchived' },
     },
   ]
-  if (!model.unavailable.includes('inbox')) actions.push({ key: 'inbox', label: 'Open inbox', detail: 'ctrl+t', action: { _tag: 'Inbox' } })
   if (model.pending !== null) {
     actions.push({ key: 'approve', label: 'Approve pending call', detail: 'a', action: { _tag: 'Approve' } })
     actions.push({ key: 'reject', label: 'Reject pending call', detail: 'r', action: { _tag: 'Reject' } })

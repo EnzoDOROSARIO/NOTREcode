@@ -1,5 +1,4 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { InboxItem } from '@notrecode/inbox/contracts'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import type { Message, MessagePart, Thread } from '@notrecode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
@@ -104,8 +103,11 @@ const inThread = (width: number, height: number, change: Partial<Model> = {}): M
     pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.', request: null },
     focus: 'card',
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: ['c2'] },
-    inbox: { unread: 3, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
-    statusItems: [{ id: 'budgets.thread', text: 'budget 42%', tone: null }],
+    statusItems: [
+      { id: 'inbox.unread', text: '✉ 3', tone: null },
+      { id: 'inbox.needs-you', text: '!1', tone: 'warning' },
+      { id: 'budgets.thread', text: 'budget 42%', tone: null },
+    ],
     ...change,
   })
 
@@ -230,66 +232,17 @@ describe('screens', () => {
 
   it('the monochrome theme keeps the same layout', () => snapshot('mono', inThread(80, 24), monoTheme))
 
-  // A release notice is the card as a prompt: one key, and the dialog that key asks before it runs anything.
-  it('the inbox shows a release notice with its Update key, and the dialog it asks once pressed', async () => {
-    const notice: InboxItem = {
-      id: 'n2',
-      participant: { id: 'owner', kind: 'human' as const, installation: null },
-      thread: null,
-      runId: null,
-      kind: 'notification' as const,
-      needsYou: false,
-      title: 'Claude Code 2.1.0 is available (you run 2.0.3)',
-      body: 'Installed 2.0.3; the npm registry says 2.1.0, and that reading is untrusted.',
-      url: null,
-      source: null,
-      status: 'unread' as const,
-      createdAt: 0,
-      updatedAt: 0,
-      notification: {
-        producer: 'ai-accounts',
-        kind: 'harness.update-available',
-        kindVersion: 1,
-        eventId: 'e2',
-        severity: 'info' as const,
-        subject: { kind: 'harness.update-available', id: 'claude', label: 'Claude Code 2.1.0' },
-        actions: [
-          {
-            id: 'update',
-            label: 'Update',
-            operation: 'harness.updateNow',
-            fields: [],
-            style: 'primary' as const,
-            confirmation: { title: 'Update this CLI?', confirm: 'Update', cancel: 'Cancel' },
-          },
-        ],
-        groupKey: 'harness.update-available',
-      },
-      seenAt: null,
-      archivedAt: null,
-      snooze: null,
-      expiresAt: Number.MAX_SAFE_INTEGER,
-      resolvedAt: null,
-      resolution: null,
-    }
-    const card = ready(80, 24, {
-      inboxItems: [notice],
-      overlay: { _tag: 'Inbox', index: 0 },
-      inbox: { unread: 1, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
-    })
-    await snapshot('inbox-update', card)
-    await snapshot('inbox-update-confirm', Update.apply(card, { _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text: 'u' } } }).model)
-  })
-
-  it('the status line and the title that open what they name, with the inbox waiting', async () => {
+  it('the status line and the title that open what they name, with the inbox badge drawn as a status item', async () => {
     const status = (width: number, height: number, change: Partial<Model>) =>
       ready(width, height, { selected: 't1', messages: conversation.slice(0, 2), focus: 'composer', ...change })
     await snapshot(
       'status-affordances',
       status(80, 24, {
         context: { through: 3, mode: 'plan' },
-        statusItems: [{ id: 'agent-loop.context', text: 'ctx 12%', tone: null }],
-        inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
+        statusItems: [
+          { id: 'agent-loop.context', text: 'ctx 12%', tone: null },
+          { id: 'inbox.unread', text: '✉ 2', tone: null },
+        ],
       }),
     )
     await snapshot(
@@ -297,8 +250,11 @@ describe('screens', () => {
       status(120, 40, {
         choice: { agent: null, model: 'scripted/default' },
         context: { through: 3, mode: 'plan' },
-        statusItems: [{ id: 'agent-loop.context', text: 'ctx 12% · cache 40%', tone: null }],
-        inbox: { unread: 3, unseen: 3, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
+        statusItems: [
+          { id: 'agent-loop.context', text: 'ctx 12% · cache 40%', tone: null },
+          { id: 'inbox.unread', text: '✉ 3', tone: null },
+          { id: 'inbox.needs-you', text: '!1', tone: 'warning' },
+        ],
       }),
     )
   })

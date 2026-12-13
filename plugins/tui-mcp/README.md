@@ -11,14 +11,14 @@ Agents inspect and drive a running terminal: a paired `notre tui` registers the 
 
 ## How it works
 
-| Piece                                                                                               | Where                                                                | Loaded                           |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------- |
-| The lease, listing and calling: `tui.pair`, `tui.tools`, `tui.call`                                 | `src/contracts.ts`, `src/channel.ts`, `src/policy.ts`                | server, when the plugin is on    |
-| Built-in `tui-mcp`: the operations, the `@admin` exposure and `tui-mcp.pairing`                     | `src/builtin.ts`, `packages/runtime/src/exposure.ts`                 | server, on by default            |
-| The actions a paired agent may take, declared once as data next to the Messages they send           | `apps/tui/src/app/actions.ts` (`TuiActions`)                         | the terminal, in its own process |
-| The terminal's half: poll, claim and answer one request at a time                                   | `apps/tui/src/pairing.ts` (`pairingLoop`), `apps/tui/src/runtime.ts` | one fiber per live lease         |
-| The pairing chip in the status line, the palette's revoke row, `PairOpen` / `PairClose`             | `apps/tui/src/app/{view,lists,commands,update,model}.ts`             | with the terminal                |
-| `notre tui tools` / `notre tui call` (`--pairing`, `--input`, `--remote`/`--remote-url`/`--server`) | `apps/cli/src/exposed/` (generated from the exposure)                | CLI                              |
+| Piece | Where | Loaded |
+| --- | --- | --- |
+| The lease, listing and calling: `tui.pair`, `tui.tools`, `tui.call` | `src/contracts.ts`, `src/channel.ts`, `src/policy.ts` | server, when the plugin is on |
+| Built-in `tui-mcp`: the operations, the `@admin` exposure and `tui-mcp.pairing` | `src/builtin.ts`, `packages/runtime/src/exposure.ts` | server, on by default |
+| The actions a paired agent may take, declared once as data next to the Messages they send | `apps/tui/src/app/actions.ts` (`TuiActions`) | the terminal, in its own process |
+| The terminal's half: open and close the lease, poll, claim and answer one request at a time | `src/terminal.ts` (`@notrecode/tui-mcp/terminal`: `TerminalPairing.openLease`, `.closeLease`, `.loop`), run by `apps/tui/src/runtime.ts` | one fiber per live lease |
+| The pairing chip in the status line, the palette's revoke row, `PairOpen` / `PairClose` (still in the shell: the lease is this terminal's own state, and the TUI has no plugin-module hook yet) | `apps/tui/src/app/{view,lists,commands,update,model}.ts` | with the terminal |
+| `notre tui tools` / `notre tui call` (`--pairing`, `--input`, `--remote`/`--remote-url`/`--server`) | `apps/cli/src/exposed/` (generated from the exposure) | CLI |
 
 **Single declaration.** Each action is one `dispatchAction` — name, title, description, input Schema and the Msgs a key press would send — or one `readAction` (no input, the frame's text). `TuiActions.describe()` is what `tui.tools` reports, with each input's JSON Schema; `TuiActions.of(name)` is what a claim runs, through the same `applyMessage` a key uses, so an action and a keystroke cannot drift. The screen list is `ScreenRegistry.entries(model)` (the registry the palette reads), the thread list the sidebar already holds, and the palette rows `Lists.palette(model, '')`: a request for a screen, thread or row this terminal does not offer is refused by name, never invented.
 

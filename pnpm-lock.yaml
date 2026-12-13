@@ -5586,6 +5586,9 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -7303,9 +7306,6 @@ importers:
       '@notrecode/goals':
         specifier: workspace:*
         version: link:../goals
-      '@notrecode/inbox':
-        specifier: workspace:*
-        version: link:../inbox
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -9069,6 +9069,9 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@notrecode/ui-control':
+        specifier: workspace:*
+        version: link:../../packages/ui-control
       effect:
         specifier: 'catalog:'
         version: 4.1.7

@@ -292,7 +292,7 @@ describe('replay', () => {
           const cancelled = replay.records.filter(record => record.kind === 'cancel' && record.source === 'operation')
           assert.isAtLeast(cancelled.length, 1, 'the session cancelled a subscription')
           // Pending subscriptions: the watches the session ended with are the ones the replay leaves open, no more.
-          assert.deepStrictEqual(run.open, ['threads', 'inbox'], 'the watches the session ended with are the ones left open')
+          assert.deepStrictEqual(run.open, ['threads'], 'the watches the session ended with are the ones left open')
         }),
       30_000,
     )

@@ -2,7 +2,6 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@
 import { agentContext } from '@notrecode/agent-loop/context'
 import { questionsList } from '@notrecode/agent-loop/questions'
 import { goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
-import { inboxCounts, inboxList, inboxWatch } from '@notrecode/inbox/contracts'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { modelsList } from '@notrecode/models/contracts'
 import type { Projector } from '@notrecode/replay'
@@ -53,9 +52,6 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   questionsList,
   runsList,
   runsWatch,
-  inboxCounts,
-  inboxList,
-  inboxWatch,
   goalsGet,
   goalsPause,
   goalsResume,
@@ -85,8 +81,6 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['agent.context'], fields: ['threadId', 'agent', 'model'] },
   { operations: ['runs.list'], fields: ['states', 'kind', 'threadId', 'project', 'limit'] },
   { operations: ['runs.watch'], fields: ['runId', 'after', 'threadId'] },
-  { operations: ['inbox.counts'], fields: [] },
-  { operations: ['inbox.watch'], fields: ['after', 'status'] },
   { operations: ['goals.get'], fields: ['id', 'threadId'] },
   { operations: ['goals.pause'], fields: ['id', 'threadId'] },
   { operations: ['goals.resume'], fields: ['id', 'threadId'] },
@@ -94,7 +88,6 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['questions.list'], fields: ['status', 'threadId', 'limit'] },
   { operations: ['agents.list'], fields: [] },
   { operations: ['models.list'], fields: [] },
-  { operations: ['inbox.list'], fields: ['status', 'kind', 'limit', 'after'] },
   { operations: ['threads.search'], fields: ['query', 'limit'] },
   // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
   { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },

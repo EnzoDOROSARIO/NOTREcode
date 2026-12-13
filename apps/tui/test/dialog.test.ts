@@ -1,5 +1,4 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { InboxItem } from '@notrecode/inbox/contracts'
 import { Effect, Fiber } from 'effect'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
@@ -13,8 +12,7 @@ import { view } from '../src/app/view.ts'
 /**
  * A dialog is a request a surface draws and answers (`@notrecode/ui-control/dialog`): the web panel and this terminal show
  * the same `PendingDialog`, and a person's keys settle it as surely as a `dialog.answer` call does. Nothing here reaches a
- * kernel: the inbox's own confirmation is the one request the terminal asks itself, and every other one arrives from the
- * host the controller subscribes to.
+ * kernel: every request arrives from the host the controller subscribes to.
  */
 
 const key = (id: string, text = ''): Msg => ({ _tag: 'Input', event: { _tag: 'Key', key: { id, text } } })
@@ -27,50 +25,6 @@ const boot = (width = 80, height = 24): Model => ({
   connection: 'ready',
   me: 'local',
 })
-
-/** An inbox row whose one action asks for a confirmation before it runs. */
-const updateRow = (): InboxItem => ({
-  id: 'n1',
-  participant: { id: 'owner', kind: 'human', installation: null },
-  thread: null,
-  runId: null,
-  kind: 'notification',
-  needsYou: true,
-  title: 'A new version of the daemon is ready',
-  body: 'Update to 0.4.0.',
-  url: null,
-  source: null,
-  status: 'unread',
-  createdAt: 0,
-  updatedAt: 0,
-  notification: {
-    producer: 'daemon',
-    kind: 'daemon.update',
-    kindVersion: 1,
-    eventId: 'e1',
-    severity: 'ready',
-    subject: { kind: 'daemon.update', id: 'u1' },
-    actions: [
-      {
-        id: 'update',
-        label: 'Update',
-        operation: 'daemon.update',
-        fields: [],
-        style: 'primary',
-        confirmation: { title: 'Restart the daemon?', confirm: 'Restart' },
-      },
-    ],
-    groupKey: 'daemon.update',
-  },
-  seenAt: null,
-  archivedAt: null,
-  snooze: null,
-  expiresAt: Number.MAX_SAFE_INTEGER,
-  resolvedAt: null,
-  resolution: null,
-})
-
-const inbox = (): Model => ({ ...boot(), overlay: { _tag: 'Inbox', index: 0 }, inboxItems: [updateRow()] })
 
 const focusOf = (model: Model): number | null => (model.overlay._tag === 'Dialog' ? model.overlay.focus : null)
 const overlayOf = (model: Model): string => model.overlay._tag
@@ -88,33 +42,7 @@ const painted = (screen: Screen): ReadonlyArray<{ readonly x: number; readonly y
   return cells
 }
 
-describe('the inbox asks its confirmation as a dialog', () => {
-  it('opens the box on the action s own prompt, and the keys answer it', () => {
-    const asked = press(inbox(), 'char', 'u')
-    assert.strictEqual(overlayOf(asked.model), 'Dialog', 'the confirmation is a dialog, not a line on the card')
-    assert.deepStrictEqual(asked.commands, [], 'nothing runs before the person answers')
-
-    const text = Canvas.toPlainText(view(asked.model, darkTheme).screen)
-    assert.include(text, 'Restart the daemon?', 'the request title is on the border')
-    assert.include(text, '[ Cancel ]', 'Cancel is always one of the buttons')
-    assert.include(text, '[ Restart ]', 'the action s own confirm label is the other one')
-
-    const cancelled = press(asked.model, 'return')
-    assert.deepStrictEqual(cancelled.commands, [], 'Enter on the focused Cancel sends nothing')
-    assert.strictEqual(overlayOf(cancelled.model), 'Inbox', 'a cancelled dialog puts the inbox back')
-
-    const chosen = press(asked.model, 'char', '1')
-    assert.deepStrictEqual(
-      chosen.commands,
-      [{ _tag: 'DecideInbox', id: 'n1', eventId: 'e1', action: 'update', confirm: true }],
-      'the number key picks the choice it names, and the action runs confirmed',
-    )
-    assert.strictEqual(overlayOf(chosen.model), 'Inbox')
-
-    assert.deepStrictEqual(press(asked.model, 'escape').commands, [], 'Esc cancels too')
-    assert.strictEqual(overlayOf(press(asked.model, 'escape').model), 'Inbox')
-  })
-
+describe('a dialog the terminal draws', () => {
   it('moves the focus with tab and the arrows, and wraps both ways', () => {
     const opened = Update.apply(boot(), {
       _tag: 'DialogChanged',

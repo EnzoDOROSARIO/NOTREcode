@@ -42,8 +42,6 @@ const operationOf = (subscription: Subscription): string | undefined => {
       return 'agent.events'
     case 'Run':
       return 'runs.watch'
-    case 'Inbox':
-      return 'inbox.watch'
     case 'Poll':
       // A poll ticks on a timer, and a replay's clock only moves with the recording's records: a timer tick is not a
       // recorded input, so a view that reads on an interval is outside the pilot (stated in `runtime`'s doc comment too).

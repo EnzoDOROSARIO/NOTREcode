@@ -270,7 +270,6 @@ describe('a hint only names a key its context takes', () => {
     ['mention', base({ composer: { text: 'see @sr', caret: 8 } })],
     ['overlay', base({ overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Picker', query: { text: '', caret: 0 }, index: 0 } })],
-    ['overlay', base({ overlay: { _tag: 'Inbox', index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Help', page: 'current', scroll: 0 } })],
     [
       'overlay',
@@ -426,7 +425,7 @@ describe('the help overlay pages', () => {
 
   it('every command key the all page lists is one dispatch takes', () => {
     const model = base()
-    for (const id of ['ctrl+p', 'f1', 'ctrl+o', 'ctrl+n', 'ctrl+f', 'ctrl+b', 'ctrl+t', 'ctrl+q']) {
+    for (const id of ['ctrl+p', 'f1', 'ctrl+o', 'ctrl+n', 'ctrl+f', 'ctrl+b', 'ctrl+q']) {
       const next = Update.apply(model, { _tag: 'Input', event: { _tag: 'Key', key: key(id) } })
       assert.isTrue(next.model !== model || next.commands.length > 0, `${id} is taken`)
     }
