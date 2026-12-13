@@ -23,7 +23,7 @@ the same for the CLI core split file); their open items are rows here.
 | 5 | TUI and CLI features to their plugins | `OPEN`, not started |
 | 6 | The profile drives every surface; exposure audiences per operation | `OPEN`, not started |
 
-Resume here (2026-12-13): plan versioned; wave 0 has not started. Next: the owner's answers to §8, then wave 0A (lead
+Resume here (2026-12-13 12:00): §8 decided; wave 0 landing (guards, cleanup, web-testing). Next: wave 0A (lead
 scripts S1–S4 in a quiet window, the `docklayout` move of §10.3 right after S3) and the 0B chunks in parallel. Update
 this table when a wave lands.
 
@@ -316,26 +316,26 @@ Time saved (estimate from the tests' own boot comments, **not measured** ⚠): �
 (a–f 54, g–p ≈91, q–z ≈84) at 20–62 s each ≈ **75–230 boot-minutes per full system run**, plus the ≈22 multi-boot
 files sharing one session. Measure before/after with `verification/bench/` on one fleet host.
 
-## 8. Open decisions (recommended pick named)
+## 8. Decisions
 
 Every row is `OPEN` until the owner answers; the recommended pick is what the waves assume.
 
 | #   | Question | Recommended pick | Status |
 | --- | --- | --- | --- |
-| D1  | Are threads/runs/agent-loop "core" for the chat surfaces? | **No special status**: each surface profile declares `requires.plugins: [threads, runs, agent-loop]`; apps import nothing; with them off the TUI/CLI show an "enable threads" next step (golden rule 1) | `OPEN` |
-| D2  | `apps/tui` → `plugins/tui`? | **Keep `apps/tui` as a shell** (render, input, screen host); its CLI rows come from its manifest so `apps/cli` stops importing `apps/tui` | `OPEN` |
-| D3  | REPL/chat/headless home | **New `plugins/chat-cli`** requiring agent-loop/threads/runs (keeps agent-loop surface-free); alternative: agent-loop `src/cli` | `OPEN` |
-| D4  | Replay | **New `plugins/replay`** owning web player, TUI recorder, CLI command; `packages/replay` stays the library; fold `ui-control/replay-driver.ts` JSONL into it or write why two formats exist | `OPEN` |
-| D5  | Discover home | **plugin-manager** (it owns every op); rename `plugins/discovery` (federation directory) to `directory` to end the name clash; fold `packages/discover-ui` in, exporting `./catalog` for the docs site (overrides the earlier "keep" verdict, §10.3) | `OPEN` |
-| D6  | `capability-builtins` | **Delete**; per-surface sets become profile documents (overrides the earlier "keep" verdict, §10.3) | `OPEN` |
-| D7  | Web island delivery | **One resolver**: shipped packages from the release chunk map derived from the distribution, installed ones prebuilt (`Island.path`); stop scanning `plugins/*` | `OPEN` |
-| D8  | compute-docker vs compute-microvm `docker` engine | **Merge into compute-microvm**, delete compute-docker | `OPEN` |
-| D9  | web-app's paired-servers half | **New `plugins/servers`** (servers.\*, add-machine, fleet-link, start-bar host) | `OPEN` |
-| D10 | Exposure per operation (security surface, ~728 ids) | **Yes, wave 6 with a set-equality snapshot**, each move reviewed; deny by default | `OPEN` |
-| D11 | observability | **Split into usage, decisions, tracing, health plugins** in wave 1c (alternative: one package with 4 entries, cheaper) | `OPEN` |
-| D12 | docs/research weight | **Delete ≈55 MB of council artifacts outright** (jj keeps them) | `OPEN` |
-| D13 | Evidence home | **Plugin `artifacts/`**; only shell-level claims stay in `apps/*/test` | `OPEN` |
-| D14 | Questions board | **Stays in agent-loop for now**; revisit as a `questions` plugin after 2i | `OPEN` |
+| D1  | Are threads/runs/agent-loop "core" for the chat surfaces? | **No special status**: each surface profile declares `requires.plugins: [threads, runs, agent-loop]`; apps import nothing; with them off a surface names the next step | `DECIDED` (owner, 2026-12-13) |
+| D2  | `apps/tui` → `plugins/tui`? | **Keep `apps/tui` as a shell**; its CLI rows come from its manifest | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
+| D3  | REPL/chat/headless home | **One plugin per surface**: `plugins/cli-repl`, `plugins/cli-chat`, `plugins/cli-headless`, each requiring agent-loop/threads/runs; shared turn code stays in agent-loop | `DECIDED` (owner, 2026-12-13) |
+| D4  | Replay | **New `plugins/replay`** owning web player, TUI recorder, CLI command; `packages/replay` stays the library | `DECIDED` (owner, 2026-12-13) |
+| D5  | Discover home | **Discover moves into plugin-manager**; `plugins/discovery` (federation public discovery) is renamed `federation-discovery` (an explicit name, not `directory`); `packages/discover-ui` folds in | `DECIDED` (owner, 2026-12-13) |
+| D6  | `capability-builtins` | **Delete `packages/capability-builtins`**; per-surface sets become profile documents | `DECIDED` (owner, 2026-12-13) |
+| D7  | Web island delivery | **One island resolver** from the distribution chunk map; installed plugins prebuilt | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
+| D8  | compute-docker vs compute-microvm `docker` engine | **Merge compute-docker into compute-microvm**, delete compute-docker | `DECIDED` (owner, 2026-12-13) |
+| D9  | web-app's paired-servers half | **New `plugins/paired-servers`** (explicit name): servers.\*, add-machine, fleet-link, start-bar host | `DECIDED` (owner, 2026-12-13) |
+| D10 | Exposure per operation (security surface, ~728 ids) | **Yes, wave 6, set-equality snapshot first**, each move reviewed; deny by default | `DECIDED` (owner, 2026-12-13) |
+| D11 | observability | **Split into usage, decisions, tracing, health plugins** in wave 1c | `DECIDED` (owner, 2026-12-13) |
+| D12 | docs/research weight | **Delete outright**, done by the research fold line: council artifacts deleted, live notes in `research/`, the rest folded into docs | `DECIDED` (owner, 2026-12-13) |
+| D13 | Evidence home | **Plugin `artifacts/`**; only shell-level claims stay in `apps/*/test` | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
+| D14 | Questions board | **Stays in agent-loop for now** | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
 
 ## 9. Execution strategy
 
