@@ -578,7 +578,7 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border-strong',
-    borderRadius: 'full',
+    borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     fontFamily: 'sans',
