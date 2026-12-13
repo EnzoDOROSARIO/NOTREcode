@@ -125,6 +125,7 @@ decisions.recent
 delegation.activity
 delegation.report
 delegation.running
+delegation.settled
 delegation.turnChildren
 devices.confirm
 devices.list
@@ -333,6 +334,7 @@ processes.scratchPark
 processes.scratchRestore
 processes.shutdown
 processes.start
+processes.statusLines
 processes.stop
 projects.clone
 projects.cloneProgress
@@ -355,6 +357,7 @@ reviews.open
 reviews.reject
 reviews.requestChanges
 reviews.submit
+reviews.waiting
 revocations.accept
 runs.approve
 runs.cancel

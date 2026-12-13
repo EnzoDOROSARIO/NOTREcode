@@ -36,6 +36,18 @@ const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean =>
   specifier.endsWith('/builtin') ||
   !plugins.has(packageOf(specifier))
 
+/**
+ * Known debt: `file specifier` for each plugin import a core seam still names. The thin REPL runs the cli-repl loop over the shared server's
+ * connection with agent-loop's turn calls; both leave when `@notrecode/cli-plugin` carries the `ReplHost` reference that
+ * makes the REPL a contributed row of cli-repl (plans/work/composition-from-profiles.md §10.4 A10). Only shrinks.
+ */
+const knownDebt = [
+  'apps/cli/src/shared-server/thin-repl-attach.ts @notrecode/agent-loop/cli/turn',
+  'apps/cli/src/shared-server/thin-repl-attach.ts @notrecode/cli-repl/loop',
+  'apps/cli/src/shared-server/thin-repl.ts @notrecode/agent-loop/cli/turn',
+  'apps/cli/src/shared-server/thin-repl.ts @notrecode/cli-repl/loop',
+]
+
 const root = `${import.meta.dirname}/../../..`
 
 const manifestName = Schema.fromJsonString(Schema.Struct({ name: Schema.String }))
@@ -79,19 +91,35 @@ describe('the CLI core names no plugin', () => {
       const plugins = yield* pluginNames
       const files = yield* guardedFiles
       assert.isAbove(files.length, 2, 'the shared server has no modules: the walk found nothing to guard')
-      const offenders = yield* Effect.forEach(files, file =>
+      const named = yield* Effect.forEach(files, file =>
         Effect.gen(function* () {
           const source = yield* fs.readFileString(`${root}/${file}`)
 
           return specifiersIn(source)
             .filter(entry => !allowed(entry.specifier, plugins))
-            .map(entry => `${file}:${entry.line} names ${entry.specifier}, which a plugin package owns`)
+            .map(entry => ({ file, ...entry }))
         }).pipe(Effect.orDie),
       )
+      const isDebt = (entry: { readonly file: string; readonly specifier: string }) => knownDebt.includes(`${entry.file} ${entry.specifier}`)
       assert.deepStrictEqual(
-        offenders.flat(),
+        named
+          .flat()
+          .filter(entry => !isDebt(entry))
+          .map(entry => `${entry.file}:${entry.line} names ${entry.specifier}, which a plugin package owns`),
         [],
         'a core seam imports a plugin: call its operation by id, read its tag from @notrecode/runtime-contracts, or let the profile load it as a built-in entry',
+      )
+      assert.deepStrictEqual(
+        [
+          ...new Set(
+            named
+              .flat()
+              .filter(isDebt)
+              .map(entry => `${entry.file} ${entry.specifier}`),
+          ),
+        ].toSorted(),
+        knownDebt,
+        'a known-debt import is gone: delete it from `knownDebt` so the list only shrinks',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

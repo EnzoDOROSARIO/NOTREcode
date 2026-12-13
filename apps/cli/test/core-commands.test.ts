@@ -13,11 +13,9 @@ import { Effect, FileSystem, Path } from 'effect'
  * a move. A row that says the latter is a move this list would hide, and the move deletes it instead.
  */
 const coreCommands = {
-  'chat.ts': 'keep: interactive turn loop (`notre chat`) is a REPL-family entry',
   'completion-scripts.ts': 'keep: installs shell completion',
   'completions.ts': 'keep: shell completion needs the command tree it completes',
   'guide.ts': 'keep: the guide is help text (`notre guide`)',
-  'headless.ts': 'keep: `-p/--print` one-shot turn entry',
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
   'logs.ts': 'keep: reads this CLI’s own shared-server log slot',
   'ops.ts': 'keep: registry introspection (`notre ops *`)',
