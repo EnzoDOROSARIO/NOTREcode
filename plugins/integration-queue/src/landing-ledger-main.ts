@@ -1,7 +1,8 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Config, Console, Effect, Runtime, Schema, Stdio, Stream } from 'effect'
+import { Array, Config, Console, Effect, Option, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { makeLandingGuard } from './landing-guard.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStatus } from './landing-status.ts'
 
@@ -16,6 +17,12 @@ import { makeLandingStatus } from './landing-status.ts'
  *   status [--json] [--all] --landers <hosts> [--lanes N] [--hb-stale s] [--max-selected s] [--max-full s]
  *                                       the consumer, the lander it picked, each lane and the entries (S3b)
  *   unlock                              remove a consumer lock whose owner is gone; exit 1 while it is alive
+ *   guard infra --seq N --branch B --why W [--host H] --main SHA
+ *   guard excuse --seq N --branch B --detail D --main SHA --files-cmd CMD
+ *   guard expire --main SHA             the guarded requeue (S3c): infra requeues or refuses; excuse exits 0 when the
+ *                                       refusal is excused and 1 when it stands; `CMD <branch>` prints the line's files
+ *                                       (non-zero: unknown, the excuse fails closed); [--infra-max 2] [--excuse-max 2]
+ *                                       [--excuse-ttl 7200] [--log <canary log>]
  */
 
 /** A command line this tool cannot read: the usage goes to stderr, exit 64 as the shell's. */
@@ -34,7 +41,7 @@ class LedgerTimedOut extends Schema.TaggedError<LedgerTimedOut>()('LedgerTimedOu
 }
 
 /** What to do after a command line this tool cannot read. */
-const usageHint = 'Run `landq.sh` with one of enqueue, cancel, wait, status or unlock and the arguments its usage line names.'
+const usageHint = 'Run `landq.sh` with one of enqueue, cancel, wait, status or unlock (or guard) and the arguments its usage line names.'
 
 const flag = (args: ReadonlyArray<string>, name: string) => {
   const index = args.indexOf(`--${name}`)
@@ -75,6 +82,20 @@ const output = (command: string, args: ReadonlyArray<string>) =>
   }).pipe(
     Effect.scoped,
     Effect.orElseSucceed(() => ''),
+  )
+
+/** The files `<cmd> <branch>` prints, one per line; none when it fails (the shell's `guard_line_files` returning 1). */
+const filesOf = (command: string, branch: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', `${command} "$1"`, 'landq-guard', branch], { stdin: 'ignore', stderr: 'ignore' }))
+    const text = yield* Stream.mkString(Stream.decodeText(handle.stdout))
+    if ((yield* handle.exitCode) !== 0) return Option.none<ReadonlyArray<string>>()
+
+    return Option.some(Array.filter(text.split('\n'), line => line !== ''))
+  }).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed(() => Option.none<ReadonlyArray<string>>()),
   )
 
 const numberFlag = (args: ReadonlyArray<string>, name: string, fallback: number) => {
@@ -168,7 +189,44 @@ const program = Effect.gen(function* () {
     return
   }
 
-  return yield* new LedgerUsage({ message: `landq: unknown command ${command} (enqueue, cancel, wait, status, unlock)`, hint: usageHint })
+  if (command === 'guard') {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const main = flag(args, 'main') ?? ''
+    const filesCommand = flag(args, 'files-cmd')
+    const guard = yield* makeLandingGuard({
+      directory,
+      ledger,
+      limits: {
+        infraMax: numberFlag(args, 'infra-max', 2),
+        excuseMax: numberFlag(args, 'excuse-max', 2),
+        excuseTtlSeconds: numberFlag(args, 'excuse-ttl', 7200),
+      },
+      lineFiles: branch =>
+        filesCommand === undefined
+          ? Effect.succeed(Option.none())
+          : filesOf(filesCommand, branch).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+      logFile: flag(args, 'log'),
+    })
+    const action = rest[0]
+    const seq = Number(flag(args, 'seq'))
+    const branch = flag(args, 'branch') ?? ''
+    if (action === 'expire') {
+      yield* guard.expire(main)
+      return
+    }
+    if (!Number.isInteger(seq) || branch === '') return yield* new LedgerUsage({ message: 'usage: guard infra|excuse --seq N --branch B …', hint: usageHint })
+    if (action === 'infra') {
+      yield* guard.infra(seq, branch, flag(args, 'why') ?? '', flag(args, 'host') ?? '', main)
+      return
+    }
+    if (action === 'excuse') {
+      if (yield* guard.excuse(seq, branch, flag(args, 'detail') ?? '', main)) return
+      return yield* new LedgerRefused({ hint: 'The refusal stands: fix the red line the detail names, then requeue.' })
+    }
+    return yield* new LedgerUsage({ message: 'usage: guard infra|excuse|expire …', hint: usageHint })
+  }
+
+  return yield* new LedgerUsage({ message: `landq: unknown command ${command} (enqueue, cancel, wait, status, unlock, guard)`, hint: usageHint })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
