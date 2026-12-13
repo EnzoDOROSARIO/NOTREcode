@@ -103,23 +103,35 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'elsewhere',
         // The runs plugin's row kind, for run rows.
         'runs.run',
+        // Its status sections: the runs here and the ones on other machines.
+        'here',
+        'elsewhere',
         // The models plugin's Settings section (moved from apps/web, round 12 B1).
         'models',
+        // Its model seat on the composer (the picker popover), the thread header's model chip and the verdict line.
+        'models.picker',
+        'model',
+        'verdict',
         // The turn's summary line and each tool call's timing (`turnSummary.footer` / `.toolTiming`).
         'turn-summary.footer',
         'turn-summary.tool-meta',
         'agent-loop.context-updated',
+        // The loop's context card.
+        'context',
         // The Questions panel and the thread's Questions card (thread-questions, slice 3), the bare Ask row and its card.
         'questions.questions',
         'questions',
         'agent-loop.view.questions.ask',
         'questions.card',
+        // The live work line and the running tool's row.
+        'agent-loop.live-work',
+        'agent-loop.running-tool',
       ],
     )
-    // The composer's `/` commands the loop and the threads plugin contribute (DSH's /plan, /compact, /archive).
+    // The composer's `/` commands the loop and the threads plugin contribute (DSH's /plan, /compact, /archive, /tree, /diff, /context).
     assert.sameMembers(
       entries.flatMap(entry => (entry._tag === 'ComposerCommand' ? [entry.id] : [])),
-      ['threads.archive', 'threads.fork', 'agent-loop.plan', 'agent-loop.compact'],
+      ['threads.archive', 'threads.fork', 'threads.tree', 'threads.diff', 'agent-loop.plan', 'agent-loop.compact', 'agent-loop.context'],
     )
   }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' })), Effect.provide(NodeServices.layer)),
 )
