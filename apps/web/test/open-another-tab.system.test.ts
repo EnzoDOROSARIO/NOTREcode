@@ -77,7 +77,7 @@ describe('web: open another in a tab', () => {
               yield* see(page, `[data-wb-dock="left"] ${search}`)
               yield* Effect.promise(() => page.locator('[data-wb-dock="left"] [data-wb-menu]').first().click())
               const entry = page.locator('[data-wb-dock="left"] [data-wb-action="openCopy"]').first()
-              assert.strictEqual(yield* Effect.promise(() => entry.innerText()), 'Open another in a tab')
+              assert.strictEqual(yield* Effect.promise(() => entry.innerText()), 'Open in a new tab')
               yield* shoot('sidebar-menu')
               yield* Effect.promise(() => entry.click())
               // Typed once the copy has drawn its list: a keystroke before its first URL read lands would be read over.

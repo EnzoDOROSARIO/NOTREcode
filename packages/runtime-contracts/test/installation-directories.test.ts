@@ -113,15 +113,16 @@ describe("another harness's own home", () => {
     }),
   )
 
-  it.effect('lay OpenCode out the way each OS does, not under .local/share everywhere', () =>
+  it.effect('lay OpenCode out under the XDG data directory on every OS, the way OpenCode itself does', () =>
     onPath(path => {
-      const linux = InstallationDirectories.harnessesOf({ env: { HOME: '/home/ana' }, platform: 'linux', path }).opencode ?? ''
+      const linux = InstallationDirectories.harnessesOf({ env: { HOME: '/home/ana' }, platform: 'linux', path }).opencode
       assert.strictEqual(linux, path.join('/home/ana/.local/share', 'opencode'))
-      const mac = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana' }, platform: 'darwin', path }).opencode ?? ''
-      assert.strictEqual(mac, path.join('/Users/ana/Library/Application Support', 'opencode'))
-      const windows = InstallationDirectories.harnessesOf({ env: { LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local' }, platform: 'win32', path }).opencode ?? ''
-      assert.strictEqual(windows, path.join('C:\\Users\\ana\\AppData\\Local', 'opencode'))
-      assert.notInclude(mac, '.local/share')
+      const mac = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana' }, platform: 'darwin', path }).opencode
+      assert.strictEqual(mac, path.join('/Users/ana/.local/share', 'opencode'))
+      const windows = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana', LOCALAPPDATA: '/local' }, platform: 'win32', path }).opencode
+      assert.strictEqual(windows, path.join('/Users/ana/.local/share', 'opencode'))
+      const xdg = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana', XDG_DATA_HOME: '/xdg/data' }, platform: 'darwin', path }).opencode
+      assert.strictEqual(xdg, path.join('/xdg/data', 'opencode'))
     }),
   )
 
