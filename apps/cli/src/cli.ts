@@ -484,6 +484,27 @@ const logs = Command.make(
     ),
 ).pipe(described('logs'))
 
+const toolsList = Command.make(
+  'tools',
+  {
+    limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription(`Tools per page (default ${String(40)}).`)),
+    offset: Flag.optional(Flag.Int('offset')).pipe(Flag.withDescription('Skip this many tools: the page starts there.')),
+    query: Flag.optional(Flag.String('query')).pipe(Flag.withDescription('Only ids containing this text.')),
+    ...remoteFlags,
+  },
+  config =>
+    run(
+      () => import('./commands/tools.ts'),
+      module =>
+        module.tools.list({
+          limit: Option.getOrElse(() => module.tools.defaultToolsLimit)(config.limit),
+          offset: Option.getOrElse(() => 0)(config.offset),
+          query: Option.getOrUndefined(config.query),
+          target: targetOf(config),
+        }),
+    ),
+).pipe(described('tools'))
+
 const tool = Command.make(
   'tool',
   {
@@ -1042,6 +1063,7 @@ const builders = [
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
   ['logs', () => logs],
+  ['tools', (generated: Generated) => generatedCommands.attach(generated, toolsList)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],

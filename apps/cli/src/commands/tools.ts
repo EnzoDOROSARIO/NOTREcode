@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
-import { Output } from '../output.ts'
+import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { readInput } from '../stdin.ts'
@@ -16,6 +16,38 @@ const JsonValue = Schema.fromJsonString(Schema.Json)
  * run asks the server, and `notre tool` stays a command rather than an MCP plugin module.
  */
 const listedIds = exposedManifest.listedToolIds
+const listedCatalog = exposedManifest.listedToolCatalog
+
+/** Tools one page holds when `--limit` is omitted: a screenful of ids, not the whole catalog. */
+const defaultToolsLimit = 40
+
+/**
+ * `notre tools`: the ids this installation exposes, one per line, a page at a time. It reads `tools.ids`, which lists the
+ * same selection `tools.list` does without building one JSON Schema per tool — the schemas are what made this read 8 s for
+ * 180 KB — and points at `notre tools describe <id…>`, which keeps them. The MCP surface keeps asking `tools.list` with
+ * its schemas: the default there is unchanged.
+ */
+const list = (options: { readonly limit: number; readonly offset: number; readonly query: string | undefined; readonly target: RemoteTarget }) =>
+  withCaller(options.target, {}, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const catalog = yield* listedCatalog(caller)
+      const wanted = options.query?.toLowerCase()
+      const matched = catalog.operations.filter(id => wanted === undefined || id.toLowerCase().includes(wanted)).toSorted()
+      const page = matched.slice(options.offset, options.offset + options.limit)
+      const more = Math.max(0, matched.length - options.offset - page.length)
+      yield* render(
+        { tools: page.map(id => ({ id })), total: matched.length, offset: options.offset, more },
+        Effect.gen(function* () {
+          for (const id of page) yield* out.line(id)
+          const shown = `${String(page.length)} of ${String(matched.length)} tools`
+          const continuation = more > 0 ? ` · --offset ${String(options.offset + page.length)} continues` : ''
+          const filter = wanted === undefined ? '' : ` matching “${options.query ?? ''}”`
+          yield* out.status(`${shown}${filter}${continuation} · \`notre tools describe <id…>\` prints the schemas; \`notre tools --limit <n>\` pages them`)
+        }),
+      )
+    }),
+  )
 
 /**
  * The arguments of `notre tool`: one JSON object (or `-` for stdin), or httpie-style pairs generated from the tool's
@@ -71,4 +103,4 @@ const call = (options: { readonly tool: string; readonly args: ReadonlyArray<str
     }),
   )
 
-export const tools = { call }
+export const tools = { call, list, defaultToolsLimit }

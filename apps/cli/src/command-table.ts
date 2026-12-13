@@ -422,6 +422,14 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
+    path: 'tools',
+    summary:
+      'The tools this installation exposes, one id per line, a page at a time (`--limit`, `--offset`, `--query`); `notre tools describe <id…>` prints their input and output schemas.',
+    target: ops('tools.ids'),
+    json: '{tools: [{id}], total, offset, more}',
+    remote: { via: 'remote' },
+  },
+  {
     path: 'tool',
     summary: 'Call an exposed tool: key=value and key:=<json> pairs from its input schema, or one JSON object (- for stdin).',
     target: { kind: 'any-operation' },

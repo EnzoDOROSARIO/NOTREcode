@@ -148,6 +148,16 @@ const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller,
   return catalog.tools.map(tool => tool.operation)
 })
 
+/**
+ * The ids `tools.ids` answers for `operations` (or every exposed id): the same selection `listedToolIds` reads, without
+ * building one JSON Schema per tool. Here for the same reason: a command module reads the catalog through this file, never
+ * by importing the plugin's contract.
+ */
+const listedToolCatalog = Effect.fn('exposed tools ids')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
+  const { toolsIds } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
+  return yield* caller.invoke(toolsIds, operations === undefined ? {} : { operations })
+})
+
 /** `tools.list` in this kernel, written as the manifest for the signature computed now. */
 const write = (kernel: KernelShape) =>
   Effect.gen(function* () {
@@ -266,4 +276,16 @@ const follow = (kernel: KernelShape) =>
     ),
   )
 
-export const exposedManifest = { load, write, refresh, follow, inspect, currentBootSets, listedToolIds, offOwnerOf, pluginState, configNamesPlugins }
+export const exposedManifest = {
+  load,
+  write,
+  refresh,
+  follow,
+  inspect,
+  currentBootSets,
+  listedToolIds,
+  listedToolCatalog,
+  offOwnerOf,
+  pluginState,
+  configNamesPlugins,
+}
