@@ -466,10 +466,7 @@ const QuarantineList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ fil
 
 /** The test files a quarantine list names, or `none` when the text is not that shape (a broken edit answers nothing). */
 const quarantineFiles = (text: string): Option.Option<ReadonlyArray<string>> =>
-  Option.map(
-    Schema.decodeUnknownOption(Schema.fromJsonString(QuarantineList))(text),
-    decoded => [...new Set(decoded.entries.map(entry => entry.file))].sort(),
-  )
+  Option.map(Schema.decodeUnknownOption(Schema.fromJsonString(QuarantineList))(text), decoded => [...new Set(decoded.entries.map(entry => entry.file))].sort())
 
 /**
  * What a `tooling/quarantine/quarantine.json` edit moves: the test files it released back into the `unit` project (they
@@ -963,9 +960,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const quarantineEdit = changes.some(change => change.path === quarantinePath && change.status === 'M')
   const quarantineSides = quarantineEdit ? yield* Effect.all([input.before(quarantinePath), input.after(quarantinePath)]) : undefined
   const quarantineMove =
-    quarantineSides === undefined ? Option.none<{ readonly released: ReadonlyArray<string>; readonly quarantined: ReadonlyArray<string> }>() : quarantineReleased({ before: quarantineSides[0], after: quarantineSides[1] })
+    quarantineSides === undefined
+      ? Option.none<{ readonly released: ReadonlyArray<string>; readonly quarantined: ReadonlyArray<string> }>()
+      : quarantineReleased({ before: quarantineSides[0], after: quarantineSides[1] })
   const quarantineNarrow = Option.isSome(quarantineMove)
-  const released = Option.match(quarantineMove, { onNone: () => [] as ReadonlyArray<string>, onSome: move => move.released })
+  const released = Option.match(quarantineMove, { onNone: (): ReadonlyArray<string> => [], onSome: move => move.released })
   const toolchainPaths = changes
     .map(change => change.path)
     .filter(path => path !== quarantinePath || !quarantineNarrow)
@@ -1043,7 +1042,20 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     changed: changes,
     universe,
     cwd: root,
-    readers: [...new Set([...tables, ...guards, ...readers, ...loaders, ...captures, ...buildReaders, ...consumers, ...tracedFiles, ...fallbackFiles, ...quarantineReaders])],
+    readers: [
+      ...new Set([
+        ...tables,
+        ...guards,
+        ...readers,
+        ...loaders,
+        ...captures,
+        ...buildReaders,
+        ...consumers,
+        ...tracedFiles,
+        ...fallbackFiles,
+        ...quarantineReaders,
+      ]),
+    ],
   })
   const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
   // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
