@@ -45,7 +45,7 @@ import {
   workstreamUnlink,
 } from './contracts.ts'
 import { projectionsOf } from './backend.ts'
-import { localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
+import { internalNodesOf, localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
 import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
 import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
@@ -192,7 +192,7 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          '{from|head:8}..{to|head:8}  {backends|count} backend(s) · {projections|count} changed node(s)',
+          '{from|head:8}..{to|head:8}  {backends|count} backend(s) · {projections|count} changed node(s)[[ · {skipped|unless:0} skipped (audience: internal)]]',
           {
             each: 'passes',
             lines: [
@@ -506,7 +506,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
           const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
           const window = yield* readWindow({ root, from, to })
-          const projections = projectionsOf({ from: window.before, to: window.after, changed: window.items })
+          const internal = internalNodesOf(window.after)
+          const changed = projectionsOf({ from: window.before, to: window.after, changed: window.items })
+          const projections = changed.filter(projection => !internal.has(projection.nodeId))
           const dryRun = input.dryRun ?? true
           const passes = yield* Effect.forEach(
             selected,
@@ -525,7 +527,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             { concurrency: 1 },
           )
 
-          return { from: window.from, to: window.to, dryRun, backends: selected, projections, passes }
+          return { from: window.from, to: window.to, dryRun, backends: selected, projections, skipped: changed.length - projections.length, passes }
         }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream sync'))
 
       const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>

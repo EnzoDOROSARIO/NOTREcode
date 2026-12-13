@@ -247,6 +247,8 @@ const SyncView = Schema.Struct({
   dryRun: Schema.Boolean,
   backends: Schema.Array(WorkBackend),
   projections: Schema.Array(Projection),
+  /** Changed nodes left off every tracker because they, or their workstream, are `audience: internal`. */
+  skipped: Schema.Int,
   passes: Schema.Array(PassView),
 })
 

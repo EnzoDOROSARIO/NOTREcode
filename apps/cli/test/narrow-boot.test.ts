@@ -58,13 +58,13 @@ const listed = (mode: 'cached' | 'fresh') => exposedManifest.load({ mode, boot: 
 const bootSetOf = (operation: string) => Effect.map(listed('fresh'), operations => operations.find(each => each.operation === operation)?.builtins)
 
 // Each test boots the whole CLI runtime in-process (and some twice): seconds of real work on a loaded machine.
-const live = (name: string, test: () => Effect.Effect<void, unknown, CliRequirements | Scope.Scope>) =>
+const live = (name: string, test: (dirs: { readonly home: string; readonly project: string }) => Effect.Effect<void, unknown, CliRequirements | Scope.Scope>) =>
   it.live(
     name,
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* test().pipe(Effect.provide(environment(dirs)))
+        yield* test(dirs).pipe(Effect.provide(environment(dirs)))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
@@ -85,6 +85,17 @@ describe('narrowed one-shot query boot', () => {
       assert.notInclude(narrowed.ids, 'participants', 'an entry threads.list does not name stays down')
       assert.include(full.ids, 'participants')
       assert.strictEqual(narrowed.plan.planHash, full.plan.planHash, 'the narrowed boot serves threads.list with the full plan')
+    }),
+  )
+
+  live('a contribution whose name holds a slash still boots its plugin', dirs =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'workstream-github': { enabled: true } } } }))
+      yield* writeManifest
+      const only = yield* bootSetOf('workstream.backends')
+      assert.include([...(only ?? [])], 'workstream-github', 'the backend registered as `github:<owner>/<repo>` is in the plan of workstream.backends')
     }),
   )
 

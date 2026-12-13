@@ -24,7 +24,11 @@ const {
 
 type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' | 'hot' }
 
-const pluginOf = (contribution: string) => contribution.slice(0, contribution.lastIndexOf('/'))
+/**
+ * A contribution id is `<plugin>/<name>`: the plugin id holds a slash only after an npm scope, while a name may hold any
+ * (`github:owner/repo`), so the plugin ends at the first slash past the scope.
+ */
+const pluginOf = (contribution: string) => contribution.slice(0, contribution.indexOf('/', contribution.startsWith('@') ? contribution.indexOf('/') + 1 : 0))
 
 /**
  * Operation id → the plugin it belongs to, for the clash policy. An operation any built-in plugin implements is built

@@ -8,7 +8,7 @@ import { makeMemoryRemote } from '@notrecode/sync/testing'
 import { defineWorkBackend, workstreamPlugin } from '@notrecode/workstream'
 import { WorkstreamFailure, workstreamBackends, workstreamSync } from '@notrecode/workstream/contracts'
 import { Effect } from 'effect'
-import { scratchRepository } from './work-fixture.ts'
+import { makeScratchRepository, scratchRepository } from './work-fixture.ts'
 
 /**
  * B1/B4/B6 of plans/work/workstream-backends.md: the tracker seam on the sync engine. A backend registered as a
@@ -55,9 +55,10 @@ const withSync = <A, E>(
     readonly backends: ReturnType<typeof makeBackends>
     readonly sync: ReturnType<typeof makeSync>
   }) => Effect.Effect<A, E>,
+  repository = scratchRepository,
 ) =>
   Effect.gen(function* () {
-    const scratch = yield* scratchRepository
+    const scratch = yield* repository
     const remote = yield* makeMemoryRemote()
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, runsPlugin(), workstreamPlugin(), memoryBackend(remote)])
@@ -123,6 +124,42 @@ describe('workstream tracker backend seam', () => {
           'the echo of our own write is the agreed base, so a second preview plans nothing',
         )
         assert.strictEqual((yield* remote.calls).length, 2, 'and it sends nothing else')
+      }),
+    ),
+  )
+
+  it.effect('never projects an internal node onto a tracker, and counts it as skipped', () =>
+    withSync(
+      ({ remote, sync }) =>
+        Effect.gen(function* () {
+          const preview = yield* sync()
+          assert.deepStrictEqual(
+            preview.passes.map(pass => pass.plan.creates.map(create => create.localId)),
+            [['pn000001', 'pn000002']],
+            'the internal plan and the plan of an internal workstream make no create',
+          )
+          assert.deepStrictEqual(
+            preview.projections.map(projection => projection.nodeId),
+            ['pn000001', 'pn000002'],
+            'and are not listed as changed nodes',
+          )
+          assert.strictEqual(preview.skipped, 3, 'the two internal plans and the internal workstream are counted as skipped')
+          const written = yield* sync({ dryRun: false })
+          assert.deepStrictEqual(
+            written.passes.map(pass => pass.plan.creates.length),
+            [2],
+          )
+          const created = yield* remote.pull({ cursor: null })
+          assert.deepStrictEqual(
+            created.items.map(entity => entity.fields.title).toSorted(),
+            ['Files and search', 'Terminal'],
+            'nothing internal reaches the tracker',
+          )
+        }),
+      makeScratchRepository({
+        'notes.md': ['---', 'work: plan', 'id: pn000003', 'workstream: ws000001', 'audience: internal', '---', '# Internal notes', '- [ ] Secret ^cccc0001'],
+        'ops.md': ['---', 'work: workstream', 'id: ws000002', 'audience: internal', '---', '# Ops'],
+        'keys.md': ['---', 'work: plan', 'id: pn000004', 'workstream: ws000002', '---', '# Rotate keys', '- [ ] Rotate ^cccc0002'],
       }),
     ),
   )

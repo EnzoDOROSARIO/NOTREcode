@@ -38,18 +38,29 @@ const fieldsOf = (input: { readonly file: WorkFile; readonly states: ReadonlyMap
 }
 
 /**
+ * The nodes no tracker may hold: `audience: internal` on the node, or on its workstream when the node sets none. A
+ * tracker can be public, so the engine drops them before any backend sees them.
+ */
+export const internalNodesOf = (files: ReadonlyArray<WorkFile>): ReadonlySet<WorkId> => {
+  const workstreamAudience = new Map(files.filter(file => file.kind === 'workstream').map(file => [file.id, file.audience]))
+  return new Set(files.filter(file => (file.audience ?? workstreamAudience.get(file.workstream) ?? null) === 'internal').map(file => file.id))
+}
+
+/**
  * Every node the repository holds at the scanned tip, by path, one `LocalEntity` each. A workstream file makes no tracker
- * object (the repository is the workstream), so it is left out; a node missing here counts as gone, which is what
- * archives it (the engine never deletes a tracker object).
+ * object (the repository is the workstream), so it is left out, and so is an internal node; a node missing here counts
+ * as gone, which is what archives it (the engine never deletes a tracker object).
  */
 export const localEntitiesOf = (input: {
   readonly files: ReadonlyArray<WorkFile>
   readonly states: ReadonlyMap<WorkId, RecapItem['state']>
-}): ReadonlyArray<LocalEntity> =>
-  input.files
-    .filter(file => file.kind === 'phase' || file.kind === 'plan')
+}): ReadonlyArray<LocalEntity> => {
+  const internal = internalNodesOf(input.files)
+  return input.files
+    .filter(file => (file.kind === 'phase' || file.kind === 'plan') && !internal.has(file.id))
     .toSorted((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
     .map(file => ({ id: file.id, fields: fieldsOf({ file, states: input.states }) }))
+}
 
 /** A tracker that rewrites the trailing whitespace of a task list has not changed it. */
 export const workstreamNormalizers = {
