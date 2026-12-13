@@ -2,18 +2,29 @@ import { Config, Effect, Schema } from 'effect'
 import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest } from './contracts.ts'
 
 /**
+ * `x-kind`, as `@notrecode/runtime-contracts/settings` spells it: a literal here because every unit test that boots the
+ * models plugin loads this file, and importing the settings hub from it alone widened that hub's fan-in by 64 files
+ * (G15, measured 2026-12-14), so the annotation key is the one thing worth saying twice.
+ */
+const settingKindKey = 'x-kind'
+
+/**
  * `plugins.builtin.models.config`: what the boot decodes before it loads this plugin, so it lives with the other
  * contracts and not beside the implementation that reads it. A plugin package's root carries its whole runtime; a boot
  * that imported the Schema from there put the plugin in its own import graph, and the chunk it shares with the loader's
  * `import('@notrecode/models')` shipped at boot.
  */
+/** An account and a route as the settings form draws them (`x-kind`): the contract's values, with a secret and a model picker. */
+const PickedAccount = Schema.Struct({ ...Account.fields, apiKey: Account.fields.apiKey.annotate({ [settingKindKey]: 'secret' }) })
+const PickedRoute = Schema.Struct({ ...ModelRoute.fields, model: ModelId.annotate({ [settingKindKey]: 'model' }) })
+
 export const ModelsSettings = Schema.Struct({
-  accounts: Schema.optionalKey(Schema.Array(Account)),
+  accounts: Schema.optionalKey(Schema.Array(PickedAccount)),
   /**
    * Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id
    * (any account pays) or a route `{ model, account }` naming who pays: one id, or `{ ids, order, rest }`.
    */
-  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(Schema.Union([ModelId, ModelRoute])))).annotate({
+  fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(Schema.Union([ModelId, PickedRoute])))).annotate({
     description:
       'Each chain starts with the model callers ask for; retryable failures move to the next entry. An entry is a model id (any account pays) or { model, account } naming who pays: an account id, or { ids, order: listed|best, rest: stop|any }.',
   }),

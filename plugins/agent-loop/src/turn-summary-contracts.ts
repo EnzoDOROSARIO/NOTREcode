@@ -1,3 +1,4 @@
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
@@ -84,7 +85,7 @@ export const TurnSummaryOptions = Schema.Struct({
    * A cheap model (`provider/model`) that writes each finished turn's line from its tool calls and last answer. Unset
    * (default): the deterministic line, which costs nothing.
    */
-  model: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.:@-]+$/))),
+  model: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.:@-]+$/)).annotate({ [settingKindKey]: 'model' })),
   /** The line under each turn in the web timeline. Default on. */
   footer: Schema.optionalKey(Schema.Boolean),
   /** Start time and duration beside each tool row in the web timeline. Default on. */

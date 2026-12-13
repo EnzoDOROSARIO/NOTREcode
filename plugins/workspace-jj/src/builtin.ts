@@ -1,3 +1,4 @@
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 export const WorkspaceConfig = Schema.Struct({
@@ -12,6 +13,7 @@ export const WorkspaceConfig = Schema.Struct({
   pullRequests: Schema.optionalKey(
     Schema.Struct({
       secret: Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
+        [settingKindKey]: 'secret',
         description: 'A secret:ALIAS reference the server resolves (for example secret:GITHUB). Required to publish.',
       }),
       apiBase: Schema.optionalKey(Schema.String).annotate({ description: 'GitHub API origin. Defaults to https://api.github.com.' }),

@@ -15,6 +15,9 @@ const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 const PickedModel = ModelId.annotate({ [settingKindKey]: 'model' })
 /** `AccountChoice` stays the contract's: one account id, or several in an order; a picker fills the single id. */
 const PickedAccount = AccountChoice.annotate({ [settingKindKey]: 'account' })
+/** A fallback route and the thread's pick, as the config Schema draws them: the same values, with pickers. */
+const PickedRoute = Schema.Struct({ ...AgentRoute.fields, model: PickedModel, account: Schema.optionalKey(PickedAccount) })
+const PickedThreadRoute = Schema.Struct({ ...ThreadModelRoute.fields, model: PickedModel })
 
 /** The plugin's configuration schemas: kept out of `./contracts` so clients that import the operations do not carry them. */
 /**
@@ -132,7 +135,7 @@ const AgentDefinition = Schema.Struct({
    */
   account: Schema.optionalKey(PickedAccount),
   /** The routes its turns move to, in order, when `model` fails in a retryable way; one with `enabled: false` is kept but skipped. */
-  fallbacks: Schema.optionalKey(Schema.Array(AgentRoute)),
+  fallbacks: Schema.optionalKey(Schema.Array(PickedRoute)),
   systemPrompt: Schema.optionalKey(Schema.String),
   /** Operation ids the agent may call as tools. Streaming operations are never offered. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -239,7 +242,7 @@ export const AgentLoopSettings = Schema.Struct({
    * A thread's picked route: its turns run this model on this account with this effort until another pick. Set above the
    * thread (the picker's "Use for new threads"), it is what a thread with no pick of its own starts on.
    */
-  modelRoute: Schema.optionalKey(ThreadModelRoute).annotate({
+  modelRoute: Schema.optionalKey(PickedThreadRoute).annotate({
     description:
       'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation, it is what threads with no pick of their own start on.',
   }),
