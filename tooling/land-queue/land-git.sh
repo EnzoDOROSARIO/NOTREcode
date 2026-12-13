@@ -600,6 +600,14 @@ merge_markdown() {
   node "$W/tooling/land-line/merge-tool.ts" "$d/base" "$d/main" "$d/line" "$W/$f" "$f" >"$d/out" 2>&1
 }
 
+# take_main <path>: main's side of a path during the rebase (HEAD is main plus the line's commits replayed so far), staged.
+# A path main deleted is deleted: `git checkout --ours` has no side to take there, which refused a line that retook a PNG
+# main had replaced by its WebP.
+take_main() {
+  if git cat-file -e "HEAD:$1" 2>/dev/null; then git checkout -q HEAD -- "$1" 2>/dev/null
+  else git rm -q -f --cached -- "$1" >/dev/null 2>&1; rm -f -- "$1"; fi
+}
+
 # A package directory the tree deleted keeps its ignored content behind: `git clean -fd` never removes a file git ignores,
 # so a deleted package survives as a directory holding only its `node_modules`. A walk over the tree then reads a package
 # that is not there (2026-12-08: `plugins/price-tag/` left one, and the notes' backticked `plugins/price-tag/test/quote.test.ts`
@@ -644,18 +652,21 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     while [ $ok = 0 ]; do
       u=$(git diff --name-only --diff-filter=U)
       [ -n "$u" ] || break
-      handled=1
+      handled=1 capture=0
       for f in $u; do
         case " $BUDGET_FILES " in *" $f "*) BUDGETS=1 ;; esac
         case $(bash "$classify" "$f") in
-          main) git checkout --ours -- "$f" >/dev/null 2>&1 || handled=0 ;;
-          line) git checkout --theirs -- "$f" >/dev/null 2>&1 || handled=0 ;;
-          main-regen) git checkout --ours -- "$f" >/dev/null 2>&1 && REGEN=1 || handled=0 ;;
-          merge | stamps) merge_markdown "$f" || handled=0 ;;
+          main) take_main "$f" || handled=0 ;;
+          capture) take_main "$f" && capture=1 || handled=0 ;;
+          line) git checkout --theirs -- "$f" >/dev/null 2>&1 && git add -- "$f" || handled=0 ;;
+          main-regen) take_main "$f" && REGEN=1 || handled=0 ;;
+          merge | stamps) merge_markdown "$f" && git add -- "$f" || handled=0 ;;
           *) handled=0 ;;
         esac
-        [ "$handled" = 1 ] && git add -- "$f"
       done
+      # A picture that took main's side no longer matches the line's stamp: every stamp this commit changed goes back to
+      # main's, so captures:check reads the group stale and main retakes it after the push instead of trusting it.
+      [ "$capture" = 1 ] && for f in $(git diff --cached --name-only HEAD -- apps/web/artifacts/capture-stamps); do take_main "$f" || handled=0; done
       [ "$handled" = 1 ] || break
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
     done

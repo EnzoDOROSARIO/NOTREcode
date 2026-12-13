@@ -64,6 +64,9 @@ for _ in $(seq 1 12); do
     # One list for every resolver: classify.sh, shared with the lander (tooling/land-queue/land-git.sh).
     case $(bash "$HERE/classify.sh" "$f") in
       main | main-regen) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
+      # Main's picture no longer matches the line's stamps: they go back to main's, the group reads stale, and main
+      # retakes it after the push (tooling/land-queue/retake-main.sh).
+      capture) jj restore --from main@origin "$f" apps/web/artifacts/capture-stamps >/dev/null 2>&1 ;;
       line) jj resolve -r "$r" --tool :theirs "$f" >/dev/null 2>&1 ;;
       merge) bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
       *) echo "$B: UNHANDLED $f in $r"; jj new main@origin >/dev/null 2>&1; exit 2 ;;
