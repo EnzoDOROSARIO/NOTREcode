@@ -56,7 +56,7 @@ describe('web: owner round 51, agent profiles', () => {
               const call = yield* door(page)
               for (const [id, provider, name, alias] of [
                 ['go-mathias', 'opencode-go', 'OpenCode Go Mathias', 'R51_GO_MATHIAS'],
-                ['go-alex', 'opencode-go', 'OpenCode Go Alex', 'R51_GO_ALEX'],
+                ['go-mine', 'opencode-go', 'OpenCode Go Mine', 'R51_GO_ALEX'],
                 ['mistral-1', 'mistral', 'Mistral 1', 'R51_MISTRAL'],
               ] as const)
                 yield* call('accounts.add', { id, kind: 'api', provider, displayName: name, secret: `secret:${alias}` })
@@ -68,7 +68,7 @@ describe('web: owner round 51, agent profiles', () => {
             yield* seeAttached(page, '[data-agent-route="0"][data-route-model="opencode-go/deepseek-v4.1-flash"]')
             yield* click(page, '[data-agent-action="add-model"]')
             yield* seeVisible(page, '[data-agent-add-menu]', 20_000)
-            yield* seeAttached(page, '[data-agent-add-group="opencode-go:go-alex"]')
+            yield* seeAttached(page, '[data-agent-add-group="opencode-go:go-mine"]')
             // The kit places the popup on the next frame: the picture waits until it sits under its field.
             yield* Effect.promise(() =>
               page.waitForFunction(() => (document.querySelector('[data-agent-add-menu]')?.getBoundingClientRect().top ?? 0) > 40, undefined, {

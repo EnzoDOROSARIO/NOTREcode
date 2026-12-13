@@ -35,6 +35,15 @@ describe('invites in the CLI', () => {
         assert.isTrue(configured.success, configured.output)
         step('notre config set web-auth.publicUrl https://mates.tail1234.ts.net:7340', configured)
 
+        // Invitations are multiplayer: off in the shipped default, on once a person turns them (and the membership
+        // they belong to) on.
+        const members = yield* run(['plugins', 'enable', 'members'])
+        assert.isTrue(members.success, members.output)
+        step('notre plugins enable members', members)
+        const enabled = yield* run(['plugins', 'enable', 'invites'])
+        assert.isTrue(enabled.success, enabled.output)
+        step('notre plugins enable invites', enabled)
+
         const createdThread = yield* run(['threads', 'new', 'Pairing'])
         assert.isTrue(createdThread.success, createdThread.output)
         const thread = createdThread.stdout.split('\n')[0] ?? ''

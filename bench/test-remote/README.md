@@ -34,7 +34,7 @@ Write one row per round below: wall seconds, each shard's seconds, balance, slow
 four prerequisites below failed (the work order names `emi` + `m1`). No number above is a placeholder to be trusted —
 the table is the shape the run fills in.
 
-## The attempt from `cachyos-x8664-alex`, 2026-11-30 07:45–08:00 CET
+## The attempt from `builder-1`, 2026-11-30 07:45–08:00 CET
 
 Second attempt, from the Linux executor instead of the Mac, and it reached no run either: this coordinator cannot
 authenticate to a single worker, so the four commands above have still never run together. The two named workers are
@@ -48,9 +48,9 @@ One command per row. "unreachable" is a `connect` timeout on the port, not an au
 | `emi-fixe`                         | `100.64.0.24` (`emi@emi-fixe`)              | unreachable | the 2026-11-29 PowerShell default-shell fix never landed: `ssh emi@emi-fixe` no longer answers at all |
 | `actual`                           | `100.64.0.25`                               | unreachable | tailscale `ping` answers in 2 ms; `:22` over the tailnet is dropped                                   |
 | `ops-pi`, `raspberrypi`, `dokploy` | `100.64.0.26`, `100.64.0.27`, `100.64.0.28` | unreachable | same: tailscale transport up, `:22` dropped                                                           |
-| `m1-perso`                         | `100.64.0.22`                               | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either        |
-| `actual`, `m1-perso`               | `192.168.1.37`, `192.168.1.24` (LAN)        | open        | `Permission denied (publickey)`: the LAN path works, the coordinator holds no key to walk it          |
-| coordinator itself                 | `cachyos-x8664-alex`, `192.168.1.78`        | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                         |
+| `builder-mac`                         | `100.64.0.22`                               | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either        |
+| `actual`, `builder-mac`               | `192.168.1.37`, `192.168.1.24` (LAN)        | open        | `Permission denied (publickey)`: the LAN path works, the coordinator holds no key to walk it          |
+| coordinator itself                 | `builder-1`, `192.168.1.78`        | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                         |
 
 The key is the blocker, and it is outside the workspace: `~/.ssh` here holds `authorized_keys`, `config`, `known_hosts*`
 and the GitHub deploy key `notrecode_deploy`. `id_ed25519` — the one the `Host *` block names, hence ssh's `no such
@@ -80,18 +80,18 @@ in this order, so a worker that fails one costs a message in the report and neve
 
 ## The machines, probed 2026-11-29 22:45–23:00 CET
 
-`node bench/test-remote/probe.ts m1=astahmer@m1-perso cachyos=astahmer@cachyos-x8664-alex emi=emi@emi-fixe`, exit 1
+`node bench/test-remote/probe.ts m1=astahmer@builder-mac builder-linux=astahmer@builder-1 emi=emi@emi-fixe`, exit 1
 (4 failing steps):
 
 | host                 | posix shell        | GNU tools               | not this host          | `/tmp` space    |
 | -------------------- | ------------------ | ----------------------- | ---------------------- | --------------- |
-| `m1-perso`           | ok: `/bin/zsh`     | ok: GNU tar 1.35        | **no**: it is this Mac | ok: 24 GiB      |
-| `cachyos-x8664-alex` | ok: `/bin/bash`    | ok: GNU tar 1.35        | ok                     | **no**: 877 MiB |
+| `builder-mac`           | ok: `/bin/zsh`     | ok: GNU tar 1.35        | **no**: it is this Mac | ok: 24 GiB      |
+| `builder-1` | ok: `/bin/bash`    | ok: GNU tar 1.35        | ok                     | **no**: 877 MiB |
 | `emi-fixe` (Windows) | **no**: PowerShell | **no**: nothing on PATH | ok                     | **no**: no `df` |
 
 Each failure, as the run and the probe reported it:
 
-- `m1-perso` — `ssh m1-perso scutil --get LocalHostName` prints `Alexandres-MacBook-Pro`, the local host. Every attempt
+- `builder-mac` — `ssh builder-mac scutil --get LocalHostName` prints `Alexandres-MacBook-Pro`, the local host. Every attempt
   ended in `Error: remote port forwarding failed for listen port 60483` (then 60398, 60451, 60485, 60488, 60511: one per
   attempt, deterministic), and the same port forwards fine when the coordinator is not listening on it: the reverse
   forward binds the port this Mac already holds. Its GNU tools needed `flock` and GNU `tar` linked into `~/.local/bin`
@@ -100,7 +100,7 @@ Each failure, as the run and the probe reported it:
   the bootstrap's first line (`set -eu`) never runs. `ssh emi@emi-fixe 'bash -lc …'` does reach WSL2
   (`Linux 6.18.58.1-microsoft-standard-WSL2`, 16 cores, node 24, pnpm, GNU tar, flock), which is a ready worker behind a
   shell that ssh does not use by default.
-- `cachyos-x8664-alex` — `node_modules cache miss (a661aefafe66)` → `failed to import …/knip@6.48.0/…: No space left on
+- `builder-1` — `node_modules cache miss (a661aefafe66)` → `failed to import …/knip@6.48.0/…: No space left on
   device (os error 28)`. `/tmp` is a 7.8 GiB tmpfs at 89 %, held by other agents' checkouts (`/tmp/main-check`,
   `/tmp/mcx`, `/tmp/oldmain`, 1.9 GiB each) that this run does not own.
 
@@ -111,11 +111,11 @@ key; `dokploy-ubuntu-4gb-fsn1-2` fails host-key verification.
 
 1. `emi-fixe`: point the Windows OpenSSH default shell at bash (or expose WSL's sshd on a port of its own) — then it is
    a ready 16-core worker, no repository change.
-2. `m1-perso`: use a second _machine_ instead of this Mac; nothing in the harness can make the coordinator's own host a
+2. `builder-mac`: use a second _machine_ instead of this Mac; nothing in the harness can make the coordinator's own host a
    worker.
-3. `cachyos-x8664-alex`: free its `/tmp` — then it is a ready 12-core worker. Letting the worker bootstrap honour
+3. `builder-1`: free its `/tmp` — then it is a ready 12-core worker. Letting the worker bootstrap honour
    `TMPDIR` would need a change in `tooling/test-remote/main.ts`, outside this bench.
-4. The coordinator's own SSH identity (2026-11-30): from `cachyos-x8664-alex` the LAN reaches `actual` and `m1-perso` on
+4. The coordinator's own SSH identity (2026-11-30): from `builder-1` the LAN reaches `actual` and `builder-mac` on
    `:22` and only authentication fails. Put the private key `~/.ssh/config` already names on that home, or start an
    agent, before scheduling another attempt from there.
 5. `:22` over the tailnet (2026-11-30): every peer answers `tailscale ping` and drops `:22`, so a run over `100.x`

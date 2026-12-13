@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs the delegation-limits eval set on a scratch home with this checkout's `notre`, and keeps the results JSON.
 # Usage: evals/delegation-limits/run.sh <plans/core.json|plans/limits.json|plans/depth.json> [--dry]
-# Needs the OpenCode Go key in NOTRECODE_SECRET_OPENCODE_GO_MATHIAS (never printed), e.g.
-#   NOTRECODE_SECRET_OPENCODE_GO_MATHIAS="$(secret get opencode-go-mathias)" evals/delegation-limits/run.sh
+# Needs the OpenCode Go key in NOTRECODE_SECRET_OPENCODE_GO_WORK (never printed), e.g.
+#   NOTRECODE_SECRET_OPENCODE_GO_WORK="$(secret get opencode-go-work)" evals/delegation-limits/run.sh
 set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 plan=$(cd "$(dirname "${1:?plan file}")" && pwd)/$(basename "$1")
@@ -16,7 +16,7 @@ ln -sfn "$repo/.notrecode/evals" "$home/evals"
 cd "$home"
 notre plugins enable evals --json >/dev/null
 notre config set evals.cli "{\"command\":\"node\",\"args\":[\"$repo/apps/cli/src/main.ts\"]}" --json >/dev/null
-notre config set evals.accounts '[{"id":"opencode-go_mathias","kind":"api","provider":"opencode-go","secret":"secret:OPENCODE_GO_MATHIAS"}]' --json >/dev/null
+notre config set evals.accounts '[{"id":"opencode-go-work","kind":"api","provider":"opencode-go","secret":"secret:OPENCODE_GO_WORK"}]' --json >/dev/null
 mkdir -p "$repo/evals/delegation-limits/results"
 out="$repo/evals/delegation-limits/results/$(basename "$plan" .json)-$(date -u +%Y-%m-%dT%H-%M-%SZ)${dry:+-dry}.json"
 notre evals estimate --input - --json < "$plan" >&2

@@ -157,7 +157,7 @@ mine applies from now on; `notre profiles use --clear` returns to the defaults.
 ```text
 $ notre profiles list
 active: mine (installation, home)
-base: release	packages/runtime/distribution.json	everything sets over it
+base: standard	packages/runtime/distribution.json	everything sets over it
   full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the
 * mine	home	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	approvals auto-edit	from full[plugins] + web	Every first-party plugin, my web switches and edits without asking.
   minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP,

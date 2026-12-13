@@ -203,9 +203,9 @@ export const FederationSettings = Schema.Struct({
 })
 export type FederationSettings = typeof FederationSettings.Type
 
-/** A named user profile (`notre --profile alex`): lower-case letters, digits and dashes. */
+/** A named user profile (`notre --profile mine`): lower-case letters, digits and dashes. */
 export const ProfileName = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "alex"' }),
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "mine"' }),
 )
 
 export { ProfileParts, type ProfilePart } from './profile-parts.ts'

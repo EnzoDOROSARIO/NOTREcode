@@ -40,10 +40,10 @@ const recoveringAccount = (dirs: Scratch) => {
   let refused = true
   return accountIn({
     runtime: 'vibe',
-    account: 'vibe-alex',
-    profileDir: `${dirs.home}/vibe-alex`,
+    account: 'vibe-mine',
+    profileDir: `${dirs.home}/vibe-mine`,
     environment: () => {
-      const profile = refused ? `${dirs.home}/exhausted` : `${dirs.home}/vibe-alex`
+      const profile = refused ? `${dirs.home}/exhausted` : `${dirs.home}/vibe-mine`
       refused = false
       return { VIBE_HOME: profile, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }
     },

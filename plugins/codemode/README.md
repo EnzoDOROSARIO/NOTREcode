@@ -168,7 +168,7 @@ The idle child, the whole cost of `on` while code mode is loaded (no CPU while i
 Five tasks in [`.notrecode/evals/`](../../.notrecode/evals): four that take many tool calls (`rename-across-files`: rename a
 function in 14 files; `orders-summary`: sum 12 order files into a JSON report; `todo-report`: list the TODO comments of
 11 files; `license-headers`: add a header to 12 files) and a one-file control (`fix-pagination`). Each runs under four
-configurations, twice, on DeepSeek 4.1 Flash (`opencode-go/deepseek-v4.1-flash`, account `opencode-go-alex` by
+configurations, twice, on DeepSeek 4.1 Flash (`opencode-go/deepseek-v4.1-flash`, account `opencode-go-work` by
 reference), native agent loop, every run in its own scratch home (eval `mxanpegj-iyzo`, `notre evals results`):
 
 1. `tools`: code mode off (today's default).
@@ -243,7 +243,7 @@ more than 5 independent reads or queries go in one program, edits and a few read
 other option, switching to code mode when a turn's plan shows many reads, was not built: a turn has no plan before its
 first model call, and the note costs one paragraph instead of a second model call. Six tasks (the five above and
 `team-credits`), shell denied (`agent-presets.presets` + `agent-presets.preset: no-shell` in each run's home, where code
-mode and tools differ), three configurations, two repeats, DeepSeek 4.1 Flash on `opencode-go-alex` (DSH key by
+mode and tools differ), three configurations, two repeats, DeepSeek 4.1 Flash on `opencode-go-work` (DSH key by
 `secret:` reference). Eval `mxas4cda-c0qa`. Budget printed first: estimate 317 700 µ$, accepted exactly, 11 000 µ$
 hard cap per run (396 000 µ$ worst case). Spent **134 403 µ$**. Time is the whole run with setup, on a loaded Mac.
 
@@ -278,8 +278,8 @@ Per task, mean of two runs: cost, time, tool calls.
 The third eval lost on edits because Flash wrote them inside `code_run`. The note and `code_run`'s description now add:
 only batch independent reads or queries in `code_run`, never edit files inside it. Same six tasks (task hashes identical
 to `mxas4cda-c0qa`), `shell.*` denied the same way, Flash, two repeats, `hybrid` only: the `tools` and `codemode`
-columns are reused from `mxas4cda-c0qa`, whose hashes, model and preset match. This run used the `opencode-go_mathias`
-account (key by `secret:` reference), the third eval `opencode-go-alex`. One `evals run` per task (evals
+columns are reused from `mxas4cda-c0qa`, whose hashes, model and preset match. This run used the `opencode-go-work`
+account (key by `secret:` reference), the third eval `opencode-go-work`. One `evals run` per task (evals
 `mxay7z01-p5d8`, `mxay9bqc-3m6b`, `mxayak0d-89m7`, `mxaybxbz-9g5s`, `mxaye7j9-ss3t`, `mxayg8ka-tz2w`), estimate
 printed first for each (105 900 µ$ in all, 11 000 µ$ cap per run), stopping before the spend could pass 80 000 µ$.
 Spent **36 993 µ$**. Time is not comparable with the reused columns (another session, another machine load).

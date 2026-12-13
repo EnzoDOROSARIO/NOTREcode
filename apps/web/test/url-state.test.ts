@@ -46,8 +46,8 @@ describe('the typed URL state', () => {
 
   it('writes what differs from the default, over a search it does not own', () => {
     const state = stateOf({ thread: 't1', view: 'usage' })
-    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&view=usage')
-    assert.strictEqual(PageUrl.patch('?as=alex', patchOf(PageUrl.initial)), '?as=alex', 'a default state writes nothing and drops nothing')
+    assert.strictEqual(PageUrl.patch('?as=mine&relay=1', patchOf(state)), '?as=mine&relay=1&thread=t1&view=usage')
+    assert.strictEqual(PageUrl.patch('?as=mine', patchOf(PageUrl.initial)), '?as=mine', 'a default state writes nothing and drops nothing')
   })
 
   it('round-trips, so a reload or a shared link lands on the same place', () => {
@@ -61,8 +61,8 @@ describe('the typed URL state', () => {
   })
 
   it('patches one parameter without dropping the others or reordering them', () => {
-    assert.strictEqual(PageUrl.patch('?as=alex&thread=t1', { thread: 't2', panel: 'p1' }), '?as=alex&thread=t2&panel=p1')
-    assert.strictEqual(PageUrl.patch('?as=alex&thread=t1&view=usage', { thread: null, view: null }), '?as=alex')
+    assert.strictEqual(PageUrl.patch('?as=mine&thread=t1', { thread: 't2', panel: 'p1' }), '?as=mine&thread=t2&panel=p1')
+    assert.strictEqual(PageUrl.patch('?as=mine&thread=t1&view=usage', { thread: null, view: null }), '?as=mine')
     assert.strictEqual(PageUrl.patch('', { configQ: 'release notes' }), '?configQ=release+notes')
     assert.strictEqual(PageUrl.patch('?view=x', { view: 'x' }), '?view=x', 'an unchanged patch keeps the URL it was given')
   })
@@ -106,7 +106,7 @@ describe('a view takes its parameters with it when it leaves the screen', () => 
   })
 
   it('keeps what no scoped view owns: the thread list, the participant, a plugin outside the layout', () => {
-    const search = '?as=alex&thread=t1&view=thread&p.threads.q=bug&p.health.tab=usage'
+    const search = '?as=mine&thread=t1&view=thread&p.threads.q=bug&p.health.tab=usage'
     assert.strictEqual(PageUrl.scope({ search, owners, showing: ['thread'], stash: {} }).search, search)
   })
 

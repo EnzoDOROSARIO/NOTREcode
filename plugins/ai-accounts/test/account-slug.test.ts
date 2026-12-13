@@ -32,13 +32,13 @@ describe('account id slug', () => {
     assert.strictEqual(slugOf({ displayName: 'Claude A', source: 'claude_work_51c00034cc344e32b40449e27f2be4d9', account: claude }), 'claude-a')
     assert.strictEqual(slugOf({ displayName: 'Claude LM', source: 'claude_work_51c0', account: claude }), 'claude-lm')
     assert.strictEqual(slugOf({ displayName: 'ClaudeWork', source: 'claude_work', account: claude }), 'claude-work')
-    assert.strictEqual(slugOf({ displayName: 'CodexEmiAlex', source: 'codex-emialex', account: { kind: 'codex', provider: null } }), 'codex-emialex')
+    assert.strictEqual(slugOf({ displayName: 'CodexEmiAlex', source: 'codex-second', account: { kind: 'codex', provider: null } }), 'codex-second')
     assert.strictEqual(slugOf({ displayName: 'Claude (existing login)', source: 'claude-default', account: claude }), 'claude-existing-login')
     assert.strictEqual(slugOf({ displayName: 'GitHub Copilot 1', source: 'github-copilot_work', account: copilot }), 'copilot-1')
     assert.strictEqual(slugOf({ displayName: 'Vibe CLI 1', source: 'vibe_work', account: { kind: 'vibe', provider: null } }), 'vibe-cli-1')
     assert.strictEqual(
-      slugOf({ displayName: 'OpenCode Go Mathias', source: 'opencode-go_mathias', account: { kind: 'api', provider: 'opencode-go' } }),
-      'opencode-go-mathias',
+      slugOf({ displayName: 'OpenCode Go Mathias', source: 'opencode-go-work', account: { kind: 'api', provider: 'opencode-go' } }),
+      'opencode-go-work',
     )
     assert.strictEqual(
       slugOf({ displayName: 'Command Code 1', source: 'commandcode_work', account: { kind: 'api', provider: 'commandcode' } }),
@@ -60,7 +60,7 @@ describe('account id slug', () => {
       'claude-work',
       'the route hash is dropped',
     )
-    assert.strictEqual(slugOf({ displayName: '', source: 'codex-alex2', account: { kind: 'codex', provider: null } }), 'codex-alex2')
+    assert.strictEqual(slugOf({ displayName: '', source: 'codex-work', account: { kind: 'codex', provider: null } }), 'codex-work')
     assert.strictEqual(slugOf({ displayName: '   ', source: 'codex-work', account: { kind: 'codex', provider: null } }), 'codex-work')
   })
 

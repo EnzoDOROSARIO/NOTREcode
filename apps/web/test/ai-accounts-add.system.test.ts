@@ -67,16 +67,16 @@ describe("web: DSH's add-account flow", () => {
       () =>
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]))
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
           yield* notreCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',
-            JSON.stringify({ account: 'codex-alex', windows: [{ id: 'weekly', usedPercent: 30, resetsAt: Date.UTC(2100, 0, 1), status: 'allowed' }] }),
+            JSON.stringify({ account: 'codex-mine', windows: [{ id: 'weekly', usedPercent: 30, resetsAt: Date.UTC(2100, 0, 1), status: 'allowed' }] }),
           ])
           const page = yield* open(desktop)
           yield* openPanel(page)
-          yield* seeAttached(page, '[data-account-row="codex-alex"]')
+          yield* seeAttached(page, '[data-account-row="codex-mine"]')
           // No built-in provider card: the providers live in the dialog.
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-ai-accounts-panel]').getByText('Built-in provider').count()), 0)
 
@@ -104,10 +104,10 @@ describe("web: DSH's add-account flow", () => {
           yield* seeText(page, `${dialog} [data-add-error]`, 'notre accounts login')
           yield* press(page, `${dialog} [data-add-cancel]`)
           yield* seeGone(page, dialog)
-          assert.deepStrictEqual(yield* storedAccounts(home), ['codex-alex'], 'Cancel removed the prepared accounts')
+          assert.deepStrictEqual(yield* storedAccounts(home), ['codex-mine'], 'Cancel removed the prepared accounts')
 
           // The status bar's + opens the same dialog.
-          yield* press(page, '[data-account-chip="codex-alex"]')
+          yield* press(page, '[data-account-chip="codex-mine"]')
           yield* seeVisible(page, '[data-part="account-cards"]')
           yield* paths.shoot(page, 'ai-accounts-add/add-desktop-04-status-plus.png')
           yield* press(page, '[data-part="account-add"]')
@@ -128,7 +128,7 @@ describe("web: DSH's add-account flow", () => {
           yield* paths.shoot(small, 'ai-accounts-add/add-phone-02-connect.png')
           yield* press(small, `${dialog} [data-add-cancel]`)
           yield* seeGone(small, dialog)
-          assert.deepStrictEqual(yield* storedAccounts(home), ['codex-alex'])
+          assert.deepStrictEqual(yield* storedAccounts(home), ['codex-mine'])
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, two viewports, and the CLI read between steps.

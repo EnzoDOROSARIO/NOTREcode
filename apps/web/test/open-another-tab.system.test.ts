@@ -63,7 +63,7 @@ describe('web: open another in a tab', () => {
       () =>
         Effect.gen(function* () {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([]))
-          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+          yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
           for (const viewport of viewports) {
             const page = yield* open(viewport)

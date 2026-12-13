@@ -6,25 +6,23 @@ import { Effect, Option } from 'effect'
 import type { AgentTemplateView, TemplateRouteView } from './contracts.ts'
 import type { AgentTemplate, AgentsOptions, ListedRoute, SlotRoute, TemplateRoute } from './options.ts'
 
-/** Claude Opus on the owner's Claude work account, then on whichever account serves it. */
-const opus: ReadonlyArray<TemplateRoute> = [{ model: 'anthropic/claude-opus-5-5', account: 'claude-work' }, { model: 'anthropic/claude-opus-5-5' }]
 /**
- * GPT Sol on every Codex account: the newest its CLI lists, 6.2 by default. Codex offers each CLI version its own
- * catalog, so an older CLI on the same login lists 6.1 Sol and not 6.2.
+ * A shipped template names models, never accounts: an account id belongs to one installation, so the default route is
+ * the model `models.list` offers on whichever account serves it, and an install that wants one account to pay names it
+ * in its own profile (`agents.config.templates`).
  */
-const solFamily: ListedRoute['prefer'] = ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-sol']
-const sol: ReadonlyArray<TemplateRoute> = [
-  { provider: 'openai', account: 'codex-emialex', prefer: solFamily },
-  { provider: 'openai', account: 'codex-alex2', prefer: solFamily },
-]
-const terra: TemplateRoute = { model: 'openai/gpt-6.1-terra', account: 'codex-emialex' }
-/** DeepSeek 4.1 Flash through OpenCode Go, on the owner's account and then any, so one out of usage falls to the next. */
-const flash: ReadonlyArray<TemplateRoute> = [
-  { model: 'opencode-go/deepseek-v4.1-flash', account: 'opencode-go-alex' },
-  { model: 'opencode-go/deepseek-v4.1-flash' },
-]
+const opus: ReadonlyArray<TemplateRoute> = [{ model: 'anthropic/claude-opus-5-5' }]
+/**
+ * GPT Sol, newest first. Codex offers each CLI version its own catalog, so an older CLI lists 6.1 Sol and not 6.2: the
+ * first route this install can call wins, and the rest stay as fallbacks.
+ */
+const solFamily = ['openai/gpt-6.2-sol', 'openai/gpt-6.1-sol', 'openai/gpt-6-sol'] as const
+const sol: ReadonlyArray<TemplateRoute> = solFamily.map(model => ({ model }))
+const terra: TemplateRoute = { model: 'openai/gpt-6.1-terra' }
+/** DeepSeek 4.1 Flash through OpenCode Go, on whichever account serves it. */
+const flash: ReadonlyArray<TemplateRoute> = [{ model: 'opencode-go/deepseek-v4.1-flash' }]
 /** The last resort: only once every Flash route is out of usage. */
-const luna: TemplateRoute = { model: 'openai/gpt-6-luna', account: 'codex-alex2' }
+const luna: TemplateRoute = { model: 'openai/gpt-6-luna' }
 
 /**
  * The roles the NOTREcode lead and the owner decided (plans/work/agent-profiles-and-evals.md): the model each is

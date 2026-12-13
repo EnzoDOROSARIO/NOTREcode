@@ -49,7 +49,7 @@ const block = 512
  * Bytes per chunk on every stream that carries a file's body. A chunk costs heap objects (a Buffer, the stream's and
  * fiber's bookkeeping) whatever its size, and a heap capped near what the kernel already holds pays a mark-compact every
  * few chunks: under `--max-old-space-size=96`, 64 KB reads (the file system's default) and the 16 KB zlib output spent
- * 80-90% of a 256 MB backup or preview in the collector — 48 s and 77 s on 2 cores (cachyos, 2026-12-03); 1 MB chunks
+ * 80-90% of a 256 MB backup or preview in the collector — 48 s and 77 s on 2 cores (a CI host, 2026-12-03); 1 MB chunks
  * take 13 s and 22 s.
  */
 const chunkSize = 1024 * 1024

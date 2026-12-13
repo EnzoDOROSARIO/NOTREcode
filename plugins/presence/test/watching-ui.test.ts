@@ -192,19 +192,19 @@ describe('an agent says which machine and whose installation it runs on (owner r
 
   it.live('the avatar stack’s hover card and its people-list row read the agent, its machine and whose installation it runs on', () =>
     Effect.gen(function* () {
-      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
+      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'mine' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       const stack = yield* appeared(shown, '#presence-chip')
-      assert.strictEqual(stack.getAttribute('data-tip'), 'notrecode · on mac-1 · alex')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'notrecode · on mac-1 · mine')
       press(stack)
       const row = yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="run:r1"]')
-      assert.include(row.textContent ?? '', 'notrecode · on mac-1 · alex', 'the people list names the same origin')
+      assert.include(row.textContent ?? '', 'notrecode · on mac-1 · mine', 'the people list names the same origin')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.live('the follow tag reads the same: pressing the agent’s row says who it follows, not just its name', () =>
     Effect.gen(function* () {
-      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
+      const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'mine' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       press(yield* appeared(shown, '#presence-chip'))
       press(yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="run:r1"]'))
@@ -213,7 +213,7 @@ describe('an agent says which machine and whose installation it runs on (owner r
         Effect.timeout(Duration.seconds(5)),
         Effect.map(() => chip.events.at(-1)),
       )
-      assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'run:r1', name: 'notrecode · on mac-1 · alex' } })
+      assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'run:r1', name: 'notrecode · on mac-1 · mine' } })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

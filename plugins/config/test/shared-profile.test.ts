@@ -69,18 +69,18 @@ describe('a shared profile never chooses a model or names a machine path', () =>
   live('a committed profile that chooses a model for an agent is refused at boot', () =>
     Effect.gen(function* () {
       const withModel = { plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'rev', model: 'anthropic/claude-sonnet-4-5' }] } } } } }
-      const committed = yield* setup({ projectProfiles: [profile('alex', { config: withModel })] })
-      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'alex' }))
+      const committed = yield* setup({ projectProfiles: [profile('mine', { config: withModel })] })
+      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'mine' }))
       assert.include(refused.message, 'chooses a model at config.plugins.builtin.agent-loop.config.agents.0.model')
-      assert.include(hintOf(refused), '<home>/profiles/alex.json')
+      assert.include(hintOf(refused), '<home>/profiles/mine.json')
     }),
   )
 
   live('a committed profile that sets the models config is refused at boot', () =>
     Effect.gen(function* () {
       const withModels = { plugins: { builtin: { models: { config: { defaultModel: 'deepseek/deepseek-flash' } } } } }
-      const committed = yield* setup({ projectProfiles: [profile('alex', { config: withModels })] })
-      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'alex' }))
+      const committed = yield* setup({ projectProfiles: [profile('mine', { config: withModels })] })
+      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'mine' }))
       assert.include(refused.message, 'chooses a model at config.plugins.builtin.models.config.defaultModel')
     }),
   )
@@ -90,19 +90,19 @@ describe('a shared profile never chooses a model or names a machine path', () =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const sandbox = (allowWrite: ReadonlyArray<string>) => ({ plugins: { builtin: { tools: { config: { sandbox: { allowWrite } } } } } })
-      const committed = yield* setup({ projectProfiles: [profile('alex', { config: sandbox(['/tmp/cache']) })] })
-      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'alex' }))
+      const committed = yield* setup({ projectProfiles: [profile('mine', { config: sandbox(['/tmp/cache']) })] })
+      const refused = yield* Effect.flip(committed.boot({ NOTRECODE_PROFILE: 'mine' }))
       assert.include(refused.message, 'names a machine path at config.plugins.builtin.tools.config.sandbox.allowWrite.0 (/tmp/cache)')
-      assert.include(hintOf(refused), '<home>/profiles/alex.json')
+      assert.include(hintOf(refused), '<home>/profiles/mine.json')
 
       // A path inside the repository is shared by everyone who has the repository: it is not one machine's file.
       const inside = yield* setup({})
       const shared = path.join(inside.project, 'build')
       yield* fs.writeFileString(
-        path.join(inside.project, '.notrecode', 'profiles', 'alex.json'),
-        JSON.stringify(profile('alex', { config: sandbox([shared]) }), null, 2),
+        path.join(inside.project, '.notrecode', 'profiles', 'mine.json'),
+        JSON.stringify(profile('mine', { config: sandbox([shared]) }), null, 2),
       )
-      const booted = (yield* inside.boot({ NOTRECODE_PROFILE: 'alex' })).config
+      const booted = (yield* inside.boot({ NOTRECODE_PROFILE: 'mine' })).config
       assert.deepStrictEqual(booted.plugins.builtin['tools']?.config, { sandbox: { allowWrite: [shared] } })
     }),
   )
@@ -110,8 +110,8 @@ describe('a shared profile never chooses a model or names a machine path', () =>
   live("the same model setting in the person's own profile boots and applies", () =>
     Effect.gen(function* () {
       const withModel = { plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'rev', model: 'anthropic/claude-sonnet-4-5' }] } } } } }
-      const home = yield* setup({ homeProfiles: [profile('alex', { config: withModel })] })
-      const booted = (yield* home.boot({ NOTRECODE_PROFILE: 'alex' })).config
+      const home = yield* setup({ homeProfiles: [profile('mine', { config: withModel })] })
+      const booted = (yield* home.boot({ NOTRECODE_PROFILE: 'mine' })).config
       assert.strictEqual(booted.profile?.source, 'home')
       assert.deepStrictEqual(booted.plugins.builtin['agent-loop']?.config, { agents: [{ id: 'rev', model: 'anthropic/claude-sonnet-4-5' }] })
     }),
@@ -133,7 +133,7 @@ describe('a shared profile never chooses a model or names a machine path', () =>
   )
 
   it('reports a secret reference before a model choice: one problem, the first in the document', () => {
-    const document = profile('alex', {
+    const document = profile('mine', {
       config: {
         plugins: {
           builtin: {

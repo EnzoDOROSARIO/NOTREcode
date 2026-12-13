@@ -1472,7 +1472,7 @@ describe('Settings › Config on Effect UI', () => {
         value: 500,
         modified: true,
         source: 'profile',
-        note: 'Saved to the installation, but the alex profile sets it to 500, which wins: write it there instead.',
+        note: 'Saved to the installation, but the mine profile sets it to 500, which wins: write it there instead.',
       })
       s.resolve(
         LoadConfig,
@@ -1480,11 +1480,11 @@ describe('Settings › Config on Effect UI', () => {
           plugins: [{ id: 'x', description: '', settings: [poll] }],
           settings: [masked],
           themes: [],
-          profile: { name: 'alex', own: true },
+          profile: { name: 'mine', own: true },
         }),
       )
       s.expect(Locator.attr('data-save-to', 'auto'))
-        .toHaveText('alex profile')
+        .toHaveText('mine profile')
         .expect(Locator.attr('data-save-to', 'auto'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-save-to', 'installation'))
@@ -1504,7 +1504,7 @@ describe('Settings › Config on Effect UI', () => {
             plugins: [{ id: 'x', description: '', settings: [poll] }],
             settings: [masked],
             themes: [],
-            profile: { name: 'alex', own: true },
+            profile: { name: 'mine', own: true },
           }),
         )
         .send(ConfigMessage.ChoseTarget({ target: 'installation' }))

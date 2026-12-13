@@ -7,6 +7,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 cases=${1:-$here/cases-2026-12-08.txt}
 scratch=${SCRATCH:-$here/../../.tmp/cache-expiry}
 zstd=${ZSTD:-$(command -v zstd || echo zstd)}
-OPENCODE_GO_API_KEY=$(cd ~ && secret get "${OPENCODE_GO_ACCOUNT:-opencode-go-mathias}") \
+OPENCODE_GO_API_KEY=$(cd ~ && secret get "${OPENCODE_GO_ACCOUNT:-opencode-go-work}") \
   python3 "$here/quality.py" --sessions "$DSH_SESSIONS" --cases "$cases" --zstd "$zstd" --scratch "$scratch" \
   --out "$here/results/quality-$(date -u +%Y-%m-%dT%H-%M-%SZ).json" "${@:2}"

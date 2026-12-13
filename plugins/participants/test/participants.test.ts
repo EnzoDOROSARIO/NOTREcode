@@ -29,7 +29,7 @@ const as = (id: string, kind: 'human' | 'agent' = 'human'): Invocation => (kind 
 const alice = as('alice')
 const bob = as('bob')
 /** A caller from another installation: the kernel resolved its `installation` from the signed capability. */
-const peerCaller = human('alex', { installation: 'did:key:zPeer', correlationId: 'corr-peer' })
+const peerCaller = human('mine', { installation: 'did:key:zPeer', correlationId: 'corr-peer' })
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -115,19 +115,19 @@ describe('participant profiles', () => {
       assert.isTrue(localAnnounce._tag === 'ParticipantsDenied')
 
       const announced = yield* kernel
-        .invoke(participantsAnnounce, { resource: 'thread:t1', name: 'Alex From Afar', color: 'green' })
+        .invoke(participantsAnnounce, { resource: 'thread:t1', name: 'Mine From Afar', color: 'green' })
         .pipe(withInvocation(peerCaller))
-      assert.deepInclude(announced, { participant: 'alex', stored: true })
-      assert.deepInclude(yield* kernel.invoke(participantsGet, { participant: 'alex' }).pipe(withInvocation(alice)), {
-        participant: 'alex',
+      assert.deepInclude(announced, { participant: 'mine', stored: true })
+      assert.deepInclude(yield* kernel.invoke(participantsGet, { participant: 'mine' }).pipe(withInvocation(alice)), {
+        participant: 'mine',
         installation: 'did:key:zPeer',
         kind: 'peer',
-        name: 'Alex From Afar',
+        name: 'Mine From Afar',
         source: 'peer',
         color: 'green',
       })
 
-      const refused = yield* Effect.flip(kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Mallory' }).pipe(withInvocation(alice)))
+      const refused = yield* Effect.flip(kernel.invoke(participantsSetFor, { participant: 'mine', name: 'Mallory' }).pipe(withInvocation(alice)))
       assert.isTrue(refused._tag === 'ParticipantsDenied')
       const local = yield* kernel.invoke(participantsSetFor, { participant: 'local', name: 'Ada Lovelace' }).pipe(withInvocation(alice))
       assert.deepInclude(local, { participant: 'local', name: 'Ada Lovelace', source: 'custom', initials: 'AL' })

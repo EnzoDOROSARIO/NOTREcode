@@ -172,8 +172,8 @@
   "profile": {
     "format": "notrecode.profile",
     "version": 1,
-    "name": "release",
-    "description": "The built-in set a release ships, each from the standard pack. Each entry keeps its own default; this profile switches nothing.",
+    "name": "standard",
+    "description": "The shipped default: mostly minimal, plus the conveniences one person needs daily without an account, another machine or a second person — thread history, runs, usage, the inbox with OS notifications, goals, plans, reviews, self-improvement, skills, prompts, artifacts, backup, doctor, activity, catch-up, side chat, the web app and its panels, and the members and invitations sign-in and guest links need. Presence, fleet, the landing queue, evals, bridges, tunnel and vision stay off.",
     "config": {
       "plugins": {
         "builtin": {
@@ -283,7 +283,8 @@
             "source": "notrecode:standard"
           },
           "vision": {
-            "source": "notrecode:standard"
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "workstream": {
             "source": "notrecode:standard"
@@ -364,7 +365,8 @@
             "source": "notrecode:standard"
           },
           "presence": {
-            "source": "notrecode:standard"
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "participants": {
             "source": "notrecode:standard"
@@ -478,7 +480,8 @@
             "source": "notrecode:standard"
           },
           "tunnel": {
-            "source": "notrecode:standard"
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "disk": {
             "source": "notrecode:standard"

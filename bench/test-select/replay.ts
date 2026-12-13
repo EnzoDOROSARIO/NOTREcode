@@ -21,7 +21,7 @@
  * Approximations, said where they matter: every change is answered against one record (main-check's full run, not each
  * commit's parent), and a reader's source is read from this checkout. The gate estimate is the selected files' times in
  * the full run's log, summed and spread over the lander's 4 workers, plus 10 s of Vitest start, beside 35 s of static
- * gates running in parallel; a refused change is the full project on cachyos, 263-443 s in today's verdicts.
+ * gates running in parallel; a refused change is the full project on builder-linux, 263-443 s in today's verdicts.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
@@ -98,7 +98,7 @@ const pushedLandings = (log: string) => {
 }
 
 /**
- * Throughput in results.json seconds (the reference host, cachyos, speed 1) per wall second, measured on 2026-12-07's
+ * Throughput in results.json seconds (the reference host, builder-linux, speed 1) per wall second, measured on 2026-12-07's
  * gates: the whole project (4 745 s of recorded work) ran sharded in 215 s with 30 s of shipping and install, 25.6 per
  * second; the lander alone (4 workers at speed 4.8) reaches about two thirds of its 19.2, 12.7 per second.
  */

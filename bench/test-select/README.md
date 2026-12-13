@@ -6,7 +6,7 @@ whole unit project, and scores five selectors against that ground truth: how man
 to pick them, what running them costs, whether they include a file that catches the bug, and how much of what they
 pick is needed.
 
-Host: `emi-wsl`, WSL2 on x86_64, 16 cores, 25 GiB, Node 24.22.3, Vitest 5.1.1 (`--project unit`: `pool: 'threads'`,
+Host: `builder-wsl`, WSL2 on x86_64, 16 cores, 25 GiB, Node 24.22.3, Vitest 5.1.1 (`--project unit`: `pool: 'threads'`,
 `isolate: false`, `maxWorkers: 6`), a clean `git worktree` of `origin/main` at `6b54ff08`. The host is shared with
 other agents: the load average ran between 6 and 78 over the night and WSL restarted twice, so wall times are noisy;
 CPU seconds are steadier. The quiet reference is the first full unit run at `6b54ff08`: 896 files, 241 s wall,
@@ -315,7 +315,7 @@ failing file set, the exit code, the load and the fallback reason.
 ## Narrower refusals, replayed on 2026-12-06's landings
 
 The owner's rule of 2026-12-06 is that a landing's checks take at most three minutes, and a refusal costs the whole unit
-project on cachyos (263–443 s in that day's verdicts). Four refusals had no reason to stay whole-project, so the selector
+project on builder-linux (263–443 s in that day's verdicts). Four refusals had no reason to stay whole-project, so the selector
 now answers them (`plugins/project-checks/src/test-select.ts`):
 
 1. **Images, plan and research notes, `VISION.md`** (added, modified or deleted) select the unit files whose own source,
@@ -371,10 +371,10 @@ module): [replay-2026-12-07.json](replay-2026-12-07.json).
 Gate time per line, modelled for the selected ones and measured for the whole project:
 
 1. A selection runs on the lander (M1 Pro, 4 workers), which the first sharded run measured 4.8 times as fast per worker
-   as main-check's loaded cachyos log the model reads; scaled by that, selected lines take p50 198 s, p90 258 s.
+   as main-check's loaded builder-linux log the model reads; scaled by that, selected lines take p50 198 s, p90 258 s.
 2. The whole project now runs sharded across the fleet ([tooling/land-shard](../../tooling/land-shard/README.md)):
    l-r50-plan2 at 01:41, 1 994 files, **4 m 30 s** (m1 1 301 files in 4 m 05 s, emi 693 in 3 m 55 s plus 35 s install,
-   cachyos skipped at load 12); its whole gate took 4 m 50 s. The landing before it, unsharded on cachyos, took 11 m 02 s
+   builder-linux skipped at load 12); its whole gate took 4 m 50 s. The landing before it, unsharded on builder-linux, took 11 m 02 s
    of tests and an 11 m 47 s gate.
 
 So the p90 line is about 5 minutes either way, inside the 6-minute rule, before the signed cache's per-file hits.

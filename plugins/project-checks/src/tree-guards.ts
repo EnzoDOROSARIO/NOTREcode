@@ -46,8 +46,9 @@ export const treeGuards: ReadonlyArray<string> = [
   'packages/runtime/test/builtin-imports.test.ts',
   'packages/runtime/test/builtins.test.ts',
   'packages/runtime/test/exposure-groups.test.ts',
-  // Every committed profile's plugin switches decode against their built-in Schemas (2026-12-08: a stale key refused the boot).
-  'plugins/config/test/alex-profile.test.ts',
+  // The shipped default profile and every committed profile's plugin switches decode against their built-in Schemas
+  // (2026-12-08: a stale key refused the boot).
+  'plugins/config/test/committed-profiles.test.ts',
   // Every jj spawn in plugins/ and tooling/ carries --no-pager --color=never (owner, 2026-12-07).
   'plugins/project-checks/test/jj-spawn-flags.test.ts',
   // No Markdown file holds a git or jj conflict marker line (2026-12-09: plans/17 landed with one).

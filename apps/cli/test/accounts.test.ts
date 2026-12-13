@@ -6,18 +6,18 @@ import { type Scratch, runCliIn, scratch } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** A home profile that declares the accounts a person expects, the shape `~/.notrecode/profiles/alex.json` uses. */
+/** A home profile that declares the accounts a person expects, the shape `~/.notrecode/profiles/mine.json` uses. */
 const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: string; name: string }>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
     yield* fs.writeFileString(
-      path.join(dirs.home, 'profiles', 'alex.json'),
-      JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', accounts }),
+      path.join(dirs.home, 'profiles', 'mine.json'),
+      JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'mine', accounts }),
     )
-    // What `notre profiles use alex` writes: the profile has to be the active one for its declarations to apply.
-    yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'alex' } }))
+    // What `notre profiles use mine` writes: the profile has to be the active one for its declarations to apply.
+    yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'mine' } }))
   })
 
 describe('accounts a profile declares', () => {
@@ -46,7 +46,7 @@ describe('accounts a profile declares', () => {
         const added = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex'],
+          args: ['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'mine'],
           env,
         })
         assert.isTrue(added.success, added.output)
@@ -54,7 +54,7 @@ describe('accounts a profile declares', () => {
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'], env })
         assert.isTrue(listed.success, listed.output)
         // The table names the account and its state; the credential is not a column at all.
-        assert.match(listed.stdout, /^alex\s+api\s+local\s+on\b/mu)
+        assert.match(listed.stdout, /^mine\s+api\s+local\s+on\b/mu)
         assert.notInclude(listed.output, value, 'the resolved credential value is never printed')
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list', '--json'], env })
         assert.isTrue(json.success, json.output)
@@ -73,15 +73,15 @@ describe('accounts a profile declares', () => {
         const dirs = yield* scratch
         yield* declareInProfile(dirs, [
           { provider: 'claude', name: 'claude-work' },
-          { provider: 'codex', name: 'codex-alex2' },
+          { provider: 'codex', name: 'codex-work' },
         ])
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'] })
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'claude-work')
-        assert.include(listed.stdout, 'codex-alex2')
+        assert.include(listed.stdout, 'codex-work')
         // A declared account with no login on this machine gets its own profile directory, never a copied credential.
         const path = yield* Path.Path
-        const profiles = path.join(dirs.home, 'ai-accounts', 'profiles', 'codex', 'codex-alex2')
+        const profiles = path.join(dirs.home, 'ai-accounts', 'profiles', 'codex', 'codex-work')
         const fs = yield* FileSystem.FileSystem
         assert.isTrue(yield* fs.exists(profiles))
         const info = yield* fs.stat(profiles)

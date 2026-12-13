@@ -148,7 +148,7 @@ describe('report', () => {
 
   it('names every phase, its processes and the numbers it could not read', () => {
     const text = renderReport({
-      host: 'cachyos-x8664-alex',
+      host: 'builder-1',
       kernel: '6.18.65-1-cachyos-lts',
       root: { pid: 4231, startTime: 918_273 },
       phases: [
@@ -157,7 +157,7 @@ describe('report', () => {
         { label: 'after-teardown', totals: totalsOf([]), pids: [] },
       ],
     })
-    expect(text).toContain('cachyos-x8664-alex')
+    expect(text).toContain('builder-1')
     expect(text).toContain('ready')
     expect(text).toContain('after-teardown')
     expect(text).toContain('PSS')

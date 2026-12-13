@@ -10,8 +10,8 @@ import { defaultWorkerId } from '../src/cli/worker.ts'
 describe('notre worker join default id', () => {
   it('is the first label of the hostname, lower-cased and kept to id characters', () => {
     assert.strictEqual(defaultWorkerId('m1-perso.local'), 'm1-perso')
-    assert.strictEqual(defaultWorkerId('cachyos-x8664-alex'), 'cachyos-x8664-alex')
-    assert.strictEqual(defaultWorkerId("Alex's MacBook Pro"), 'alex-s-macbook-pro')
+    assert.strictEqual(defaultWorkerId('builder-1'), 'builder-1')
+    assert.strictEqual(defaultWorkerId("Mine's MacBook Pro"), 'mine-s-macbook-pro')
   })
 
   it('falls back to a random id when the host has no usable name', () => {

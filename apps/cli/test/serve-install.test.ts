@@ -307,16 +307,16 @@ describe('notre serve install', () => {
         // A profile stored for this installation, as `notre profile use` would have one.
         yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(dirs.home, 'profiles', 'alex.json'),
-          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+          path.join(dirs.home, 'profiles', 'mine.json'),
+          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'mine', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
         )
 
-        const written = yield* install('--profile', 'alex')
+        const written = yield* install('--profile', 'mine')
         assert.isTrue(written.success, written.output)
-        assert.include(written.stdout, 'profile: serve starts with --profile alex')
+        assert.include(written.stdout, 'profile: serve starts with --profile mine')
         const text = yield* fs.readFileString(file)
-        if (flavor === 'systemd') assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --profile alex/u)
-        else assert.include(text, '<string>--profile</string>\n    <string>alex</string>')
+        if (flavor === 'systemd') assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --profile mine/u)
+        else assert.include(text, '<string>--profile</string>\n    <string>mine</string>')
 
         // A built-in name needs no file: the unit starts on the defaults-to-full switch the installation ships.
         const builtin = yield* install('--profile', 'full')

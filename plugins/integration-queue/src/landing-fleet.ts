@@ -76,7 +76,7 @@ const laneOf = (detail: string): number | null => {
   return match?.[1] === undefined ? null : Number.parseInt(match[1], 10)
 }
 
-/** The lander a batch event names (`batch of 2 on cachyos-x8664-alex (lane 2)`). */
+/** The lander a batch event names (`batch of 2 on build-box (lane 2)`). */
 const landerOf = (detail: string): string | null => /batch of \d+ on ([A-Za-z0-9._-]+)/u.exec(detail)?.[1] ?? null
 
 const gateSecondsOf = (detail: string): number | null => {

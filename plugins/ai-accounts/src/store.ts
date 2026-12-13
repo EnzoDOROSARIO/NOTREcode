@@ -6,7 +6,7 @@ import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStat
 
 /**
  * Whether an id is one the old default derivation made, rather than one a person typed: a DSH import slug
- * (`claude_work_<32 hex>`, `opencode-go_mathias`), an adopted `<kind>-default`, an `<kind>-1` from `accounts.add`, or
+ * (`claude_work_<32 hex>`, `opencode-go_work`), an adopted `<kind>-default`, an `<kind>-1` from `accounts.add`, or
  * the route `claude-work` a DSH instance named itself.
  */
 const oldDefaultId = (id: string) =>

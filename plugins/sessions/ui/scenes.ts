@@ -12,7 +12,7 @@ const at = 1_796_490_000_000
 const session = (id: string, over: Partial<DshSession>): DshSession => ({
   thread: `dsh:session-${id}`,
   title: '',
-  cwd: '/Users/alex/dev/notrecode',
+  cwd: '/Users/someone/dev/notrecode',
   createdAt: at - 7_200_000,
   updatedAt: at - 60_000,
   working: false,
@@ -26,7 +26,7 @@ const listed = {
   sessions: [
     session('1', { title: 'Fix the flaky login redirect test', working: true }),
     session('2', { title: 'Port the Usage page to Effect UI', updatedAt: at - 840_000 }),
-    session('3', { title: 'Theme tokens audit', cwd: '/Users/alex/dev/dshfiles', updatedAt: at - 10_800_000 }),
+    session('3', { title: 'Theme tokens audit', cwd: '/Users/someone/dev/dshfiles', updatedAt: at - 10_800_000 }),
   ],
 }
 

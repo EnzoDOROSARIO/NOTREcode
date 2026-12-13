@@ -81,7 +81,7 @@ const accountsSeam = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; 
                 hint: 'Sign vibe-keyed in with browser sign-in (`notre accounts login vibe-keyed`), refresh it (`notre accounts refresh`), then retry: a key login is not proof of the subscription sign-in this turn needs.',
               })
 
-            return { account: 'vibe-alex', environment: { VIBE_HOME: options.profileDir } }
+            return { account: 'vibe-mine', environment: { VIBE_HOME: options.profileDir } }
           }),
       }),
     ]),
@@ -129,7 +129,7 @@ describe("a Vibe turn's lease auth policy", () => {
             dirs,
             runtime,
             strict: true,
-            plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-alex` })],
+            plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-mine` })],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -160,7 +160,7 @@ describe("a Vibe turn's lease auth policy", () => {
         const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
         const runtime = withServices(vibeRuntime({ binary: process.execPath, args: [dirs.fakeVibe], auth: 'oidc' }), NodeServices.layer)
         yield* boot(
-          { dirs, runtime, strict: false, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-alex` })] },
+          { dirs, runtime, strict: false, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-mine` })] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('hello')
@@ -184,7 +184,7 @@ describe("a Vibe turn's lease auth policy", () => {
         // A binary that is not installed: a launch would fail loudly instead of quietly proving nothing.
         const runtime = withServices(vibeRuntime({ binary: '/nonexistent/vibe', auth: 'oidc' }), NodeServices.layer)
         yield* boot(
-          { dirs, runtime, strict: true, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-alex`, refuse: true })] },
+          { dirs, runtime, strict: true, plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/vibe/vibe-mine`, refuse: true })] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('hello')

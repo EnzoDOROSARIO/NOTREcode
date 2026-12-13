@@ -86,7 +86,7 @@ describe('landing.queue', () => {
           assert.strictEqual(entries[0]?.lane, 1)
           assert.strictEqual(entries[0]?.lander, 'm1-perso')
           assert.strictEqual(entries[1]?.lane, 2)
-          assert.strictEqual(entries[1]?.lander, 'cachyos-x8664-alex')
+          assert.strictEqual(entries[1]?.lander, 'builder-1')
           // A queued line's last event is who queued it, not why anything stopped.
           assert.strictEqual(entries[2]?.since, '2026-12-08 23:20:00')
           assert.strictEqual(entries[2]?.detail, 'by=lead')
@@ -161,7 +161,7 @@ describe('landing.history', () => {
           assert.strictEqual(pushed?.gateText, '2m22s')
           assert.strictEqual(pushed?.sha, '3d9f1e0')
           assert.strictEqual(pushed?.lane, 2)
-          assert.strictEqual(pushed?.lander, 'cachyos-x8664-alex')
+          assert.strictEqual(pushed?.lander, 'builder-1')
           assert.isNull(pushed?.firstRed)
           const refused = history.rows[1]
           assert.strictEqual(

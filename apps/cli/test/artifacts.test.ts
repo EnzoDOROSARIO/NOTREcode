@@ -32,7 +32,7 @@ const transcript = (lines: ReadonlyArray<string>) => lines.join('\n\n')
 
 const secrets = { NOTRECODE_SECRET_OPENCODE_GO_KEY: 'fake-not-a-real-key', NOTRECODE_SECRET_ANTHROPIC_API_KEY: 'fake-not-a-real-key' }
 const bothAccounts = JSON.stringify([
-  { id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
+  { id: 'mine', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' },
   { id: 'work', provider: 'anthropic', apiKey: 'secret:ANTHROPIC_API_KEY' },
 ])
 
@@ -79,15 +79,15 @@ const artifactCases = (homes: Homes) => {
         yield* configured(['models', 'recommend'], secrets),
       ),
       line(
-        'NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex',
-        yield* configured(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex']),
+        'NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id mine',
+        yield* configured(['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'mine']),
       ),
       line('NOTRECODE_HOME=<scratch> notre accounts list', yield* configured(['accounts', 'list'])),
     ])
   })
 
   const modelsBadKey = Effect.gen(function* () {
-    const one = JSON.stringify([{ id: 'alex', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' }])
+    const one = JSON.stringify([{ id: 'mine', provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_KEY' }])
     return transcript([
       line(`NOTRECODE_HOME=<scratch> notre config set models.accounts '${one}'`, yield* badKey(['config', 'set', 'models.accounts', one])),
       line(
@@ -102,6 +102,10 @@ const artifactCases = (homes: Homes) => {
   })
 
   const presenceSession = Effect.gen(function* () {
+    // Presence is off in the shipped default (who watches a thread needs other people), so the recording turns it on
+    // the way a person would; the enable itself is setup, not part of the transcript.
+    const enabled = yield* presence(['plugins', 'enable', 'presence'])
+    assert.isTrue(enabled.success, enabled.output)
     const created = yield* presence(['threads', 'new', 'presence check'])
 
     assert.isTrue(created.success, created.output)

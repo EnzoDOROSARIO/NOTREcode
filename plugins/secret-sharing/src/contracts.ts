@@ -43,7 +43,7 @@ export const Grant = Schema.Struct({
   secret: Alias,
   /** The machine's installation key (`did:key:…`), the identity its signed peer requests carry. */
   machine: Id,
-  /** What a person calls the machine (`cachyos`); the key is what is checked. */
+  /** What a person calls the machine (`my-laptop`); the key is what is checked. */
   machineLabel: Schema.NullOr(Schema.String),
   scope: Scope,
   state: GrantState,

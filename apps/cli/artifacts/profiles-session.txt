@@ -1,74 +1,68 @@
 $ pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file
 $ notre profiles list
 PROFILE    SOURCE   ADDS
-  alex     project  from full +13 plugins approvals full-access
   full     builtin  +8 plugins
+  mine     project  from full +8 plugins approvals auto-edit
   minimal  builtin  no plugin switches
 active: minimal (the defaults)
-base: release — the built-ins every profile and the project set over
+base: standard — the built-ins every profile and the project set over
   packages/runtime/distribution.json
 next: notre profiles show <name> — every setting it changes
 
-$ notre profiles show alex
-alex · project · <project>/.notrecode/profiles/alex.json · extends full
-Alex's setup, mapped from the DSH web profile ($DSH_HOME/profiles/web): full access, every first-party plugin he uses on, one JJ workspace per thread.
+$ notre profiles show mine
+mine · project · <project>/.notrecode/profiles/mine.json · extends full
+A committed profile: full, plus auto-workspace and auto-edit approvals.
   1. full  builtin  plugins,approvals,accounts  via full
-  2. alex  project  <project>/.notrecode/profiles/alex.json  plugins,approvals,accounts  via alex
+  2. mine  project  <project>/.notrecode/profiles/mine.json  plugins,approvals,accounts  via mine
 differs from the defaults:
   plugin tracing.enabled = true  [was false · default]
   plugin budgets.enabled = true  [was false · default]
   plugin backlog.enabled = true  [was false · default]
   plugin task-collab.enabled = true  [was false · default]
   plugin prompt-stash.enabled = true  [was false · default]
-  plugin notification-os.enabled = true  [was false · default]
   plugin policies.enabled = true  [was false · default]
   plugin references.enabled = true  [was false · default]
-  theme theme = "light"  [was null · default]
-  setting approvals.mode = "full-access"  [was "ask" · default]
+  setting approvals.mode = "auto-edit"  [was "ask" · default]
   setting workspace.autoWorkspace = true  [was null · default]
 
-$ notre profiles import notreprofile1.<share> --name alex-copy --place home
-preview alex-copy → <home>/profiles/alex-copy.json
+$ notre profiles import notreprofile1.<share> --name mine-copy --place home
+preview mine-copy → <home>/profiles/mine-copy.json
   plugin tracing.enabled = true  [was false · default]
   plugin budgets.enabled = true  [was false · default]
   plugin backlog.enabled = true  [was false · default]
   plugin task-collab.enabled = true  [was false · default]
   plugin prompt-stash.enabled = true  [was false · default]
-  plugin notification-os.enabled = true  [was false · default]
   plugin policies.enabled = true  [was false · default]
   plugin references.enabled = true  [was false · default]
-  theme theme = "light"  [was null · default]
-  setting approvals.mode = "full-access"  [was "ask" · default]
+  setting approvals.mode = "auto-edit"  [was "ask" · default]
   setting workspace.autoWorkspace = true  [was null · default]
 Nothing was written. Re-run with apply and confirm (`notre profiles import <share> --apply --confirm`).
 
-$ notre profiles import notreprofile1.<share> --name alex-copy --place home --apply --confirm
-saved alex-copy → <home>/profiles/alex-copy.json
+$ notre profiles import notreprofile1.<share> --name mine-copy --place home --apply --confirm
+saved mine-copy → <home>/profiles/mine-copy.json
   plugin tracing.enabled = true  [was false · default]
   plugin budgets.enabled = true  [was false · default]
   plugin backlog.enabled = true  [was false · default]
   plugin task-collab.enabled = true  [was false · default]
   plugin prompt-stash.enabled = true  [was false · default]
-  plugin notification-os.enabled = true  [was false · default]
   plugin policies.enabled = true  [was false · default]
   plugin references.enabled = true  [was false · default]
-  theme theme = "light"  [was null · default]
-  setting approvals.mode = "full-access"  [was "ask" · default]
+  setting approvals.mode = "auto-edit"  [was "ask" · default]
   setting workspace.autoWorkspace = true  [was null · default]
-Saved. Try it with `notre --profile alex-copy …`, or `notre profiles use alex-copy`.
+Saved. Try it with `notre --profile mine-copy …`, or `notre profiles use mine-copy`.
 
-$ notre profiles diff alex-copy --against alex
-alex-copy vs alex: 0 difference(s)
+$ notre profiles diff mine-copy --against mine
+mine-copy vs mine: 0 difference(s)
   (identical)
 
-$ notre --profile alex config get approvals.mode
-approvals.mode = full-access
+$ notre --profile mine config get approvals.mode
+approvals.mode = auto-edit
   source  profile
   default ask
   applies live, without a restart; scopes installation, project, thread
-  profile full-access
+  profile auto-edit
           (<tmp>/n
-          otrecode-cli-OLzmab/project/.notrecode/profiles/alex.json (extends
+          otrecode-cli-R0QeSL/project/.notrecode/profiles/mine.json (extends
           full))
   When agents ask before acting: ask, auto-edit or full-access. The stricter of
   all layers wins, so a project cannot loosen it.
@@ -94,35 +88,34 @@ backlog.enabled = false
   Load the backlog plugin. Backlog and kanban: items, claims, item → thread +
   workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
 
-$ notre --profile alex config get backlog.enabled
+$ notre --profile mine config get backlog.enabled
 backlog.enabled = true
   source  profile
   default false
   applies live, without a restart; scopes installation, project
   profile true
           (<tmp>/n
-          otrecode-cli-OLzmab/project/.notrecode/profiles/alex.json (extends
+          otrecode-cli-R0QeSL/project/.notrecode/profiles/mine.json (extends
           full))
   Load the backlog plugin. Backlog and kanban: items, claims, item → thread +
   workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
 
-$ notre profiles create composed --use full --use alex[plugins] --place home
+$ notre profiles create composed --use full --use mine[plugins] --place home
 created composed at <home>/profiles/composed.json
   plugin tracing.enabled = true  [was false · default]
   plugin budgets.enabled = true  [was false · default]
   plugin backlog.enabled = true  [was false · default]
   plugin task-collab.enabled = true  [was false · default]
   plugin prompt-stash.enabled = true  [was false · default]
-  plugin notification-os.enabled = true  [was false · default]
   plugin policies.enabled = true  [was false · default]
   plugin references.enabled = true  [was false · default]
   setting workspace.autoWorkspace = true  [was null · default]
 Try it once with `notre --profile composed …`; make it your default with `notre profiles use composed`.
 
 $ notre profiles show composed
-composed · home · <home>/profiles/composed.json · extends alex → full
+composed · home · <home>/profiles/composed.json · extends mine → full
   1. full  builtin  plugins,approvals,accounts  via full
-  2. alex  project  <project>/.notrecode/profiles/alex.json  plugins  via alex[plugins]
+  2. mine  project  <project>/.notrecode/profiles/mine.json  plugins  via mine[plugins]
   3. composed  home  <home>/profiles/composed.json  plugins,approvals,accounts  via composed
 differs from the defaults:
   plugin tracing.enabled = true  [was false · default]
@@ -130,21 +123,20 @@ differs from the defaults:
   plugin backlog.enabled = true  [was false · default]
   plugin task-collab.enabled = true  [was false · default]
   plugin prompt-stash.enabled = true  [was false · default]
-  plugin notification-os.enabled = true  [was false · default]
   plugin policies.enabled = true  [was false · default]
   plugin references.enabled = true  [was false · default]
   setting workspace.autoWorkspace = true  [was null · default]
 
 $ notre profiles list
 PROFILE      SOURCE   ADDS
-  alex       project  from full +13 plugins approvals full-access
-  alex-copy  home     from full +13 plugins approvals full-access
   bob        project  +1 plugin
-  composed   home     from full + alex[plugins] +13 plugins
+  composed   home     from full + mine[plugins] +8 plugins
   full       builtin  +8 plugins
+  mine       project  from full +8 plugins approvals auto-edit
+  mine-copy  home     from full +8 plugins approvals auto-edit
   minimal    builtin  no plugin switches
 active: minimal (the defaults)
-base: release — the built-ins every profile and the project set over
+base: standard — the built-ins every profile and the project set over
   packages/runtime/distribution.json
 next: notre profiles show <name> — every setting it changes
 
@@ -154,7 +146,7 @@ hint: A profile contributes plugins, approvals, accounts: write `full[plugins,ap
 
 $ notre profiles create no-parent --use ghost
 error: no profile is named ghost
-hint: Use one of alex, alex-copy, bob, composed, full, minimal (`notre profiles list`), or create it: `notre profiles create ghost`.
+hint: Use one of bob, composed, full, mine, mine-copy, minimal (`notre profiles list`), or create it: `notre profiles create ghost`.
 
 $ notre profiles create bad-part --use full
 created bad-part at <project>/.notrecode/profiles/bad-part.json
@@ -167,61 +159,59 @@ created bad-part at <project>/.notrecode/profiles/bad-part.json
   plugin references.enabled = true  [was false · default]
 Try it once with `notre --profile bad-part …`; make it your default with `notre profiles use bad-part`. Commit the file so collaborators see it.
 
-$ notre profiles use alex
-profile.default = alex
-alex applies from now on; `notre profiles use --clear` returns to the defaults.
+$ notre profiles use mine
+profile.default = mine
+mine applies from now on; `notre profiles use --clear` returns to the defaults.
 
 $ notre profiles list
 PROFILE      SOURCE   ADDS
-✓ alex       project  from full +13 plugins approvals full-access
-  alex-copy  home     from full +13 plugins approvals full-access
   bad-part   project  from full +8 plugins
   bob        project  +1 plugin
-  composed   home     from full + alex[plugins] +13 plugins
+  composed   home     from full + mine[plugins] +8 plugins
   full       builtin  +8 plugins
+✓ mine       project  from full +8 plugins approvals auto-edit
+  mine-copy  home     from full +8 plugins approvals auto-edit
   minimal    builtin  no plugin switches
-active: alex (installation, project)
-base: release — the built-ins every profile and the project set over
+active: mine (installation, project)
+base: standard — the built-ins every profile and the project set over
   packages/runtime/distribution.json
 next: notre profiles show <name> — every setting it changes
 
-$ notre profiles diff alex --against full
-alex vs full: 4 difference(s)
-  plugin notification-os.enabled = true  [was false · default]
-  theme theme = "light"  [was null · default]
-  setting approvals.mode = "full-access"  [was "ask" · default]
+$ notre profiles diff mine --against full
+mine vs full: 2 difference(s)
+  setting approvals.mode = "auto-edit"  [was "ask" · default]
   setting workspace.autoWorkspace = true  [was null · default]
 
 $ notre profile list
 PROFILE      SOURCE   ADDS
-✓ alex       project  from full +13 plugins approvals full-access
-  alex-copy  home     from full +13 plugins approvals full-access
   bad-part   project  from full +8 plugins
   bob        project  +1 plugin
-  composed   home     from full + alex[plugins] +13 plugins
+  composed   home     from full + mine[plugins] +8 plugins
   full       builtin  +8 plugins
+✓ mine       project  from full +8 plugins approvals auto-edit
+  mine-copy  home     from full +8 plugins approvals auto-edit
   minimal    builtin  no plugin switches
-active: alex (installation, project)
-base: release — the built-ins every profile and the project set over
+active: mine (installation, project)
+base: standard — the built-ins every profile and the project set over
   packages/runtime/distribution.json
 next: notre profiles show <name> — every setting it changes
 
 $ notre profile use bob
-profile.default = bob (was alex)
+profile.default = bob (was mine)
 bob applies from now on; `notre profiles use --clear` returns to the defaults.
 
-$ notre profile use alex
-profile.default = alex (was bob)
-alex applies from now on; `notre profiles use --clear` returns to the defaults.
+$ notre profile use mine
+profile.default = mine (was bob)
+mine applies from now on; `notre profiles use --clear` returns to the defaults.
 
 $ notre --profile nope profiles list
-error: configuration: no profile is named nope. Use one of alex, alex-copy, bad-part, bob, composed, full, minimal (`notre profiles list`), or create it: `notre profiles create nope`.
-hint: Use one of alex, alex-copy, bad-part, bob, composed, full, minimal (`notre profiles list`), or create it: `notre profiles create nope`.
+error: configuration: no profile is named nope. Use one of bad-part, bob, composed, full, mine, mine-copy, minimal (`notre profiles list`), or create it: `notre profiles create nope`.
+hint: Use one of bad-part, bob, composed, full, mine, mine-copy, minimal (`notre profiles list`), or create it: `notre profiles create nope`.
 
 $ notre profiles remove bob --yes
 removed bob (<project>/.notrecode/profiles/bob.json)
 Removed.
 
 $ notre profiles use --clear
-profile.default = (defaults) (was alex)
+profile.default = (defaults) (was mine)
 Back to the defaults (minimal).

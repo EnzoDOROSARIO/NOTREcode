@@ -124,7 +124,7 @@ const answered = (input: { readonly files?: ReadonlyArray<string> } = {}) => [
     source: builtin.thread,
     rows: [
       { id: 't1', title: 'here', project: null, updatedAt: now },
-      { id: 't2', title: 'the other one', project: '/home/alex/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
+      { id: 't2', title: 'the other one', project: '/home/mine/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
     ],
   },
   {

@@ -32,7 +32,7 @@ describe.concurrent('copilot -p --output-format json', () => {
             // The same directory in PWD: a CLI that reads it instead of its own cwd must not start in the server's.
             assert.include(text, `pwd:${dirs.workspace}`)
             // The account's `COPILOT_HOME`, not the server's own login.
-            assert.include(text, `profile:${dirs.home}/copilot-alex`)
+            assert.include(text, `profile:${dirs.home}/copilot-mine`)
             // The default approval mode asks, so Copilot never gets its blanket tool approval.
             assert.include(text, 'allowAll:false')
             assert.include(text, 'done')
@@ -69,7 +69,7 @@ describe.concurrent('copilot -p --output-format json', () => {
           }),
         {
           account: dirs => [
-            accountIn({ runtime: 'copilot', account: 'copilot-alex', profileDir: `${dirs.home}/copilot-alex`, environment: dir => ({ COPILOT_HOME: dir }) }),
+            accountIn({ runtime: 'copilot', account: 'copilot-mine', profileDir: `${dirs.home}/copilot-mine`, environment: dir => ({ COPILOT_HOME: dir }) }),
           ],
         },
       ),

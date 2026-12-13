@@ -178,7 +178,7 @@ describe('profile builder', () => {
 
   it.effect('writes a profile file that decodes with the runtime UserProfileFile schema', () =>
     Effect.gen(function* () {
-      const file = profileFile({ catalog, state, name: 'alex', description: 'Mine.' })
+      const file = profileFile({ catalog, state, name: 'mine', description: 'Mine.' })
       const decoded = yield* Schema.decodeUnknownEffect(UserProfileFile)(file, { onExcessProperty: 'error' })
       assert.deepStrictEqual(decoded.config, {
         plugins: { builtin: { backlog: { enabled: true, config: { reviewMode: 'human' } }, goals: { enabled: false } } },

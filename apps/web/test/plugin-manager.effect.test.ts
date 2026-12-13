@@ -99,10 +99,10 @@ describe('Settings › Plugins on Effect UI', () => {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(
         LoadPlugins,
-        PluginManagerMessage.Loaded({ plugins: [summary({ id: 'tracing', status: 'disabled' })], packs: [pack], profile: { name: 'alex', own: true } }),
+        PluginManagerMessage.Loaded({ plugins: [summary({ id: 'tracing', status: 'disabled' })], packs: [pack], profile: { name: 'mine', own: true } }),
       )
         .expect(Locator.attr('data-save-to', 'auto'))
-        .toHaveText('alex profile')
+        .toHaveText('mine profile')
         .click(Locator.attr('id', 'plugin-toggle-tracing'))
         .expectExact(SetPluginEnabled.make({ id: 'tracing', enabled: true, open: '', withDependents: false, scope: 'profile' }))
         .resolve(SetPluginEnabled, PluginManagerMessage.Changed({ notice: 'Enabled tracing', open: '' }))

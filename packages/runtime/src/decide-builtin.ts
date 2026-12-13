@@ -43,7 +43,7 @@ export const decideBuiltin = (): BuiltinPlugin =>
       tags: ['agents'],
       area: 'models',
       requires: { plugins: ['models'] },
-      capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['DSH_JEV_MEMORY'] } },
+      capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['JEV_API_KEY'] } },
     },
     load: async config => {
       const { decidePlugin } = await loadPlugin('@notrecode/decide')

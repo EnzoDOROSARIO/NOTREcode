@@ -94,7 +94,7 @@ const openSession = (scope: 'read' | 'files' | 'shell', options: { readonly temp
     const assisting = yield* startCli({
       home: helper.home,
       project: helper.project,
-      args: ['assist', '--name', 'alex', '--scope', scope, '--minutes', '5', '--release-url', release.baseUrl],
+      args: ['assist', '--name', 'mine', '--scope', scope, '--minutes', '5', '--release-url', release.baseUrl],
     })
     const line = yield* assisting.nextLine.pipe(Effect.timeout(Duration.seconds(20)))
     const blob = blobOf(line)
@@ -108,7 +108,7 @@ const openSession = (scope: 'read' | 'files' | 'shell', options: { readonly temp
       project: host.project,
       args: ['get-help', '--join', blob, ...(options.temporaryHome ? ['--temporary-home'] : []), '--yes'],
     })
-    yield* awaitStatus(helped, 'helper alex is joining')
+    yield* awaitStatus(helped, 'helper mine is joining')
     yield* awaitStatus(assisting, 'session live')
 
     return { helper, host, assisting, helped, line, blob, invite } satisfies Opened
@@ -121,7 +121,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
       Effect.gen(function* () {
         const opened = yield* openSession('read', { temporaryHome: true })
         const { assisting, helped, line, invite } = opened
-        assert.strictEqual(invite.helper, 'alex')
+        assert.strictEqual(invite.helper, 'mine')
         assert.strictEqual(invite.scope, 'read')
         assert.include(line, 'get-help --join')
         assert.include(line, 'shasum -a 256 -c')
@@ -139,7 +139,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
         ]
         yield* recordOutput({
           name: 'assist-one-liner',
-          command: 'notre assist --name alex --scope read --minutes 5 --release-url <release-url>',
+          command: 'notre assist --name mine --scope read --minutes 5 --release-url <release-url>',
           text: line,
           replace: linePlaceholders,
         })
@@ -149,7 +149,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
         assert.match(hostCode ?? '', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/u)
         assert.strictEqual(helperCode, hostCode, 'the host compares the code the helper’s screen shows: one code, both screens')
         yield* helped.send('y')
-        yield* awaitStatus(helped, 'session live for alex')
+        yield* awaitStatus(helped, 'session live for mine')
 
         // `notre assist list` reads the session the helper's process keeps: the same id, without either secret.
         const listed = yield* runCliIn({ home: opened.helper.home, project: opened.helper.project, args: ['assist', 'list'] })
@@ -251,7 +251,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
         // A host with NOTREcode installed runs `get-help --join` itself: no --temporary-home, so it keeps its own home.
         const opened = yield* openSession('files', { temporaryHome: false })
         yield* opened.helped.send('y')
-        yield* awaitStatus(opened.helped, 'session live for alex')
+        yield* awaitStatus(opened.helped, 'session live for mine')
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         assert.notInclude(yield* opened.helped.stderr, 'temporary installation')

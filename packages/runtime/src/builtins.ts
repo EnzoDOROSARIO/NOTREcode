@@ -6,7 +6,7 @@ import { NotificationCategory, type NotificationChannel } from '@notrecode/inbox
 import { inAppChannel, routeNotification, type RouteOutcome } from '@notrecode/notification-routing/contracts'
 import type { NotificationRecipient, RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import type { DecisionRing, UsageStore } from '@notrecode/observability'
-import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
+import { Effect, type FileSystem, type Path, Duration, Option, Record, Redacted, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { distributionProfile, invalidConfig, type NotrecodeConfig, participantKinds, RuntimeConfig } from './config.ts'
@@ -948,6 +948,11 @@ export const fromDistribution = (options: {
   readonly declared: ReadonlyArray<BuiltinPlugin>
   /** The built-in ids the profile names, in its order. */
   readonly ids: ReadonlyArray<string>
+  /**
+   * The `enabled` the profile ships per id. It becomes the entry's default rather than a config switch: a shipped off is
+   * not a person's choice, so another entry's `requires.plugins` still turns it on.
+   */
+  readonly shipped?: Readonly<Record<string, boolean>>
 }): ReadonlyArray<BuiltinPlugin> => {
   const byId = new Map(options.declared.map(entry => [entry.id, entry]))
   const undeclared = options.ids.filter(id => !byId.has(id))
@@ -959,12 +964,20 @@ export const fromDistribution = (options: {
     )
   return options.ids.flatMap(id => {
     const entry = byId.get(id)
-    return entry === undefined ? [] : [entry]
+    const shipped = options.shipped?.[id]
+    if (entry === undefined) return []
+    return [shipped === undefined ? entry : { ...entry, enabledByDefault: shipped }]
   })
 }
 
 /** The built-in entries this package ships, in the order the distribution's default profile lists them. */
-export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution({ declared: declaredBuiltins, ids: distributedBuiltinIds })
+export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution({
+  declared: declaredBuiltins,
+  ids: distributedBuiltinIds,
+  shipped: Record.filterMap(distributionProfile.document.config?.plugins?.builtin ?? {}, settings =>
+    settings.enabled === undefined ? Result.failVoid : Result.succeed(settings.enabled),
+  ),
+})
 
 /**
  * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id

@@ -22,7 +22,7 @@
       "title": "Review the diff",
       "condition": {
         "_tag": "Approval",
-        "by": ["alex"],
+        "by": ["mine"],
         "note": "diff + receipt",
         "timeoutHours": 72
       },

@@ -39,14 +39,14 @@ operations and renders what comes back.
 Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops mcp config serve page fleet federation json headless repl env completions'}.
 Read one with \`notre guide <chapter>\`.`,
   profiles: `A profile is one person's saved settings and plugin switches, with a name. \`minimal\` is the defaults every
-installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`alex\`) is what
+installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`mine\`) is what
 that person saved. Layers: defaults → installation → profile → project → thread.
 
   notre profiles list                    the built-in ones, yours, and what each changes
-  notre profiles create alex --from-current  save what you set up as a profile
-  notre profiles use alex                select it (--this-project for one project only)
-  notre profiles show alex               the document, its extends chain, every setting it changes
-  notre profiles export alex             a notreprofile1. string another person imports
+  notre profiles create mine --from-current  save what you set up as a profile
+  notre profiles use mine               select it (--this-project for one project only)
+  notre profiles show mine               the document, its extends chain, every setting it changes
+  notre profiles export mine             a notreprofile1. string another person imports
 
 A project can carry each collaborator's profile as a shared base under their home copy of the same name; \`extends\`
 builds one profile on another.`,

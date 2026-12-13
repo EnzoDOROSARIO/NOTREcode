@@ -163,7 +163,7 @@ describe('the model a thread runs on', () => {
 
   // The owner's executor, as his config holds it (read, never written): one model paid by one account, then the same
   // model paid by the other. The same need as one route: that account first, then any other.
-  const executor = { id: 'executor', model: 'go/flash', account: 'go_mathias', fallbacks: [{ model: 'go/flash', account: 'go_alex' }] }
+  const executor = { id: 'executor', model: 'go/flash', account: 'go_mathias', fallbacks: [{ model: 'go/flash', account: 'go_mine' }] }
   const firstThenAny = { id: 'executor', model: 'go/flash', account: { ids: ['go_mathias'], rest: 'any' } } satisfies {
     readonly id: string
     readonly model: string
@@ -201,7 +201,7 @@ describe('the model a thread runs on', () => {
                 ],
                 settings: {
                   retry: { retries: 0 },
-                  accounts: ['go_mathias', 'go_alex'].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
+                  accounts: ['go_mathias', 'go_mine'].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
                 },
               },
             },
@@ -212,8 +212,8 @@ describe('the model a thread runs on', () => {
               const answers = (yield* kernel.invoke(messagesList, { thread })).messages.flatMap(message =>
                 message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
               )
-              assert.include(answers, 'paid by go_alex')
-              assert.deepStrictEqual(seen, ['go_mathias', 'go_alex'])
+              assert.include(answers, 'paid by go_mine')
+              assert.deepStrictEqual(seen, ['go_mathias', 'go_mine'])
             }),
           )
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

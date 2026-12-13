@@ -116,7 +116,6 @@ describe('local profile', () => {
               'workflows',
               'agent-mail',
               'thread-notify',
-              'vision',
               'workstream',
               'skills',
               'launcher',
@@ -128,7 +127,6 @@ describe('local profile', () => {
               'secret-stores',
               'drafts',
               'members',
-              'presence',
               'participants',
               'server-clients',
               'docklayout',
@@ -155,7 +153,6 @@ describe('local profile', () => {
               'activity',
               'catch-up',
               'themes',
-              'tunnel',
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',

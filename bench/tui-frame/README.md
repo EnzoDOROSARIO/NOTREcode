@@ -23,7 +23,7 @@ between deltas. One JSON line with `--json`; no timing assertion.
 
 ## Measured 2026-11-29
 
-emi-wsl: AMD Ryzen 7 3800X, WSL2, Node 24.22.3, `taskset -c 12-15`, load average 22 on 16 cores. Each row is three
+builder-wsl: AMD Ryzen 7 3800X, WSL2, Node 24.22.3, `taskset -c 12-15`, load average 22 on 16 cores. Each row is three
 interleaved A/B pairs (old revision, new revision, old, new, …) at 120×40 with 12 frames, medians of the three.
 
 | messages | `frameMs` before | after    | `keystrokeMs` before | after   |

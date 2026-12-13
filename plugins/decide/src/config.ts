@@ -26,7 +26,7 @@ export const DecideRules = Schema.Struct({
 export type DecideRules = typeof DecideRules.Type
 
 export const jevDefaults = {
-  credential: 'secret:DSH_JEV_MEMORY',
+  credential: 'secret:JEV_API_KEY',
   endpoint: 'https://api.typesafe.ai/v1/systemone',
   model: 'jev-latest',
   /** The whole request; a call that takes longer abstains so the caller judges with its own rule. */
@@ -47,9 +47,9 @@ export const jevDefaults = {
 export const JevConfig = Schema.Struct({
   /** Ask Jev before the default judge turn. Default false. */
   enabled: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Ask Jev before the default judge turn. Default false.' }),
-  /** The `secret:ALIAS` the bearer key resolves from; `secret:DSH_JEV_MEMORY` reuses the key dshfiles keeps. */
+  /** The `secret:ALIAS` the bearer key resolves from; set it to `secret:DSH_JEV_MEMORY` to reuse the key dshfiles keeps. */
   credential: Schema.optionalKey(SecretReference).annotate({
-    description: 'The secret:ALIAS the bearer key resolves from. Default secret:DSH_JEV_MEMORY.',
+    description: 'The secret:ALIAS the bearer key resolves from. Default secret:JEV_API_KEY.',
     [settingKindKey]: 'secret',
   }),
   /** The classifier endpoint. Default https://api.typesafe.ai/v1/systemone. */

@@ -40,7 +40,7 @@ describe('share links on the server profile', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const thread = yield* kernel.invoke(threadsCreate, { title: '<script>alert(1)</script>' }).pipe(withInvocation(alice))
             yield* kernel
-              .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'the key sk-proj-abcdefghijklmnop1234 in /Users/alex/x' }] })
+              .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'the key sk-proj-abcdefghijklmnop1234 in /Users/mine/x' }] })
               .pipe(withInvocation(alice))
             const created = yield* kernel.invoke(shareLinksCreate, { thread: thread.id }).pipe(withInvocation(alice))
 

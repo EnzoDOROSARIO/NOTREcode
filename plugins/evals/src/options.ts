@@ -111,7 +111,7 @@ export type ScoreLine = typeof ScoreLine.Type
  * the run, it is written back, so a refreshed login does not leave the original holding a revoked token.
  */
 const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/)).annotate({
-  description: 'The account id inside each run, as routes name it (`codex-alex2`, `opencode-go_mathias`).',
+  description: 'The account id inside each run, as routes name it (`codex-work`, `opencode-go-work`).',
 })
 
 const CliAccount = Schema.Struct({

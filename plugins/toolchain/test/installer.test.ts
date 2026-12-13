@@ -105,7 +105,7 @@ describe('who installed a tool', () => {
   )
 
   it('calls a link from a nix profile a profile link, not just a store path', () => {
-    const installer = Option.getOrThrow(ToolInstaller.fromPath({ onPath: '/etc/profiles/per-user/alex/bin/git', real: '/nix/store/0abc-git-2.43.0/bin/git' }))
+    const installer = Option.getOrThrow(ToolInstaller.fromPath({ onPath: '/etc/profiles/per-user/mine/bin/git', real: '/nix/store/0abc-git-2.43.0/bin/git' }))
     assert.strictEqual(installer.manager, 'nix')
     assert.include(installer.evidence, 'is a nix profile link into the nix store')
     assert.isTrue(Option.isNone(ToolInstaller.fromPath({ onPath: '/usr/bin/git', real: '/usr/bin/git' })), 'a system path names no manager')

@@ -28,7 +28,7 @@ A real model, no script: an OpenCode Go account is an API-key account for its Op
 
 ```sh
 NOTRECODE_OPEN=0 NOTRECODE_SECRET_OPENCODE_GO_KEY=… node apps/web/src/dev.ts --project "$PWD" \
-  --models-accounts '[{"id":"opencode-go-alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"}]' \
+  --models-accounts '[{"id":"opencode-go-work","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"}]' \
   --default-model opencode-go/deepseek-v4.1-flash
 ```
 

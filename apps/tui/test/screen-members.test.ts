@@ -35,7 +35,8 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /** The inbox off keeps the sidebar to the threads this test makes; the members plugin is on by default in every profile. */
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// Membership is multiplayer, so the shipped default leaves it off; this screen is its test, so its home turns it on.
+const config = { plugins: { builtin: { inbox: { enabled: false }, members: { enabled: true }, invites: { enabled: true } } } }
 
 /** Opens `/members` and waits for its rows: the slash row needs the exposed operations, which arrive after the first frame. */
 const open = (

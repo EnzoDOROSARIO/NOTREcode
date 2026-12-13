@@ -14,7 +14,7 @@ chunk's code is ASCII (`apps/cli/test/entry-chunk.test.ts` still holds the bundl
 
 ## Method
 
-- **Machine, toolchain, load.** Linux 6.18.65 (`cachyos-x8664-alex`), AMD Ryzen 5 2600 (6 cores), Node **v24.21.0**; the
+- **Machine, toolchain, load.** Linux 6.18.65 (a 12-thread CI host), AMD Ryzen 5 2600 (6 cores), Node **v24.21.0**; the
   checkout pins `.node-version` 24.11.1. One-minute load was 8.3–15.6 while measuring (other agents share the box), so
   **the heap numbers are the evidence and the milliseconds are not**: both bundles were sampled alternately, three runs
   each, twice.

@@ -100,7 +100,7 @@ Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms
 ## Tests
 
 `pnpm exec vitest run plugins/share-links/test` — a live link renders a message sent after creation, a snapshot does not;
-`sk-proj-…`/`/Users/alex` become `[REDACTED:api-key]`/`~/x`, a `ToolResult` and an `AttachmentRef` never appear, a
+`sk-proj-…`/`/Users/someone` become `[REDACTED:api-key]`/`~/x`, a `ToolResult` and an `AttachmentRef` never appear, a
 `<script>` title is escaped; revoke → 404 with the unknown token's exact body and `list` showing `revokedAt`; expiry through
 `TestClock`; passphrase 401/401/303 + grant/200, a grant bound to one link, and the sixth wrong passphrase a 429;
 `views` counting opens but not refreshes; `list` never carrying the token; `revoke` without `confirm` an `InvalidInput`.

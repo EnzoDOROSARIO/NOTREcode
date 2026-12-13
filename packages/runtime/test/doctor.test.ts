@@ -384,20 +384,20 @@ describe('installation.doctor', () => {
         const path = yield* Path.Path
         yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(dirs.home, 'profiles', 'alex.json'),
+          path.join(dirs.home, 'profiles', 'mine.json'),
           JSON.stringify({
             format: 'notrecode.profile',
             version: 1,
-            name: 'alex',
+            name: 'mine',
             accounts: [
               { provider: 'claude', name: 'claude-work' },
-              { provider: 'codex', name: 'codex-alex2' },
+              { provider: 'codex', name: 'codex-work' },
             ],
           }),
         )
         yield* session({
           home: dirs.home,
-          env: { NOTRECODE_PROFILE: 'alex' },
+          env: { NOTRECODE_PROFILE: 'mine' },
           profile: { project: dirs.project, pluginLoad: 'off', plugins: [oneAccountPlugin] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -405,7 +405,7 @@ describe('installation.doctor', () => {
             const accounts = report.findings.find(finding => finding.check === 'accounts')
             assert.strictEqual(accounts?.status, 'warn')
             // The store already holds claude-work: only the declared account nobody created is named.
-            assert.include(accounts?.summary ?? '', 'codex-alex2')
+            assert.include(accounts?.summary ?? '', 'codex-work')
             assert.notInclude(accounts?.summary ?? '', 'claude-work are not')
             assert.include(accounts?.hint ?? '', 'notre accounts declare')
           }),

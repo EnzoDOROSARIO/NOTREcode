@@ -232,15 +232,15 @@ describe.concurrent('opencode run --format json', () => {
             const threadId = yield* threadWith('read the readme')
             const started = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
             assert.strictEqual(started.state, 'completed')
-            assert.include(textOf(yield* messagesOf(threadId)), `profile:${dirs.home}/opencode-go-alex/config`)
-            assert.deepInclude((yield* detailOf(started.runId)).output, { account: 'opencode-go-alex' })
+            assert.include(textOf(yield* messagesOf(threadId)), `profile:${dirs.home}/opencode-go-mine/config`)
+            assert.deepInclude((yield* detailOf(started.runId)).output, { account: 'opencode-go-mine' })
           }),
         {
           account: dirs => [
             accountIn({
               runtime: 'opencode',
-              account: 'opencode-go-alex',
-              profileDir: `${dirs.home}/opencode-go-alex`,
+              account: 'opencode-go-mine',
+              profileDir: `${dirs.home}/opencode-go-mine`,
               environment: dir => ({
                 XDG_CONFIG_HOME: `${dir}/config`,
                 XDG_DATA_HOME: `${dir}/data`,

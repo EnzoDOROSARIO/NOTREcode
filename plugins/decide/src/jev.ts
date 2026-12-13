@@ -103,7 +103,7 @@ const addressOf = (parts: ReadonlyArray<string>) => {
 
 const rejectedHint = (status: number) => {
   if (status === 401 || status === 403)
-    return 'Jev rejected the key: check the secret `decide.jev.credential` names (export NOTRECODE_SECRET_DSH_JEV_MEMORY), then retry. The judge turn decides meanwhile.'
+    return 'Jev rejected the key: check the secret `decide.jev.credential` names (export NOTRECODE_SECRET_JEV_API_KEY), then retry. The judge turn decides meanwhile.'
   if (status === 429)
     return 'Jev rate limit reached: the judge turn decides until the limit clears; retry later, or lower `decide.jev.budget.calls` so calls are spread out.'
   return `Jev answered HTTP ${status}: the judge turn decides meanwhile; retry, or turn decide.jev.enabled off.`
@@ -199,7 +199,7 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
             onFailure: error => ({
               _tag: 'Missing' as const,
               message: error.message,
-              hint: error.hint ?? 'Write the key with `notre secrets set DSH_JEV_MEMORY`, or turn `decide.jev.enabled` off.',
+              hint: error.hint ?? 'Write the key with `notre secrets set JEV_API_KEY`, or turn `decide.jev.enabled` off.',
             }),
             onSuccess: key => ({ _tag: 'Key' as const, key }),
           }),

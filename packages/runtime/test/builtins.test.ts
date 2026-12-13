@@ -6,6 +6,7 @@ import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/ke
 import { runsStart } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
+import { fromDistribution } from '../src/builtins.ts'
 import { builtin, builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
 
@@ -75,6 +76,29 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('a built-in the distribution ships off is still turned on by a requirement, and a person’s own off still wins', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // The loop declares itself on; the distribution ships it off, which is a default and not a person's choice.
+      const builtins = fromDistribution({
+        declared: [...builtinPlugins, { ...loopEntry, enabledByDefault: true }, runtimeEntry],
+        ids: [...builtinPlugins.map(entry => entry.id), 'fixture-loop', 'fixture-runtime'],
+        shipped: { 'fixture-loop': false },
+      })
+      const profile = { project: dirs.project, pluginLoad: 'off', builtins, onlyBuiltins: ['fixture-runtime', 'fixture-loop'] } as const
+      const ids = Effect.gen(function* () {
+        const kernel = yield* Kernel
+
+        return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
+      })
+      yield* session({ home: dirs.home, profile, use: Effect.map(ids, loaded => assert.notInclude(loaded, 'fixture-loop', 'shipped off')) })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true } } } })
+      yield* session({ home: dirs.home, profile, use: Effect.map(ids, loaded => assert.includeMembers([...loaded], ['fixture-loop', 'fixture-runtime'])) })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true }, 'fixture-loop': { enabled: false } } } })
+      yield* session({ home: dirs.home, profile, use: Effect.map(ids, loaded => assert.notInclude(loaded, 'fixture-runtime', 'an explicit off orphans it')) })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live(
     'the inbox is on by default and loads after threads and runs, whose operations it observes',
     () =>
@@ -108,7 +132,6 @@ describe('built-in plugins', () => {
               'workflows',
               'agent-mail',
               'thread-notify',
-              'vision',
               'workstream',
               'skills',
               'launcher',
@@ -120,7 +143,6 @@ describe('built-in plugins', () => {
               'secret-stores',
               'drafts',
               'members',
-              'presence',
               'participants',
               'server-clients',
               'docklayout',
@@ -147,7 +169,6 @@ describe('built-in plugins', () => {
               'activity',
               'catch-up',
               'themes',
-              'tunnel',
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',

@@ -19,21 +19,33 @@ const decode = <A>(schema: Schema.Codec<A, unknown>, text: string) => Schema.dec
 describe('notre profiles', () => {
   // A dozen one-shot commands, each booting the runtime: longer than the 2 s default on a loaded machine.
   live(
-    'list, show, the alex profile of this repository, --profile per invocation, a collaborator, use, diff, export/import, remove: one recorded session',
+    'list, show, a committed profile, --profile per invocation, a collaborator, use, diff, export/import, remove: one recorded session',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const repoProfile = path.resolve(import.meta.dirname, '..', '..', '..', '.notrecode', 'profiles', 'alex.json')
-        const alexText = yield* fs.readFileString(repoProfile)
+        // A profile a collaborator commits next to the built-ins: `full`, plus auto-workspace and a stricter approval
+        // mode. Accounts stay in the personal home profile, never in a repository.
+        const mineText = `${JSON.stringify(
+          {
+            format: 'notrecode.profile',
+            version: 1,
+            name: 'mine',
+            description: 'A committed profile: full, plus auto-workspace and auto-edit approvals.',
+            extends: 'full',
+            config: { plugins: { builtin: { workspace: { config: { autoWorkspace: true } } } }, approvals: { mode: 'auto-edit' } },
+          },
+          null,
+          2,
+        )}\n`
         // The committed profile is a valid profile document (unknown keys refused, as boot decodes it).
-        const alex = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(alexText, { onExcessProperty: 'error' })
-        assert.strictEqual(alex.name, 'alex')
+        const mine = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(mineText, { onExcessProperty: 'error' })
+        assert.strictEqual(mine.name, 'mine')
         // A profile committed in a repository is shared: accounts live in the personal home profile.
-        assert.isUndefined(alex.accounts)
+        assert.isUndefined(mine.accounts)
         yield* fs.makeDirectory(path.join(dirs.project, '.notrecode', 'profiles'), { recursive: true })
-        yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'profiles', 'alex.json'), alexText)
+        yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'profiles', 'mine.json'), mineText)
 
         const transcript: Array<string> = []
         const env = { NOTRECODE_TRUST_ALL: '1' }
@@ -49,23 +61,23 @@ describe('notre profiles', () => {
         const list = yield* notre(['profiles', 'list'])
         assert.isTrue(list.success, list.output)
         assert.include(list.stdout, 'active: minimal (the defaults)')
-        assert.match(list.stdout, /^ {2}alex +project +/mu)
+        assert.match(list.stdout, /^ {2}mine +project +/mu)
         assert.match(list.stdout, /^ {2}full +builtin +\+\d+ plugins$/mu)
 
-        const show = yield* notre(['profiles', 'show', 'alex'])
+        const show = yield* notre(['profiles', 'show', 'mine'])
         assert.isTrue(show.success, show.output)
         assert.include(show.stdout, 'extends full')
-        assert.include(show.stdout, 'approvals.mode = "full-access"  [was "ask" · default]')
+        assert.include(show.stdout, 'approvals.mode = "auto-edit"  [was "ask" · default]')
         assert.include(show.stdout, 'workspace.autoWorkspace = true')
 
-        // The alex profile validates against every built-in's config Schema of the CLI (workspace included).
-        const exported = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['profiles', 'export', 'alex', '--json'], env })
+        // The mine profile validates against every built-in's config Schema of the CLI (workspace included).
+        const exported = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['profiles', 'export', 'mine', '--json'], env })
         assert.isTrue(exported.success, exported.output)
         const share = decode(Share, exported.stdout).share
         const preview = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--json'],
+          args: ['profiles', 'import', share, '--name', 'mine-copy', '--place', 'home', '--json'],
           env,
         })
         assert.isTrue(preview.success, preview.output)
@@ -73,38 +85,38 @@ describe('notre profiles', () => {
         assert.isFalse(previewed.applied)
         assert.deepStrictEqual(previewed.unknownBuiltins, [])
         assert.isAbove(previewed.diff.length, 5)
-        const shown = yield* notre(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home'])
-        assert.include(shown.stdout, 'preview alex-copy')
-        const saved = yield* notre(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--apply', '--confirm'])
-        assert.include(saved.stdout, 'saved alex-copy')
-        const copy = yield* notre(['profiles', 'diff', 'alex-copy', '--against', 'alex'])
-        assert.include(copy.stdout, 'alex-copy vs alex: 0 difference(s)')
+        const shown = yield* notre(['profiles', 'import', share, '--name', 'mine-copy', '--place', 'home'])
+        assert.include(shown.stdout, 'preview mine-copy')
+        const saved = yield* notre(['profiles', 'import', share, '--name', 'mine-copy', '--place', 'home', '--apply', '--confirm'])
+        assert.include(saved.stdout, 'saved mine-copy')
+        const copy = yield* notre(['profiles', 'diff', 'mine-copy', '--against', 'mine'])
+        assert.include(copy.stdout, 'mine-copy vs mine: 0 difference(s)')
 
-        const approvals = yield* notre(['--profile', 'alex', 'config', 'get', 'approvals.mode'])
-        assert.include(approvals.stdout, 'approvals.mode = full-access')
+        const approvals = yield* notre(['--profile', 'mine', 'config', 'get', 'approvals.mode'])
+        assert.include(approvals.stdout, 'approvals.mode = auto-edit')
         assert.include(approvals.stdout, 'source  profile')
         const defaults = yield* notre(['config', 'get', 'approvals.mode'])
         assert.include(defaults.stdout, 'source  default')
 
-        // A collaborator adds theirs next to it; selecting bob never brings alex's switches.
+        // A collaborator adds theirs next to it; selecting bob never brings mine's switches.
         const bob = yield* notre(['profiles', 'create', 'bob', '--enable', 'prompt-stash', '--description', 'Bob'])
         assert.isTrue(bob.success, bob.output)
         assert.include(bob.stdout, 'created bob at')
         const asBob = yield* notre(['--profile', 'bob', 'config', 'get', 'backlog.enabled'])
         assert.include(asBob.stdout, 'source  default')
-        const asAlex = yield* notre(['--profile', 'alex', 'config', 'get', 'backlog.enabled'])
-        assert.include(asAlex.stdout, 'source  profile')
+        const asMine = yield* notre(['--profile', 'mine', 'config', 'get', 'backlog.enabled'])
+        assert.include(asMine.stdout, 'source  profile')
 
         // A composed profile from both: `--use` names each entry, a bracketed one takes only that part.
-        const composed = yield* notre(['profiles', 'create', 'composed', '--use', 'full', '--use', 'alex[plugins]', '--place', 'home'])
+        const composed = yield* notre(['profiles', 'create', 'composed', '--use', 'full', '--use', 'mine[plugins]', '--place', 'home'])
         assert.isTrue(composed.success, composed.output)
         const composition = yield* notre(['profiles', 'show', 'composed'])
         assert.isTrue(composition.success, composition.output)
-        // One row per document that applied, with the parts it gave: `alex` only contributed its plugin switches.
-        assert.include(composition.stdout, 'via alex[plugins]')
+        // One row per document that applied, with the parts it gave: `mine` only contributed its plugin switches.
+        assert.include(composition.stdout, 'via mine[plugins]')
         assert.include(composition.stdout, 'plugins,approvals,accounts')
         const composedList = yield* notre(['profiles', 'list'])
-        assert.include(composedList.stdout, 'full + alex[plugins]')
+        assert.include(composedList.stdout, 'full + mine[plugins]')
         // An unknown part or a missing document is refused before anything is written, with the fix in the hint.
         const unknownPart = yield* notre(['profiles', 'create', 'bad-part', '--use', 'full[nope]'])
         assert.isFalse(unknownPart.success)
@@ -116,24 +128,24 @@ describe('notre profiles', () => {
         const retried = yield* notre(['profiles', 'create', 'bad-part', '--use', 'full'])
         assert.isTrue(retried.success, retried.output)
 
-        const used = yield* notre(['profiles', 'use', 'alex'])
-        assert.include(used.stdout, 'profile.default = alex')
+        const used = yield* notre(['profiles', 'use', 'mine'])
+        assert.include(used.stdout, 'profile.default = mine')
         const afterUse = yield* notre(['profiles', 'list'])
-        assert.include(afterUse.stdout, 'active: alex (installation, project)')
-        const diff = yield* notre(['profiles', 'diff', 'alex', '--against', 'full'])
-        assert.include(diff.stdout, 'alex vs full')
+        assert.include(afterUse.stdout, 'active: mine (installation, project)')
+        const diff = yield* notre(['profiles', 'diff', 'mine', '--against', 'full'])
+        assert.include(diff.stdout, 'mine vs full')
         assert.include(diff.stdout, 'approvals.mode')
 
         // The everyday spelling: `notre profile list` names the active profile and where every row comes from, and
         // `notre profile use` writes the same installation default `notre profiles use` does.
         const aliased = yield* notre(['profile', 'list'])
-        assert.include(aliased.stdout, 'active: alex (installation, project)')
-        assert.match(aliased.stdout, /^✓ alex +project +/mu)
+        assert.include(aliased.stdout, 'active: mine (installation, project)')
+        assert.match(aliased.stdout, /^✓ mine +project +/mu)
         assert.match(aliased.stdout, /^ {2}full +builtin +/mu)
         const aliasedUse = yield* notre(['profile', 'use', 'bob'])
         assert.include(aliasedUse.stdout, 'profile.default = bob')
-        const backToAlex = yield* notre(['profile', 'use', 'alex'])
-        assert.include(backToAlex.stdout, 'profile.default = alex (was bob)')
+        const backToMine = yield* notre(['profile', 'use', 'mine'])
+        assert.include(backToMine.stdout, 'profile.default = mine (was bob)')
 
         const typo = yield* notre(['--profile', 'nope', 'profiles', 'list'])
         assert.isFalse(typo.success)
@@ -180,7 +192,7 @@ describe('notre profiles', () => {
         assert.match(list.stdout, /^ {2}full +builtin +\+\d+ plugins$/mu, 'a built-in says where it comes from and what it adds')
         assert.match(list.stdout, /^ {2}minimal +builtin +no plugin switches$/mu, 'the one that switches nothing on says so')
         assert.include(list.stdout, 'active: minimal (the defaults)')
-        assert.match(list.stdout, /^base: release — the built-ins every profile and the project set over$/mu)
+        assert.match(list.stdout, /^base: standard — the built-ins every profile and the project set over$/mu)
         assert.notInclude(list.stdout, '\t', 'columns, never tabs')
         within(list.stdout)
 
@@ -224,14 +236,14 @@ describe('notre profiles', () => {
         yield* fs.makeDirectory(path.join(dirs.project, '.notrecode', 'profiles'), { recursive: true })
         yield* fs.writeFileString(
           path.join(dirs.project, '.notrecode', 'config.json'),
-          JSON.stringify({ profile: { default: 'alex' }, plugins: { builtin: { backlog: { enabled: true } } } }),
+          JSON.stringify({ profile: { default: 'mine' }, plugins: { builtin: { backlog: { enabled: true } } } }),
         )
         yield* fs.writeFileString(
-          path.join(dirs.project, '.notrecode', 'profiles', 'alex.json'),
+          path.join(dirs.project, '.notrecode', 'profiles', 'mine.json'),
           JSON.stringify({
             format: 'notrecode.profile',
             version: 1,
-            name: 'alex',
+            name: 'mine',
             config: { plugins: { builtin: { budgets: { enabled: true } } } },
           }),
         )
@@ -257,7 +269,7 @@ describe('notre profiles', () => {
         // A broken project config (an unknown approval mode) fails the normal boot; safe mode never reads it.
         yield* fs.writeFileString(
           path.join(dirs.project, '.notrecode', 'config.json'),
-          JSON.stringify({ profile: { default: 'alex' }, approvals: { mode: 'nope' } }),
+          JSON.stringify({ profile: { default: 'mine' }, approvals: { mode: 'nope' } }),
         )
         const broken = yield* notre(['config', 'get', 'backlog.enabled'])
         assert.isFalse(broken.success)

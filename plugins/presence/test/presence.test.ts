@@ -32,7 +32,7 @@ const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, sc
 const root = as('root')
 const alice = as('alice')
 const bob = as('bob')
-const alex = as('alex')
+const self = as('mine')
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -145,7 +145,7 @@ const oneRunWithRecord = definePlugin({
       name: 'fixture',
       strength: 'default',
       run: input =>
-        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'notrecode', user: { id: 'alex', kind: 'human' }, threadId: 't-origin' } }),
+        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'notrecode', user: { id: 'mine', kind: 'human' }, threadId: 't-origin' } }),
     }),
   ]),
 })
@@ -771,16 +771,16 @@ describe('an agent says which machine and whose installation it runs on (owner r
       const kernel = yield* makeKernelWithBus([oneRunWithRecord, makeParticipantsPlugin(), makePresencePlugin()])
       const machine = (yield* (yield* Host).hostname) ?? null
       // The person is named by their profile, never printed as the id the run recorded.
-      yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
+      yield* kernel.invoke(participantsSetFor, { participant: 'mine', name: 'Mine' }).pipe(withInvocation(root))
       const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
-        [['run:r1', { machine, owner: 'Alex' }]],
+        [['run:r1', { machine, owner: 'Mine' }]],
         'an agent names its machine and the person it works for',
       )
       // The person whose own installation and machine run it reads “you”, not their own name.
-      const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
-      assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })
+      const own = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(self))
+      assert.deepStrictEqual(own.watchers[0]?.origin, { machine, owner: 'you' })
     }).pipe(Effect.provide(database)),
   )
 
@@ -789,16 +789,16 @@ describe('an agent says which machine and whose installation it runs on (owner r
       yield* TestClock.setTime(10_000)
       const kernel = yield* makeKernelWithBus([makeParticipantsPlugin(), makePresencePlugin()])
       const machine = (yield* (yield* Host).hostname) ?? null
-      yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
-      const coder = agentCaller('agent:notrecode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'alex', kind: 'human' } })
+      yield* kernel.invoke(participantsSetFor, { participant: 'mine', name: 'Mine' }).pipe(withInvocation(root))
+      const coder = agentCaller('agent:notrecode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'mine', kind: 'human' } })
       yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'agent', session: 's', runId: 'r9' }).pipe(withInvocation(coder))
       const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
-        [['agent:notrecode', { machine, owner: 'Alex' }]],
+        [['agent:notrecode', { machine, owner: 'Mine' }]],
       )
-      const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
-      assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })
+      const own = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(self))
+      assert.deepStrictEqual(own.watchers[0]?.origin, { machine, owner: 'you' })
       // An origin is what an agent says about where it runs: a person watching is named by their own lease.
       yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'web' }).pipe(withInvocation(bob))
       const both = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alice))

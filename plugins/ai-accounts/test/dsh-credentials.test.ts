@@ -16,16 +16,16 @@ describe('the DSH credentials backend', () =>
         const file = `${root}/.credentials.yaml`
         yield* fs.writeFileString(
           file,
-          `version: 1\nrecords:\n  copilot:\n    kind: oauth\n    payload:\n      access: ${oauth}\nrefs:\n  OPENCODE_GO_MATHIAS_API_KEY: ${key}\n  EMPTY_ONE: ""\n`,
+          `version: 1\nrecords:\n  copilot:\n    kind: oauth\n    payload:\n      access: ${oauth}\nrefs:\n  OPENCODE_GO_WORK_API_KEY: ${key}\n  EMPTY_ONE: ""\n`,
         )
         const backend = dshCredentialsBackend({ dshHome: root, vibeHome: null, commandCodeHome: null, fs })
         assert.strictEqual((yield* backend.probe).state, 'ready')
-        const found = yield* backend.get('OPENCODE_GO_MATHIAS_API_KEY')
+        const found = yield* backend.get('OPENCODE_GO_WORK_API_KEY')
         assert.strictEqual(Option.map(found, Redacted.value).pipe(Option.getOrNull), key)
         assert.notInclude(String(Option.getOrNull(found)), key)
         assert.isTrue(Option.isNone(yield* backend.get('copilot')))
         assert.isTrue(Option.isNone(yield* backend.get('EMPTY_ONE')))
-        assert.deepStrictEqual(yield* backend.names, ['OPENCODE_GO_MATHIAS_API_KEY'])
+        assert.deepStrictEqual(yield* backend.names, ['OPENCODE_GO_WORK_API_KEY'])
         assert.isUndefined(backend.set)
         assert.isUndefined(backend.remove)
       }),

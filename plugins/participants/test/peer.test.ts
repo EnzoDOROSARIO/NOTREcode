@@ -141,13 +141,13 @@ describe('participant announcements across installations', () => {
           .invokeEncoded('peers.call', {
             resource,
             operation: participantsAnnounce.id,
-            input: { resource, participant: 'alex', name: 'Spoofed' },
+            input: { resource, participant: 'mine', name: 'Spoofed' },
           })
           .pipe(withInvocation(pepper))
         const stored = yield* a.kernel.invoke(participantsGet, { participant: pepper.participant.id }).pipe(withInvocation(aliceOnA))
         assert.strictEqual(stored.name, 'Spoofed')
-        const alex = yield* a.kernel.invoke(participantsGet, { participant: 'alex' }).pipe(withInvocation(aliceOnA))
-        assert.strictEqual(alex.source, 'default', 'the participant named in the announcement input stays untouched')
+        const mine = yield* a.kernel.invoke(participantsGet, { participant: 'mine' }).pipe(withInvocation(aliceOnA))
+        assert.strictEqual(mine.source, 'default', 'the participant named in the announcement input stays untouched')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     30_000,
   )

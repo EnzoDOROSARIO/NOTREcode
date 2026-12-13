@@ -7,13 +7,13 @@ import { platform } from './dev-session.ts'
 
 /**
  * The owner's browser on the real thing: a built CLI bundle, a zero-config `notre serve` (a fresh home, no
- * `server.expose`, no tokens, so `notre serve` mints its owner credential on loopback), and a home profile `alex` that
+ * `server.expose`, no tokens, so `notre serve` mints its owner credential on loopback), and a home profile `mine` that
  * extends `full`. QA (`.tmp/qa-web-2026-11-26.md` #2, #11, #19) found that page refused its own owner reads:
  * Settings › Profiles said no profile applied and listed the `profiles.list` refusal, the thread header carried a red
  * "!" for `agentPresets.list`, and the Plan chip sat at "Plan unavailable" because `todos.get` was not served.
  *
  * This proves the page against the groups the owner's session actually carries (`@default` + `@ui` + `@admin`, never
- * `@tools`): the Profile tab names `alex`, the thread header has no "!" and loads the presets, the Plan chip settles on
+ * `@tools`): the Profile tab names `mine`, the thread header has no "!" and loads the presets, the Plan chip settles on
  * the empty plan instead of a dead pill, and Activity lists its kinds without withholding decisions from the owner.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-owner-{desktop,phone}-0{1-thread,2-profile,3-activity}.png`.
  */
@@ -171,10 +171,10 @@ describe('web: the owner’s browser on `notre serve`', () => {
           // The owner's own setup: one home profile that extends `full`, chosen by the environment.
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
           yield* fs.writeFileString(
-            path.join(home, 'profiles', 'alex.json'),
-            `${JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', description: 'The owner’s profile', extends: 'full' }, null, 2)}\n`,
+            path.join(home, 'profiles', 'mine.json'),
+            `${JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'mine', description: 'The owner’s profile', extends: 'full' }, null, 2)}\n`,
           )
-          const env = { NOTRECODE_PROFILE: 'alex' }
+          const env = { NOTRECODE_PROFILE: 'mine' }
 
           const bundle = yield* servedBundle
           const serve = yield* Effect.acquireRelease(startServe({ bundle: path.join(bundle, 'notre.mjs'), home, cwd: outside, env }), ({ child }) =>
@@ -238,10 +238,10 @@ describe('web: the owner’s browser on `notre serve`', () => {
             // Settings › Profiles: the active profile, named, with no refusal.
             yield* palette(page, 'Settings: Profiles')
             yield* seen(page, '#profiles')
-            yield* Effect.promise(() => page.locator('#profile-active[data-active-profile="alex"]').waitFor({ timeout: 30_000 }))
+            yield* Effect.promise(() => page.locator('#profile-active[data-active-profile="mine"]').waitFor({ timeout: 30_000 }))
             assert.isTrue(
               yield* Effect.promise(
-                async () => (await page.locator('#profile-active', { hasText: 'alex, chosen with --profile or NOTRECODE_PROFILE.' }).count()) === 1,
+                async () => (await page.locator('#profile-active', { hasText: 'mine, chosen with --profile or NOTRECODE_PROFILE.' }).count()) === 1,
               ),
               'the headline names the active profile and how it was chosen, not the defaults',
             )

@@ -53,7 +53,7 @@ const pushed: LandingHistoryRow = {
   bookmark: 'l-r124-zeta',
   verdict: 'pushed',
   lane: 2,
-  lander: 'cachyos-x8664-alex',
+  lander: 'builder-1',
   gateSeconds: 142,
   gateText: '2m22s',
   gate: null,
@@ -68,7 +68,7 @@ const historyRefused: LandingHistoryRow = {
   bookmark: 'l-r124-delta',
   verdict: 'refused',
   lane: 2,
-  lander: 'cachyos-x8664-alex',
+  lander: 'builder-1',
   gateSeconds: null,
   gateText: null,
   gate: 'tests',
@@ -124,7 +124,7 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-verdict'))).toHaveText('Landing')
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #1')
       s.expect(Locator.inside(row('l-r124-boardcli'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #2')
-      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 2 · cachyos-x8664-alex')
+      s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 2 · builder-1')
       s.expect(Locator.inside(row('l-r124-zeta'), Locator.attr('data-fleet-verdict'))).toHaveText('Pushed 3d9f1e0')
       // A settled verdict is not drawn twice when the file still holds its line.
       s.expect(row('l-r124-delta')).toHaveCount(1)

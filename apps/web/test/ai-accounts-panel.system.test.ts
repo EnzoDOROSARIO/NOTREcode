@@ -42,7 +42,7 @@ const openFromPalette = (page: Page) =>
 const addAccounts = (home: string) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex' })])
+    yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
     yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
     yield* notreCli(home, [
       'ops',
@@ -93,11 +93,11 @@ describe("web: DSH's AI accounts panel", () => {
 
           // Back to the list (every account, grouped by provider), another account is one press away; the search narrows it.
           yield* Effect.promise(() => page.locator('[data-panel-back]').click())
-          yield* Effect.promise(() => page.locator('[data-account-open="codex-alex"]').click())
-          yield* seeText(page, '[data-detail-head="codex-alex"]', 'Codex Alex')
+          yield* Effect.promise(() => page.locator('[data-account-open="codex-mine"]').click())
+          yield* seeText(page, '[data-detail-head="codex-mine"]', 'Codex Mine')
           yield* Effect.promise(() => page.locator('[data-panel-back]').click())
           yield* fill(page, '[data-account-search]', 'claude')
-          yield* Effect.promise(() => page.locator('[data-account-row="codex-alex"]').waitFor({ state: 'detached', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('[data-account-row="codex-mine"]').waitFor({ state: 'detached', timeout: 10_000 }))
           yield* seeAttached(page, '[data-account-row="claude-work"]')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
@@ -169,15 +169,15 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openFromPalette(page)
           yield* seeVisible(page, '[data-ai-accounts-panel][data-view="list"]', 60_000)
-          yield* seeVisible(page, '[data-account-row="codex-alex"]')
+          yield* seeVisible(page, '[data-account-row="codex-mine"]')
           const target = yield* Effect.promise(() =>
-            page.locator('[data-account-open="codex-alex"]').evaluate(element => element.getBoundingClientRect().height),
+            page.locator('[data-account-open="codex-mine"]').evaluate(element => element.getBoundingClientRect().height),
           )
           assert.isAtLeast(target, 44, 'an account row opens from a 44 px target')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-phone-01-list.png')
 
-          yield* Effect.promise(() => page.locator('[data-account-open="codex-alex"]').click())
-          yield* seeVisible(page, '[data-ai-accounts-panel][data-view="detail"] [data-detail-head="codex-alex"]', 10_000)
+          yield* Effect.promise(() => page.locator('[data-account-open="codex-mine"]').click())
+          yield* seeVisible(page, '[data-ai-accounts-panel][data-view="detail"] [data-detail-head="codex-mine"]', 10_000)
           yield* seeAttached(page, '[data-ai-accounts-panel] [data-model-counts]')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-phone-02-detail.png')
           yield* Effect.promise(() => page.locator('[data-panel-back]').click())

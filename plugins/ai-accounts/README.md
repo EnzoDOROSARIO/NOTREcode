@@ -74,7 +74,7 @@ DSH keeps each subscription's login in that CLI's own home (`CODEX_HOME`, `CLAUD
 | `github-copilot`                        | a `copilot` account with its own private profile, signed in with `secret:DSH_<ROW>` (the GitHub token DSH's own Copilot sign-in holds), which the CLI starts with as `COPILOT_GITHUB_TOKEN`                      | the `dsh` backend finds that grant; `--homes` attaches an existing `COPILOT_HOME` instead                                                                                                                                                                                                                                                                                                                                                                                                          |
 | anything else                           | nothing                                                                                                                                                                                                          | reported with the reason and the command to add or sign in a profile of its own                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Mathias` → `opencode-go-mathias`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
+A home DSH wrote as `~/.claude` is read as `$HOME/.claude`, as DSH expands it. The account id is the default slug, `<provider>-<label slug>` from the row's name (`Claude A` → `claude-a`, `OpenCode Go Mathias` → `opencode-go-work`; two rows that would share one get `-1`, `-2`), so an import names accounts for what they are instead of for the route they came from, is stable across runs and a second `--apply` changes nothing. An id a different existing account already holds is **reserved and reported, never overwritten**; removing an imported account with `accounts.remove --delete-profile` keeps the home, because the import adopted it. Rows without a reusable home get copyable steps (`notre accounts add --id … --kind …`, then `notre accounts login …`) instead of a guess; nothing is signed in here. One boot after the upgrade renames the ids the old derivation made (`claude_work_<32 hex>`) and follows them into stored references and config files (`src/account-id-sweep.ts`). The store names homes on this machine, so the operation refuses an agent, a remote caller or a project config before it opens the file.
 
 `src/import-dsh.ts` adapts the stored account-row fields and Codex effective-home rules of dshfiles `4ffaf167750e` `plugins/@dshfiles/ai-accounts/src/{account-home-policy,account-store,account-config}.ts` (MIT); its credential materializer and runtime account API are not carried over, and no dshfiles source is copied.
 
@@ -87,11 +87,11 @@ expects:
 {
   "format": "notrecode.profile",
   "version": 1,
-  "name": "alex",
+  "name": "mine",
   "accounts": [
     { "provider": "claude", "name": "claude-work" },
-    { "provider": "codex", "name": "codex-alex2" },
-    { "provider": "opencode", "name": "opencode-go-alex", "note": "OpenCode Go" }
+    { "provider": "codex", "name": "codex-work" },
+    { "provider": "opencode", "name": "opencode-go-work", "note": "OpenCode Go" }
   ]
 }
 ```
@@ -113,9 +113,9 @@ its own CLI profile directory, an API key is a reference resolved server-side.
    directory under `<home>/ai-accounts/profiles/<kind>/<id>`, so two logins coexist:
 
 ```sh
-notre accounts add --kind opencode --id opencode-go_mathias
-notre accounts login --account opencode-go_mathias          # prints the four XDG_* variables + opencode auth login --standalone
-notre accounts status --account opencode-go_mathias         # "unauthenticated: …" until the sign-in finishes
+notre accounts add --kind opencode --id opencode-go-work
+notre accounts login --account opencode-go-work          # prints the four XDG_* variables + opencode auth login --standalone
+notre accounts status --account opencode-go-work         # "unauthenticated: …" until the sign-in finishes
 notre accounts list                                         # both accounts, each with its own auth state
 ```
 
@@ -127,9 +127,9 @@ the ones nobody uses).
    variable; the account stores only `secret:ALIAS`:
 
 ```sh
-export NOTRECODE_SECRET_OPENCODE_GO_MATHIAS_API_KEY=…      # resolves secret:OPENCODE_GO_MATHIAS_API_KEY
-notre accounts add --kind api --id opencode-go_mathias --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS_API_KEY
-notre accounts status --account opencode-go_mathias         # "secret:… resolves" once the variable is in the server's env
+export NOTRECODE_SECRET_OPENCODE_GO_WORK_API_KEY=…      # resolves secret:OPENCODE_GO_WORK_API_KEY
+notre accounts add --kind api --id opencode-go-work --provider opencode-go --secret secret:OPENCODE_GO_WORK_API_KEY
+notre accounts status --account opencode-go-work         # "secret:… resolves" once the variable is in the server's env
 ```
 
 `provider` is the models provider prefix (`opencode-go`, `anthropic`, `openai`, `deepseek`…), so `notre models list`
@@ -158,13 +158,13 @@ OpenCode Go has two sanctioned paths, and they do not overlap:
    turns (`opencode` runtime in `@notrecode/agent-runtimes`) and for OpenCode Go quota readings:
 
    ```sh
-   notre accounts add --kind opencode --id opencode-go-alex
-   notre accounts login --account opencode-go-alex     # or mode interactive
-   notre accounts add --kind opencode --id opencode-go-mathias
-   notre accounts login --account opencode-go-mathias
-   notre accounts status --account opencode-go-alex
-   notre accounts quota --account opencode-go-alex    # rolling 5 h, weekly, monthly
-   notre accounts models --account opencode-go-alex   # that profile's opencode-go/* and free model ids
+   notre accounts add --kind opencode --id opencode-go-work
+   notre accounts login --account opencode-go-work     # or mode interactive
+   notre accounts add --kind opencode --id opencode-go-work
+   notre accounts login --account opencode-go-work
+   notre accounts status --account opencode-go-work
+   notre accounts quota --account opencode-go-work    # rolling 5 h, weekly, monthly
+   notre accounts models --account opencode-go-work   # that profile's opencode-go/* and free model ids
    ```
 
    Each account gets its own `$XDG_{CONFIG,DATA,STATE,CACHE}_HOME` under

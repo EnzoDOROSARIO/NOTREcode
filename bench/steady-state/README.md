@@ -20,7 +20,7 @@ node bench/steady-state/stream-fanout.ts --subscribers 20 --runs 5
 
 ## Measured 2026-11-28
 
-emi-wsl: AMD Ryzen 7 3800X, WSL2 (ext4 on a virtual disk), Node 24.22.3, `taskset -c 12-15`. The machine was shared with
+builder-wsl: AMD Ryzen 7 3800X, WSL2 (ext4 on a virtual disk), Node 24.22.3, `taskset -c 12-15`. The machine was shared with
 other agents (load average 18-39), so every A/B below is interleaved and reports the range, not one number.
 
 | Change                                              | Bench                                                             | Before                           | After                       |
@@ -41,7 +41,7 @@ Why `synchronous = NORMAL` matters on Linux: under FULL every autocommit write f
 
 ## What `stream-turn.ts` was not measuring (2026-11-29)
 
-Two defects in the bench itself, found while profiling a turn on emi-wsl (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3,
+Two defects in the bench itself, found while profiling a turn on builder-wsl (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3,
 cores 0-3, load average 8-26 during the pass). Both are fixed; neither was a product regression, both made a claim
 unmeasurable.
 

@@ -465,7 +465,7 @@ const shareForm = SecretsDef.fragment((h, model: SecretsModel, draft: Draft) => 
               id: 'share-label',
               label: 'Machine name',
               value: draft.label,
-              placeholder: 'cachyos',
+              placeholder: 'my-laptop',
               onInput: value => SecretsMessage.TypedLabel({ value }),
             })
           : [],

@@ -57,7 +57,7 @@ describe('the forge manifest the CLI build writes', () => {
           assert.deepStrictEqual(unknown, [], 'every shipped command resolves to a chunk')
           // A command's closure always carries its own package: the plugin that declared it.
           for (const row of forge.commands) if (row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
-          assert.strictEqual(forge.distribution.profile, 'release')
+          assert.strictEqual(forge.distribution.profile, 'standard')
         }),
       ).pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),
     // One real rolldown build of the CLI (about 2 s on an M4, more on a loaded CI runner).

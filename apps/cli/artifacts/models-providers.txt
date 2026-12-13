@@ -103,8 +103,8 @@ $ NOTRECODE_HOME=<scratch> notre models recommend
   "starts": []
 }
 
-$ NOTRECODE_HOME=<scratch> notre config set models.accounts '[{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
-models.accounts = [{"id":"alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]  [installation: <scratch>/config.json]
+$ NOTRECODE_HOME=<scratch> notre config set models.accounts '[{"id":"mine","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]'
+models.accounts = [{"id":"mine","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"},{"id":"work","provider":"anthropic","apiKey":"secret:ANTHROPIC_API_KEY"}]  [installation: <scratch>/config.json]
 A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
 $ NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOTRECODE_SECRET_ANTHROPIC_API_KEY=<not-a-real-key> notre models list
@@ -442,11 +442,11 @@ $ NOTRECODE_HOME=<scratch> NOTRECODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> NOT
   ]
 }
 
-$ NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id alex
-added alex	api	local
-next: notre accounts status alex
+$ NOTRECODE_HOME=<scratch> notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_KEY --id mine
+added mine	api	local
+next: notre accounts status mine
 
 $ NOTRECODE_HOME=<scratch> notre accounts list
 ACCOUNT  KIND  HOST   ON  AUTH       LEFT
-alex     api   local  on  unchecked  -
+mine     api   local  on  unchecked  -
 1 account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve

@@ -98,7 +98,7 @@ describe('council round', () => {
         const root = yield* scratch
         const verdict = yield* CouncilRound.check(root, {
           kind: 'visual',
-          seats: [seat('flash-mathias', 'opencode', ['a-1280.png'], 'flash.out'), seat('flash-alex', 'opencode', ['b-1280.png'], 'sol.out')],
+          seats: [seat('flash-mathias', 'opencode', ['a-1280.png'], 'flash.out'), seat('flash-mine', 'opencode', ['b-1280.png'], 'sol.out')],
         })
         assert.deepStrictEqual(verdict.refusals, [
           'only one provider (opencode) answered: a council needs at least two',

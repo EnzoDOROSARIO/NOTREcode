@@ -14,7 +14,7 @@ description and in `docs/research/theme-render-audit-2026-12-06.md`.
 
 | profile    | flags                                                      | stands for                                                                     |
 | ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `software` | none: Playwright's Chromium draws on SwiftShader           | Chrome on Linux with 2D canvas or GPU blocklisted (the owner's cachyos Chrome) |
+| `software` | none: Playwright's Chromium draws on SwiftShader           | Chrome on Linux with 2D canvas or GPU blocklisted (the owner's builder-linux Chrome) |
 | `gpu`      | `--gpu`: ANGLE Metal on macOS, blocklist ignored elsewhere | a desktop with a working GPU                                                   |
 | `… cpu×4`  | `--cpu 4`: DevTools CPU throttling                         | a slow CPU; it throttles the page's main thread, not the scene's worker        |
 

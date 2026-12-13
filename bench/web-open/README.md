@@ -23,7 +23,7 @@ assertion. It measures the page, the timeline and the thread panel; it does not 
 
 ## Measured 2026-11-29
 
-emi-wsl: AMD Ryzen 7 3800X, WSL2, Node 24.22.3, one run each, load average 22.
+builder-wsl: AMD Ryzen 7 3800X, WSL2, Node 24.22.3, one run each, load average 22.
 
 | messages | `deriveMs` | seed  | first render (dev entry) | open (DOM) | open (painted) | `domRows` | heap before → after the scrolls |
 | -------- | ---------- | ----- | ------------------------ | ---------- | -------------- | --------- | ------------------------------- |

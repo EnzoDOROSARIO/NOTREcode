@@ -53,7 +53,7 @@ Mirror one notrecode thread into one Discord thread, both ways. Off by default.
 11. Approve from chat: a chat-started turn that parks for an approval posts its line (`notre runs approve <run>`, the web
     app, and what it asks) with **Approve** and **Deny** buttons. A press by someone allowed to prompt in that channel
     (`chat-bridge.prompters`) runs `runs.approve` / `runs.reject` as that person (`chat:discord:<user id>`), and the
-    message is rewritten for everyone as `✅ Approved by @alex` (or `❌ Denied by`) with its buttons gone, the way
+    message is rewritten for everyone as `✅ Approved by @sam` (or `❌ Denied by`) with its buttons gone, the way
     GitHub's and CircleCI's Slack deploy approvals settle in place. Anyone else is told privately and nothing changes;
     a press on a wait already answered says so. Each button names its run and wait, so it never answers a later one.
 

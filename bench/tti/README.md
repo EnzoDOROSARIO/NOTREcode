@@ -271,7 +271,7 @@ for it: the phase table a `--remote-url` read appends names no `plugin setup` ro
 Roadmap row 3 (`plans/work/README.md`). Bundles from `node apps/cli/build.ts --no-binaries --no-web --out-dir …`, one
 warm home per host (each command run once before timing), `hyperfine -N --warmup 1 --runs 8` (Mac rows 10–15 runs);
 wall medians and median retired instructions. Mac: Apple M4, macOS, Node 24.11.1, load 3.7–7.6 (the owner's working
-machine; the table's Mac columns are one back-to-back run at load 4.1–4.3, `server status` before had a 362 ms outlier). cachyos: AMD Ryzen 5 2600, CachyOS, Node 24.21.0, load 5–12. Before is `psynwwrn` (main), after is
+machine; the table's Mac columns are one back-to-back run at load 4.1–4.3, `server status` before had a 362 ms outlier). builder-linux: AMD Ryzen 5 2600, CachyOS, Node 24.21.0, load 5–12. Before is `psynwwrn` (main), after is
 `srsutvrk`.
 
 Where the time went first: `NOTRECODE_BOOT_TRACE=1` put 260 ms of a 333 ms `threads list` in "command dispatch", and a
@@ -281,7 +281,7 @@ plugins' built-in modules and about a hundred contracts and settings chunks behi
 11.6 ms in the entry's first function on macOS: the `process.title` setter (9.8–10.2 ms on its own, 0.1 ms on Linux).
 Node's compile cache (`NODE_COMPILE_CACHE`) moved nothing measurable on the M4 bundle (same instructions, noise in wall).
 
-| Command (bundle)      |      Mac before |       Mac after |  cachyos before |   cachyos after |
+| Command (bundle)      |      Mac before |       Mac after |  builder-linux before |   builder-linux after |
 | --------------------- | --------------: | --------------: | --------------: | --------------: |
 | `notre --version`     |    38 ms (306M) |    35 ms (283M) |    40 ms (131M) |    38 ms (133M) |
 | `notre --help`        | 103 ms (1 004M) |    94 ms (981M) | 252 ms (1 133M) | 243 ms (1 134M) |
@@ -298,7 +298,7 @@ itself, and Node's start plus the Effect core is about 1 000 M instructions befo
 The daemon read (`cli.queriesViaDaemon`, on by default since 2026-12-06; `plans/03-harness.md` thin-client rows), one daemon of the
 same bundle hosting the project, `NOTRECODE_SHARED_SERVER=off` (in-process) against the default:
 
-| Query                |  Mac in-process |  Mac via daemon | cachyos in-process | cachyos via daemon |
+| Query                |  Mac in-process |  Mac via daemon | builder-linux in-process | builder-linux via daemon |
 | -------------------- | --------------: | --------------: | -----------------: | -----------------: |
 | `notre threads list` |          2 662M |          1 535M |    609 ms (2 988M) |    369 ms (1 653M) |
 | `notre runs list`    | 330 ms (3 737M) | 126 ms (1 472M) |    896 ms (4 247M) |    359 ms (1 616M) |

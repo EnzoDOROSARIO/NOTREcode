@@ -143,8 +143,8 @@ gated on an idle lander first, never on the live one:
 tooling/land-queue/precheck.sh <branch>...   # the same stage, derived preflight, selected checks and tree guards
 ```
 
-It picks the first candidate of `landq.conf` whose `/tmp/land-git.lock` is free, starting with `cachyos-x8664-alex`
-(`LANDQ_PRECHECK_FIRST`, or `LANDQ_PRECHECK_HOST` to force one, skipping `never`), runs `land-git.sh` there with
+It picks the first candidate of `landq.conf` whose `/tmp/land-git.lock` is free, in the queue's own order
+(`LANDQ_PRECHECK_FIRST` names one to try first, `LANDQ_PRECHECK_HOST` forces one, `never` is skipped), runs `land-git.sh` there with
 `LAND_PRECHECK=1`, and prints the same verdict lines a landing prints: `PRECHECK OK <sha>` plus one `VERDICT` per line
 (`precheck=1`), or the refusal. It prints no `LANDED` line, so the queue has nothing to push, and it never touches main's
 known reds. Exit 0 every line ready, 1 a refusal, 2 no idle lander or config. Queue only after a green precheck

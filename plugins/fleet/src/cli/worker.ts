@@ -22,8 +22,8 @@ const whenStopped = Effect.gen(function* () {
 })
 
 /**
- * The id a worker joins under when none is passed: the machine's own name, first label only (`m1-perso.local` is
- * `m1-perso`), so `fleet workers`, the Fleet panel and every recovery hint name a machine a person recognises. A host
+ * The id a worker joins under when none is passed: the machine's own name, first label only (`my-mac.local` is
+ * `my-mac`), so `fleet workers`, the Fleet panel and every recovery hint name a machine a person recognises. A host
  * whose name has no usable character falls back to a random id.
  */
 export const defaultWorkerId = (hostname: string | undefined) => {

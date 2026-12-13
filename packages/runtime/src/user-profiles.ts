@@ -1,5 +1,5 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Record, Result, Schema } from 'effect'
 import { ProfileParts } from './profile-parts.ts'
 import { sharedProfileProblem } from './shared-profile.ts'
 import type {
@@ -15,7 +15,7 @@ import type {
 } from './config.ts'
 
 /**
- * Named user profiles (`notre --profile alex`): a shareable set of config values and plugin switches layered between the
+ * Named user profiles (`notre --profile mine`): a shareable set of config values and plugin switches layered between the
  * installation and the project (defaults → installation → profile → project → thread). A profile committed in a project
  * is the shared base; a same-named profile in the home lays the person's own settings (accounts included) over it, never
  * the other way around. Not the runtime's deployment profiles (`local`, `server`, `worker` in `profiles.ts`), which
@@ -589,9 +589,10 @@ const overlay = (options: {
   // catalog and boot order (`builtins.ts`), not an installation setting: layering them would hand every boot 67 config
   // ids to validate, including ones the entry point at hand ships no code for.
   // `source` and `version` say where an install fetches the entry (plans/work/cli-core-split.md S2); a boot reads neither, so
-  // an entry that sets only them is as unswitched as an empty one.
+  // an entry that sets only them is as unswitched as an empty one. Its `enabled` is the entry's default (`builtins.ts`
+  // `fromDistribution`), not a switch: layered here it would read as a person's explicit off.
   const listed = distribution.plugins?.builtin ?? {}
-  const switched = Object.fromEntries(Object.entries(listed).filter(([, settings]) => settings.enabled !== undefined || settings.config !== undefined))
+  const switched = Record.filterMap(listed, settings => (settings.config === undefined ? Result.failVoid : Result.succeed({ config: settings.config })))
   const defaults = distribution.plugins === undefined ? distribution : { ...distribution, plugins: { ...distribution.plugins, builtin: switched } }
   const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), options.profile?.config ?? {})
   const installationMode = installation.approvals?.mode ?? defaults.approvals?.mode

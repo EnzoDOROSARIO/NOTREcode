@@ -1,5 +1,5 @@
 {
-  "host": "emi-wsl, WSL2 x86_64, 16 cores, Node 24.22.3, Vitest 5.1.1",
+  "host": "builder-wsl, WSL2 x86_64, 16 cores, Node 24.22.3, Vitest 5.1.1",
   "base": "origin/main 6b54ff08",
   "commits": [
     {

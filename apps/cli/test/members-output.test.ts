@@ -36,6 +36,12 @@ describe('organizations, members and invites draw the screen their exposures dec
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        // Membership is multiplayer: off in the shipped default, on once a person turns it on. With it on and no
+        // organization yet, the empty state is the one this test reads.
+        const members = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'members'] })
+        assert.isTrue(members.success, members.output)
+        const invites = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'invites'] })
+        assert.isTrue(invites.success, invites.output)
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['orgs', 'list'] })
         assert.isTrue(listed.success, listed.output)
         assert.deepStrictEqual(linesOf(listed.stdout), ['no organizations: membership is off, everyone may do everything', 'next: notre orgs create <id>'])
@@ -55,6 +61,8 @@ describe('organizations, members and invites draw the screen their exposures dec
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const enabled = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'members'] })
+        assert.isTrue(enabled.success, enabled.output)
         const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['orgs', 'create', 'acme'] })
         assert.isTrue(created.success, created.output)
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['members', 'list', 'acme'] })
@@ -82,6 +90,10 @@ describe('organizations, members and invites draw the screen their exposures dec
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const members = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'members'] })
+        assert.isTrue(members.success, members.output)
+        const enabled = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'invites'] })
+        assert.isTrue(enabled.success, enabled.output)
         const made = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'invites screen'] })
         assert.isTrue(made.success, made.output)
         const thread = (made.stdout.split('\n')[0] ?? '').trimEnd()

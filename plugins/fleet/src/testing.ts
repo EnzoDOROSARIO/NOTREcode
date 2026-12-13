@@ -3,7 +3,7 @@ import { hostedFleetPlugin, type HostedFleetOptions } from './plugin.ts'
 
 /**
  * The free-disk floor a test coordinator applies: 1 MiB. A test worker reports the free disk of its temporary home,
- * and CI and agent hosts often mount `/tmp` as a tmpfs (cachyos: 7.8 GB, half of it used by other runs), under the
+ * and CI and agent hosts often mount `/tmp` as a tmpfs (a CI host: 7.8 GB, half of it used by other runs), under the
  * 8 GiB production default: every worker was refused with PlacementFailed and 30 cases went red on main (2026-12-09).
  * A case about the floor itself passes its own value, which wins.
  */

@@ -3,7 +3,7 @@
     "report": "bench/evals/flash-effort-hard-2026-12-07.md",
     "generatedAt": "2026-12-07T23:29:28+00:00",
     "when": "2026-12-07 23:20–00:22 Europe/Paris (arm auto, then arm high, one run at a time)",
-    "host": "cachyos-x8664-alex (12 cores, load 7–15 during the runs), not the user's Mac",
+    "host": "builder-1 (12 cores, load 7–15 during the runs), not the user's Mac",
     "checkout": "notrecode main ee55a85f + the two revisions this round adds (28278f50 usage reasoning tokens, ebadd8b2 hard task set)",
     "model": "opencode-go/deepseek-v4.1-flash",
     "pricing": { "unit": "micro-dollars per million tokens", "inputPerMillion": 150000, "outputPerMillion": 600000, "cachedInputPerMillion": 3000 },

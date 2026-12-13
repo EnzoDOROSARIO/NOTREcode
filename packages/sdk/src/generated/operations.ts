@@ -294,11 +294,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "plugins.update",
   "plugins.whatsNew",
   "plugins.whatsNewAck",
-  "presence.leave",
-  "presence.list",
-  "presence.setVisibility",
-  "presence.visibility",
-  "presence.watch",
   "presets.apply",
   "presets.install",
   "presets.installPreview",
@@ -430,9 +425,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "trust.status",
   "tui.call",
   "tui.tools",
-  "tunnel.start",
-  "tunnel.status",
-  "tunnel.stop",
   "turns.summary",
   "turns.timing",
   "ui.contextCards",
@@ -444,7 +436,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "usage.thread",
   "usage.threadRoutes",
   "usage.threadTiming",
-  "vision.look",
   "wake.me",
   "web.accessRequests",
   "web.approveAccess",
@@ -695,10 +686,6 @@ export type Installation = { readonly enabled: boolean | null; readonly config: 
 export type NotesItem = { readonly plugin: string; readonly version: string; readonly date: string; readonly lines: readonly [string, ...ReadonlyArray<string>] }
 export type ReadItem = { readonly plugin: string; readonly through: string | null }
 export type PluginsWhatsNewOutput = { readonly notes: ReadonlyArray<NotesItem>; readonly read: ReadonlyArray<ReadItem> }
-export type Agent2 = { readonly id: string; readonly name: string; readonly glyph: string; readonly tone: number | null }
-export type Focus = { readonly panel: string; readonly anchor: string | null }
-export type Origin2 = { readonly machine: string | null; readonly owner: string | null }
-export type WatchersItem = { readonly participant: string; readonly kind: "human" | "device" | "agent" | "peer" | "service"; readonly via: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session: string; readonly name: string | null; readonly agent: Agent2 | null; readonly runId: string | null; readonly focus: Focus | null; readonly source: "lease" | "subscription" | "run"; readonly since: number; readonly seenAt: number; readonly ageMillis: number; readonly stale: boolean; readonly activity: "running" | "waiting-approval" | null; readonly following: string | null; readonly origin: Origin2 | null }
 export type Restart = { readonly policy: "never" | "on-failure" | "always"; readonly maxRestarts: number }
 export type Process = { readonly name: string; readonly command: string; readonly cwd: string; readonly thread: string | null; readonly env: { readonly [key: string]: string }; readonly ports: { readonly [key: string]: Json }; readonly restart: Restart; readonly status: "running" | "exited" | "failed" | "stopped" | "orphaned"; readonly pid: number | null; readonly exitCode: number | null; readonly restarts: number; readonly startedAt: number; readonly updatedAt: number; readonly log: string; readonly note: string | null; readonly terminal: boolean }
 export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number; readonly position: number | null }
@@ -777,8 +764,6 @@ export type DirectoriesItem = { readonly name: string; readonly directory: strin
 export type Loads = { readonly config: Config | null; readonly files: ReadonlyArray<string>; readonly large: ReadonlyArray<string>; readonly plugins: ReadonlyArray<string>; readonly directories: ReadonlyArray<DirectoriesItem>; readonly hooks: ReadonlyArray<string> }
 export type TrustGrantOutput = { readonly project: string; readonly status: "trusted" | "untrusted" | "changed"; readonly source: "store" | "default" | "environment" | "nothing-to-load" | "none"; readonly fingerprint: string; readonly trustedFingerprint: string | null; readonly reaskOnChange: boolean; readonly loads: Loads; readonly hint: string | null }
 export type Terminal = { readonly pairing: string; readonly participant: string }
-export type ProvidersItem = { readonly id: "tailscale-funnel" | "cloudflared"; readonly usable: boolean; readonly why: string }
-export type TunnelStartOutput = { readonly url: string | null; readonly provider: "tailscale-funnel" | "cloudflared" | null; readonly startedBy: string | null; readonly startedAt: number | null; readonly providers: ReadonlyArray<ProvidersItem>; readonly preferred: "tailscale-funnel" | "cloudflared" | null }
 export type TurnsSummaryInput = { readonly threadId: string; readonly runId?: string; readonly limit?: number }
 export type Open = { readonly command: string; readonly input: { readonly [key: string]: Json } }
 export type Colors = { readonly bg: string; readonly panel: string; readonly raised: string; readonly selected: string; readonly line: string; readonly border: string; readonly borderStrong: string; readonly strong: string; readonly faint: string; readonly muted: string; readonly text: string; readonly accent: string; readonly onAccent: string; readonly success: string; readonly warning: string; readonly danger: string; readonly info: string }
@@ -1119,11 +1104,6 @@ export interface ExposedOperations {
   readonly "plugins.update": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly grant?: ReadonlyArray<string> }; readonly output: ReadonlyArray<{ readonly id: string; readonly from: string; readonly to: string; readonly changed: boolean }> }
   readonly "plugins.whatsNew": { readonly kind: "query"; readonly input: { readonly since?: string }; readonly output: PluginsWhatsNewOutput }
   readonly "plugins.whatsNewAck": { readonly kind: "mutation"; readonly input: { readonly through: string }; readonly output: PluginsWhatsNewOutput }
-  readonly "presence.leave": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly session?: string }; readonly output: { readonly thread: string; readonly left: boolean } }
-  readonly "presence.list": { readonly kind: "query"; readonly input: { readonly thread?: string }; readonly output: { readonly thread: string; readonly state: "attended" | "unattended"; readonly watching: number; readonly watchers: ReadonlyArray<WatchersItem>; readonly heartbeatMillis: number; readonly ttlMillis: number } }
-  readonly "presence.setVisibility": { readonly kind: "mutation"; readonly input: { readonly where: boolean }; readonly output: { readonly where: boolean } }
-  readonly "presence.visibility": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly where: boolean } }
-  readonly "presence.watch": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly via?: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session?: string; readonly name?: string; readonly runId?: string; readonly focus?: Focus | null; readonly following?: string | null }; readonly output: { readonly thread: string; readonly state: "attended" | "unattended"; readonly watching: number; readonly watchers: ReadonlyArray<WatchersItem>; readonly heartbeatMillis: number; readonly ttlMillis: number; readonly joined: boolean; readonly self: { readonly participant: string; readonly session: string } } }
   readonly "presets.apply": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly choices?: ReadonlyArray<ChoicesItem>; readonly token?: string; readonly confirm: true }; readonly output: PacksInstallOutput }
   readonly "presets.install": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly token?: string; readonly confirm: true }; readonly output: PacksInstallOutput }
   readonly "presets.installPreview": { readonly kind: "query"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly apply?: boolean }; readonly output: { readonly preset: { readonly name: string; readonly version: string; readonly description: string; readonly plugins: ReadonlyArray<string>; readonly token: string }; readonly items: ReadonlyArray<ItemsItem2>; readonly skipped: ReadonlyArray<ItemsItem2>; readonly warnings: ReadonlyArray<string> } }
@@ -1255,9 +1235,6 @@ export interface ExposedOperations {
   readonly "trust.status": { readonly kind: "query"; readonly input: { readonly project?: string }; readonly output: TrustGrantOutput }
   readonly "tui.call": { readonly kind: "mutation"; readonly input: { readonly pairing: string; readonly action: string; readonly input?: { readonly [key: string]: Json } }; readonly output: { readonly terminal: Terminal; readonly action: string; readonly text: string; readonly structuredContent?: unknown } }
   readonly "tui.tools": { readonly kind: "query"; readonly input: { readonly pairing: string }; readonly output: { readonly terminal: Terminal; readonly tools: ReadonlyArray<{ readonly name: string; readonly title: string; readonly description: string; readonly readOnly: boolean; readonly consequential: boolean; readonly inputSchema?: unknown }> } }
-  readonly "tunnel.start": { readonly kind: "mutation"; readonly input: { readonly provider?: "auto" | "tailscale-funnel" | "cloudflared" }; readonly output: TunnelStartOutput }
-  readonly "tunnel.status": { readonly kind: "query"; readonly input: unknown; readonly output: TunnelStartOutput }
-  readonly "tunnel.stop": { readonly kind: "mutation"; readonly input: unknown; readonly output: TunnelStartOutput }
   readonly "turns.summary": { readonly kind: "query"; readonly input: TurnsSummaryInput; readonly output: { readonly turns: ReadonlyArray<{ readonly runId: string; readonly threadId: string; readonly state: string; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly durationMs: number | null; readonly line: string; readonly source: "model" | "counts"; readonly counts: { readonly commands: number; readonly failedCommands: number; readonly edited: ReadonlyArray<string>; readonly read: ReadonlyArray<string>; readonly searches: number; readonly otherCalls: number; readonly failedCalls: number } }> } }
   readonly "turns.timing": { readonly kind: "query"; readonly input: TurnsSummaryInput; readonly output: { readonly calls: ReadonlyArray<{ readonly callId: string; readonly runId: string; readonly tool: string; readonly step: number; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly endedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly durationMs: number | null; readonly isError: boolean | null }> } }
   readonly "ui.contextCards": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly since?: number | "Infinity" | "-Infinity" | "NaN" }; readonly output: ReadonlyArray<{ readonly id: string; readonly plugin: string; readonly title: string; readonly icon: string | null; readonly needs: string | null; readonly answeredInPlace?: string; readonly summary: string | null; readonly settled?: "answered"; readonly delta: string | null; readonly deltaTip: string | null; readonly deltaShort: string | null; readonly facts: ReadonlyArray<{ readonly label: string; readonly value: string; readonly icon: string | null; readonly tip: string | null; readonly copy: string | null; readonly open: Open | null }>; readonly rows: ReadonlyArray<{ readonly label: string; readonly detail: string | null; readonly value: string | null; readonly state: string | null; readonly since: number | "Infinity" | "-Infinity" | "NaN" | null; readonly new: boolean; readonly divider: string | null; readonly avatar: { readonly id: string; readonly name: string } | null; readonly open: Open | null; readonly links: ReadonlyArray<{ readonly label: string; readonly command: string; readonly input: { readonly [key: string]: Json } }> }>; readonly actions: ReadonlyArray<{ readonly id: string; readonly title: string; readonly icon: string | null; readonly command: string; readonly input: { readonly [key: string]: Json }; readonly primary: boolean; readonly places: boolean; readonly quiet: boolean }>; readonly island: string | null; readonly strip: "always" | "phone" | "never" }> }
@@ -1269,7 +1246,6 @@ export interface ExposedOperations {
   readonly "usage.thread": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly turns: number | null; readonly steps: number; readonly tokens: number; readonly cacheHit: number | "Infinity" | "-Infinity" | "NaN" | null; readonly costMicros: number; readonly uncachedInputTokens: number; readonly cachedInputTokens: number; readonly cacheWriteTokens: number; readonly outputTokens: number } }
   readonly "usage.threadRoutes": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly routes: ReadonlyArray<{ readonly account: string | null; readonly provider: string; readonly model: string; readonly effort: string | null; readonly firstAt: number; readonly lastAt: number; readonly calls: number; readonly turns: number | null; readonly turnRanges: ReadonlyArray<{ readonly from: number; readonly to: number }> }> } }
   readonly "usage.threadTiming": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly llmMs: number | null; readonly toolMs: number | null; readonly ttftMs: number | null; readonly tokensPerSecond: number | "Infinity" | "-Infinity" | "NaN" | null } }
-  readonly "vision.look": { readonly kind: "query"; readonly input: { readonly image: string; readonly question?: string; readonly model?: string }; readonly output: { readonly text: string; readonly model: string; readonly image: { readonly id: string; readonly mediaType: string }; readonly cached: boolean; readonly costMicros: number } }
   readonly "wake.me": { readonly kind: "mutation"; readonly input: { readonly threadId?: string; readonly on: "timer" | "cron" | "run" | "thread" | "process" | "tests" | "event" | "poll" | "script" | "pr" | "webhook"; readonly target?: string; readonly event?: string; readonly match?: string; readonly every?: string; readonly secret?: string; readonly message?: string; readonly agent?: string; readonly once?: boolean }; readonly output: { readonly trigger: TriggersCreateOutput; readonly summary: string } }
   readonly "web.accessRequests": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly requests: ReadonlyArray<RequestsItem>; readonly lastExpired: RequestsItem | null } }
   readonly "web.approveAccess": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly as?: "owner" | "viewer" }; readonly output: { readonly request: RequestsItem; readonly participant: Participant2 } }

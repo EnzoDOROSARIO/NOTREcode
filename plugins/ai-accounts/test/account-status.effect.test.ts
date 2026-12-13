@@ -65,8 +65,8 @@ const claude = chip({
   windows: [{ id: 'five_hour', label: 'Current session', kind: 'session', usedPercent: 95, resetsAt: now + 2 * hour, windowMinutes: 300 }],
   checkedAt: now - 60_000,
 })
-const alex = chip({
-  id: 'codex-alex2',
+const mine = chip({
+  id: 'codex-work',
   name: 'Codex alex2',
   windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: 20, resetsAt: now + hour, windowMinutes: 300 }],
   checkedAt: now - 60_000,
@@ -86,9 +86,9 @@ const many: ReadonlyArray<QuotaChip> = Array.from({ length: 20 }, (_, index) =>
 const opened = (hidden: ReadonlyArray<string> = []) =>
   Effect.map(mounted(), s =>
     s
-      .resolve(RefreshAccounts, loaded([chip(), claude, alex], hidden))
+      .resolve(RefreshAccounts, loaded([chip(), claude, mine], hidden))
       .click(Locator.attr('data-account-chip', hidden.includes('codex-default') ? 'claude-work' : 'codex-default'))
-      .resolve(RefreshAccounts, loaded([chip(), claude, alex], hidden))
+      .resolve(RefreshAccounts, loaded([chip(), claude, mine], hidden))
       .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
       // The cards' corner grip: a drag reports one size on release.
       .expectMount(ResizeCards({})),
@@ -113,13 +113,13 @@ describe('the status bar account chips', () => {
       s.mounted(ResizeCards({}), { width: 620, height: 480 })
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true, size: { width: 620, height: 480 } } }))
         .resolve(SavePrefs, AccountStatusMessage.Refreshed())
-        .resolve(LoadAccounts, loaded([chip(), claude, alex]))
+        .resolve(LoadAccounts, loaded([chip(), claude, mine]))
         .expect(Locator.attr('data-part', 'account-cards'))
         .toHaveAttribute('style', /width:\s?min\(620px.*height:\s?min\(480px/)
         .keydown(Locator.attr('data-part', 'account-cards-grip'), 'ArrowRight')
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true, size: { width: 636, height: 480 } } }))
         .resolve(SavePrefs, AccountStatusMessage.Refreshed())
-        .resolve(LoadAccounts, loaded([chip(), claude, alex]))
+        .resolve(LoadAccounts, loaded([chip(), claude, mine]))
     }),
   )
 
@@ -229,11 +229,11 @@ describe('the status bar account chips', () => {
       const s = yield* mounted()
       s.resolve(
         RefreshAccounts,
-        loaded([chip(), chip({ id: 'claude-alex', name: 'Claude Alex', kind: 'claude' }), chip({ id: 'copilot', name: 'Copilot', kind: 'copilot' })]),
+        loaded([chip(), chip({ id: 'claude-mine', name: 'Claude Mine', kind: 'claude' }), chip({ id: 'copilot', name: 'Copilot', kind: 'copilot' })]),
       )
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toHaveText(/^CO(?![A-Z\d])/u)
-        .expect(Locator.attr('data-account-chip', 'claude-alex'))
+        .expect(Locator.attr('data-account-chip', 'claude-mine'))
         .toHaveText(/^CA(?![A-Z\d])/u)
         .expect(Locator.attr('data-account-chip', 'copilot'))
         .toHaveText(/^CO2/u)
@@ -273,7 +273,7 @@ describe('the status bar account chips', () => {
         .click(Locator.attr('data-account-provider', 'codex'))
         .expect(Locator.attr('data-account-card', 'claude-work'))
         .toBeAbsent()
-        .expect(Locator.attr('data-account-card', 'codex-alex2'))
+        .expect(Locator.attr('data-account-card', 'codex-work'))
         .toExist()
     }),
   )
@@ -285,13 +285,13 @@ describe('the status bar account chips', () => {
         .expectHas(RefreshAccounts.make({ edits: 0 }))
         .expect(Locator.attr('data-part', 'account-refresh'))
         .toHaveAttribute('aria-busy', 'true')
-        .resolve(RefreshAccounts, loaded([chip(), claude, alex]))
-        .click(Locator.attr('data-account-enable', 'codex-alex2'))
-        .expectHas(SetEnabled.make({ account: 'codex-alex2', enabled: false }))
-        .expect(Locator.attr('data-account-enable', 'codex-alex2'))
+        .resolve(RefreshAccounts, loaded([chip(), claude, mine]))
+        .click(Locator.attr('data-account-enable', 'codex-work'))
+        .expectHas(SetEnabled.make({ account: 'codex-work', enabled: false }))
+        .expect(Locator.attr('data-account-enable', 'codex-work'))
         .toHaveAttribute('aria-checked', 'false')
         .resolve(SetEnabled, AccountStatusMessage.Refreshed())
-        .resolve(LoadAccounts, loaded([chip(), claude, { ...alex, enabled: false }]))
+        .resolve(LoadAccounts, loaded([chip(), claude, { ...mine, enabled: false }]))
     }),
   )
 
@@ -306,7 +306,7 @@ describe('the status bar account chips', () => {
         .click(Locator.attr('data-account-show', 'codex-default'))
         .expectHas(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }))
         .resolve(SavePrefs, AccountStatusMessage.Refreshed())
-        .resolve(LoadAccounts, loaded([chip(), claude, alex]))
+        .resolve(LoadAccounts, loaded([chip(), claude, mine]))
         .expect(Locator.attr('data-account-card', 'codex-default'))
         .toExist()
     }),
@@ -389,14 +389,14 @@ describe('the status bar account chips', () => {
     Effect.gen(function* () {
       const never = chip({ id: 'codex-never', name: 'Codex never read', windows: [], checkedAt: null })
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
-      s.resolve(LoadAccounts, loaded([alex, never], [], 'all'))
-        .resolve(RefreshAccounts, loaded([alex, never], [], 'all'))
+      s.resolve(LoadAccounts, loaded([mine, never], [], 'all'))
+        .resolve(RefreshAccounts, loaded([mine, never], [], 'all'))
         .expectMount(FitChips({}))
         .mounted(FindBar, 'page-statusbar')
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expect(Locator.attr('data-account-chip', 'codex-never'))
         .toHaveText(/^CNR/u)
-        .expect(Locator.attr('data-account-chip', 'codex-alex2'))
+        .expect(Locator.attr('data-account-chip', 'codex-work'))
         .toHaveText(/80%/)
     }),
   )

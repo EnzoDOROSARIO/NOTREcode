@@ -12,16 +12,16 @@ const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: 
 /** Real timers and a real socket: `it.effect` runs on the TestClock, which never lets a fetch finish. */
 const live = (name: string, body: () => Effect.Effect<void, unknown, Scope.Scope>) => it.live(name, () => Effect.scoped(body()))
 
-/** Resolves the default alias only, as the runtime's Secrets service would from NOTRECODE_SECRET_DSH_JEV_MEMORY. */
+/** Resolves the default alias only, as the runtime's Secrets service would from NOTRECODE_SECRET_JEV_API_KEY. */
 const resolveKey: ResolveSecret = ref =>
-  ref === 'secret:DSH_JEV_MEMORY'
+  ref === 'secret:JEV_API_KEY'
     ? Effect.succeed(Redacted.make(testKey))
     : Effect.fail({
-        message: `${ref} is not set: export NOTRECODE_SECRET_DSH_JEV_MEMORY in the server's environment`,
-        hint: 'Run notre secrets set DSH_JEV_MEMORY.',
+        message: `${ref} is not set: export NOTRECODE_SECRET_JEV_API_KEY in the server's environment`,
+        hint: 'Run notre secrets set JEV_API_KEY.',
       })
 
-const unanswered: ResolveSecret = ref => Effect.fail({ message: `${ref} is not set`, hint: 'Run notre secrets set DSH_JEV_MEMORY.' })
+const unanswered: ResolveSecret = ref => Effect.fail({ message: `${ref} is not set`, hint: 'Run notre secrets set JEV_API_KEY.' })
 
 const asked = {
   question: 'did the release pass its checks?',
@@ -115,9 +115,9 @@ describe('Jev classifier', () => {
       assert.strictEqual(attempt._tag, 'Abstained')
       if (attempt._tag !== 'Abstained') return
       assert.strictEqual(attempt.reason, 'missing-secret')
-      assert.include(attempt.hint, 'notre secrets set DSH_JEV_MEMORY')
+      assert.include(attempt.hint, 'notre secrets set JEV_API_KEY')
       assert.lengthOf(server.requests, 0, 'no key, no call')
-      assert.deepInclude(classifier.calls()[0], { abstain: 'missing-secret', hint: 'Run notre secrets set DSH_JEV_MEMORY.' })
+      assert.deepInclude(classifier.calls()[0], { abstain: 'missing-secret', hint: 'Run notre secrets set JEV_API_KEY.' })
     }),
   )
 

@@ -103,7 +103,7 @@ const dshKindOf = (dshKind: string): AccountKind => {
 }
 
 /**
- * The account id a DSH row gets: `<provider>-<label slug>` from the row's name (`claude-a`, `opencode-go-mathias`), so an
+ * The account id a DSH row gets: `<provider>-<label slug>` from the row's name (`claude-a`, `opencode-go-work`), so an
  * import names accounts for what they are instead of for the route they came from. Two rows that would share a slug get
  * the numeric suffix `AccountSlug.unique` picks; an id an existing account already holds stays a conflict, because an
  * import never overwrites an account.

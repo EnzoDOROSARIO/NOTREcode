@@ -56,7 +56,7 @@ Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/
 ## Named user profiles (`profiles.*`)
 
 A profile is one person's shareable set of settings and plugin switches, with a name: start from the minimal
-defaults, switch to `full`, or make your own (`alex`), and let each collaborator on a repository add theirs next to it.
+defaults, switch to `full`, or make your own (`mine`), and let each collaborator on a repository add theirs next to it.
 Recorded session: [`apps/cli/artifacts/profiles-session.txt`](../../apps/cli/artifacts/profiles-session.txt).
 
 **Not the runtime's profiles.** `local`, `server` and `worker` (`packages/runtime/src/profiles.ts`, `runtime.info.profile`)
@@ -75,8 +75,8 @@ document before `mergeConfig`), and `config.get` names `profile` as the source w
 chain) as the location; `config.resolve` (runtime) reports the same `profile` source.
 
 A home profile and a project profile of the same name **stack** instead of one hiding the other: the committed one is
-the shared base, the home one is the person's layer over it. A collaborator clones a repository and gets its `alex`;
-their `~/.notrecode/profiles/alex.json` adds their accounts, theme and overrides, and every setting the home file is
+the shared base, the home one is the person's layer over it. A collaborator clones a repository and gets its `mine`;
+their `~/.notrecode/profiles/mine.json` adds their accounts, theme and overrides, and every setting the home file is
 silent about still comes from the committed one. `profiles.get` reports the layers base-first (`layers`, one `{ source, file }`
 per document), and `profiles.list` shows the project row as `(base under the home profile)`. An account never lives in the
 committed copy: the runtime refuses a project profile that carries one, with the home path as the fix ([what a shared
@@ -115,7 +115,7 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@notrec
 {
   "format": "notrecode.profile",
   "version": 1,
-  "name": "alex",
+  "name": "mine",
   "description": "…",
   "extends": "full",
   "use": ["team", "strict[plugins]"],
@@ -233,16 +233,18 @@ without a restart, open threads keep running, and a run in flight keeps the plan
 runtime refuses keeps the previous plugins serving and fails the call with the plugin's own message, which is the only
 refusal: a plugin that cannot be rebuilt is reported, never silently half-applied.
 
-### This repository's `alex` profile
+### The shipped default profile
 
-[`.notrecode/profiles/alex.json`](../../.notrecode/profiles/alex.json) maps the user's DSH web profile (`$DSH_HOME/profiles/web`,
-read for names and non-secret settings only) onto notrecode: extends `full`, approvals `full-access` (DSH preset
-`danger-full-access`), backlog, reviews, budgets, goals, self-improve, policies, references, agent-plan, prompt-stash and
-tracing on, `workspace.autoWorkspace` (DSH `isolateByDefault`), inbox desktop notifications, theme `light`. The accounts
-(Claude, Codex, OpenCode Go, Copilot) stay in the personal `~/.notrecode/profiles/alex.json`, which layers over this
-committed profile by name. Its `notes` list what did not map (unported DSH plugins, installation-level fleet/relay, the
-default model, the workbench layout). The DSH profile configures no `@dshfiles/policies` rules, so there was nothing to
-convert (`notre dsh policies $DSH_HOME/profiles/web` previews any added later).
+[`packages/runtime/distribution.json`](../../packages/runtime/distribution.json) carries the profile a release ships
+(`standard`): the base layer under every installation, user profile and project, and the record whose order a boot
+follows. It is mostly minimal — the daily core (threads, runs, the inbox and OS notifications, the web app and its
+panels, plans, reviews, skills, artifacts, backup, doctor, the backlog and project checks) — and it keeps off what needs
+an account, another machine or a second person: `members`, `presence`, `server-clients`, `invites`, `tunnel`, `vision`,
+the fleet and the landing queue, `swarm`, `evals`, the chat bridges, relay, Tailscale and the secret-sharing plugins. Any
+of them comes back with `notre plugins enable <id>`, which writes the installation's own layer over the default. A
+repository that wants a shared base commits `.notrecode/profiles/<name>.json`; its accounts never live there (the runtime
+refuses a committed profile that carries one) and each person layers their same-named home profile over it. This
+repository commits none: `minimal`, `full` and the shipped `standard` are the profiles an installation starts from.
 
 ## Storage (golden rule 6)
 
@@ -282,7 +284,7 @@ project import with accounts refused); a `local` boot switching built-ins and sk
 ignoring the profile and the project document; `config.resolve` naming `profile` as the source; a profile file edited on
 disk applying through the watcher. Breaking the suggested-approvals rule or the unknown-id tolerance fails the matching
 test. `apps/cli/test/profiles.test.ts` records
-the CLI session and validates this repository's `alex` profile against the CLI's built-in Schemas.
+the CLI session and validates a committed profile against the CLI's built-in Schemas.
 
 Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `apps/cli/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
 

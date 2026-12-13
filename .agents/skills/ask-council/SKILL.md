@@ -38,7 +38,7 @@ while blind seats reading the code scored it 5 and found defects the design text
 Always use Astra at medium effort for the GPT seat (owner, 2026-12-12).
 
 A visual or design council seats four by default (owner, 2026-12-08): Claude Opus 5.5, DeepSeek Flash on two accounts
-(mathias, then alex) and GPT Astra. It always keeps at least one Opus seat, and every round hands each seat the reference
+(your two OpenCode Go accounts, then the next one) and GPT Astra. It always keeps at least one Opus seat, and every round hands each seat the reference
 images themselves — a link is not a reference, and a round where a seat saw no image is invalid
 ([replicate-best §5](../replicate-best/SKILL.md#5-visual-council-before-landing)).
 
