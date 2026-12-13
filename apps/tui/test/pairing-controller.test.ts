@@ -101,10 +101,11 @@ describe('a paired terminal answering through its controller', () => {
             'a human command is never advertised as a tool',
           )
 
-          // An applied call: the controller ran it, the loop drew the frame, and the answer is what the person sees.
+          // An applied call: the controller ran it, the loop drew the frame, and the answer is what the person sees. Plugins
+          // is the plugin-manager's screen, so its title lands once its module loads, after the answer.
           const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'plugins' } })
-          assert.include(opened.text, 'Plugins', 'the answer is the frame the call drew')
-          yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'plugins')
+          assert.include(opened.text, 'threads 0', 'the answer is the frame the call drew')
+          yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'plugins' && seen.text.includes('Plugins'))
           const log = yield* control.records()
           assert.deepStrictEqual(
             log.map(record => `${record.seq}:${record.id}:${record.outcome}:${JSON.stringify(record.caller)}`),
