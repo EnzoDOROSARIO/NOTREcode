@@ -127,7 +127,8 @@
     "@notrecode/whiteboard",
     "@notrecode/workflows",
     "@notrecode/workspace-jj",
-    "@notrecode/workstream"
+    "@notrecode/workstream",
+    "@notrecode/workstream-github"
   ],
   "core": [
     "@notrecode/agent-loop",
@@ -285,6 +286,9 @@
             "source": "notrecode:standard"
           },
           "workstream": {
+            "source": "notrecode:standard"
+          },
+          "workstream-github": {
             "source": "notrecode:standard"
           },
           "task-collab": {

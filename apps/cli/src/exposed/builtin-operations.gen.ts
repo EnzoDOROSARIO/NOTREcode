@@ -663,6 +663,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"thread-titles","enabled":false,"conditional":false,"operations":["threads.suggestTitle"]},
   {"id":"vision","enabled":true,"conditional":false,"operations":["vision.look"]},
   {"id":"workstream","enabled":true,"conditional":false,"operations":["workstream.*"]},
+  {"id":"workstream-github","enabled":false,"conditional":false,"operations":["workstream.*"]},
   {"id":"task-collab","enabled":false,"conditional":false,"operations":["tasks.*"]},
   {"id":"skills","enabled":true,"conditional":false,"operations":["skills.*"]},
   {"id":"prompt-stash","enabled":false,"conditional":false,"operations":["prompts.*"]},

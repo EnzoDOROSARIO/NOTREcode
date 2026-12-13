@@ -69,10 +69,15 @@ const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
 /** Issues read per GitHub source: `gh issue list` pages through the API until it has this many. */
 const githubReadLimit = 10_000
 
-export const makeGithubTracker = Effect.gen(function* () {
+/**
+ * The `gh` runner both GitHub consumers share (the backlog's tracker and the workstream's Issues adapter): one spawn
+ * per call, a 60 s budget, the source's `command`/`args` (a fake in tests) and its recovery hint. Nothing here touches
+ * the network by itself.
+ */
+export const makeGithubGh = Effect.fn('github gh runner')(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
-  const gh = (source: TrackerSource, args: ReadonlyArray<string>) => {
+  return (source: TrackerSource, args: ReadonlyArray<string>) => {
     const command = source.command ?? 'gh'
     const fail = (message: string, hint: string) => new TrackerFailure({ source: source.id, message, hint })
     return Effect.scoped(
@@ -112,6 +117,10 @@ export const makeGithubTracker = Effect.gen(function* () {
       Effect.withSpan('github gh', { attributes: { source: source.id, verb: args.slice(0, 2).join(' ') } }),
     )
   }
+})
+
+export const makeGithubTracker = Effect.gen(function* () {
+  const gh = yield* makeGithubGh()
 
   const repoOf = (source: TrackerSource) =>
     source.repo === undefined

@@ -25,6 +25,7 @@ import { tweetContextBuiltin } from '@notrecode/tweet-context/builtin'
 import { visionBuiltin } from '@notrecode/vision/builtin'
 import { webmcpBuiltin } from '@notrecode/webmcp/builtin'
 import { workstreamBuiltin } from '@notrecode/workstream/builtin'
+import { workstreamGithubBuiltin } from '@notrecode/workstream-github/builtin'
 import { builtin } from './builtin.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 
@@ -64,6 +65,7 @@ export type CarriedPackages = {
   readonly '@notrecode/vision': typeof import('@notrecode/vision')
   readonly '@notrecode/webmcp': typeof import('@notrecode/webmcp')
   readonly '@notrecode/workstream': typeof import('@notrecode/workstream')
+  readonly '@notrecode/workstream-github': typeof import('@notrecode/workstream-github')
 }
 
 /**
@@ -96,4 +98,5 @@ export const pluginBuiltinEntries = {
   '@notrecode/vision': () => builtin(visionBuiltin),
   '@notrecode/webmcp': () => builtin(webmcpBuiltin),
   '@notrecode/workstream': () => builtin(workstreamBuiltin),
+  '@notrecode/workstream-github': () => builtin(workstreamGithubBuiltin),
 } satisfies { readonly [Name in keyof CarriedPackages]: () => BuiltinPlugin }

@@ -67,6 +67,11 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     reason: 'the web channel (open, sign in) and, for now, the agent web tools (`web.fetch`, `web.search`)',
   },
   { namespace: 'workspace', entries: ['tools', 'workspace'], reason: '`workspace.root` is where the file tools resolve, which the workspace entry decides' },
+  {
+    namespace: 'workstream',
+    entries: ['workstream', 'workstream-github'],
+    reason: 'workstream-github implements the workstream tracker backend seam (`workstream.backend.*`) for GitHub Issues',
+  },
 ]
 
 interface Declaration {

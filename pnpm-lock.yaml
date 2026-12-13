@@ -2142,6 +2142,9 @@ importers:
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../../plugins/workstream
+      '@notrecode/workstream-github':
+        specifier: workspace:*
+        version: link:../../plugins/workstream-github
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9480,6 +9483,33 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/workstream-github:
+    dependencies:
+      '@notrecode/backlog':
+        specifier: workspace:*
+        version: link:../backlog
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@notrecode/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../workstream
       effect:
         specifier: 'catalog:'
         version: 4.1.7

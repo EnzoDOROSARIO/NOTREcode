@@ -142,6 +142,7 @@
     "@notrecode/workflows": "workspace:*",
     "@notrecode/workspace-jj": "workspace:*",
     "@notrecode/workstream": "workspace:*",
+    "@notrecode/workstream-github": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
