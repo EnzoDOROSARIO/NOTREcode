@@ -301,7 +301,7 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
 })
 
 /** How much a check asks of the reader: the failures first, then the warnings, then what passed and what never ran. */
-const statusRank: Record<HealthFinding['status'], number> = { fail: 0, warn: 1, ok: 2, skipped: 3 }
+const statusRank = { fail: 0, warn: 1, ok: 2, skipped: 3 } satisfies Record<HealthFinding['status'], number>
 
 /** The report's findings, worst first; ties keep the doctor's own order, which is how a person compares two runs. */
 const orderedFindings = (findings: ReadonlyArray<HealthFinding>): ReadonlyArray<HealthFinding> =>

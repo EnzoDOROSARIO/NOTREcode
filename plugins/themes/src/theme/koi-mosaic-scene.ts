@@ -33,7 +33,7 @@ interface Palette {
   readonly flower: readonly [string, string]
 }
 
-const palettes: Readonly<Record<KoiScheme, Palette>> = {
+const palettes = {
   light: {
     shallow: '#e4f6f1',
     deep: '#5fb3ad',
@@ -60,7 +60,7 @@ const palettes: Readonly<Record<KoiScheme, Palette>> = {
     padGlyph: '#4f9a66',
     flower: ['#c9789a', '#d9b553'],
   },
-}
+} satisfies Readonly<Record<KoiScheme, Palette>>
 
 /** A koi's colours: its body, the patches on it, and its fins. */
 interface Variety {

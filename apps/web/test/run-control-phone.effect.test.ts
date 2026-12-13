@@ -83,7 +83,7 @@ const selectorOf = (className: string): string => `.${className.replace(/^\d/u, 
 const phoneCondition = /^@media \(max-width: 767px\)/u
 
 /** The declarations the card's own atoms give an element, under the phone condition and outside it. */
-const drawn = (element: Element): { readonly phone: string; readonly base: string } => {
+const drawn = (element: Element) => {
   const own = element.className.split(' ').filter(className => className !== '')
   const declarations = own.flatMap(className => rules.get(selectorOf(className)) ?? [])
   const text = (kept: ReadonlyArray<SheetRule>) => kept.map(rule => rule.body).join(';')

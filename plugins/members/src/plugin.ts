@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { EventBus } from '@notrecode/events-bus'
-import { Clock, Effect, Option, Ref, Schema, Scope, Semaphore } from 'effect'
+import { Clock, Effect, Match, Option, Ref, Schema, Scope, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
 import type { MembersOptions } from './config.ts'
@@ -366,14 +366,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
        * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` is decided
        * here and never travels over the wire.
        */
-      const peerOperations: Readonly<Record<Right, ReadonlyArray<string>>> = {
+      const peerOperations = {
         read: ['messages.list', 'messages.watch'],
         comment: [],
         queue: ['messages.send'],
         steer: ['messages.send'],
         approve: ['peers.thread.approve'],
         manage: [],
-      }
+      } satisfies Readonly<Record<Right, ReadonlyArray<string>>>
       const peerOperationsOf = (granted: ReadonlyArray<Right>): ReadonlyArray<string> => [...new Set(granted.flatMap(right => peerOperations[right]))]
 
       /** How long the capability behind a share lasts: the plugin that shared it renews it before this runs out. */
@@ -1247,68 +1247,65 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                         )
                       return Effect.succeed(recipients)
                     }
-                    switch (request.audience._tag) {
-                      case 'Participant':
-                        return yield* answered([request.audience.participant])
-                      case 'Caller':
-                        return yield* answered([Policy.subjectOf(who.participant).id])
-                      case 'Owner':
-                        return yield* answered(MembershipAudience.owners({ snapshot, installationOwners }))
-                      case 'Thread': {
-                        const { thread: threadId, except } = request.audience
-                        const facts = yield* access
-                          .factsOf(threadId)
-                          .pipe(
-                            Effect.catchTag('MembersFailure', error =>
-                              Effect.fail(audienceUnsupported('Thread', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
-                            ),
+                    return yield* Match.valueTags(request.audience, {
+                      Participant: audience => answered([audience.participant]),
+                      Caller: () => answered([Policy.subjectOf(who.participant).id]),
+                      Owner: () => answered(MembershipAudience.owners({ snapshot, installationOwners })),
+                      Thread: ({ thread: threadId, except }) =>
+                        Effect.gen(function* () {
+                          const facts = yield* access
+                            .factsOf(threadId)
+                            .pipe(
+                              Effect.catchTag('MembersFailure', error =>
+                                Effect.fail(audienceUnsupported('Thread', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
+                              ),
+                            )
+                          if (facts === undefined)
+                            return yield* Effect.fail(
+                              audienceUnsupported(
+                                'Thread',
+                                `no thread ${threadId} here, so its readers cannot be resolved`,
+                                'List threads with `notre threads list`; a thread id from another installation reaches its own readers there.',
+                              ),
+                            )
+                          return yield* answered(
+                            MembershipAudience.thread({
+                              snapshot,
+                              installationOwners,
+                              defaultVisibility,
+                              thread: facts,
+                              except,
+                            }),
                           )
-                        if (facts === undefined)
-                          return yield* Effect.fail(
-                            audienceUnsupported(
-                              'Thread',
-                              `no thread ${threadId} here, so its readers cannot be resolved`,
-                              'List threads with `notre threads list`; a thread id from another installation reaches its own readers there.',
-                            ),
-                          )
-                        return yield* answered(
-                          MembershipAudience.thread({
-                            snapshot,
-                            installationOwners,
-                            defaultVisibility,
-                            thread: facts,
-                            except,
-                          }),
-                        )
-                      }
-                      case 'Deciders': {
-                        const { thread: threadId, starter } = request.audience
-                        const facts = yield* access
-                          .factsOf(threadId)
-                          .pipe(
-                            Effect.catchTag('MembersFailure', error =>
-                              Effect.fail(audienceUnsupported('Deciders', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
-                            ),
-                          )
-                        if (facts === undefined)
-                          return yield* Effect.fail(
-                            audienceUnsupported(
-                              'Deciders',
-                              `no thread ${threadId} here, so who may approve in it cannot be resolved`,
-                              'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
-                            ),
-                          )
-                        return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))
-                      }
-                      case 'Team':
-                        return yield* Effect.fail(
+                        }),
+                      Deciders: ({ thread: threadId, starter }) =>
+                        Effect.gen(function* () {
+                          const facts = yield* access
+                            .factsOf(threadId)
+                            .pipe(
+                              Effect.catchTag('MembersFailure', error =>
+                                Effect.fail(audienceUnsupported('Deciders', `membership could not read thread ${threadId}: ${error.message}`, error.hint)),
+                              ),
+                            )
+                          if (facts === undefined)
+                            return yield* Effect.fail(
+                              audienceUnsupported(
+                                'Deciders',
+                                `no thread ${threadId} here, so who may approve in it cannot be resolved`,
+                                'List threads with `notre threads list`; a thread id from another installation asks its own deciders there.',
+                              ),
+                            )
+                          return yield* answered(MembershipAudience.deciders({ snapshot, installationOwners, defaultVisibility, thread: facts, starter }))
+                        }),
+                      Team: () =>
+                        Effect.fail(
                           audienceUnsupported(
                             'Team',
                             'membership does not decide a team audience: the team plugin owns the signed roster',
                             'Compose the team notification audience resolver into the routing plugin; an audience is never broadcast to a guess.',
                           ),
-                        )
-                    }
+                        ),
+                    })
                   }),
           }),
         ),

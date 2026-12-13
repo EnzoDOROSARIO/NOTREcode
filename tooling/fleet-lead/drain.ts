@@ -81,12 +81,12 @@ const namedStep = (code: number) => ({ 1: 'no-tip', 3: 'description', 4: 'rebase
  */
 const classify = (code: number): DrainVerdict => (code === 2 ? 'conflicts' : code === 8 ? 'no_workspace' : 'not_pushed')
 
-const labels: Record<DrainVerdict, string> = {
+const labels = {
   pushed: 'PUSHED',
   not_pushed: 'NOT_PUSHED',
   conflicts: 'CONFLICTS',
   no_workspace: 'NO_WORKSPACE',
-}
+} satisfies Record<DrainVerdict, string>
 
 /** One line per member, the shape a lead pastes into a status message. */
 export const renderVerdict = (member: DrainMember) => {

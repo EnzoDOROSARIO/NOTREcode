@@ -128,13 +128,13 @@ const emptyShare = (): Share => ({ samples: 0, micros: 0 })
  */
 export const attributeProfile = (profile: CpuProfile): Attribution => {
   const declared = new Map(profile.nodes.map(node => [node.id, node]))
-  const shares: Record<Bucket, Share> = {
+  const shares = {
     registry: emptyShare(),
     'module-load': emptyShare(),
     runtime: emptyShare(),
     other: emptyShare(),
     unassigned: emptyShare(),
-  }
+  } satisfies Record<Bucket, Share>
   const perNode = new Map<number, Share>()
   let totalMicros = 0
   for (const [index, id] of profile.samples.entries()) {

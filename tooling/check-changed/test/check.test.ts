@@ -77,7 +77,7 @@ const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, stri
   })
 
 /** The script names the fixture declares: the same three steps, in the order the tool must run them. */
-const allSteps = (script: (name: StepName) => string): Readonly<Partial<Record<StepName, string>>> => ({
+const allSteps = (script: (name: StepName) => string) => ({
   typecheck: script('typecheck'),
   'lint:changed': script('lint:changed'),
   'test:select': script('test:select'),

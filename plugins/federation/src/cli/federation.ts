@@ -21,11 +21,11 @@ type FederatedOperationName = (typeof federatedOperationNames)[number]
 /** Every shorthand `--ops` takes, for the flag's own description and the refusal that names it. */
 const operationsDefault = federatedOperationNames.join(',')
 
-const operationIdOf: Record<FederatedOperationName, string> = {
+const operationIdOf = {
   send: 'messages.send',
   list: 'messages.list',
   watch: 'messages.watch',
-}
+} satisfies Record<FederatedOperationName, string>
 
 /**
  * What `notre federation` reads of `config.get`: the effective value of one key. The switch is read through the caller, so

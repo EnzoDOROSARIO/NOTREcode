@@ -75,23 +75,23 @@ export interface GeneratedCommand {
 
 const ordered = (values: ReadonlyArray<number>) => values.toSorted((left, right) => left - right)
 
+// T2: the one recorded run puts the Node bundle's warm start at 71.1 ms against the 50 ms target under load
+// 80.29/68.33/44.80, so that number is an upper bound no idle machine has beaten yet; recorded, not gated.
+const nodeBudgets: Budgets = { versionPeakMb: 45, threadsListPeakMb: 65, idleMb: 80 }
+const bunBudgets: Budgets = { warmStartMs: 50, versionPeakMb: 70, threadsListPeakMb: 90, idleMb: 115 }
+
 /**
  * The budgets, the comparator and the three parsers that turn a tool's output into a number, as one seam the check and
  * its test share: the table is data, and each static is pure, so a fixture decides a verdict without a process.
  */
 export class StartupBudgets {
   /** The name each runtime carries in the report, the recorded row and a verdict line. */
-  static readonly names: Readonly<Record<Runtime, string>> = {
+  static readonly names = {
     node: 'node bundle',
     bun: 'bun bytecode binary',
-  }
+  } satisfies Readonly<Record<Runtime, string>>
 
-  static readonly budgets: Readonly<Record<Runtime, Budgets>> = {
-    // T2: the one recorded run puts the Node bundle's warm start at 71.1 ms against the 50 ms target under load
-    // 80.29/68.33/44.80, so that number is an upper bound no idle machine has beaten yet; recorded, not gated.
-    node: { versionPeakMb: 45, threadsListPeakMb: 65, idleMb: 80 },
-    bun: { warmStartMs: 50, versionPeakMb: 70, threadsListPeakMb: 90, idleMb: 115 },
-  }
+  static readonly budgets = { node: nodeBudgets, bun: bunBudgets } satisfies Readonly<Record<Runtime, Budgets>>
 
   /**
    * `plans/17` T7: what an added generated command may not cost. These three are the surfaces a command table grows into

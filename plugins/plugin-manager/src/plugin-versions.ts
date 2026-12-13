@@ -10,12 +10,12 @@ import type { HistoryEntry } from '@notrecode/plugin-host/contracts'
 const fileName = (file: string) => file.split('/').slice(-2).join('/')
 
 /** What a recorded version is doing: the one serving, one it superseded, one that never served, one reverted away from. */
-const versionWords: Readonly<Record<HistoryEntry['status'], string>> = {
+const versionWords = {
   active: 'live',
   good: 'superseded',
   rejected: 'rejected',
   reverted: 'reverted',
-}
+} satisfies Readonly<Record<HistoryEntry['status'], string>>
 
 /**
  * The hash a plugin file version carries in the plugin's own version: the host stamps `<declared>+<content hash>` on
