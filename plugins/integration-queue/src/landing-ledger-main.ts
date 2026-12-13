@@ -1,0 +1,171 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Array, Config, Console, Effect, Runtime, Schema, Stdio, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { makeLandingLedger } from './landing-ledger.ts'
+import { makeLandingStatus } from './landing-status.ts'
+
+/**
+ * `node plugins/integration-queue/src/landing-ledger-main.ts --dir <landq state dir> <command>` — the landing queue's intake commands in
+ * TypeScript, printing exactly what `landq.sh` prints, so the shell hands them over behind `LANDQ_TS=1`
+ * (plans/work/integration-queue-step2.md S3):
+ *
+ *   enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`
+ *   cancel <seq|branch> [--by <who>]   `CANCELLED <seq> <branch>`; exit 1 when nothing is queued or it is running
+ *   wait <seq> [--timeout <s>]          the final ledger row; exit 1 for an unknown entry, 2 on timeout
+ *   status [--json] [--all] --landers <hosts> [--lanes N] [--hb-stale s] [--max-selected s] [--max-full s]
+ *                                       the consumer, the lander it picked, each lane and the entries (S3b)
+ *   unlock                              remove a consumer lock whose owner is gone; exit 1 while it is alive
+ */
+
+/** A command line this tool cannot read: the usage goes to stderr, exit 64 as the shell's. */
+class LedgerUsage extends Schema.TaggedError<LedgerUsage>()('LedgerUsage', { message: Schema.String }) {
+  override readonly [Runtime.errorExitCode] = 64
+}
+/** The shell's exit 1: nothing to cancel, a running entry, or no such entry (the answer is already printed). */
+class LedgerRefused extends Schema.TaggedError<LedgerRefused>()('LedgerRefused', {}) {
+  override readonly [Runtime.errorExitCode] = 1
+  override readonly [Runtime.errorReported] = false
+}
+/** The shell's exit 2: a wait that timed out (already printed). */
+class LedgerTimedOut extends Schema.TaggedError<LedgerTimedOut>()('LedgerTimedOut', {}) {
+  override readonly [Runtime.errorExitCode] = 2
+  override readonly [Runtime.errorReported] = false
+}
+
+const flag = (args: ReadonlyArray<string>, name: string) => {
+  const index = args.indexOf(`--${name}`)
+  return index === -1 ? undefined : args[index + 1]
+}
+
+const positional = (args: ReadonlyArray<string>) => {
+  const out: string[] = []
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? ''
+    if (arg === '--json' || arg === '--all') continue
+    if (arg.startsWith('--')) index++
+    else out.push(arg)
+  }
+  return out
+}
+
+const row = (r: { seq: number; at: string; branch: string; state: string; detail: string }) => `${String(r.seq)}\t${r.at}\t${r.branch}\t${r.state}\t${r.detail}`
+
+/** The exit code of one short command, or -1 when it could not start. */
+const succeeds = (command: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const handle = yield* spawner.spawn(ChildProcess.make(command, [...args], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
+
+    return (yield* handle.exitCode) === 0
+  }).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed(() => false),
+  )
+
+const output = (command: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const handle = yield* spawner.spawn(ChildProcess.make(command, [...args], { stdin: 'ignore', stderr: 'ignore' }))
+
+    return (yield* Stream.mkString(Stream.decodeText(handle.stdout))).trim()
+  }).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed(() => ''),
+  )
+
+const numberFlag = (args: ReadonlyArray<string>, name: string, fallback: number) => {
+  const value = Number(flag(args, name))
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+const program = Effect.gen(function* () {
+  const args = yield* (yield* Stdio.Stdio).args
+  const directory = flag(args, 'dir')
+  const [command, ...rest] = positional(args)
+  if (directory === undefined || command === undefined) {
+    return yield* new LedgerUsage({ message: 'usage: landing-ledger-main.ts --dir <landq state dir> enqueue|cancel|wait …' })
+  }
+  const ledger = yield* makeLandingLedger({ directory })
+  const by = flag(args, 'by') ?? (yield* Config.String('USER').pipe(Config.withDefault('unknown')))
+  if (command === 'enqueue') {
+    if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]' })
+    for (const branch of rest) {
+      const result = yield* ledger.enqueue(branch, by)
+      yield* Console.log(
+        result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`,
+      )
+    }
+    return
+  }
+  if (command === 'cancel') {
+    const key = rest[0]
+    if (key === undefined) return yield* new LedgerUsage({ message: 'usage: landq.sh cancel <seq|branch>' })
+    const result = yield* ledger.cancel(key, by)
+    if (result._tag === 'NotQueued') {
+      yield* Console.log(`landq: nothing queued for ${key}`)
+      return yield* new LedgerRefused()
+    }
+    if (result._tag === 'Running') {
+      yield* Console.log(`landq: ${String(result.row.seq)} ${result.row.branch} is running its gate; it lands or is refused, then cancel what is left`)
+      return yield* new LedgerRefused()
+    }
+    yield* Console.log(`CANCELLED ${String(result.row.seq)} ${result.row.branch}`)
+    return
+  }
+  if (command === 'wait') {
+    const seq = Number(rest[0])
+    if (!Number.isInteger(seq)) return yield* new LedgerUsage({ message: 'usage: landq.sh wait <seq> [--timeout <s>]' })
+    const timeout = Number(flag(args, 'timeout') ?? 14_400)
+    const result = yield* ledger.wait(seq, { timeoutSeconds: timeout })
+    if (result._tag === 'Unknown') {
+      yield* Console.log(`landq: no entry ${String(seq)}`)
+      return yield* new LedgerRefused()
+    }
+    if (result._tag === 'TimedOut') {
+      yield* Console.log(`landq: ${String(seq)} still ${result.row.state} after ${String(result.seconds)}s`)
+      return yield* new LedgerTimedOut()
+    }
+    yield* Console.log(row(result.row))
+    return
+  }
+
+  if (command === 'status' || command === 'unlock') {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const localHost = yield* output('hostname', ['-s']).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+    const status = yield* makeLandingStatus({
+      directory,
+      landers: flag(args, 'landers') ?? '',
+      lanes: numberFlag(args, 'lanes', 2),
+      limits: {
+        heartbeatStaleSeconds: numberFlag(args, 'hb-stale', 300),
+        maxSelectedSeconds: numberFlag(args, 'max-selected', 900),
+        maxFullSeconds: numberFlag(args, 'max-full', 1200),
+      },
+      probes: {
+        localHost,
+        alive: (host, pid) =>
+          (host === localHost
+            ? succeeds('kill', ['-0', pid])
+            : succeeds('ssh', ['-n', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', host, `kill -0 ${pid}`])
+          ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+      },
+    })
+    if (command === 'unlock') {
+      const result = yield* status.unlock()
+      if (result._tag === 'Alive') {
+        yield* Console.log(`landq: consumer ${result.owner} is alive`)
+        return yield* new LedgerRefused()
+      }
+      yield* Console.log('landq: unlocked')
+      return
+    }
+    const all = args.includes('--all')
+    yield* Console.log(args.includes('--json') ? yield* status.json(all) : yield* status.text(all))
+    return
+  }
+
+  return yield* new LedgerUsage({ message: `landq: unknown command ${command} (enqueue, cancel, wait, status, unlock)` })
+})
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

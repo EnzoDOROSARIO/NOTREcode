@@ -1,0 +1,186 @@
+import { Array, Clock, Effect, FileSystem, Option, Order, Path, type PlatformError } from 'effect'
+import { type LandingStatus, LandingQueueBusy } from './contracts.ts'
+import { LandingQueueFiles } from './landing-fleet.ts'
+
+/**
+ * The fleet landing ledger (`<state>/ledger.tsv`) written from TypeScript, byte-compatible with `landq.sh`: one event per
+ * line, `<seq>\t<YYYY-MM-DD HH:MM:SS>\t<branch>\t<state>\t<detail>`, append-only, an entry's state is its last event.
+ * New sequence numbers are taken under the same `.seq.lock` directory the shell takes, so both writers can run side by
+ * side while the consumer moves over (integration-queue-step2 S3; the shell's `enqueue_one`, `cancel` and `wait_for`).
+ */
+
+/** One event, with the sequence it belongs to. */
+export interface LedgerRow {
+  readonly seq: number
+  readonly at: string
+  readonly branch: string
+  readonly state: LandingStatus
+  readonly detail: string
+}
+
+type EnqueueResult =
+  | { readonly _tag: 'Queued'; readonly seq: number; readonly branch: string }
+  | { readonly _tag: 'Already'; readonly seq: number; readonly branch: string; readonly state: LandingStatus }
+
+type CancelResult =
+  | { readonly _tag: 'Cancelled'; readonly row: LedgerRow }
+  | { readonly _tag: 'NotQueued'; readonly key: string }
+  | { readonly _tag: 'Running'; readonly row: LedgerRow }
+
+export type WaitResult =
+  | { readonly _tag: 'Ended'; readonly row: LedgerRow }
+  | { readonly _tag: 'Unknown'; readonly seq: number }
+  | { readonly _tag: 'TimedOut'; readonly row: LedgerRow; readonly seconds: number }
+
+const terminal = new Set<LandingStatus>(['pushed', 'refused', 'cancelled'])
+const open = new Set<LandingStatus>(['queued', 'running'])
+
+/** The ledger's text format, as the shell writes and reads it. */
+export class LedgerFormat {
+  /** The shell's `date '+%F %T'`, in this host's zone. */
+  static time(millis: number) {
+    const date = new Date(millis)
+    const two = (value: number) => String(value).padStart(2, '0')
+    return `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`
+  }
+
+  /** One TSV line: a detail never carries the separators the format splits on. */
+  static line(row: LedgerRow) {
+    return `${String(row.seq)}\t${row.at}\t${row.branch}\t${row.state}\t${row.detail.replace(/[\t\r\n]+/gu, ' ')}\n`
+  }
+
+  /** Every event that names a sequence, in file order. */
+  static rows(text: string): ReadonlyArray<LedgerRow> {
+    return Array.flatMap(LandingQueueFiles.parseLedger(text, { raw: true }), event =>
+      event.n === null ? [] : [{ seq: event.n, at: event.at, branch: event.bookmark, state: event.state, detail: event.detail }],
+    )
+  }
+
+  /** The last event of every sequence, in sequence order (the shell's `latest`). */
+  static latest(rows: ReadonlyArray<LedgerRow>): ReadonlyArray<LedgerRow> {
+    const last = new Map<number, LedgerRow>()
+    for (const row of rows) last.set(row.seq, row)
+    return Array.sort(
+      [...last.values()],
+      Order.mapInput(Order.Number, (row: LedgerRow) => row.seq),
+    )
+  }
+
+  /** The shell's next sequence: one past the largest first column, 1 for an empty ledger. */
+  static nextSeq(text: string) {
+    return (
+      text.split('\n').reduce((max, line) => {
+        const first = line.split('\t')[0] ?? ''
+        return /^\d+$/u.test(first) ? Math.max(max, Number(first)) : max
+      }, 0) + 1
+    )
+  }
+}
+
+export const makeLandingLedger = Effect.fnUntraced(function* (input: {
+  readonly directory: string
+  /** How often a writer retries a held `.seq.lock` (100 ms) and after how many tries an old one is taken over. */
+  readonly lockRetryMillis?: number
+  readonly lockTries?: number
+  /** A lock older than this was left by a writer that died inside the critical section (60 s, as the shell). */
+  readonly lockStaleMillis?: number
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(input.directory, 'ledger.tsv')
+  const lock = path.join(input.directory, '.seq.lock')
+  const retry = input.lockRetryMillis ?? 100
+  const tries = input.lockTries ?? 50
+  const stale = input.lockStaleMillis ?? 60_000
+  yield* fs.makeDirectory(input.directory, { recursive: true })
+  if (!(yield* fs.exists(file))) yield* fs.writeFileString(file, '', { flag: 'a' })
+
+  const text = fs.readFileString(file)
+  const rows = Effect.map(text, LedgerFormat.rows)
+  const latest = Effect.map(rows, LedgerFormat.latest)
+
+  const append = Effect.fn('landing ledger append')(function* (seq: number, branch: string, state: LandingStatus, detail: string) {
+    const at = LedgerFormat.time(yield* Clock.currentTimeMillis)
+    const row: LedgerRow = { seq, at, branch, state, detail }
+    yield* fs.writeFileString(file, LedgerFormat.line(row), { flag: 'a' })
+
+    return row
+  })
+
+  const acquire = Effect.fnUntraced(function* (attempt: number): Effect.fn.Return<void, LandingQueueBusy> {
+    const taken = yield* fs.makeDirectory(lock).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    )
+    if (taken) return
+    if (attempt > tries) {
+      const info = yield* fs.stat(lock).pipe(Effect.option)
+      const modified = Option.flatMap(info, stat => stat.mtime)
+      const now = yield* Clock.currentTimeMillis
+      if (Option.isSome(modified) && now - modified.value.getTime() > stale) {
+        yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
+        return yield* acquire(0)
+      }
+      if (attempt > tries * 10) {
+        return yield* new LandingQueueBusy({
+          message: `Another writer holds ${lock}.`,
+          hint: 'Wait for the enqueue in flight to finish, then retry; a lock older than a minute is taken over on its own.',
+        })
+      }
+    }
+    yield* Effect.sleep(retry)
+    return yield* acquire(attempt + 1)
+  })
+
+  const withSeqLock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      acquire(0),
+      () => effect,
+      () => fs.remove(lock, { recursive: true }).pipe(Effect.ignore),
+    )
+
+  /** Queue a branch: a branch already queued or running keeps its entry (`QUEUED <seq> <b> (already <state>)`). */
+  const enqueue = Effect.fn('landing ledger enqueue')(function* (branch: string, by: string) {
+    return yield* withSeqLock(
+      Effect.gen(function* () {
+        const current = yield* text
+        const held = Array.findFirst(LedgerFormat.latest(LedgerFormat.rows(current)), row => row.branch === branch && open.has(row.state))
+        if (Option.isSome(held)) return { _tag: 'Already', seq: held.value.seq, branch, state: held.value.state } satisfies EnqueueResult
+        const seq = LedgerFormat.nextSeq(current)
+        yield* append(seq, branch, 'queued', `by=${by}`)
+
+        return { _tag: 'Queued', seq, branch } satisfies EnqueueResult
+      }),
+    )
+  })
+
+  /** Cancel a queued entry by sequence or branch; a running one finishes its gate (the shell's `cancel`). */
+  const cancel = Effect.fn('landing ledger cancel')(function* (key: string, by: string) {
+    const found = Array.findFirst(yield* latest, row => (String(row.seq) === key || row.branch === key) && open.has(row.state))
+    if (Option.isNone(found)) return { _tag: 'NotQueued', key } satisfies CancelResult
+    if (found.value.state === 'running') return { _tag: 'Running', row: found.value } satisfies CancelResult
+    const row = yield* append(found.value.seq, found.value.branch, 'cancelled', `by ${by}`)
+
+    return { _tag: 'Cancelled', row } satisfies CancelResult
+  })
+
+  /** Block until the entry is pushed, refused or cancelled (the shell's `wait_for`, 15 s polls, 4 h by default). */
+  const wait = Effect.fn('landing ledger wait')(function* (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) {
+    const timeout = options?.timeoutSeconds ?? 14_400
+    const poll = options?.pollMillis ?? 15_000
+    const start = yield* Clock.currentTimeMillis
+    const loop = Effect.fnUntraced(function* (): Effect.fn.Return<WaitResult, PlatformError.PlatformError> {
+      const row = Array.findFirst(yield* latest, candidate => candidate.seq === seq)
+      if (Option.isNone(row)) return { _tag: 'Unknown', seq }
+      if (terminal.has(row.value.state)) return { _tag: 'Ended', row: row.value }
+      const now = yield* Clock.currentTimeMillis
+      if (now - start > timeout * 1000) return { _tag: 'TimedOut', row: row.value, seconds: timeout }
+      yield* Effect.sleep(poll)
+      return yield* loop()
+    })
+
+    return yield* loop()
+  })
+
+  return { file, rows, latest, append, enqueue, cancel, wait }
+})

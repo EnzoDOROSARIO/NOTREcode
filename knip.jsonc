@@ -136,6 +136,11 @@
       // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/.
       "entry": ["smoke.ts"],
     },
+    "plugins/integration-queue": {
+      // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status
+      // under LANDQ_TS=1; the fixtures keep the plugins/* entry this specific config replaces.
+      "entry": ["src/landing-ledger-main.ts", "test/fixtures/*.{ts,mjs}"],
+    },
     "plugins/codemode": {
       // Preserve the bench entry when the specific workspace config takes precedence over plugins/*.
       "entry": ["bench/spawn.ts"],

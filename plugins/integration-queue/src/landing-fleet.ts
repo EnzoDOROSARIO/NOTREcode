@@ -42,15 +42,15 @@ const parseQueue = (text: string): ReadonlyArray<FleetLine> =>
     return [{ id, bookmark }]
   })
 
-/** Every well-formed event the ledger holds, in the order it was appended. */
-const parseLedger = (text: string): ReadonlyArray<FleetEvent> =>
+/** Every well-formed event the ledger holds, in the order it was appended. `raw` keeps each detail byte for byte. */
+const parseLedger = (text: string, options?: { readonly raw?: boolean }): ReadonlyArray<FleetEvent> =>
   text.split('\n').flatMap(line => {
     if (line.trim() === '') return []
     const [n, at, bookmark, state, ...rest] = line.split('\t')
     if (n === undefined || at === undefined || bookmark === undefined || state === undefined) return []
     if (!timePattern.test(at) || !isStatus(state) || bookmark === '') return []
     const parsed = Number.parseInt(n, 10)
-    return [{ n: Number.isFinite(parsed) ? parsed : null, at, bookmark, state, detail: rest.join('\t').trim() }]
+    return [{ n: Number.isFinite(parsed) ? parsed : null, at, bookmark, state, detail: options?.raw === true ? rest.join('\t') : rest.join('\t').trim() }]
   })
 
 /** What a ledger detail carries beside its verdict, or null where it carries none. */
@@ -181,4 +181,4 @@ const serializeQueue = (lines: ReadonlyArray<FleetLine>): string =>
   lines.length === 0 ? '' : `${lines.map(line => `${line.id} ${line.bookmark}`).join('\n')}\n`
 
 /** The fleet queue's files as one boundary: the shell scripts own their shape, and this is the only reader of it. */
-export const LandingQueueFiles = { parseQueue, queueEntries, historyRows, serializeQueue }
+export const LandingQueueFiles = { parseQueue, parseLedger, queueEntries, historyRows, serializeQueue }

@@ -114,16 +114,40 @@ Each item: today → repo has → missing. Paths are relative to the repo unless
    selected 600 s, FULL 1500 s); require owner reconciliation before cutover. The 900 recorded test seconds and
    90 s file cap are selector inputs, not wall deadlines. The batch target remains 3–6 minutes.
 
+## Every landing script to Effect TypeScript (owner, 2026-12-13)
+
+`DECIDED` (owner, through the lead, 2026-12-13): the landing pipeline stops being shell. Each script below is
+ported to Effect TypeScript in slices; every slice keeps the ledger format and states, lands behind a flag the live
+script checks (default off), proves parity with a dry run that runs both sides on scratch data, then flips the
+flag. The bash is deleted once the flag has been on for a day. Each slice ports its stub tests to vitest. Land fast,
+fix forward. The live budgets are now the owner's (batch 8, selected 900 s, full 1 200 s; `AGENTS.md` toolchain 11),
+which settles `OPEN` 4 above.
+
+| Script (lines) | Target | Flag | Slice |
+| --- | --- | --- | --- |
+| `landq.sh` intake: enqueue, cancel, wait | `src/landing-ledger.ts`, `src/landing-ledger-main.ts` | `LANDQ_TS=1` + `LANDQ_TS_ROOT` | S3a, built |
+| `landq.sh` consumer lock read, status, unlock | `src/landing-status.ts`, `landing-ledger-main.ts status`/`unlock` | `LANDQ_TS=1` | S3b |
+| `landq-guard.sh` (guarded requeue, land-10x R2) | `src/landing-guard.ts`: fingerprint, infra cap, canary, excuse | `LANDQ_TS=1` | S3c |
+| `landq.sh` push, probe, drift, lanes, run | S4, S5, S8, S9 below | `LANDQ_TS_RUN=1` | S4–S9 |
+| `land-git.sh` (1 065, on the lander) | `tooling/land-queue/lander/*.ts`: stage, derived repair, `tooling/preflight`, selected checks, fail fast, verdict, bisect | `LAND_GIT_TS=1` in the deployed wrapper | L1–L4 |
+| `land-line.sh` + `classify.sh`, `resolve.sh`, `set-budgets.sh` (201) | `tooling/land-line/main.ts` (S7 staging) | `LAND_LINE_TS=1` in `land.sh` | S7 |
+| lead `qadd.ts` + `qadd.sh` | `landing.enqueue` (S7 intake) | `QADD_TS=1` | S7 |
+| lead `land-runner.sh` | `tooling/fleet-lead/land-runner.ts`, then the S9 pump | `LAND_RUNNER_TS=1` | S9 |
+| `land-shard/shard-unit.sh`, `rerun-alone.sh` (597) | `tooling/test-remote` (already shards over the fleet) | `LAND_SHARD_TS=1` | L3 |
+| `main-check.sh`, `retake-main.sh`, `delete-landed.sh`, `orphan-sweep.sh`, `precheck.sh` | post-push hooks of S4; precheck becomes `node --run test:remote -- preflight` | per hook | S4, S7 |
+
 ## Implementation steps
 
-Resume here: S1. Paths below are relative to `plugins/integration-queue/` unless qualified. Each row owns only
+Resume here: S3b (consumer lease and status in TypeScript). S1 and S3a are built. Paths below are relative to `plugins/integration-queue/` unless qualified. Each row owns only
 its named files and test; write the named failing case first. Internal adapters have no standalone public path or
 activation. S9 alone registers the operations, binds the adapters and owns generated metadata. Use real scratch
 files, local repositories and TestClock; never a live queue, deployed host or production remote.
 
 | Slice | Depends on | Status |
 | --- | --- | --- |
-| S1–S4 | Independent adapters | Planned |
+| S1 | Independent adapter | Built (`src/landing-mirror.ts`) |
+| S3a | Ledger intake behind `LANDQ_TS=1` | Built (`src/landing-ledger.ts`, `test/fleet-ledger.test.ts`) |
+| S2–S4 | Independent adapters | Planned |
 | S5–S8 | Contracts below; no registration | Planned |
 | S9 | S1–S8, deploy/drift parity from lead-tools S5 | Planned |
 | S10 | S9 and operator approval | Blocked until rehearsal |
