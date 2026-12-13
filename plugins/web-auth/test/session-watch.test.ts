@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Deferred, Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { firstCheckMillis, maxCheckMillis, nextCheckMillis, type SessionProblem, type SessionWatchTab, watchSession } from '../src/web/login/session-watch.ts'
+import { firstCheckMillis, maxCheckMillis, nextCheckMillis, type SessionProblem, type SessionWatchTab, watchSession } from '../src/web/session-watch.ts'
 
 /** A page whose tab is visible and never leaves: the watch's own cadence is what the test counts. */
 const visible: SessionWatchTab = { isHidden: () => false, whenVisible: Effect.never }

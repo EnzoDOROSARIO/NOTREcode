@@ -123,7 +123,7 @@ its request row (`requestDecisionCheck`, default 1 s, as the revocation check al
 `pairing.accept` answers the contract's `credentials: null`: the token a joiner received stays with it, because this
 build has no secret writer to put behind a `secret:` reference, and no log, artifact or terminal ever sees it.
 
-The phone opens the link; the page (`apps/web/src/web/pair.ts`) pairs in the browser and stores its credentials, then
+The phone opens the link; the page (`src/web/pair-page.ts`, the page route `./page/pair`) pairs in the browser and stores its credentials, then
 the app connects with the unchanged transport client over `relays://`:
 
 ```ts

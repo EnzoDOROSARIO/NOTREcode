@@ -221,7 +221,7 @@ needs color gets a status dot, not a colored icon.
 
 ## Components
 
-The primitives live in [`src/web/ui/`](src/web/ui) and render on the gallery page (`/?gallery`). Each has these
+The primitives live in [`packages/web-plugin/src/parts.ts`](../../packages/web-plugin/src/parts.ts) and render on the gallery page (`/?gallery`). Each has these
 states; a view that needs another variant adds it there, not inline.
 
 | Component               | Variants                                                                                                                                                                                                                                                                                                          | States                                                                                                                                                  |

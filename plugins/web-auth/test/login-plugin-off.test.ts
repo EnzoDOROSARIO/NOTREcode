@@ -1,31 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { PluginSummary } from '@notrecode/runtime/plugin-switch-contracts'
 import { Option } from 'effect'
-import { disabledPluginServing } from '../src/web/login/plugin-off.ts'
+import { disabledPluginServing, type ServingPlugin } from '../src/web/plugin-off.ts'
 
-const summary = (id: string, status: PluginSummary['status'], exposes: ReadonlyArray<string>): PluginSummary => ({
-  id,
-  name: id,
-  description: '',
-  kind: 'builtin',
-  status,
-  version: null,
-  source: 'builtin',
-  exposes,
-  calls: [],
-  permissions: [],
-  missing: [],
-  placement: 'local',
-  configurable: false,
-  area: null,
-  icon: null,
-  screenshots: 0,
-  core: false,
-  hosts: [],
-  tags: [],
-  onboarding: 0,
-  diagnostics: [],
-})
+const summary = (id: string, status: string, exposes: ReadonlyArray<string>): ServingPlugin => ({ id, status, exposes })
 
 describe('the sign-in page with the UI operations unserved', () => {
   it('names the turned-off plugin that serves ui.contributions, so the page says `notre plugins enable docklayout`', () => {

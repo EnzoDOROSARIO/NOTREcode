@@ -93,7 +93,7 @@ const stylesheetContentHash = (): Plugin => ({
  * entry. A path no chunk holds fails the build: a renamed view updates this list, it never silently drops off it.
  */
 const bootModules = [
-  '/apps/web/src/web/login/session.ts',
+  '/plugins/web-auth/src/web/session.ts',
   '/apps/web/src/web/shell/tips-host.ts',
   '/apps/web/src/web/shell/panel-badge-counts.ts',
   '/apps/web/src/web/shell/row-press.ts',

@@ -518,9 +518,7 @@ const Login = LoginDef.make({
 )
 
 /** Mounts the sign-in screen in place of the app; it owns `#app` until a session exists and the page reloads. */
-export const mountLogin = (props: LoginProps): void => {
-  const container = document.getElementById('app')
-  if (container === null) throw new Error('the page has no #app element; restore index.html.')
+export const mountLogin = (container: HTMLElement, props: LoginProps): void => {
   // The mount's Scope is the page's: its finalizers unmount the root, so the fiber must outlive the first render.
   Effect.runFork(
     Effect.scoped(

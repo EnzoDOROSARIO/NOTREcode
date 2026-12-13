@@ -1,11 +1,9 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
-import { pluginsList } from '@notrecode/runtime/plugin-switch-contracts'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { threadsList } from '@notrecode/threads/contracts'
 import { connect, type ClientError, type TransportClient } from '@notrecode/transport/client'
-import { LoginStore, type StoredSession } from '@notrecode/web-auth/login-store'
+import { LoginStore, type StoredSession } from '../login-store.ts'
 import { Effect, Option, Schema } from 'effect'
-import { disabledPluginServing } from './plugin-off.ts'
+import { disabledPluginServing, ServingPlugin } from './plugin-off.ts'
 import type { SessionProblem } from './session-watch.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -281,7 +279,7 @@ const check = (client: TransportClient): Effect.Effect<SessionProblem> => verdic
  * (the list's own storage or cursor refusal, a defect) is a check to retry with backoff, never a session that ended.
  */
 const stillServed = (client: TransportClient): Effect.Effect<SessionProblem> =>
-  client.invoke(threadsList, { limit: 1 }).pipe(
+  client.invokeById('threads.list', { limit: 1 }).pipe(
     Effect.as<SessionProblem>('served'),
     Effect.catchTag('Unauthenticated', () => Effect.succeed<SessionProblem>('expired')),
     Effect.catchTag('OperationDenied', error => Effect.succeed<SessionProblem>(error.by === 'credential' ? 'expired' : 'unreachable')),
@@ -303,6 +301,8 @@ const takeStrict = (): boolean => {
   return strict
 }
 
+const decodeServingPlugins = Schema.decodeUnknownEffect(Schema.Array(ServingPlugin))
+
 /**
  * The sign-in screen for a kept session the probe answered `exposure`: the turned-off plugin that would serve the UI
  * operations it was refused, when one is off, else the `server.expose` hint. Asked when the probe answered
@@ -312,7 +312,8 @@ const takeStrict = (): boolean => {
 const unservedUi = (token: string): Effect.Effect<{ readonly mode: 'exposure' } | { readonly mode: 'plugin-off'; readonly plugin: string }> =>
   Effect.scoped(
     connect(wsOrigin, { token, client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) } }).pipe(
-      Effect.flatMap(client => client.invoke(pluginsList, {})),
+      Effect.flatMap(client => client.invokeById('plugins.list', {})),
+      Effect.flatMap(decodeServingPlugins),
     ),
   ).pipe(
     Effect.provide(BrowserSocket.layerWebSocketConstructor),

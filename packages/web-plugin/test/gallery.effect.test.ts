@@ -2,9 +2,10 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { SelectField, SelectFieldEvents } from '../src/select-field.ts'
 import { Effect } from 'effect'
-import { Gallery } from '../src/web/gallery-page.ts'
+import { Gallery } from '../src/gallery/gallery-page.ts'
+import galleryRoute from '../src/gallery/route.ts'
 
 /**
  * The primitives gallery (`/?gallery`) drawn by Effect UI: every DESIGN.md primitive in its states, with no kernel
@@ -53,6 +54,18 @@ describe('the primitives gallery on Effect UI', () => {
       s.expect(HtmlLocator.role('alert')).toHaveCount(2)
       s.childEmit(SelectField, 'model', SelectFieldEvents.Changed({ value: 'scripted/alt' }))
       s.expect(Locator.attr('id', 'gallery-json')).toExist()
+    }),
+  )
+})
+
+describe('the gallery page route', () => {
+  it.effect('leaves a page without `?gallery` to the next route, with nothing drawn', () =>
+    Effect.gen(function* () {
+      if (galleryRoute._tag !== 'Detached') return yield* Effect.die('the gallery opens before any connection')
+      const container = document.createElement('div')
+      for (const search of ['', '?thread=t1', '?galleryx'])
+        assert.isFalse(yield* galleryRoute.open({ container, address: { search, hash: '' } }), `${search} does not ask for the gallery`)
+      assert.strictEqual(container.childElementCount, 0)
     }),
   )
 })

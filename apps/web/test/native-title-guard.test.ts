@@ -32,7 +32,7 @@ const titleCalls = (text: string): ReadonlyArray<number> => {
 const fixedRoots: ReadonlyArray<string> = ['apps/web/src/web', 'packages/docklayout/src', 'packages/web-plugin/src']
 
 /** Pages served outside the shell have no tip host: their hints stay native. */
-const ownPages = new Set(['apps/web/src/web/pair-page.ts', 'apps/web/src/web/replay/replay-page.ts'])
+const ownPages = new Set(['apps/web/src/web/replay/replay-page.ts'])
 
 const inShell = (file: string) => (file.endsWith('.ts') || file.endsWith('.js')) && !file.endsWith('.gen.ts') && !ownPages.has(file)
 

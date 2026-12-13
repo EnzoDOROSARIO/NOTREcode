@@ -4,10 +4,12 @@ import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import {
   kitSourcesFile,
   lentMembersFile,
+  pageRoutesFile,
   pluginIslandsFile,
   pluginWebApiFile,
   renderKitSources,
   renderLentMembers,
+  renderPageRoutes,
   renderPluginIslands,
   renderPluginWebApi,
   renderThemeDecorations,
@@ -27,6 +29,7 @@ const program = Effect.gen(function* () {
     [path.join(root, kitSourcesFile), yield* renderKitSources(root)],
     [path.join(root, pluginWebApiFile), renderPluginWebApi()],
     [path.join(root, lentMembersFile), renderLentMembers()],
+    [path.join(root, pageRoutesFile), yield* renderPageRoutes(root)],
   ] as const
   for (const [file, generated] of outputs) {
     if (!args.includes('--check')) yield* fs.writeFileString(file, generated)

@@ -15,7 +15,7 @@ import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode
 import { css } from '@notrecode/design/css'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { Ui } from '../ui/parts.ts'
+import { Ui } from '@notrecode/web-plugin/parts'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card

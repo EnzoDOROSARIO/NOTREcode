@@ -1,13 +1,13 @@
 import { UiSchema, type View } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Effect, Schema } from 'effect'
-import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { iconMasks } from '@notrecode/web-plugin/icons'
-import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { Ui } from './ui/parts.ts'
+import { Effect, Schema } from 'effect'
+import { buttonClasses } from '../button-classes.ts'
+import { classes, phoneTargets, truncate } from '../design.ts'
+import { iconMasks } from '../icons.ts'
+import { Ui } from '../parts.ts'
+import { SelectField } from '../select-field.ts'
 
 /**
  * The primitives gallery (`/?gallery`): every component of DESIGN.md in its states, with no kernel connection, so a

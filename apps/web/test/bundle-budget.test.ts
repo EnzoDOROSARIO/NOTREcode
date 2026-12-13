@@ -37,7 +37,7 @@ describe('web bundle budget', () => {
           assert.notInclude(initialModules.join('\n'), `/views/${component}.ts`, `${component} is loaded with the page`)
         }
         assert.deepStrictEqual(
-          initialModules.filter(id => id.endsWith('/web/pair.ts') || id.includes('/relay/src/client.ts')),
+          initialModules.filter(id => /\/relay\/src\/(client|web\/pairing|web\/pair-page)\.ts$/u.test(id)),
           [],
           'the pairing page and the relay client load only when used',
         )

@@ -81,7 +81,10 @@
     "./qr-encode": "./src/qr-encode.ts",
     "./kit": "./src/kit.ts",
     "./kit-entries": "./src/kit-entries.ts",
-    "./shared-modules": "./src/shared-modules.ts"
+    "./shared-modules": "./src/shared-modules.ts",
+    "./parts": "./src/parts.ts",
+    "./page-route": "./src/page-route.ts",
+    "./page/gallery": "./src/gallery/route.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

@@ -17,7 +17,9 @@
     "./pair-options": "./src/pair-options.ts",
     "./cli/relay": "./src/cli/relay.ts",
     "./tui/devices": "./src/tui/devices.ts",
-    "./ui/devices": "./src/ui/devices.ts"
+    "./ui/devices": "./src/ui/devices.ts",
+    "./pairing": "./src/web/pairing.ts",
+    "./page/pair": "./src/web/pair-route.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

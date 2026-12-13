@@ -1,10 +1,10 @@
-import { DeviceCredentials, type PairingLink, PairingLinks } from '@notrecode/relay/client'
+import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket } from '../client.ts'
 import { Option, Schema } from 'effect'
 
 /**
- * What the pairing page (`pair-page.ts`) and the entry share: the link a phone opens from `notre pair`, the device
- * credentials it keeps in `localStorage`, and the way into the app afterwards. The link's fields live in the URL
- * fragment, so the server that hosts this page never sees them.
+ * What the pairing page (`pair-page.ts`), its route and the page's relay connection share: the link a phone opens from
+ * `notre pair`, the device credentials it keeps in `localStorage`, and the way into the app afterwards. The link's
+ * fields live in the URL fragment, so the server that hosts this page never sees them.
  */
 const credentialsKey = 'notrecode.relay.device'
 
@@ -14,6 +14,13 @@ const encodeCredentials = Schema.encodeSync(Schema.fromJsonString(DeviceCredenti
 /** The credentials this browser paired with, if any. */
 const storedCredentials = (): Option.Option<DeviceCredentials> => decodeCredentials(globalThis.localStorage?.getItem(credentialsKey) ?? '')
 
+/**
+ * How the page reaches the installation this browser paired with: the relay URL and device token its transport client
+ * connects with, and the socket layer that carries the connection through the relay.
+ */
+const storedTransport = () =>
+  Option.map(storedCredentials(), credentials => ({ url: RelaySocket.url(credentials), token: credentials.token, socket: RelaySocket.layer(credentials) }))
+
 const rememberCredentials = (credentials: DeviceCredentials): void => globalThis.localStorage.setItem(credentialsKey, encodeCredentials(credentials))
 
 /** The pairing link in this page's fragment, if it holds one. */
@@ -22,4 +29,4 @@ const pairingLinkOf = (hash: string): Option.Option<PairingLink> => (hash.length
 /** Leaves the pairing page for the app, which connects through the relay with the stored credentials. */
 const openApp = (): void => globalThis.location.assign(`${globalThis.location.pathname}?relay=1`)
 
-export const Pairing = { linkOf: pairingLinkOf, stored: storedCredentials, remember: rememberCredentials, openApp }
+export const Pairing = { linkOf: pairingLinkOf, transport: storedTransport, remember: rememberCredentials, openApp }

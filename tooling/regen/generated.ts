@@ -1,7 +1,7 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { aliasLevelsFile } from './alias-levels.ts'
 import { researchIndexFile } from './research-index.ts'
-import { kitSourcesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
+import { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
@@ -73,7 +73,7 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'plugin-islands',
-    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile],
+    paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile],
     inputs: ['plugins/*/package.json', 'packages/*/package.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],

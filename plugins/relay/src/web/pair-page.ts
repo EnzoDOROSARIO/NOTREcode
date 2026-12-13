@@ -1,19 +1,19 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { type PairingLink, pairDevice, relayCryptoLayer } from '@notrecode/relay/client'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
-import { css } from '@notrecode/design/css'
-import { describeError } from './errors.ts'
-import { Pairing } from './pair.ts'
-import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { type PairingLink, pairDevice, relayCryptoLayer } from '../client.ts'
+import { Pairing } from './pairing.ts'
 
 /**
  * The page a phone opens from a pairing link (`notre pair`), an Effect UI root of its own. Pairing runs the relay
  * handshake in the browser (WebCrypto X25519, HKDF, AES-GCM, Ed25519), keeps the device key and token in
- * `localStorage` (`pair.ts`), then opens the app through the relay.
+ * `localStorage` (`pairing.ts`), then opens the app through the relay.
  */
 const LinkFields = Schema.Struct({
   relay: Schema.String,
@@ -209,7 +209,7 @@ export const PairNoDeps = PairDef.make({
 
 const Pair = PairNoDeps.pipe(Component.provide([PairThisDevice.layer, OpenApp.layer]))
 
-/** Mounts the pairing page for one link in place of the app; the entry runs it when the fragment holds a link. */
+/** Mounts the pairing page for one link in place of the app; `pair-route.ts` runs it when the fragment holds a link. */
 export const mountPairing = (link: PairingLink, container: HTMLElement): void => {
   document.title = 'Pair with NOTREcode'
   Effect.runFork(

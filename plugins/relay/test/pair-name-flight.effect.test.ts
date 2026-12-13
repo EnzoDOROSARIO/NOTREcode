@@ -10,7 +10,7 @@ import { PairMessage, PairNoDeps, PairThisDevice } from '../src/web/pair-page.ts
  * `PairThisDevice` is out, and success draws from what was sent rather than from the live field. A refusal hands the
  * field back, and the retry captures whatever the person typed instead.
  *
- * The page's other behavior (the link's facts, the empty name, the match code, opening the app) is `pair.effect.test.ts`.
+ * The page's other behavior (the link's facts, the empty name, the match code, opening the app) is `pair-page.effect.test.ts`.
  */
 
 const link = {

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Stream } from 'effect'
-import { LoginLink } from '../src/web/login/link-fragment.ts'
+import { LoginLink } from '../src/web/link-fragment.ts'
 
 /** A tab's address and history, as the page reads and rewrites them. */
 const tab = (hash: string) => {

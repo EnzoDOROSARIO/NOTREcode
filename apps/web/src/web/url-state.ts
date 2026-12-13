@@ -12,12 +12,13 @@ import { Option, Schema, Stream } from 'effect'
  * plugin's own parameters (`@notrecode/web-plugin`'s `PanelUrl` and `urlParams`, namespaced `p.<plugin>.…`) ride along untouched.
  */
 
-/** The flags that pick which page boots, before any view or connection exists; each is present or absent. */
+/**
+ * The flags the shell's own boot paths read, before any view or connection exists; each is present or absent. A plugin's
+ * page (`?gallery`, a pairing link, the sign-in screen) is a `PageRoute` that reads the address itself.
+ */
 const BootSearch = Schema.Struct({
   /** `?replay` asks for an archive file; `?replay=<url>` loads a served one. */
   replay: Schema.optionalKey(Schema.String),
-  /** `?gallery`: the component gallery instead of the app. */
-  gallery: Schema.optionalKey(Schema.String),
   /** `?relay=1`: connect through the relay with the credentials this browser paired with. */
   relay: Schema.optionalKey(Schema.String),
   /** `?setup`: the first run, as a page of its own on the same connection. */
@@ -28,7 +29,6 @@ const BootSearch = Schema.Struct({
 export interface BootFlagsState {
   /** `undefined`: no replay; `''`: pick a file; otherwise the archive URL to load. */
   readonly replay: string | undefined
-  readonly gallery: boolean
   readonly relay: boolean
   readonly setup: boolean
 }
@@ -36,7 +36,7 @@ export interface BootFlagsState {
 export class BootFlags {
   static readonly read = (search: string): BootFlagsState => {
     const found = Option.getOrElse(Schema.decodeUnknownOption(BootSearch)(Object.fromEntries(new URLSearchParams(search))), (): typeof BootSearch.Type => ({}))
-    return { replay: found.replay, gallery: found.gallery !== undefined, relay: found.relay !== undefined, setup: found.setup !== undefined }
+    return { replay: found.replay, relay: found.relay !== undefined, setup: found.setup !== undefined }
   }
 }
 
