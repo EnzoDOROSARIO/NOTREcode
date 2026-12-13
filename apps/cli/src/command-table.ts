@@ -216,28 +216,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "the REPL is this machine's editor over its own runtime" },
   },
   {
-    path: 'replay',
-    summary:
-      'Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.notrereplay`, `replay play` opens one in the player (play/pause, step, jump).',
-    target: local('replay record/play: the TUI recorder and the offline player'),
-    json: 'not applicable (interactive)',
-    repl: false,
-  },
-  {
-    path: 'replay record',
-    summary: 'Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors.',
-    target: local('TUI recording (a .notrereplay file)'),
-    json: 'not applicable (interactive)',
-    repl: false,
-  },
-  {
-    path: 'replay play',
-    summary: 'Open a .notrereplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.',
-    target: local('TUI replay player (no kernel, no socket)'),
-    json: 'not applicable (interactive)',
-    repl: false,
-  },
-  {
     path: 'tui',
     featured: true,
     interactive: true,

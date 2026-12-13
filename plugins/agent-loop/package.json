@@ -50,6 +50,10 @@
   },
   "notrecode": {
     "id": "agent-loop",
+    "extends": [
+      "./context",
+      "./questions"
+    ],
     "cli": [
       {
         "path": [

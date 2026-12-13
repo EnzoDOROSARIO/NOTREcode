@@ -87,6 +87,7 @@
     "@notrecode/prompt-stash",
     "@notrecode/references",
     "@notrecode/relay",
+    "@notrecode/replay-plugin",
     "@notrecode/reviews",
     "@notrecode/runs",
     "@notrecode/secret-sharing",
@@ -241,6 +242,9 @@
             "source": "notrecode:standard"
           },
           "relay": {
+            "source": "notrecode:standard"
+          },
+          "replay": {
             "source": "notrecode:standard"
           },
           "carrier-lan": {

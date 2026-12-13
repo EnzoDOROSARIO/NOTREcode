@@ -4,6 +4,7 @@ import { CompositionBuiltins, type PackageManifestEntry } from '../builtins.ts'
 /** One workspace manifest as the generator reads it: its name, its subpaths, and the directory it sits in. */
 const manifest = (name: string, exports: Readonly<Record<string, string>>): PackageManifestEntry => ({
   name,
+  id: name.replace('@notrecode/', ''),
   exports,
   directory: `plugins/${name.replace('@notrecode/', '')}`,
 })
@@ -39,6 +40,16 @@ describe('the built-in entry table', () => {
       builtinIds: ['members'],
     })
     assert.deepStrictEqual(none, [], 'no `./builtin` on members, and config is not the runtime’s to add')
+  })
+
+  it('names a package by the plugin id its manifest declares when the name is taken', () => {
+    // `@notrecode/replay` is the library, so the plugin package is `@notrecode/replay-plugin` with `notrecode.id: replay`.
+    const renamed = new Map([['@notrecode/replay-plugin', { ...manifest('@notrecode/replay-plugin', { './builtin': './src/builtin.ts' }), id: 'replay' }]])
+    const carried = CompositionBuiltins.carried({ distribution: ['@notrecode/replay-plugin'], manifests: renamed, builtinIds: ['replay'] })
+    assert.deepStrictEqual(
+      carried.map(entry => `${entry.module} ${entry.export}`),
+      ['@notrecode/replay-plugin/builtin replayBuiltin'],
+    )
   })
 
   it('names the export a package declares, and renders one import and one builtin() row per entry', () => {

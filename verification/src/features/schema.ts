@@ -162,6 +162,8 @@ export const Feature = Schema.Struct({
    * one feature at a time — the pilot scene lands before its siblings grow one — instead of failing on day one.
    */
   evidenceVersion: Schema.optionalKey(Schema.Literal(1)),
+  /** `shell`: the feature still runs through an app's host (its proofs may sit in an app's tests, guard G11). */
+  tags: Schema.optionalKey(Schema.Array(Schema.Literal('shell'))),
   proof: Schema.Array(Proof),
 })
 export type Feature = typeof Feature.Type

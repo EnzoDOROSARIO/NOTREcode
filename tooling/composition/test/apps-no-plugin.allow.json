@@ -24,7 +24,6 @@
     "apps/tui/src/app/update.ts": 2,
     "apps/tui/src/app/view.ts": 3,
     "apps/tui/src/pairing.ts": 1,
-    "apps/tui/src/replay/scene.ts": 11,
     "apps/web/src/dev.ts": 1,
     "apps/web/src/server/demo-tool.ts": 3,
     "apps/web/src/server/profile.ts": 3,

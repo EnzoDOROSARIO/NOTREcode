@@ -1,3 +1,4 @@
+import type { AnyOperation } from '@notrecode/kernel'
 import { ReplayMalformed, type ReplayUnsupported } from '@notrecode/replay'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
@@ -6,7 +7,6 @@ import { Paint } from '../render/paint.ts'
 import type { ColorDepth } from '../render/style.ts'
 import type { TuiReplayDivergence } from './divergence.ts'
 import { tuiReplay, type TuiReplayRun } from './player.ts'
-import { tuiReplayOperations } from './scene.ts'
 
 /**
  * A `.notrereplay` opened the way a person opens a recording: the TUI's own frames, drawn in full screen, with the
@@ -33,6 +33,8 @@ export interface TuiReplayViewerOptions {
   /** What the session is called in the terminal title and the exit line: the path a person opened. */
   readonly name: string
   readonly color: ColorDepth
+  /** The operation contracts the recorded calls decode through: the replay plugin's list of what a TUI session calls. */
+  readonly operations: ReadonlyArray<AnyOperation>
   /** How long one frame stays on screen while playing. */
   readonly frameMillis?: number
 }
@@ -86,7 +88,7 @@ const nothingToPlay = (name: string) =>
 export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<TuiReplayViewer, TuiReplayFailure, Terminal.Terminal> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const replay = yield* tuiReplay({ archive: options.archive, operations: tuiReplayOperations, color: options.color })
+      const replay = yield* tuiReplay({ archive: options.archive, operations: options.operations, color: options.color })
       // A fold of any record draws at least one frame, so the empty case belongs to the archive: nothing to play is a
       // malformed export, never a defect a caller cannot catch.
       if (replay.records.length === 0) return yield* Effect.fail(nothingToPlay(options.name))

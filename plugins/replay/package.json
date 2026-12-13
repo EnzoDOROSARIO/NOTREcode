@@ -1,0 +1,67 @@
+{
+  "name": "@notrecode/replay-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./cli/replay": "./src/cli/replay.ts",
+    "./tui-scene": "./src/tui/scene.ts"
+  },
+  "dependencies": {
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/goals": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/replay": "workspace:*",
+    "@notrecode/reviews": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tui-mcp": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "replay",
+    "name": "Replay",
+    "description": "Record a terminal session to a .notrereplay and play one back offline, with no kernel, socket or file reached.",
+    "cli": [
+      {
+        "path": [
+          "replay",
+          "record"
+        ],
+        "summary": "Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors.",
+        "module": "./cli/replay",
+        "export": "replayRecordCommand",
+        "operations": [],
+        "json": "not applicable (interactive): stdout carries the written file's path and one line per gap",
+        "repl": false,
+        "remote": {
+          "localOnly": "a recording holds this machine's own TUI session, drawn on this terminal"
+        }
+      },
+      {
+        "path": [
+          "replay",
+          "play"
+        ],
+        "summary": "Open a .notrereplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.",
+        "module": "./cli/replay",
+        "export": "replayPlayCommand",
+        "operations": [],
+        "capabilities": [],
+        "json": "not applicable (interactive)",
+        "repl": false,
+        "remote": {
+          "localOnly": "the player answers every call from the file, so nothing in it may call a kernel"
+        }
+      }
+    ]
+  }
+}

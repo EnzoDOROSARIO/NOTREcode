@@ -14,6 +14,7 @@ import {
   Server,
   type ServerShape,
   type ServerTarget,
+  TuiReplayHost,
 } from '@notrecode/cli-plugin'
 import { Kernel, type Plugin } from '@notrecode/kernel'
 import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
@@ -28,6 +29,7 @@ import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { serverTarget } from './remote.ts'
 import { invokeServer } from './server-call.ts'
+import { tuiReplayHost } from './tui-replay-host.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliEnvironment, type CliRequirements, withCliRuntime, withCoreRuntime } from './runtime.ts'
 import type { CliServices } from './shared-runtime.ts'
@@ -217,6 +219,7 @@ export const runContribution = (options: {
           Effect.provideService(Caller, services.caller),
           Effect.provideService(Server, services.server),
           Effect.provideService(CliKernel, services.kernel),
+          Effect.provideService(TuiReplayHost, tuiReplayHost),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
         )
         return services.installation === undefined ? command : command.pipe(Effect.provideService(CliInstallation, services.installation))

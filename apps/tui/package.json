@@ -85,6 +85,7 @@
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/processes": "workspace:*",
+    "@notrecode/replay-plugin": "workspace:*",
     "@notrecode/workspace-jj": "workspace:*",
     "@xterm/addon-unicode11": "0.9.0",
     "@xterm/headless": "6.0.0",

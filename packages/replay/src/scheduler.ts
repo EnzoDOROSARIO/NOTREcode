@@ -1,7 +1,13 @@
-import { type AnyOperation, Codecs, InvalidInput, OperationFailed, type OperationDef, type Participant } from '@notrecode/kernel'
-import type { EncodedCallError } from '@notrecode/sdk/client'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { InvalidInput, OperationFailed, type WireError } from '@notrecode/kernel/errors'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { AnyOperation, OperationDef } from '@notrecode/kernel/operation'
+import type { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
 import { Effect, Ref, Schema, Stream } from 'effect'
 import type { ReplayRecord } from './records.ts'
+
+/** What a call by id fails with, as `@notrecode/sdk` names it: the replay library sits below the SDK. */
+type EncodedCallError = WireError | Disconnected | Unauthenticated | ProtocolError
 
 /**
  * The strict offline connection: it plays one validated archive through the same `Connection` a live kernel serves, so a

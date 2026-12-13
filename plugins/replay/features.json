@@ -1,0 +1,63 @@
+{
+  "plugin": "replay",
+  "features": [
+    {
+      "id": "cli-player",
+      "title": "Play a recording that refuses cleanly",
+      "summary": "notre replay play <file> opens a .notrereplay in the TUI player with no boot and no kernel. A path that is not there exits 4 and names `notre replay record`; a process with no terminal UI refuses instead of reaching for one; bytes that are not a recording or come from another major version say which line or version refused them.",
+      "surfaces": ["cli"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/replay-cli.txt"]
+        }
+      },
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay-cli.test.ts",
+          "test": "a path that is not there is a missing target that names how to get a recording"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay-cli.test.ts",
+          "test": "a process with no terminal UI refuses to play instead of reaching for one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay-cli.test.ts",
+          "test": "registers one projector per operation, and decodes each operation through one contract"
+        }
+      ]
+    },
+    {
+      "id": "tui-record-play",
+      "title": "Record a terminal session and play it back offline",
+      "summary": "notre replay record runs the real TUI with every call, answer, input and frame captured through the scene's projectors, and writes a scrubbed .notrereplay; notre replay play draws the recorded frames full screen with play/pause, step and jump, answering every call from the file. The TUI loop and its terminal are the shell's (TuiReplayHost).",
+      "tags": ["shell"],
+      "surfaces": ["cli"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/replay-cli.txt"]
+        }
+      },
+      "operations": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/cli/test/replay-pty.system.test.ts",
+          "test": "a session recorded in a terminal plays back offline on the same last frame, reaching no kernel, socket or child"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/replay.test.ts",
+          "test": "a bare group prints its two verbs, and a file that is not a recording says which line or version refused it"
+        }
+      ]
+    }
+  ]
+}

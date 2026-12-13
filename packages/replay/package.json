@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/sdk": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   }

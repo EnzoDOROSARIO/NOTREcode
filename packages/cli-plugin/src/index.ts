@@ -25,6 +25,7 @@ export { projectPath } from './project.ts'
 export { Server, type ServerShape, type ServerTarget } from './server.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
 export { readTerminalLine } from './terminal.ts'
+export { TuiReplayHost, type TuiReplayHostShape, tuiReplayHost } from './tui-replay-host.ts'
 export { CliVersion } from './version.ts'
 
 /**

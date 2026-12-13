@@ -2,6 +2,7 @@ import { Effect, Fiber, FileSystem, Path } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as Terminal from 'effect/Terminal'
 import { openTuiReplay } from '../src/replay/viewer.ts'
+import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
 import { makeTestTerminal } from '../test/harness.ts'
 
 /**
@@ -20,7 +21,9 @@ const run = Effect.scoped(
     const archive = yield* fs.readFileString(path.join(root, 'test', '__replay__', 'tui-session.notrereplay'))
     const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
     const fiber = yield* Effect.forkScoped(
-      openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+      openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256', operations: tuiReplayOperations }).pipe(
+        Effect.provideService(Terminal.Terminal, term.terminal),
+      ),
     )
     yield* term.press('space', 'space', 'end', 'home', 'right', 'q')
     const viewer = yield* Fiber.join(fiber)

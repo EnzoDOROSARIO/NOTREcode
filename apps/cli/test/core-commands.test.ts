@@ -23,7 +23,6 @@ const coreCommands = {
   'ops.ts': 'keep: registry introspection (`notre ops *`)',
   'plugin-history.ts': 'keep: `plugins revert` and `plugins forget` call the hot-plugin host, which is the boot a plugin cannot reach',
   'repl.ts': 'keep: the REPL entry',
-  'replay.ts': 'keep: `notre replay` records and plays a session offline, with no kernel reached',
   'serve-install.ts': 'keep: `notre serve install` writes the service unit',
   'serve-replace.ts': 'keep: `notre serve` meeting another build starts a local takeover from the invoking entry before booting a kernel',
   'serve-restart.ts':

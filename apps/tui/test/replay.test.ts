@@ -10,7 +10,7 @@ import * as Terminal from 'effect/Terminal'
 import { TuiReplayDivergence } from '../src/replay/divergence.ts'
 import { tuiReplay, type TuiReplayRun } from '../src/replay/player.ts'
 import { startTuiRecording } from '../src/replay/recorder.ts'
-import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '../src/replay/scene.ts'
+import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
 import { runTui } from '../src/runtime.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 

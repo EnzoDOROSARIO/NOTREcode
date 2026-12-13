@@ -100,6 +100,7 @@
     "@notrecode/prompt-stash": "workspace:*",
     "@notrecode/references": "workspace:*",
     "@notrecode/relay": "workspace:*",
+    "@notrecode/replay-plugin": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

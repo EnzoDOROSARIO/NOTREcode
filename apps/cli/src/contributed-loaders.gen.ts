@@ -93,6 +93,8 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['devices revoke', () => import('@notrecode/relay/cli/relay').then(module => module.revokeDevice)],
   ['devices self', () => import('@notrecode/relay/cli/relay').then(module => module.selfDevice)],
   ['relay status', () => import('@notrecode/relay/cli/relay').then(module => module.relayStatusCommand)],
+  ['replay record', () => import('@notrecode/replay-plugin/cli/replay').then(module => module.replayRecordCommand)],
+  ['replay play', () => import('@notrecode/replay-plugin/cli/replay').then(module => module.replayPlayCommand)],
   ['review list', () => import('@notrecode/reviews/cli/review').then(module => module.list)],
   ['review comment', () => import('@notrecode/reviews/cli/review').then(module => module.comment)],
   ['envelopes list', () => import('@notrecode/reviews/cli/review').then(module => module.listEnvelopes)],

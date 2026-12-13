@@ -6,6 +6,7 @@ import * as Terminal from 'effect/Terminal'
 import { ReplayUnsettled } from '../src/replay/divergence.ts'
 import { startTuiRecording } from '../src/replay/recorder.ts'
 import { openTuiReplay } from '../src/replay/viewer.ts'
+import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
 
 /**
  * An archive nothing can be drawn from, and a recording that never quiesced: both are the person's file or session
@@ -50,7 +51,7 @@ describe('a replay archive with nothing to draw', () => {
     it.effect('opening it fails with ReplayMalformed, not a defect', () =>
       Effect.gen(function* () {
         const terminal = yield* endedTerminal
-        const exit = yield* openTuiReplay({ archive: emptyArchive, name: 'empty.notrereplay', color: '256' }).pipe(
+        const exit = yield* openTuiReplay({ archive: emptyArchive, name: 'empty.notrereplay', color: '256', operations: tuiReplayOperations }).pipe(
           Effect.provideService(Terminal.Terminal, terminal),
           Effect.exit,
         )

@@ -4,7 +4,7 @@ import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { startTuiRecording } from '../src/replay/recorder.ts'
-import { tuiReplayProjectors as projectors } from '../src/replay/scene.ts'
+import { tuiReplayOperations as operations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
 import { openTuiReplay, viewerControls } from '../src/replay/viewer.ts'
 import { runTui } from '../src/runtime.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
@@ -77,7 +77,7 @@ describe('replay: record then play', () => {
             Effect.gen(function* () {
               const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
               const fiber = yield* Effect.forkScoped(
-                openTuiReplay({ archive: session.archive, name, color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
+                openTuiReplay({ archive: session.archive, name, color: '256', operations }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
               )
               // `end` paints every frame from the first, so the terminal receives the whole recording in order.
               yield* term.press(viewerControls.last, viewerControls.quit)

@@ -4,14 +4,14 @@ import { questionsList } from '@notrecode/agent-loop/questions'
 import { budgetsStatus } from '@notrecode/budgets/contracts'
 import { goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
 import { inboxCounts, inboxList, inboxWatch } from '@notrecode/inbox/contracts'
-import { type AnyOperation, defineOperation } from '@notrecode/kernel'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { modelsList } from '@notrecode/models/contracts'
 import type { Projector } from '@notrecode/replay'
 import { reviewsList } from '@notrecode/reviews/contracts'
 import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
-import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import { uiStatusItems } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -23,7 +23,7 @@ import { Schema } from 'effect'
 /**
  * `starters.list` as a capture needs it. The TUI calls that operation by id and depends on no plugin to call it, so the
  * replay player decodes its answers through this narrow mirror of the contract: the rows read only id, title and prompt,
- * exactly as `commands.ts` decodes them. The kernel still owns the real contract at the server boundary.
+ * exactly as the TUI's `app/commands.ts` decodes them. The kernel still owns the real contract at the server boundary.
  */
 const startersList = defineOperation({
   id: 'starters.list',
@@ -34,15 +34,6 @@ const startersList = defineOperation({
     project: Schema.NullOr(Schema.String),
     tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
   }),
-})
-
-/** `ui.statusItems` as a capture needs it: the TUI reads it by id and imports no UI contracts, as `starters.list`. */
-const statusItemsList = defineOperation({
-  id: 'ui.statusItems',
-  kind: 'query',
-  description: 'The status items the status line draws, as a replay decodes them.',
-  input: Schema.Struct({}),
-  output: Schema.Array(StatusItemText),
 })
 
 /** The operations a TUI session calls, for the player to decode recorded answers through. */
@@ -74,7 +65,7 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
   tuiPairOp,
   startersList,
-  statusItemsList,
+  uiStatusItems,
 ]
 
 /**

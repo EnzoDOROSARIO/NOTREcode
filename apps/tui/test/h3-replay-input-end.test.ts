@@ -4,6 +4,7 @@ import { Cause, Effect, Fiber, FileSystem, Option, Path, Queue } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TestClock } from 'effect/testing'
 import { openTuiReplay, type TuiReplayViewer } from '../src/replay/viewer.ts'
+import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
 import { keyInput } from './harness.ts'
 
 /**
@@ -33,7 +34,9 @@ const replayToEnd = Effect.gen(function* () {
     display: text => Effect.sync(() => void output.push(text)),
   })
   const fiber = yield* Effect.forkScoped(
-    openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, terminal)),
+    openTuiReplay({ archive, name: 'tui-session.notrereplay', color: '256', operations: tuiReplayOperations }).pipe(
+      Effect.provideService(Terminal.Terminal, terminal),
+    ),
   )
   yield* Queue.offer(inputs, keyInput('right'))
   yield* Queue.end(inputs)

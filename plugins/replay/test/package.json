@@ -1,0 +1,15 @@
+{
+  "name": "@notrecode/replay-plugin-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/replay": "workspace:*",
+    "@notrecode/replay-plugin": "workspace:*",
+    "effect": "catalog:"
+  }
+}

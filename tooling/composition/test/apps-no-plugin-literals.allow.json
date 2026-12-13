@@ -29,7 +29,6 @@
     "apps/tui/src/replay/archive-connection.ts": 2,
     "apps/tui/src/replay/connection.ts": 1,
     "apps/tui/src/replay/player.ts": 6,
-    "apps/tui/src/replay/scene.ts": 27,
     "apps/web/src/dev.ts": 12,
     "apps/web/src/server/profile.ts": 5,
     "apps/web/src/web/replay/player.ts": 1,

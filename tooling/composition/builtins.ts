@@ -35,6 +35,7 @@ class StaleBuiltinEntries extends Schema.TaggedError<StaleBuiltinEntries>()('Sta
 /** A package manifest as this generator reads it: the name its table row is keyed by and the subpaths it publishes. */
 const PackageManifest = Schema.Struct({
   name: Schema.String,
+  notrecode: Schema.optionalKey(Schema.Struct({ id: Schema.optionalKey(Schema.String) })),
   exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })
 
@@ -67,6 +68,8 @@ interface CarriedEntry {
 export interface PackageManifestEntry {
   readonly name: string
   readonly exports: Readonly<Record<string, string>>
+  /** The plugin id: its `notrecode.id`, else the package's short name (`@notrecode/replay-plugin` declares `replay`). */
+  readonly id: string
   /** Repository-relative, as `plugins/drop`. */
   readonly directory: string
 }
@@ -75,7 +78,9 @@ export interface PackageManifestEntry {
 const builtinIdOf = (name: string) => name.split('/')[1] ?? name
 
 /** The export a `./builtin` module declares: `@notrecode/drop` → `dropBuiltin`, `@notrecode/plugin-manager` → `pluginManagerBuiltin`. */
-const entryExportOf = (name: string) => `${builtinIdOf(name).replace(/-([a-z0-9])/gu, (_match, letter: string) => letter.toUpperCase())}Builtin`
+const exportOfId = (id: string) => `${id.replace(/-([a-z0-9])/gu, (_match, letter: string) => letter.toUpperCase())}Builtin`
+
+const entryExportOf = (name: string) => exportOfId(builtinIdOf(name))
 
 /**
  * The packages that carry their own entry, in the order the distribution ships them. A package is carried when it
@@ -91,8 +96,8 @@ const carriedEntries = (options: {
   return options.distribution.flatMap(name => {
     const manifest = options.manifests.get(name)
     if (manifest === undefined || manifest.exports['./builtin'] === undefined) return []
-    if (!named.has(builtinIdOf(name))) return []
-    return [{ name, module: `${name}/builtin`, export: entryExportOf(name) }]
+    if (!named.has(manifest.id)) return []
+    return [{ name, module: `${name}/builtin`, export: exportOfId(manifest.id) }]
   })
 }
 
@@ -115,7 +120,7 @@ const render = (entries: ReadonlyArray<CarriedEntry>): string =>
     ' * place the declaration becomes a `BuiltinPlugin`, so the registry shape stays this package’s to define.',
     ' */',
     'export type CarriedPackages = {',
-    ...entries.map(entry => `  readonly '${entry.name}': typeof import('${entry.name}')`),
+    ...entries.map(entry => `  readonly '${entry.name}': typeof import('${entry.module}')`),
     '}',
     '',
     '/**',
@@ -162,6 +167,7 @@ const manifestsOf = (root: string) =>
           })
         found.set(manifest.name, {
           name: manifest.name,
+          id: manifest.notrecode?.id ?? builtinIdOf(manifest.name),
           exports: Object.fromEntries(Object.entries(manifest.exports ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
           directory: where,
         })

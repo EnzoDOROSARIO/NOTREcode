@@ -14,6 +14,7 @@ import { hostMonitorBuiltin } from '@notrecode/host-monitor/builtin'
 import { hostOpenBuiltin } from '@notrecode/host-open/builtin'
 import { inspectBuiltin } from '@notrecode/inspect/builtin'
 import { projectScriptsBuiltin } from '@notrecode/project-scripts/builtin'
+import { replayBuiltin } from '@notrecode/replay-plugin/builtin'
 import { secretSharingBuiltin } from '@notrecode/secret-sharing/builtin'
 import { swarmBuiltin } from '@notrecode/swarm/builtin'
 import { tailscaleBuiltin } from '@notrecode/tailscale/builtin'
@@ -40,32 +41,33 @@ import type { BuiltinPlugin } from './builtins.ts'
  * place the declaration becomes a `BuiltinPlugin`, so the registry shape stays this package’s to define.
  */
 export type CarriedPackages = {
-  readonly '@notrecode/agent-toolkit': typeof import('@notrecode/agent-toolkit')
-  readonly '@notrecode/agents': typeof import('@notrecode/agents')
-  readonly '@notrecode/annotations': typeof import('@notrecode/annotations')
-  readonly '@notrecode/catch-up': typeof import('@notrecode/catch-up')
-  readonly '@notrecode/comments': typeof import('@notrecode/comments')
-  readonly '@notrecode/diagrams': typeof import('@notrecode/diagrams')
-  readonly '@notrecode/disk': typeof import('@notrecode/disk')
-  readonly '@notrecode/drop': typeof import('@notrecode/drop')
-  readonly '@notrecode/evals': typeof import('@notrecode/evals')
-  readonly '@notrecode/fork-sync': typeof import('@notrecode/fork-sync')
-  readonly '@notrecode/host-monitor': typeof import('@notrecode/host-monitor')
-  readonly '@notrecode/host-open': typeof import('@notrecode/host-open')
-  readonly '@notrecode/inspect': typeof import('@notrecode/inspect')
-  readonly '@notrecode/project-scripts': typeof import('@notrecode/project-scripts')
-  readonly '@notrecode/secret-sharing': typeof import('@notrecode/secret-sharing')
-  readonly '@notrecode/swarm': typeof import('@notrecode/swarm')
-  readonly '@notrecode/tailscale': typeof import('@notrecode/tailscale')
-  readonly '@notrecode/themes': typeof import('@notrecode/themes')
-  readonly '@notrecode/thread-titles': typeof import('@notrecode/thread-titles')
-  readonly '@notrecode/timestamps': typeof import('@notrecode/timestamps')
-  readonly '@notrecode/tunnel': typeof import('@notrecode/tunnel')
-  readonly '@notrecode/tweet-context': typeof import('@notrecode/tweet-context')
-  readonly '@notrecode/vision': typeof import('@notrecode/vision')
-  readonly '@notrecode/webmcp': typeof import('@notrecode/webmcp')
-  readonly '@notrecode/workstream': typeof import('@notrecode/workstream')
-  readonly '@notrecode/workstream-github': typeof import('@notrecode/workstream-github')
+  readonly '@notrecode/agent-toolkit': typeof import('@notrecode/agent-toolkit/builtin')
+  readonly '@notrecode/agents': typeof import('@notrecode/agents/builtin')
+  readonly '@notrecode/annotations': typeof import('@notrecode/annotations/builtin')
+  readonly '@notrecode/catch-up': typeof import('@notrecode/catch-up/builtin')
+  readonly '@notrecode/comments': typeof import('@notrecode/comments/builtin')
+  readonly '@notrecode/diagrams': typeof import('@notrecode/diagrams/builtin')
+  readonly '@notrecode/disk': typeof import('@notrecode/disk/builtin')
+  readonly '@notrecode/drop': typeof import('@notrecode/drop/builtin')
+  readonly '@notrecode/evals': typeof import('@notrecode/evals/builtin')
+  readonly '@notrecode/fork-sync': typeof import('@notrecode/fork-sync/builtin')
+  readonly '@notrecode/host-monitor': typeof import('@notrecode/host-monitor/builtin')
+  readonly '@notrecode/host-open': typeof import('@notrecode/host-open/builtin')
+  readonly '@notrecode/inspect': typeof import('@notrecode/inspect/builtin')
+  readonly '@notrecode/project-scripts': typeof import('@notrecode/project-scripts/builtin')
+  readonly '@notrecode/replay-plugin': typeof import('@notrecode/replay-plugin/builtin')
+  readonly '@notrecode/secret-sharing': typeof import('@notrecode/secret-sharing/builtin')
+  readonly '@notrecode/swarm': typeof import('@notrecode/swarm/builtin')
+  readonly '@notrecode/tailscale': typeof import('@notrecode/tailscale/builtin')
+  readonly '@notrecode/themes': typeof import('@notrecode/themes/builtin')
+  readonly '@notrecode/thread-titles': typeof import('@notrecode/thread-titles/builtin')
+  readonly '@notrecode/timestamps': typeof import('@notrecode/timestamps/builtin')
+  readonly '@notrecode/tunnel': typeof import('@notrecode/tunnel/builtin')
+  readonly '@notrecode/tweet-context': typeof import('@notrecode/tweet-context/builtin')
+  readonly '@notrecode/vision': typeof import('@notrecode/vision/builtin')
+  readonly '@notrecode/webmcp': typeof import('@notrecode/webmcp/builtin')
+  readonly '@notrecode/workstream': typeof import('@notrecode/workstream/builtin')
+  readonly '@notrecode/workstream-github': typeof import('@notrecode/workstream-github/builtin')
 }
 
 /**
@@ -87,6 +89,7 @@ export const pluginBuiltinEntries = {
   '@notrecode/host-open': () => builtin(hostOpenBuiltin),
   '@notrecode/inspect': () => builtin(inspectBuiltin),
   '@notrecode/project-scripts': () => builtin(projectScriptsBuiltin),
+  '@notrecode/replay-plugin': () => builtin(replayBuiltin),
   '@notrecode/secret-sharing': () => builtin(secretSharingBuiltin),
   '@notrecode/swarm': () => builtin(swarmBuiltin),
   '@notrecode/tailscale': () => builtin(tailscaleBuiltin),

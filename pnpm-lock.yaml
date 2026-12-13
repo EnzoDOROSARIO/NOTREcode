@@ -513,6 +513,9 @@ importers:
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
+      '@notrecode/replay-plugin':
+        specifier: workspace:*
+        version: link:../../plugins/replay
       '@notrecode/reviews':
         specifier: workspace:*
         version: link:../../plugins/reviews
@@ -815,6 +818,9 @@ importers:
       '@notrecode/processes':
         specifier: workspace:*
         version: link:../../plugins/processes
+      '@notrecode/replay-plugin':
+        specifier: workspace:*
+        version: link:../../plugins/replay
       '@notrecode/workspace-jj':
         specifier: workspace:*
         version: link:../../plugins/workspace-jj
@@ -1667,9 +1673,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
-      '@notrecode/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../transport
@@ -1919,6 +1922,9 @@ importers:
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
+      '@notrecode/replay-plugin':
+        specifier: workspace:*
+        version: link:../../plugins/replay
       '@notrecode/reviews':
         specifier: workspace:*
         version: link:../../plugins/reviews
@@ -7223,6 +7229,72 @@ importers:
       jsqr:
         specifier: 1.4.0
         version: 1.4.0
+
+  plugins/replay:
+    dependencies:
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@notrecode/budgets':
+        specifier: workspace:*
+        version: link:../budgets
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/goals':
+        specifier: workspace:*
+        version: link:../goals
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@notrecode/replay':
+        specifier: workspace:*
+        version: link:../../packages/replay
+      '@notrecode/reviews':
+        specifier: workspace:*
+        version: link:../reviews
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/tui-mcp':
+        specifier: workspace:*
+        version: link:../tui-mcp
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/replay/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
+      '@notrecode/replay':
+        specifier: workspace:*
+        version: link:../../../packages/replay
+      '@notrecode/replay-plugin':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
 
   plugins/reviews:
     dependencies:

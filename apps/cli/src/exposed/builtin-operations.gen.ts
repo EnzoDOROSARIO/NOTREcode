@@ -642,6 +642,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"advisor","enabled":false,"conditional":false,"operations":["advisor.*"]},
   {"id":"reviews","enabled":true,"conditional":false,"operations":["reviews.*","envelopes.*"]},
   {"id":"relay","enabled":false,"conditional":false,"operations":["devices.*","relay.*","pairing.*"]},
+  {"id":"replay","enabled":true,"conditional":false,"operations":[]},
   {"id":"carrier-lan","enabled":false,"conditional":false,"operations":[]},
   {"id":"carrier-iroh","enabled":false,"conditional":false,"operations":[]},
   {"id":"backlog","enabled":false,"conditional":true,"operations":["backlog.*"]},
