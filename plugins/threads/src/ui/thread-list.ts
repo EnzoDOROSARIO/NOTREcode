@@ -48,7 +48,8 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-pi
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
  * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. A row a run is
- * working on sorts first inside its project and wears its state (`running`, `waiting`) beside the title. The shell reads the
+ * working on sorts first inside its project, in an order its messages never change, and wears its state (`running`,
+ * `waiting`) beside the title. The shell reads the
  * thread it shows and the threads other panels hold open from its channel (`@notrecode/web-plugin/shell-channel`), because a
  * root's props are fixed at mount; everything else the list reads through kernel operations itself.
  */
@@ -300,15 +301,19 @@ const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string,
 }
 
 /**
- * Where a row goes in its project: the rows a run works on first, running before waiting, then the order the sort asked
- * for. `Array.prototype.sort` is stable, so the sort's own order survives inside each group of three.
+ * Where a row goes in its group: the rows a run works on first, in their stable order (`ThreadRow.orderActive`), then the
+ * rest in the order the sort asked for. Running and waiting share one place, so a turn pausing on a tool never moves
+ * its row (owner, 2026-12-13: active threads do not change order).
  */
-const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>): ReadonlyArray<Thread> => {
-  const rank = (thread: Thread): number => {
-    const state = activity.find(entry => entry.threadId === thread.id)?.state
-    return state === 'running' ? 0 : state === 'waiting' ? 1 : 2
-  }
-  return [...threads].sort((left, right) => rank(left) - rank(right))
+const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>, sort: ThreadSort): ReadonlyArray<Thread> => {
+  const live = new Set(activity.map(entry => entry.threadId))
+  return [
+    ...ThreadRow.orderActive(
+      threads.filter(thread => live.has(thread.id)),
+      sort,
+    ),
+    ...threads.filter(thread => !live.has(thread.id)),
+  ]
 }
 
 /** One `threads.list` input as this list builds it: a page size, and only the fields that apply. */
@@ -2682,8 +2687,15 @@ const makeThreadList = (compact: boolean) =>
       /** A row, then (opened) the subagents it delegated to, one step in. */
       const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, true))]
 
-      /** A group's rows in the order it draws them: the ones a run works on first, each opened row before its subagents. */
-      const rowsIn = (threads: ReadonlyArray<Thread>) => activeFirst(threads, model.activity).flatMap(thread => [thread, ...expandedChildren(thread)])
+      /**
+       * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
+       * active, also one whose turn began before this page read `agent.events`, so that section is in the stable order alone.
+       */
+      const inOrder = (threads: ReadonlyArray<Thread>, section?: Section) =>
+        section === 'active' ? ThreadRow.orderActive(threads, model.sort) : activeFirst(threads, model.activity, model.sort)
+
+      /** A group's rows in the order it draws them, each opened row before its subagents. */
+      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) => inOrder(threads, section).flatMap(thread => [thread, ...expandedChildren(thread)])
 
       /** Where a row belongs outside the sections: under its loaded parent, in its missing parent's group, or a draft. */
       const placeOf = (thread: Thread): 'row' | 'child' | 'orphan' | 'draft' => {
@@ -2785,7 +2797,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `section-rows-${section}`)
                     .class(styles.threads)
-                    .children(...activeFirst(threads, model.activity).flatMap(withChildren)),
+                    .children(...inOrder(threads, section).flatMap(withChildren)),
                 ]),
           )
       }
@@ -2847,7 +2859,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `project-rows-${key}`)
                     .class(styles.threads)
-                    .children(...activeFirst(group.threads, model.activity).flatMap(withChildren)),
+                    .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
       }
@@ -2900,7 +2912,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `host-rows-${host === '' ? 'here' : host}`)
                     .class(styles.threads)
-                    .children(...activeFirst(group.threads, model.activity).flatMap(withChildren)),
+                    .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
       }
@@ -2984,7 +2996,7 @@ const makeThreadList = (compact: boolean) =>
         ? model.hits.map(hit => hit.thread.id)
         : [
             ...(model.group === 'state'
-              ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside))
+              ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside, entry.section))
               : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
             ...listed.extras.filter(extra => model.collapsed.includes(`extra:${extra.key}`)).flatMap(extra => extra.threads),
           ].map(thread => thread.id)

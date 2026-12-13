@@ -749,6 +749,35 @@ describe('the thread list puts the rows a run is working on first', () => {
       s.expect(chip('busy')).toBeAbsent()
     }),
   )
+
+  // Owner 2026-12-13: "Active threads should not change order." A row someone is watching must not jump because a message
+  // landed in it or because its turn paused on a tool; only a thread starting or ending its run moves a row.
+  it.effect('scene: active rows keep their places when one gets a message or flips between running and waiting', () =>
+    Effect.gen(function* () {
+      const first = { ...thread('first', 5), createdAt: 1 }
+      const second = { ...thread('second', 4), createdAt: 2 }
+      const s = yield* loadedScene([first, second])
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'running', refresh: false } }))
+      const active = () => s.all(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread'))).map(node => node.attrs?.['data-thread'])
+      // The newer thread first, as a new row lands on top; from here on the two stay put.
+      assert.deepStrictEqual(active(), ['second', 'first'])
+      // A turn pauses on a tool in the newer one: it waits, and keeps its place.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'waiting', refresh: false } }))
+      assert.deepStrictEqual(active(), ['second', 'first'])
+      // A message lands in the older one: the step asks for the page again, its `updatedAt` now past the other's, and it
+      // still keeps its place.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: true } }))
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [{ ...first, updatedAt: 9 }, second], next: null, append: false, empty: [], refresh: true }),
+        )
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.deepStrictEqual(active(), ['second', 'first'])
+    }),
+  )
 })
 
 /**
