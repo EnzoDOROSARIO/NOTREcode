@@ -1,4 +1,4 @@
-$ mao config schema --key agent-loop.modelRoute
+$ notre config schema --key agent-loop.modelRoute
 agent-loop — The native agent loop (agent.run and the agent.turn run kind).
   agent-loop.modelRoute object, installation/project/thread, live, no default
     The model, account and reasoning effort a thread runs with, as picked in the

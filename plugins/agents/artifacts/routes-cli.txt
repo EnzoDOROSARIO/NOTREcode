@@ -1,14 +1,14 @@
-$ mao config set models.accounts '[{"id":"go_mathias","provider":"opencode-go","apiKey":"secret:GO_MATHIAS"},{"id":"go_alex","provider":"opencode-go","apiKey":"secret:GO_ALEX"}]'
+$ notre config set models.accounts '[{"id":"go_mathias","provider":"opencode-go","apiKey":"secret:GO_MATHIAS"},{"id":"go_alex","provider":"opencode-go","apiKey":"secret:GO_ALEX"}]'
 models.accounts = [{"id":"go_mathias","provider":"opencode-go","apiKey":"secret:GO_MATHIAS"},{"id":"go_alex","provider":"opencode-go","apiKey":"secret:GO_ALEX"}]  [installation: <repo>/.tmp/r66/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
-$ mao agents save --agent.handle executor --agent.model opencode-go/deepseek-v4.1-flash --agent.account '{"ids":["go_mathias"],"rest":"any"}'
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+$ notre agents save --agent.handle executor --agent.model opencode-go/deepseek-v4.1-flash --agent.account '{"ids":["go_mathias"],"rest":"any"}'
 saved @executor
-$ mao agents get executor --json   # model, account, fallbacks
+$ notre agents get executor --json   # model, account, fallbacks
 {"model": "opencode-go/deepseek-v4.1-flash", "account": {"ids": ["go_mathias"], "rest": "any"}, "fallbacks": []}
-$ mao agents save --agent.handle executor --agent.account '{"ids":[]}'   # refused: name each account at least once
+$ notre agents save --agent.handle executor --agent.account '{"ids":[]}'   # refused: name each account at least once
 error: invalid input for agents.save: Missing key — at ["agent"]["account"]["ids"][0]
-hint: Run `mao ops describe agents.save` prints the exact input.
-$ mao models routes --routes '[{"model":"opencode-go/deepseek-v4.1-flash","account":{"ids":["go_mathias"],"rest":"any"}},{"model":"opencode-go/glm-5.3-flash","account":"go_ghost"}]'
+hint: Run `notre ops describe agents.save` prints the exact input.
+$ notre models routes --routes '[{"model":"opencode-go/deepseek-v4.1-flash","account":{"ids":["go_mathias"],"rest":"any"}},{"model":"opencode-go/glm-5.3-flash","account":"go_ghost"}]'
 {
   "attempts": [
     {
@@ -31,16 +31,16 @@ $ mao models routes --routes '[{"model":"opencode-go/deepseek-v4.1-flash","accou
     }
   ]
 }
-$ mao models routes --help | head
+$ notre models routes --help | head
 DESCRIPTION
   Plans which model and account each call of a route list tries right now, in order, and which accounts it skips and why (not on this installation, signed out, spent). Reads account state only; spends no tokens.
 
 Calls models.routes (read-only).
 
---json: the operation's encoded output (`mao ops describe models.routes` has its schema)
+--json: the operation's encoded output (`notre ops describe models.routes` has its schema)
 
 USAGE
-  mao models routes [flags]
+  notre models routes [flags]
 
 FLAGS
   --input string         The whole input as one JSON object, or - for stdin; flags set on top of it win.

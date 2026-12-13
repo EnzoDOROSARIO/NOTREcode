@@ -1,22 +1,22 @@
-$ mao memory clean
-Review the 2 suggested change(s) in Settings › Memory › Review, or `mao memory apply <id> --yes`.
+$ notre memory clean
+Review the 2 suggested change(s) in Settings › Memory › Review, or `notre memory apply <id> --yes`.
   <id>	archive	Same text as a newer note.
   <id>	merge	The two notes say nearly the same thing.
 
-$ mao memory proposals
+$ notre memory proposals
 <id>	Clean up notes · clean · human local · <time>
   <id>	pending	archive	Same text as a newer note.
   <id>	pending	merge	The two notes say nearly the same thing.
 
-$ mao memory apply <proposal> --items <item> --yes
+$ notre memory apply <proposal> --items <item> --yes
 applied 1, not applied because the note changed since 0
   <id>	applied	archive	Same text as a newer note.
   <id>	pending	merge	The two notes say nearly the same thing.
 
-$ mao memory apply <proposal> --yes
+$ notre memory apply <proposal> --yes
 applied 1, not applied because the note changed since 0
   <id>	applied	archive	Same text as a newer note.
   <id>	applied	merge	The two notes say nearly the same thing.
 
-$ mao memory unarchive --ids <note>
+$ notre memory unarchive --ids <note>
 back n:<id> [project, project] Run jj, not git; every revision gets a Conventional Commit title.

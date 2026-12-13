@@ -1,6 +1,6 @@
-$ mao health list   # after 3 reported usage.record failures
+$ notre health list   # after 3 reported usage.record failures
 FAILING usage.record ×3 since <time> (last <time>)
   a model call was not recorded
-  fix: Check that MAOCODE_HOME is writable.
+  fix: Check that NOTRECODE_HOME is writable.
   last error: database is locked
-  dismiss: mao health dismiss --key "usage.record|a model call was not recorded"
+  dismiss: notre health dismiss --key "usage.record|a model call was not recorded"

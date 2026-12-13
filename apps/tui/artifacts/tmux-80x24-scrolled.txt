@@ -1,4 +1,4 @@
-$ mao tui, tmux 80x24, three wheel notches up over the transcript
+$ notre tui, tmux 80x24, three wheel notches up over the transcript
 
 ┌─ threads 1 ──────────┐┌─ hello from tmux ───────────────────────── ↑ 98 ─────┐
 │/ search              ││  line 094 of the transcript                          │

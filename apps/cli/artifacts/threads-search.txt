@@ -1,31 +1,31 @@
-$ mao threads new|send|archive|search (one session)
-$ mao threads new 'Fix the login redirect'
+$ notre threads new|send|archive|search (one session)
+$ notre threads new 'Fix the login redirect'
 <id1>
 Fix the login redirect
 
-$ mao threads send <id1> 'The redirect loops because the cookie path is wrong.'
+$ notre threads send <id1> 'The redirect loops because the cookie path is wrong.'
 1	<id2>
 
-$ mao threads new 'cookie jar cleanup'
+$ notre threads new 'cookie jar cleanup'
 <id3>
 cookie jar cleanup
 
-$ mao threads send <id3> 'Nothing about the login page here.'
+$ notre threads send <id3> 'Nothing about the login page here.'
 1	<id4>
 
-$ mao threads search cookie
+$ notre threads search cookie
 <id3>	cookie jar cleanup	1 match(es)	cookie jar cleanup
 <id1>	Fix the login redirect	1 match(es)	The redirect loops because the cookie path is wrong.
 
-$ mao threads archive <id3>
+$ notre threads archive <id3>
 archived <id3> since <time>	cookie jar cleanup
 
-$ mao threads search cookie
+$ notre threads search cookie
 <id1>	Fix the login redirect	1 match(es)	The redirect loops because the cookie path is wrong.
 
-$ mao threads search cookie --all
+$ notre threads search cookie --all
 <id3>	cookie jar cleanup	1 match(es)	cookie jar cleanup	archived <time>
 <id1>	Fix the login redirect	1 match(es)	The redirect loops because the cookie path is wrong.
 
-$ mao threads search zzzzzz
+$ notre threads search zzzzzz
 no thread matched.

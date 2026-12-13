@@ -1,32 +1,32 @@
-$ mao presets list
+$ notre presets list
 planner     builtin  Planner · Explores the code and answers with a step-by-step plan; never edits.
 reviewer    builtin  Reviewer · Reads the change and reports problems ranked by impact; never edits.
-$ mao presets show planner
+$ notre presets show planner
 planner	Planner	builtin
 Explores the code and answers with a step-by-step plan; never edits.
 steps     30
 tags      plan, read-only
 
 You are planning, not building. Explore what you need, then answer with a plan: the goal, the changes file by file, how each is verified, and the open questions. Do not edit files or run commands that change the workspace.
-$ mao presets set reviewer <thread>
+$ notre presets set reviewer <thread>
 thread <thread>	preset reviewer (was none); applies from the next turn
-$ mao presets resolve <thread>
+$ notre presets resolve <thread>
 reviewer (Reviewer) · thread · from builtin
 approvals ask
-$ mao presets set planner
+$ notre presets set planner
 installation	preset planner (was none); applies from the next turn
-$ mao presets list
+$ notre presets list
 planner     builtin  Planner · Explores the code and answers with a step-by-step plan; never edits.
 reviewer    builtin  Reviewer · Reads the change and reports problems ranked by impact; never edits.
 default: planner
-$ mao presets set inherit <thread>
+$ notre presets set inherit <thread>
 thread <thread>	preset inherit (was reviewer); applies from the next turn
-$ mao presets resolve <thread>
+$ notre presets resolve <thread>
 planner (Planner) · default · from builtin
 approvals inherit
-$ mao presets set none <thread>
+$ notre presets set none <thread>
 thread <thread>	preset none (was planner); applies from the next turn
-$ mao presets resolve <thread>
+$ notre presets resolve <thread>
 no preset: this thread opted out of the default preset
-$ mao presets set none
+$ notre presets set none
 installation	preset none (was planner); applies from the next turn

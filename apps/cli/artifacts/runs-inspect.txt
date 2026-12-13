@@ -1,4 +1,4 @@
-$ mao runs inspect <run>
+$ notre runs inspect <run>
 run <id> · agent.turn · completed · 84ms · thread <id> · plan <span>
 
 timeline

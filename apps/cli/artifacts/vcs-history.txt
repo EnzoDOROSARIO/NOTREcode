@@ -1,4 +1,4 @@
-$ mao vcs log --limit 8   # in a scratch jj repository (a merged side branch, main bookmarked)
+$ notre vcs log --limit 8   # in a scratch jj repository (a merged side branch, main bookmarked)
 jj  <scratch>/shape/app  ((trunk()..(@ | working_copies() | bookmarks()) | ancestors(trunk(), 10)) ~ root())
 yqxp	2026-12-03T12:13:10.000Z	(no description)	(empty)	@
 uzyn	2026-12-03T12:13:10.000Z	feat(graph)
@@ -8,15 +8,15 @@ lzlx	2026-12-03T12:13:10.000Z	feat(list)
 pvxn	2026-12-03T12:13:10.000Z	feat(app)
 wlvr	2026-12-03T12:13:10.000Z	docs: readme
 
-$ mao vcs show <the side branch>
+$ notre vcs show <the side branch>
 kkntrkwuqorqyzunkkoyzpyxtwlzwuwx  c4df95c4765dfaf13d4e4f0495062d90a97b3fb7
 fix(list)
 A  src/row.ts
 
-$ mao vcs push
-error: mao vcs push is destructive and needs a confirmation
-hint: Re-run with --yes once you are sure: `mao vcs push … --yes`.
+$ notre vcs push
+error: notre vcs push is destructive and needs a confirmation
+hint: Re-run with --yes once you are sure: `notre vcs push … --yes`.
 
-$ mao vcs undo
+$ notre vcs undo
 Undid operation: bbe4c1c0935c (2026-12-03 13:16:54) create bookmark main pointing to commit 2999cf35edfe8f13671b42e86bbdd2ae973f21c0
 Restored to operation: a65d8d338054 (2026-12-03 13:13:10) new empty commit

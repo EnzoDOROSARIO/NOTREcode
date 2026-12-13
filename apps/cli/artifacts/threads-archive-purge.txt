@@ -1,28 +1,28 @@
-$ mao threads new|send|archive|list|purgeable|purge (one session)
-$ mao threads new 'settled last month'
+$ notre threads new|send|archive|list|purgeable|purge (one session)
+$ notre threads new 'settled last month'
 <id1>
 settled last month
 
-$ mao threads send <id1> 'Done and dusted.'
+$ notre threads send <id1> 'Done and dusted.'
 1	<id2>
 
-$ mao threads archive <id1>
+$ notre threads archive <id1>
 archived <id1> since <time>	settled last month
 
-$ mao threads list
-no threads yet; create one with `mao threads new "<title>"`.
+$ notre threads list
+no threads yet; create one with `notre threads new "<title>"`.
 
-$ mao threads list --all
+$ notre threads list --all
 <id1>	<time>	settled last month
 
-$ mao threads purgeable --older-than-days 0
+$ notre threads purgeable --older-than-days 0
 <id1>	<time>	1 msg	settled last month
 
-$ mao threads purge <id1> --yes
+$ notre threads purge <id1> --yes
 purged 1, skipped 0
 
-$ mao threads purgeable --older-than-days 0
-nothing archived long enough; archive first with mao threads archive
+$ notre threads purgeable --older-than-days 0
+nothing archived long enough; archive first with notre threads archive
 
-$ mao threads list --all
-no threads yet; create one with `mao threads new "<title>"`.
+$ notre threads list --all
+no threads yet; create one with `notre threads new "<title>"`.

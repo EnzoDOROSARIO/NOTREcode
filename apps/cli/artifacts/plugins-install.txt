@@ -1,9 +1,9 @@
-$ mao plugins install <workspace>/apps/cli/.runtime/plugins-1795533377615-afciw1yembd/greeter
+$ notre plugins install <workspace>/apps/cli/.runtime/plugins-1795533377615-afciw1yembd/greeter
 installed greeter 1.0.0 (sha256-04e04b7c3081…)
   <tmp>/home/plugins.lock.json: greeter: sha256-04e04b7c3081844492e25a9ab9420d7ff4c914038776ccc9148667e13cc480dd
   <tmp>/home/plugins/greeter/greeter.plugin.ts: written
   <tmp>/home/config.json: plugins.installed.greeter.enabled = true
   generation 3: +greeter
 setup:
-  ◻ Choose a greeting — mao plugins configure greeter '{"greeting":"hi"}'
-run `mao setup` to go through them
+  ◻ Choose a greeting — notre plugins configure greeter '{"greeting":"hi"}'
+run `notre setup` to go through them

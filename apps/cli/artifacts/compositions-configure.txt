@@ -1,4 +1,4 @@
-$ mao operations configure --changes '[{"contribution":"reviews/review-comments","band":"policy"},{"contribution":"inbox/mentions","enabled":false,"reason":"quiet week"}]' --message 'review comments first, no mention pings'
+$ notre operations configure --changes '[{"contribution":"reviews/review-comments","band":"policy"},{"contribution":"inbox/mentions","enabled":false,"reason":"quiet week"}]' --message 'review comments first, no mention pings'
 composition v1 · generation 3
   contributions.inbox/mentions@*.enabled: null → false
   contributions.inbox/mentions@*.reason: null → "quiet week"

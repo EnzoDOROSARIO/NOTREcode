@@ -1,7 +1,7 @@
 # Dogfood E13 — filtered Config rows and `u`
 
 What this records: the real bug, the red run on unchanged code, the fix, the frames, and one real agent session
-(maocode's own agent, through the codex runtime) given the same brief on a scratch project.
+(notrecode's own agent, through the codex runtime) given the same brief on a scratch project.
 
 ## The bug
 
@@ -11,7 +11,7 @@ the installation file behind the value on screen could not be unset, and the sen
 an installation or project file set it.
 
 The trap behind the naive fix (copying the whole list's old `scopeOf`, which only looked at `layers`): with
-`MAOCODE_TRUST_ALL=1` and `trust.default: "ask"` in the installation file, the _effective_ source is `env`, and
+`NOTRECODE_TRUST_ALL=1` and `trust.default: "ask"` in the installation file, the _effective_ source is `env`, and
 unsetting the installation file would have silently changed nothing the reader sees. So the policy has to read the
 effective `source`, not just the layers.
 
@@ -23,7 +23,7 @@ effective `source`, not just the layers.
 × unsets the key the filter found at installation scope, and keeps the other setting
   AssertionError: a value the installation file sets is one this screen unsets:
     expected 'tui.mouse comes from the environment:…' to equal ''
-  actual: 'tui.mouse comes from the environment: unset its variable where the runtime starts, or override it with `mao config set tui.mouse <value>`'
+  actual: 'tui.mouse comes from the environment: unset its variable where the runtime starts, or override it with `notre config set tui.mouse <value>`'
 
 × never unsets the file behind an environment value, and names the environment
   AssertionError: the refusal names the environment it cannot edit:
@@ -53,25 +53,25 @@ and the refusal sentence built per source (`env`, a profile, a thread, a project
 
 ## Frames
 
-Written by `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/config-filtered-unset.test.ts`, 80×24 unless the
+Written by `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/config-filtered-unset.test.ts`, 80×24 unless the
 name says otherwise:
 
 | file                         | what it shows                                                                                                             |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `filtered-mouse.txt`         | `/ mouse` narrows to `tui.mouse`, `false · installation`                                                                  |
 | `unset-installation.txt`     | after `enter`, `u`, `u`: the key is gone, `No setting matches`                                                            |
-| `filtered-trust.txt`         | `/ trust` on a home whose environment sets `MAOCODE_TRUST_ALL=1`: `trust.default trusted · env`                           |
+| `filtered-trust.txt`         | `/ trust` on a home whose environment sets `NOTRECODE_TRUST_ALL=1`: `trust.default trusted · env`                         |
 | `unset-env.txt`              | the refusal: `! trust.default is set by the environment: change its variable where t…` (the line truncates at 80 columns) |
 | `filtered-approvals.txt`     | `/ approvals` with the value only an untrusted project sets: `ask · default`                                              |
 | `refused-project.txt`        | the refusal at 80×24, truncated                                                                                           |
-| `refused-project-120x40.txt` | the same refusal whole: `! approvals.mode is set by a project that does not load here: \`mao trust\` loads it`            |
+| `refused-project-120x40.txt` | the same refusal whole: `! approvals.mode is set by a project that does not load here: \`notre trust\` loads it`          |
 
 ## The agent session
 
 - Home: `/tmp/e13-dogfood-home` (scratch), project `/tmp/e13-scratch`, thread
   `83acd085-7fc1-44dd-8a98-118bcff89dcf`, run `7497c515-6a85-4691-b2f9-3aea75f5b215`, agent `codex`.
-- Route: `codex exec`, on the codex login already on this machine (`mao accounts detect` → `adopt`; maocode runs the
-  official CLI and never reads its tokens). No new credential, no live config: the live `~/.maocode` was never written.
+- Route: `codex exec`, on the codex login already on this machine (`notre accounts detect` → `adopt`; notrecode runs the
+  official CLI and never reads its tokens). No new credential, no live config: the live `~/.notrecode` was never written.
 - The scratch project held `plugins/config/src/tui/config.ts` (the unfixed file from `main@origin`),
   `plugins/config/src/contracts.ts`, the failing test, and this brief:
 
@@ -118,14 +118,14 @@ It took 23 steps and ~5 minutes. Its answer, verbatim:
 
 ### What the session decided, and how it compares
 
-| decision                                | the agent                                                                                               | this change                                                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| decode `layers` in the filter's setting | yes, `Schema.Array(Layer)`                                                                              | yes                                                                                                            |
-| one policy for both lists               | yes, `unsetDataOf` on `diffRows` and `searchRows`                                                       | yes, `unsetData(setting)`                                                                                      |
-| eligibility                             | effective source must be `installation`/`project` **and** an active layer must name it                  | the same                                                                                                       |
-| env trap                                | avoided (source first)                                                                                  | avoided                                                                                                        |
-| refusal wording                         | one branch per source, no next step for most (`a project that does not load because it is not trusted`) | one branch per source, each with the next step (`mao trust` loads it, edit that profile, change that variable) |
-| result on the acceptance test           | **passes 3/3** (I copied its file in and ran the test)                                                  | passes 3/3                                                                                                     |
+| decision                                | the agent                                                                                               | this change                                                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| decode `layers` in the filter's setting | yes, `Schema.Array(Layer)`                                                                              | yes                                                                                                              |
+| one policy for both lists               | yes, `unsetDataOf` on `diffRows` and `searchRows`                                                       | yes, `unsetData(setting)`                                                                                        |
+| eligibility                             | effective source must be `installation`/`project` **and** an active layer must name it                  | the same                                                                                                         |
+| env trap                                | avoided (source first)                                                                                  | avoided                                                                                                          |
+| refusal wording                         | one branch per source, no next step for most (`a project that does not load because it is not trusted`) | one branch per source, each with the next step (`notre trust` loads it, edit that profile, change that variable) |
+| result on the acceptance test           | **passes 3/3** (I copied its file in and ran the test)                                                  | passes 3/3                                                                                                       |
 
 Its file, as it left it, also left an unreachable `installation` refusal branch and a `refusalSource` derived from
 `layers` instead of the effective source; the version landed here names the source directly and keeps the sentence
@@ -141,6 +141,6 @@ next to the row that cannot use `u`.
    no way to make it true outside the repository.
 3. Every reply it streamed began with "OUGABOUGA" and the whole answer came back as a `## SHOWCASE` block: the same
    leaked skill renamed the task's report shape, which the brief never asked for.
-4. `mao chat` warned that an external CLI in ask mode "refuses every tool it would ask about" and named
-   `--permission-mode full-access`, which `mao chat` does not take as a flag (`mao chat --help` has none). The tools
+4. `notre chat` warned that an external CLI in ask mode "refuses every tool it would ask about" and named
+   `--permission-mode full-access`, which `notre chat` does not take as a flag (`notre chat --help` has none). The tools
    ran anyway, so the warning says less than it means; the flag it recommends does not exist where it says it does.

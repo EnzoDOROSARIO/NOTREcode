@@ -1,3 +1,3 @@
-$ mao threads new 'Fix the login redirect'
+$ notre threads new 'Fix the login redirect'
 <thread>
 Fix the login redirect

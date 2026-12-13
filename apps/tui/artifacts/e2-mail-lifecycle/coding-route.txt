@@ -6,10 +6,10 @@ $ node apps/cli/src/main.ts models recommend --json
   ],
   "fallback": true,
   "usable": false,
-  "reason": "no model account is configured, so offline/default answers without a provider; add an account (mao setup, or mao plugins configure models) and pick again",
+  "reason": "no model account is configured, so offline/default answers without a provider; add an account (notre setup, or notre plugins configure models) and pick again",
   "agents": [],
   "runtimesMissing": []
 }
 
-$ MAOCODE_HOME=<scratch> node apps/cli/src/main.ts -p "reply with exactly: ok" --output-format json
-{"type":"result","subtype":"success","is_error":false,"result":"No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a login or add an API key, then `mao models recommend` to see what can answer, and ask again.\n","session_id":"cec75f25-3d18-44c5-a985-9792498c59bb","threadId":"cec75f25-3d18-44c5-a985-9792498c59bb","runId":"b57d2be2-e8e6-4cad-b2ce-44759718c37a","state":"completed","reason":null,"num_turns":1,"duration_ms":124,"usage":{"input_tokens":67,"output_tokens":49,"cached_tokens":0},"total_cost_usd":0}
+$ NOTRECODE_HOME=<scratch> node apps/cli/src/main.ts -p "reply with exactly: ok" --output-format json
+{"type":"result","subtype":"success","is_error":false,"result":"No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a login or add an API key, then `notre models recommend` to see what can answer, and ask again.\n","session_id":"cec75f25-3d18-44c5-a985-9792498c59bb","threadId":"cec75f25-3d18-44c5-a985-9792498c59bb","runId":"b57d2be2-e8e6-4cad-b2ce-44759718c37a","state":"completed","reason":null,"num_turns":1,"duration_ms":124,"usage":{"input_tokens":67,"output_tokens":49,"cached_tokens":0},"total_cost_usd":0}

@@ -1,12 +1,12 @@
-$ mao fleet run -- echo fleet-hi --workspace <project> --remote-url <url>
+$ notre fleet run -- echo fleet-hi --workspace <project> --remote-url <url>
 fleet-hi
 local (no-eligible-workers): no connected worker advertises node; running here
 exit 0 on local in <ms> ms
 
-$ mao fleet run --worker nope true --remote-url <url>
+$ notre fleet run --worker nope true --remote-url <url>
 error: NoSuchWorker (workerId nope)
 hint: List connected workers with fleet.workers, then pass a connected id or omit workerId to auto-pick one.
 
-$ mao fleet run --remote-url <url>
-error: mao fleet run needs a command
-hint: Run `mao fleet run -- <command>`, e.g. `mao fleet run -- pnpm test`.
+$ notre fleet run --remote-url <url>
+error: notre fleet run needs a command
+hint: Run `notre fleet run -- <command>`, e.g. `notre fleet run -- pnpm test`.

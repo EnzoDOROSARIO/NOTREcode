@@ -1,23 +1,23 @@
-$ mao setup --skip ai-accounts/import-dsh
+$ notre setup --skip ai-accounts/import-dsh
 ✓ Trust this project
 ✓ Bring your accounts over from DSH
 ✓ Turn on the runtime of your signed-in subscription
 ✓ Network for isolated plugins
 ◻ Use the CLI logins already on this machine (optional)
   Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account:
-  maocode runs the official CLI on its own profile and never reads its tokens.
+  notrecode runs the official CLI on its own profile and never reads its tokens.
   If none is listed, sign in to one of those CLIs, then check again.
-  or: mao accounts adopt
+  or: notre accounts adopt
 ? Use the CLI logins already on this machine? › 
 ❯ Adopt logins 
   Skip (stop asking) 
   Later 
   Later, and the remaining optional steps ✔ Use the CLI logins already on this machine? …  Adopt logins
-  · Adopt logins: No new CLI login to adopt — if none is signed in, sign in, then run mao setup again
+  · Adopt logins: No new CLI login to adopt — if none is signed in, sign in, then run notre setup again
 ◻ Connect a model
-  Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key;
+  Adopt a Claude Code or Codex login (notre accounts adopt) or add an API key;
   until then nothing answers a turn.
-  or: mao accounts adopt
+  or: notre accounts adopt
 ? Connect a model? › 
 ❯ Adopt logins 
   Skip (stop asking) 
@@ -25,11 +25,11 @@ $ mao setup --skip ai-accounts/import-dsh
   Adopt logins 
 ❯ Skip (stop asking) 
   Later ✔ Connect a model? …  Skip (stop asking)
-  · skipped (mao setup --unskip harness/model-source offers it again)
+  · skipped (notre setup --unskip harness/model-source offers it again)
 ◻ Choose what agents may do unasked
   ask: every change asks; auto-edit: file edits run, commands ask; full-access:
   nothing asks. A thread or project can tighten it later.
-  or: mao config set approvals.mode ask
+  or: notre config set approvals.mode ask
 ? Choose what agents may do unasked? › 
 ❯ Set approvals (ask) 
   Skip (stop asking) 
@@ -48,4 +48,4 @@ $ mao setup --skip ai-accounts/import-dsh
   Skip (stop asking) 
   Later 
   Later, and the remaining optional steps error: setup stopped
-hint: Run `mao setup` again to continue where you left off.
+hint: Run `notre setup` again to continue where you left off.

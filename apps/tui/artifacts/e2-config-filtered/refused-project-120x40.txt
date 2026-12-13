@@ -13,7 +13,7 @@
 │              │ › approvals.mode ask · default                                                         │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │  ! approvals.mode is set by a project that does not load here: `mao trust` loads it    │              │
+│              │  ! approvals.mode is set by a project that does not load here: `notre trust` loads it  │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

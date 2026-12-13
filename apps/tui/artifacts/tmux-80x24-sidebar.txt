@@ -1,4 +1,4 @@
-$ mao tui, tmux 80x24, a click on the sidebar thread row, then `?`
+$ notre tui, tmux 80x24, a click on the sidebar thread row, then `?`
 
 ┌─ threads 1 ──────────┐┌─ hello from tmux ────────────────────────────────────┐
 │/┌─ keys · sidebar ─────────────────────────────────────────────────────────┐ │

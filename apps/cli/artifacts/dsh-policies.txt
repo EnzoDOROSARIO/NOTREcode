@@ -1,16 +1,16 @@
-$ pnpm exec vitest run apps/cli/test/dsh-policies.test.ts  # MAOCODE_SCREENSHOTS=1 refreshes this file
-$ mao dsh policies <dsh-profile>
+$ pnpm exec vitest run apps/cli/test/dsh-policies.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file
+$ notre dsh policies <dsh-profile>
 no force push	bash → shell.run	/git push.*--force/	rewrites shared history
 no github writes	mcp__github__* → mcp.github.*
-not converted: odd tool (SomeDshOnlyTool): no maocode operation is known for the DSH tool SomeDshOnlyTool; save it by hand with the operation id (mao policies save)
-2 rule(s) would become native policies. Nothing was saved: re-run with --apply --confirm (`mao plugins enable policies` first).
+not converted: odd tool (SomeDshOnlyTool): no notrecode operation is known for the DSH tool SomeDshOnlyTool; save it by hand with the operation id (notre policies save)
+2 rule(s) would become native policies. Nothing was saved: re-run with --apply --confirm (`notre plugins enable policies` first).
 
-$ mao dsh policies <dsh-profile> --apply --confirm
+$ notre dsh policies <dsh-profile> --apply --confirm
 no force push	bash → shell.run	/git push.*--force/	rewrites shared history
 no github writes	mcp__github__* → mcp.github.*
-not converted: odd tool (SomeDshOnlyTool): no maocode operation is known for the DSH tool SomeDshOnlyTool; save it by hand with the operation id (mao policies save)
-Saved 2 native rule(s): `mao policies list` shows them, `mao policies check <tool>` tries one.
+not converted: odd tool (SomeDshOnlyTool): no notrecode operation is known for the DSH tool SomeDshOnlyTool; save it by hand with the operation id (notre policies save)
+Saved 2 native rule(s): `notre policies list` shows them, `notre policies check <tool>` tries one.
 
-$ mao policies list
+$ notre policies list
 on	no force push	shell.run	git push.*--force	saved	rewrites shared history
 on	no github writes	mcp.github.*	*	saved

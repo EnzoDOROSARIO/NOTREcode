@@ -1,16 +1,16 @@
-$ mao threads new|archive, workspaces create, leftovers (one session)
-$ mao threads new 'old workspace owner'
+$ notre threads new|archive, workspaces create, leftovers (one session)
+$ notre threads new 'old workspace owner'
 <id1>
 old workspace owner
 
-$ mao workspaces create <id1>
+$ notre workspaces create <id1>
 <project>-threads/thread-<id1>
-workspace thread-<id1> from main; `mao workspaces remove <id1> --yes` undoes it.
+workspace thread-<id1> from main; `notre workspaces remove <id1> --yes` undoes it.
 
-$ mao threads archive <id1>
+$ notre threads archive <id1>
 archived <id1> since <time>	old workspace owner
 
-$ mao leftovers
+$ notre leftovers
 No leftovers.
 process         ok          0
 workspace       ok          0
@@ -19,7 +19,7 @@ run             ok          0
 artifact        ok          0
 owned           ok          0
 
-$ mao leftovers --older-than-days 0
+$ notre leftovers --older-than-days 0
 workspace:<id1>	thread workspace thread-<id1>
 process         ok          0
 workspace       ok          1

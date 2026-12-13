@@ -1,4 +1,4 @@
-$ mao plugins install <examples>/lua --yes
+$ notre plugins install <examples>/lua --yes
 lua-tags asks for:
   operation:demo.name
 installed lua-tags 1.0.0 (sha256-3d836ed5a374…)

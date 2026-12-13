@@ -1,20 +1,20 @@
-$ mao scripts list
+$ notre scripts list
 dev         Dev server              node -e "setInterval(() => {}, 1000)"
 test        Tests                   echo tests passed
-next: mao scripts run <id>
+next: notre scripts run <id>
 
-$ mao scripts run dev
+$ notre scripts run dev
 script:dev running (pid 95719)
-logs: mao processes logs script:dev
+logs: notre processes logs script:dev
 
-$ mao scripts run dev
+$ notre scripts run dev
 script:dev running (pid 95719)
-logs: mao processes logs script:dev
+logs: notre processes logs script:dev
 
-$ mao scripts run storybook
+$ notre scripts run storybook
 error: This project declares no script storybook
-hint: Run one it declares: dev, test (`mao scripts list`).
+hint: Run one it declares: dev, test (`notre scripts list`).
 
-$ mao scripts stop dev
+$ notre scripts stop dev
 script:dev stopped
 

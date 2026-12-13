@@ -1,17 +1,17 @@
-# Dogfood report: maocode's agent asked to make an empty `/review` truthful
+# Dogfood report: notrecode's agent asked to make an empty `/review` truthful
 
-One `mao -p` turn (`run 2beab682`), 2026-11-30, on a scratch home and a scratch jj repository, through the installation's
+One `notre -p` turn (`run 2beab682`), 2026-11-30, on a scratch home and a scratch jj repository, through the installation's
 adopted Mistral Vibe login — no provider token was created or read.
 
 ## The session
 
-| what         | how                                                                                                                                                                                                                         |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| route        | `mao accounts adopt` found `~/.vibe` (a CLI login already authorised), `plugins enable ai-accounts` and `plugins enable agent-runtimes`, `config set agent-loop.defaultAgent vibe`, `config set approvals.mode full-access` |
-| home         | `/tmp/gg13-home` (never `~/.maocode`, never the live server)                                                                                                                                                                |
-| repo         | `/tmp/gg13-scratch/repo`: this branch's tree copied with its installed `node_modules`, then `jj git init --colocate` — a real test run inside it takes ~10 s                                                                |
-| prompt       | `dogfood-prompt.md`, the order's task in the agent's own words: read the screen and `clipPatch`, write the failing test, then the smallest change that makes it green                                                       |
-| agent report | `dogfood-agent-report.md` (its own words, with the red and green output it read)                                                                                                                                            |
+| what         | how                                                                                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| route        | `notre accounts adopt` found `~/.vibe` (a CLI login already authorised), `plugins enable ai-accounts` and `plugins enable agent-runtimes`, `config set agent-loop.defaultAgent vibe`, `config set approvals.mode full-access` |
+| home         | `/tmp/gg13-home` (never `~/.notrecode`, never the live server)                                                                                                                                                                |
+| repo         | `/tmp/gg13-scratch/repo`: this branch's tree copied with its installed `node_modules`, then `jj git init --colocate` — a real test run inside it takes ~10 s                                                                  |
+| prompt       | `dogfood-prompt.md`, the order's task in the agent's own words: read the screen and `clipPatch`, write the failing test, then the smallest change that makes it green                                                         |
+| agent report | `dogfood-agent-report.md` (its own words, with the red and green output it read)                                                                                                                                              |
 
 The turn ran its own tools with no refusal: `file_system.read_file` and `file_system.bash` to read the four files,
 `write_file` for the test, two `edit`s for the screen, then `vitest run` twice. It finished one run, `completed`, with no
@@ -39,7 +39,7 @@ intervention.
 2. **The label.** `○ no changed files` / `○ patch omitted`: the glyph is how this TUI states an empty list
    (`plugins/runs/src/tui/runs.ts`, "○ no runs recorded"), and the row now sits among the same rows.
 3. **The detail.** A row's detail column is about 57 columns at 80×24 (`apps/tui/src/app/view.ts` caps the label at 55 %
-   of the row), so the command has to come first: `` `mao threads changes <thread> --max-bytes <bytes>` reads it, with a
+   of the row), so the command has to come first: `` `notre threads changes <thread> --max-bytes <bytes>` reads it, with a
    larger bound ``. The agent's sentence led with the reason, and the clip would have taken the command with it.
 4. **The base.** The clean row and the clean read name the base they match (`base` is empty before a workspace has one,
    so it is optional), and the omitted read names it on its own line.

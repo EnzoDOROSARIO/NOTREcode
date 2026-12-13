@@ -1,19 +1,19 @@
-$ mao plugins impact threads
+$ notre plugins impact threads
 turns off with it: inbox, notification-routing, triggers, delegation, goals, plans, handoff, reviews, workflows, agent-mail, thread-notify, artifacts, members, web-app, invites, agents, annotations, side-chat, workspace, checkpoints, agent-loop
   ui workspace-jj: panel Pull request
   ui workspace-jj: panel VCS graph
   ui workspace-jj: panel Workspaces
   ui workspace-jj: slot Workspace in thread.header.actions
   ui workspace-jj: slot Revision in markdown.inline:jj
-  ui web-app: page-command Copy the maocode URL
-  ui web-app: slot Copy the maocode URL in shell.rail-foot
+  ui web-app: page-command Copy the notrecode URL
+  ui web-app: slot Copy the notrecode URL in shell.rail-foot
   ui triggers: page-command Remind me about this thread
   ui triggers: settings Triggers
   ui threads: panel Threads
   ui threads: slot Threads in shell.phone-landing
 …
 
-$ mao plugins anatomy inbox
+$ notre plugins anatomy inbox
 inbox (inbox) · general · enabled
 serves: notify.act, inbox.act, notify.publish, notify.resolve, inbox.get, inbox.markSeen, inbox.markUnread, inbox.archive, inbox.unarchive, inbox.snooze, inbox.list, inbox.watch, inbox.markRead, inbox.markAllRead, inbox.readCommitted, inbox.counts, notifications.send, notifications.terminal, notifications.deliver, notifications.categories, notifications.route
   observe  messages.send

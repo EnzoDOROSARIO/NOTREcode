@@ -1,4 +1,4 @@
-$ mao threads messages <thread> --limit 2
+$ notre threads messages <thread> --limit 2
 1	human:local	one
 2	human:local	two
-more messages: mao threads messages <thread> --limit 2 --cursor 2
+more messages: notre threads messages <thread> --limit 2 --cursor 2

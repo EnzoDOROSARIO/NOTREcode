@@ -1,13 +1,13 @@
-$ mao setup   # on a terminal (recorded through script(1); keys: n, y, Enter)
+$ notre setup   # on a terminal (recorded through script(1); keys: n, y, Enter)
 ✓ Trust this project
 ◻ Add a model account
-  Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
-  or: mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
+  Add an account for a model provider; its API key stays an environment variable (NOTRECODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
+  or: notre plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
 ? Add account? › (Y/n)✔ Add account? … no
 ◻ Start a first thread (optional)
   Start a thread: ask the agent something about this project.
-  or: mao chat new "What does this project do?"
+  or: notre chat new "What does this project do?"
 ? Create thread? › (y/N)✔ Create thread? … yes
 ? Title › First thread✔ Title … First thread
   ✓ Create thread
-1 step left: run `mao setup` again when ready
+1 step left: run `notre setup` again when ready

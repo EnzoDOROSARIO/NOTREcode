@@ -1,4 +1,4 @@
-$ mao web search "rust ownership" --limit 2
+$ notre web search "rust ownership" --limit 2
 searxng: 2 result(s) for "rust ownership" (untrusted web content)
 1. The Rust Book: ownership
    https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html

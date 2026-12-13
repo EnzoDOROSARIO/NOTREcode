@@ -1,4 +1,4 @@
-$ mao share-links revoke <share> --yes
+$ notre share-links revoke <share> --yes
 {
   "id": "<share>",
   "thread": "<thread>",

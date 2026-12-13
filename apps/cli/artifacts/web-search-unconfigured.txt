@@ -1,3 +1,3 @@
-$ mao web search rust
+$ notre web search rust
 error: no web search provider is configured
-hint: Add one to plugins.builtin.web-tools.config.search.providers in config.json: {"id":"brave","apiKey":"secret:BRAVE"} and export MAOCODE_SECRET_BRAVE; or {"id":"tavily","apiKey":"secret:TAVILY"} and export MAOCODE_SECRET_TAVILY; or {"id":"exa","apiKey":"secret:EXA"} and export MAOCODE_SECRET_EXA; or {"id":"searxng","url":"https://your-searxng.example"} (JSON format enabled); or {"id":"duckduckgo"} (no key; scrapes the HTML page). `mao web providers` lists them.
+hint: Add one to plugins.builtin.web-tools.config.search.providers in config.json: {"id":"brave","apiKey":"secret:BRAVE"} and export NOTRECODE_SECRET_BRAVE; or {"id":"tavily","apiKey":"secret:TAVILY"} and export NOTRECODE_SECRET_TAVILY; or {"id":"exa","apiKey":"secret:EXA"} and export NOTRECODE_SECRET_EXA; or {"id":"searxng","url":"https://your-searxng.example"} (JSON format enabled); or {"id":"duckduckgo"} (no key; scrapes the HTML page). `notre web providers` lists them.

@@ -1,4 +1,4 @@
-$ mao plugins install <examples>/python --yes
+$ notre plugins install <examples>/python --yes
 text-tools asks for:
   operation:demo.name
 installed text-tools 1.0.0 (sha256-e12342e1c93c…)

@@ -1,4 +1,4 @@
-$ mao ops run text.wordcount {"text":"  "}
+$ notre ops run text.wordcount {"text":"  "}
 error: text.wordcount failed: EmptyText
 hint: Pass a text with at least one word.
 [exit 1]

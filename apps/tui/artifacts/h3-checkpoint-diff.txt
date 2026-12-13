@@ -1,4 +1,4 @@
-$ mao tui, scratch home, scripted model; checkpoints.diff answered three ways, frames at 80x24 and the cut patch at 120x40
+$ notre tui, scratch home, scripted model; checkpoints.diff answered three ways, frames at 80x24 and the cut patch at 120x40
 1. 80x24 · the patch was cut: the counts stay, the view says it is incomplete and names the read-only read
 ┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
 │/┌─ checkpoints.diff ───────────────────────────────────────────────────────┐ │
@@ -15,7 +15,7 @@ $ mao tui, scratch home, scripted model; checkpoints.diff answered three ways, f
 │ │                                                                          │ │
 │ │ … the patch was cut at the size bound: this view is incomplete.          │ │
 │ │ read-only next step:                                                     │ │
-│ │ mao checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000   │ │
+│ │ notre checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000 │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
@@ -61,7 +61,7 @@ $ mao tui, scratch home, scripted model; checkpoints.diff answered three ways, f
 │ │ … this diff is incomplete: the checkpoint holds no patch for these       │ │
 │ │ files.                                                                   │ │
 │ │ read-only next step:                                                     │ │
-│ │ mao checkpoints diff --thread t-1 --checkpoint cp2                       │ │
+│ │ notre checkpoints diff --thread t-1 --checkpoint cp2                     │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
@@ -93,7 +93,7 @@ $ mao tui, scratch home, scripted model; checkpoints.diff answered three ways, f
 │              │                                                                                        │              │
 │              │ … the patch was cut at the size bound: this view is incomplete.                        │              │
 │              │ read-only next step:                                                                   │              │
-│              │ mao checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000                 │              │
+│              │ notre checkpoints diff --thread t-1 --checkpoint cp2 --max-bytes 5000000               │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

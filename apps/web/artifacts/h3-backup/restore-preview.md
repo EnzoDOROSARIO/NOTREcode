@@ -55,7 +55,7 @@ The four captures this order owns — `desktop-light.png`, `desktop-dark.png`, `
 server runs on this Mac. The states to shoot, unchanged from the existing Backup frames
 (`apps/web/artifacts/backup-0{1..4}-*.png`): the panel after a backup, the plan with its archive line
 (`[data-restore-archive]`), and the confirmation with its archive line (`[data-confirm-archive]`). The
-`apps/web/test/islands.system.test.ts` Backup walk already reaches all three; a `MAOCODE_SCREENSHOTS=1` run of it on
+`apps/web/test/islands.system.test.ts` Backup walk already reaches all three; a `NOTRECODE_SCREENSHOTS=1` run of it on
 the verification host is what fills these four names.
 
 ## Checks run here

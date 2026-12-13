@@ -1,4 +1,4 @@
-You are working in the maocode repository at /tmp/gg13-scratch/repo (a jj colocated repo, tests already installed).
+You are working in the notrecode repository at /tmp/gg13-scratch/repo (a jj colocated repo, tests already installed).
 
 Task: make an empty `/review` in the TUI truthful. Today `plugins/reviews/src/tui/review.ts` maps `files` to rows, so
 `reviews.threadDiff` answering with no files draws zero rows and the screen prints the generic "nothing yet". Two
@@ -16,7 +16,7 @@ What to do, in this order:
    assert, through the screen's own row projector (`reviewScreen.rows(output)`), that:
    - a `source: 'jj'`, `files: []`, `truncated: false` output draws one row that says the workspace has no changed files;
    - a `source: 'jj'`, `files: []`, `truncated: true` output draws one row that says the patch was omitted and names an
-     existing way to read the change set (`mao threads changes <thread> --max-bytes <bytes>`);
+     existing way to read the change set (`notre threads changes <thread> --max-bytes <bytes>`);
    - a `source: 'none'` output keeps its own distinct row (the no-workspace hint), and is neither of the two above.
      Run it and record the red output (it must fail on the unchanged code, for the two empty cases).
 3. Make it green with the smallest change to `plugins/reviews/src/tui/review.ts`: the typed rows above, plus the `d`

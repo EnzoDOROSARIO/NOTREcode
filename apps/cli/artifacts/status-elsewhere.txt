@@ -1,5 +1,5 @@
-$ mao status
-! needs setup — run mao setup to pick a model
+$ notre status
+! needs setup — run notre setup to pick a model
 
 Installation
   mode      local
@@ -14,8 +14,8 @@ Model & approvals
   model     offline/default — the offline demo answers
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
+· nothing runs here · elsewhere not checked (notre servers list, notre harness peers)
 
 Elsewhere
-  server linux · mao servers list
-  not probed: cached places only · mao status --probe
+  server linux · notre servers list
+  not probed: cached places only · notre status --probe

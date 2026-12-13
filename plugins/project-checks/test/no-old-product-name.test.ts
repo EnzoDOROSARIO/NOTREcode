@@ -5,8 +5,8 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
  * The product was renamed to NOTREcode before its first release, with no alias for the old names (AGENTS.md
- * pre-release rule). This guard reads every text file of the tree and refuses the old product and bot names outside
- * `old-product-name-allowlist.json`, which names each file allowed to keep them and why:
+ * pre-release rule). This guard reads every text file of the tree and refuses the old product and bot names, and the old
+ * command name as a word, outside `old-product-name-allowlist.json`, which names each file allowed to keep them and why:
  *
  * 1. `externalNames`: a name that lives outside the repository and only changes there (the release runner's label, a
  *    fleet host's checkout path, the Discord bot) — rename it outside first, then here.
@@ -17,7 +17,10 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  */
 
 // Spelled in parts so this file is not a hit of its own.
-const oldName = new RegExp(['mao' + 'code', 'mao' + 'bot'].join('|'), 'iu')
+const oldProduct = new RegExp(['ma' + 'ocode', 'ma' + 'obot'].join('|'), 'iu')
+// The command is lower case only: an upper-case shell variable of that name in a recorded script is not the command.
+const oldCommand = new RegExp(String.raw`\b${'ma' + 'o'}\b`, 'u')
+const holdsOldName = (text: string) => oldProduct.test(text) || oldCommand.test(text)
 
 const Allowlist = Schema.Struct({
   externalNames: Schema.Array(Schema.String),
@@ -62,11 +65,11 @@ describe('the tree names the product NOTREcode', () => {
         const holding = new Set<string>()
         for (const file of yield* trackedFiles(root)) {
           const text = yield* fs.readFileString(path.join(root, file)).pipe(Effect.orElseSucceed(() => ''))
-          if (!oldName.test(text)) continue
+          if (!holdsOldName(text)) continue
           holding.add(file)
           if (allowed.has(file)) continue
           text.split('\n').forEach((line, index) => {
-            if (oldName.test(line)) unexpected.push(`${file}:${index + 1}: ${line.trim().slice(0, 160)}`)
+            if (holdsOldName(line)) unexpected.push(`${file}:${index + 1}: ${line.trim().slice(0, 160)}`)
           })
         }
         assert.deepStrictEqual(unexpected, [], 'the product is NOTREcode: use notrecode, notre or NOTRECODE_ (an external name goes in the allowlist with why)')

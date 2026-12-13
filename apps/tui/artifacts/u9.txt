@@ -1,6 +1,6 @@
 u9 — the TUI shows a dialog as an overlay (apps/tui/src/app/model.ts, view.ts, update.ts, ui-control.ts)
 
-A dialog is a request asked as data (`@maocode/ui-control/dialog`): the web panel and this terminal draw the same
+A dialog is a request asked as data (`@notrecode/ui-control/dialog`): the web panel and this terminal draw the same
 `PendingDialog`, and both answer it. The frame draws it in `tui.overlay` — the one region the frame already names — so a box
 is a part of the frame, not a second drawing path:
 

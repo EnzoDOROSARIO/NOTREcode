@@ -1,4 +1,4 @@
-$ mao checks get 13913399-cc8a-4f16-9a4c-de912253e41c --thread t1
+$ notre checks get 13913399-cc8a-4f16-9a4c-de912253e41c --thread t1
 failed · 1/2 passed · Unit tests failed (exit 1) · manual by local · <time>
   ✓ typecheck 35ms
   ✗ Unit tests (exit 1) 37ms · tests 5/8 passed

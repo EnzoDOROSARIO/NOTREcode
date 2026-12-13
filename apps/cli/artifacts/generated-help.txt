@@ -1,13 +1,13 @@
-$ mao notes add --help
+$ notre notes add --help
 DESCRIPTION
   Adds a note. Runs only when the user asked.
 
 Calls notes.add (changes state).
 
---json: the operation's encoded output (`mao ops describe notes.add` has its schema)
+--json: the operation's encoded output (`notre ops describe notes.add` has its schema)
 
 USAGE
-  mao notes add [flags]
+  notre notes add [flags]
 
 FLAGS
   --input string         The whole input as one JSON object, or - for stdin; flags set on top of it win.

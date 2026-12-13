@@ -1,4 +1,4 @@
-$ mao tui in tmux at 80x24, scratch home, scripted 120-row reply; SGR 1006 wheel reports sent with
+$ notre tui in tmux at 80x24, scratch home, scripted 120-row reply; SGR 1006 wheel reports sent with
 `tmux send-keys -l`, the bytes a terminal writes while the application asks for mouse reporting.
 
 1. after the reply, first transcript row in view: line 103

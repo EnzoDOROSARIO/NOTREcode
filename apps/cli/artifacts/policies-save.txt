@@ -1,2 +1,2 @@
-$ mao policies save 'no force push' --tool shell.run --match push.*--force --reason 'rewrites shared history'
+$ notre policies save 'no force push' --tool shell.run --match push.*--force --reason 'rewrites shared history'
 saved policy no force push: shell.run /push.*--force/

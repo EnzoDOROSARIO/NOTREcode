@@ -1,3 +1,3 @@
 $ threads changes <thread>
 thread <id>	no workspace	base none	0 files	+0 -0
-note: This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.
+note: This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.

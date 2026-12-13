@@ -1,9 +1,9 @@
-$ mao config set agent-loop.defaultModel scripted/default
+$ notre config set agent-loop.defaultModel scripted/default
 agent-loop.defaultModel = scripted/default  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao threads new evidence --json
+$ notre threads new evidence --json
 {
   "id": "<id>",
   "title": "evidence",
@@ -21,7 +21,7 @@ $ mao threads new evidence --json
 }
 [exit 0]
 
-$ mao threads side ask 25a56b21-0a14-4b56-bf4c-b2056ff0c45a hello --wait --json
+$ notre threads side ask 25a56b21-0a14-4b56-bf4c-b2056ff0c45a hello --wait --json
 {
   "sideChat": {
     "threadId": "<id>",
@@ -36,7 +36,7 @@ $ mao threads side ask 25a56b21-0a14-4b56-bf4c-b2056ff0c45a hello --wait --json
 }
 [exit 0]
 
-$ mao runs list --json
+$ notre runs list --json
 [
   {
     "runId": "<id>",

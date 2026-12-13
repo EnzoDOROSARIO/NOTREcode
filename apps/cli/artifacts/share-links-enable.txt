@@ -1,4 +1,4 @@
-$ mao plugins enable share-links
+$ notre plugins enable share-links
 enabled share-links
   <tmp>/home/config.json: plugins.builtin.share-links.enabled = true
   generation 3: +share-links

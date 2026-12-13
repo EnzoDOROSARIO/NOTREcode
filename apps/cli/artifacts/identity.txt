@@ -1,5 +1,5 @@
-$ mao identity
+$ notre identity
 participant local (human)
-federation  off · `mao config set federation.enabled true` to get a did:key
+federation  off · `notre config set federation.enabled true` to get a did:key
 project     <project>
 trust       ✓ trusted · nothing to load

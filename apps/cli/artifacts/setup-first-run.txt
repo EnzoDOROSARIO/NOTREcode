@@ -1,6 +1,6 @@
-$ mao setup
+$ notre setup
 setup: 2 blocking, 9 recommended, 4 ready
 blocking    harness/model-source	Connect a model
-  next: mao accounts adopt
+  next: notre accounts adopt
 blocking    harness/approvals	Choose what agents may do unasked
-  next: mao config set approvals.mode ask
+  next: notre config set approvals.mode ask

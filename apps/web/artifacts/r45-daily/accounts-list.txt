@@ -15,4 +15,4 @@ claude_work_c956f3cb410d4f93a9ea563e5c29c236   claude    local  off  authenticat
 claude_work_9388d421aedf426ba60f5967e741c56b   claude    local  on   authenticated    -
 claude_work_51c00034cc344e32b40449e27f2be4d9   claude    local  off  authenticated    -
 claude_work_7a9c6979f1274df6803bfb5a21e06d00   claude    local  on   authenticated    -
-16 account(s); `mao accounts status <id>` checks a login, `mao models list` shows which models they serve
+16 account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve

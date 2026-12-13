@@ -1,4 +1,4 @@
-$ mao artifacts list
+$ notre artifacts list
 ID                   TYPE           SIZE  NAME              KEPT
 sha256:73ea50d17abc  text/markdown  244   system-prompt.md  <time>
 sha256:497790947d46  image/png      70    dot.png           pinned

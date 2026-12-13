@@ -1,8 +1,8 @@
-$ mao compute provision --provider microvm --id ct-1 --labels sandboxed --idle-ttl-ms 1
+$ notre compute provision --provider microvm --id ct-1 --labels sandboxed --idle-ttl-ms 1
 provisioned ct-1 on microvm: ready
 worker ct-1
 isolation gvisor (docker+runsc)
 warning: no microVM engine is usable (firecracker: missing KVM (/dev/kvm: a bare-metal or nested-virtualization Linux host); smolvm: missing KVM (/dev/kvm), the smolvm binary; microsandbox: missing KVM (/dev/kvm), the msb (microsandbox) binary); running in a gVisor sandbox instead
 labels sandboxed
 cost $0.00 at $1.00/h, idle TTL 1 ms
-! provisioning run compute-provision-ct-1 (mao runs timeline compute-provision-ct-1)
+! provisioning run compute-provision-ct-1 (notre runs timeline compute-provision-ct-1)

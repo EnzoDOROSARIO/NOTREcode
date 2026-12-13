@@ -1,4 +1,4 @@
-$ mao plugins conformance memory
+$ notre plugins conformance memory
 memory (builtin): conforms
 memory@0.1.0 (5 operations)
   ok   contracts-serialize

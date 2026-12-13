@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
-│ │ › No saved reference yet mao references save <name> <dir-or-git-url>     │ │
+│ │ › No saved reference yet notre references save <name> <dir-or-git-url>   │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

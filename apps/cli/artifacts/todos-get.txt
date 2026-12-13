@@ -1,4 +1,4 @@
-$ mao todos get --thread t1
+$ notre todos get --thread t1
 Step 2 of 3 · updated <time>
 [x] Read the code
 [>] Fix the rounding bug (62 ms)

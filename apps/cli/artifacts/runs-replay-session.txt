@@ -1,10 +1,10 @@
-$ mao runs record / replay / diff-records / fork / prune (one session)
-$ mao chat new 'Draft the release notes'
+$ notre runs record / replay / diff-records / fork / prune (one session)
+$ notre chat new 'Draft the release notes'
 Release notes outline ready.
 [run completed]
 run <run-a>: completed
 
-$ mao runs record <run-a>
+$ notre runs record <run-a>
 run <run-a> · agent.turn · input <hash> · pin <hash>
 plugin  runtime@0.1.0	#<hash>
 plugin  threads@0.3.0	#<hash>
@@ -71,35 +71,35 @@ plugin  config@0.1.0	#<hash>
 plugin  plugin-host@1.0.0	#<hash>
 step    step:1:model	scripted/default	system <hash>	tools <hash>
 
-$ mao runs replay <run-a>
+$ notre runs replay <run-a>
 identical	<run-a> · agent.turn · completed · 4 of 4 steps
 replayed all 4 steps without repeating an effect: same path, same inputs, same end
 
-$ mao runs replay <run-a> --until 1
+$ notre runs replay <run-a> --until 1
 stopped	<run-a> · agent.turn · completed · 1 of 4 steps
 replayed 1 of 4 steps, stopped at until=1; nothing diverged so far
 
-$ mao chat new 'Draft the changelog'
+$ notre chat new 'Draft the changelog'
 Release notes outline ready.
 [run completed]
 run <run-b>: completed
 
-$ mao runs diff-records --a <run-a> --b <run-b>
+$ notre runs diff-records --a <run-a> --b <run-b>
 <run-a> vs <run-b>: different
   input	the runs started with different input
   step:1:model.messages	the conversation sent to the model differs
   step:1:model.params.cache.key	step:1:model.params.cache.key: <id> → <id>
 
-$ mao runs fork <run-a> --through 4
+$ notre runs fork <run-a> --through 4
 forked <run-a> through step 4 → <id> · completed
 thread <id>
 
-$ mao runs storage
+$ notre runs storage
 runs 3 (3 settled, prunable) · held artifacts 1 (244 bytes)
 
-$ mao runs prune --older-than-days 0 --keep-latest 1 --yes
+$ notre runs prune --older-than-days 0 --keep-latest 1 --yes
 pruned  <run-a>
 pruned  <run-b>
 
-$ mao runs storage
+$ notre runs storage
 runs 1 (1 settled, prunable) · held artifacts 1 (244 bytes)

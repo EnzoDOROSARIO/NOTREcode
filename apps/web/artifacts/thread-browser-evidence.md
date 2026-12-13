@@ -7,7 +7,7 @@ browser captured — at a desk and on a phone, in light and in dark. The panel's
 Proof: `apps/web/test/thread-browser-panel.system.test.ts`
 
 ```
-TMPDIR=<roomy dir> MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/thread-browser-panel.system.test.ts
+TMPDIR=<roomy dir> NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/thread-browser-panel.system.test.ts
 ```
 
 The heavy test boots one scripted dev session on a scratch home with `agent-browser` enabled, then for each of the four

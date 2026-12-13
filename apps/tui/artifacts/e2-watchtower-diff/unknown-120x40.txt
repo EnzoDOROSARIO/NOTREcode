@@ -9,15 +9,15 @@
 │              │ › t3code                              never scanned · stale · changes unavailable      │              │
 │              │   OpenCode                            never scanned · stale · changes unavailable      │              │
 │              │   changes unavailable                 press s to scan: a count needs a scan to measur… │              │
-│              │   1. Pull requests and code review    deploy · 2 projects have it · maocode: partial   │              │
-│              │   2. Browser preview / verification   tools · 2 projects have it · maocode: no         │              │
-│              │   3. Scripted multi-agent workflows … codemode · 1 project has it · maocode: no        │              │
-│              │   4. Background agents with attach /… durability · 2 projects have it · maocode: part… │              │
-│              │   5. Portable handoff to another age… sessions/threads · 1 project has it · maocode: … │              │
-│              │   6. Rich artifacts: HTML/mermaid/im… UI/CLI · 1 project has it · maocode: partial     │              │
-│              │   7. Per-session model and reasoning… agent loop · 2 projects have it · maocode: part… │              │
-│              │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · maocode: partial   │              │
-│              │   +1 more gap(s)                      the report lists every one: mao watchtower repo… │              │
+│              │   1. Pull requests and code review    deploy · 2 projects have it · notrecode: partial │              │
+│              │   2. Browser preview / verification   tools · 2 projects have it · notrecode: no       │              │
+│              │   3. Scripted multi-agent workflows … codemode · 1 project has it · notrecode: no      │              │
+│              │   4. Background agents with attach /… durability · 2 projects have it · notrecode: pa… │              │
+│              │   5. Portable handoff to another age… sessions/threads · 1 project has it · notrecode… │              │
+│              │   6. Rich artifacts: HTML/mermaid/im… UI/CLI · 1 project has it · notrecode: partial   │              │
+│              │   7. Per-session model and reasoning… agent loop · 2 projects have it · notrecode: pa… │              │
+│              │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · notrecode: partial │              │
+│              │   +1 more gap(s)                      the report lists every one: notre watchtower re… │              │
 │              │                                                                                        │              │
 │              │ [⏎] Changes since the report  [s] Scan now (fetches every project) twice  [esc] close  │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

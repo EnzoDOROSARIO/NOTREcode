@@ -1,6 +1,6 @@
-$ mao threads list (the service host, and a paired machine)
+$ notre threads list (the service host, and a paired machine)
 # P18/S8: the server holds the threads; a paired machine asks for them by name.
-$ mao threads list --json          # on the service host, in the home `mao serve` runs in: no pairing, no flag
+$ notre threads list --json          # on the service host, in the home `notre serve` runs in: no pairing, no flag
 {
   "threads": [
     {
@@ -37,11 +37,11 @@ $ mao threads list --json          # on the service host, in the home `mao serve
   "next": null
 }
 
-$ mao threads list                 # the same list as rows: thread id, last update, title
+$ notre threads list                 # the same list as rows: thread id, last update, title
 <id-1>	<time>	host marker beta
 <id-2>	<time>	host marker alpha
 
-$ mao web login --json             # the same host: a one-use sign-in link, never a listing
+$ notre web login --json             # the same host: a one-use sign-in link, never a listing
 {
   "link": "http://127.0.0.1:<port>/#login=<one-time code>",
   "qr": …
@@ -50,14 +50,14 @@ $ mao web login --json             # the same host: a one-use sign-in link, neve
 }
 # `qr` is a terminal rendering of the link above it: the recording keeps the link, never the art.
 
-$ mao servers add vps <url> --code <one-time code>          # on the paired machine
+$ notre servers add vps <url> --code <one-time code>          # on the paired machine
 paired vps · http://127.0.0.1:<port>
 
-$ mao threads list --server vps                       # the paired machine: the server’s rows, its own token
+$ notre threads list --server vps                       # the paired machine: the server’s rows, its own token
 <id-1>	<time>	host marker beta
 <id-2>	<time>	host marker alpha
 
-$ mao threads list --json --server vps                # the same ids as above, encoded
+$ notre threads list --json --server vps                # the same ids as above, encoded
 {
   "threads": [
     {
@@ -94,22 +94,22 @@ $ mao threads list --json --server vps                # the same ids as above, e
   "next": null
 }
 
-$ mao threads list                                    # the same machine without --server: this home answers
+$ notre threads list                                    # the same machine without --server: this home answers
 <id-3>	<time>	laptop marker
 
-$ mao threads archive <thread>                        # on the service host: hidden from lists, read-only, nothing deleted
+$ notre threads archive <thread>                        # on the service host: hidden from lists, read-only, nothing deleted
 archived <id-1> since <time>	host marker beta
-$ mao threads list                                    # default: the archived row is left out
+$ notre threads list                                    # default: the archived row is left out
 <id-2>	<time>	host marker alpha
-$ mao threads list --all                              # asked for: the same row, still there
+$ notre threads list --all                              # asked for: the same row, still there
 <id-1>	<time>	host marker beta
 <id-2>	<time>	host marker alpha
 
 # A row is not a running turn: the thread list says nothing about runs, `runs list` does.
-$ mao runs --help | grep list
+$ notre runs --help | grep list
   list, l            Runs, most recently updated first, filtered by state, kind, thread or project.
-$ mao runs list --help | grep -- --thread --state
+$ notre runs list --help | grep -- --thread --state
   --state choice         The states to include; `parked` means waitingApproval or paused. Repeat the flag for each value. (choices: queued, running, waitingApproval, waiting, paused, completed, failed, cancelled, parked)
   --thread string        
-$ mao runs list --thread <thread> --state running --json
+$ notre runs list --thread <thread> --state running --json
 []

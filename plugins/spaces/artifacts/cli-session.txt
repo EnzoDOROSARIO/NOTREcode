@@ -1,10 +1,10 @@
-$ mao spaces create --title Ops --scope {"kind":"team"}
+$ notre spaces create --title Ops --scope {"kind":"team"}
 created ops — Ops
 
-$ mao spaces page create --space ops --title Runbook
+$ notre spaces page create --space ops --title Runbook
 created ops/runbook
 
-$ mao spaces page write --page ops/runbook --base-version 0 --text rollback with the blue switch
+$ notre spaces page write --page ops/runbook --base-version 0 --text rollback with the blue switch
 
 {
   "page": {
@@ -27,7 +27,7 @@ $ mao spaces page write --page ops/runbook --base-version 0 --text rollback with
   "links": []
 }
 
-$ mao spaces page append --page ops/runbook --text escalate to the on-call if the switch sticks
+$ notre spaces page append --page ops/runbook --text escalate to the on-call if the switch sticks
 
 {
   "page": {
@@ -50,30 +50,30 @@ $ mao spaces page append --page ops/runbook --text escalate to the on-call if th
   "links": []
 }
 
-$ mao spaces page read --page ops/runbook
+$ notre spaces page read --page ops/runbook
 Runbook
 
 rollback with the blue switch
 escalate to the on-call if the switch sticks
 
-$ mao spaces page history --page ops/runbook --limit 5
+$ notre spaces page history --page ops/runbook --limit 5
 REV  KIND   AUTHOR  AT
 3    agent  local   <time>
 2    agent  local   <time>
 1    agent  local   <time>
 
-$ mao spaces search --query rollback
+$ notre spaces search --query rollback
 SCORE  PAGE         SNIPPET
 1      ops/runbook  rollback with the blue switch escalate to the on-call if th…
 
-$ mao spaces pin --thread <thread> --page ops/runbook --mode inline
+$ notre spaces pin --thread <thread> --page ops/runbook --mode inline
 pinned ops/runbook into <thread> (inline)
 
-$ mao spaces pins --thread <thread>
+$ notre spaces pins --thread <thread>
 PAGE         MODE    PINNED BY
 ops/runbook  inline  local
 
-$ mao spaces get --space ops --json
+$ notre spaces get --space ops --json
 {
   "space": {
     "id": "<space>",

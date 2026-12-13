@@ -1,6 +1,6 @@
-$ mao packs export team --include agents,skills --version 1.0.0
+$ notre packs export team --include agents,skills --version 1.0.0
 {
-  "format": "maocode.pack",
+  "format": "notrecode.pack",
   "schema": 2,
   "name": "team",
   "description": "Exported from <tmp>/home",

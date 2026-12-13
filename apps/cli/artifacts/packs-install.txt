@@ -1,4 +1,4 @@
-$ mao packs install coding-default --yes
+$ notre packs install coding-default --yes
 installed pack coding-default
   enabled models, tools, instructions, memory, workspace, checkpoints, agent-loop
   configured checkpoints

@@ -1,4 +1,4 @@
-$ mao plugins list
+$ notre plugins list
 ● threads         builtin   0.2.0           Threads, messages and presence.
 ● runs            builtin   0.2.0           Durable runs: journal, approvals, pins, recovery at boot.
 ● inbox           builtin   0.1.0           Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.
@@ -20,4 +20,4 @@ $ mao plugins list
 ● watchtower      builtin   0.1.0           Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind).
 ● config          builtin   0.1.0           Settings registry: config.get/set/unset/diff/search/schema, export and import.
 ● greeter         installed 1.0.0           Greets people.
-19 of 21 enabled; `mao plugins info <id>` for details
+19 of 21 enabled; `notre plugins info <id>` for details

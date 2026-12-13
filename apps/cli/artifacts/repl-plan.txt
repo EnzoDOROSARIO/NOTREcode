@@ -1,12 +1,12 @@
-$ mao repl  # then: '/plan', 'Plan how to change…', '/context', '/plan approve', '/approve', '/exit'
+$ notre repl  # then: '/plan', 'Plan how to change…', '/context', '/plan approve', '/approve', '/exit'
 NOTREcode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
-mao › [plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]
-mao <id8> › [tool fs.read]
+notre › [plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]
+notre <id8> › [tool fs.read]
 [done]
 ## Plan
 1. Change hello to goodbye in notes.txt.
 2. Read it back.
-mao <id8> › default · scripted/default · plan mode
+notre <id8> › default · scripted/default · plan mode
 window  3148/200000 tokens (1.6%) · compacts at 160000
 prefix  3006 tokens frozen · hash 1bce8d22
 cache   42.3% of 2600 prompt tokens served from the provider cache over 2 calls
@@ -21,13 +21,13 @@ history           133 tokens    0.1%  grows
 attachments         0 tokens      0%  grows
 
 compaction not needed yet
-mao <id8> › [plan approved: build mode, the plan is your instruction (seq 5)]
+notre <id8> › [plan approved: build mode, the plan is your instruction (seq 5)]
 [tool fs.edit]
 [approval needed: fs.edit notes.txt: - hello → + goodbye (approval mode ask)]
 [run waitingApproval]
 ⏸ approval needed: The agent wants to run fs.edit — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
   /approve to run it, /reject [reason] to refuse (run <id>) · or y, n, a (allow for this thread)
-mao <id8> › [run waitingApproval]
+notre <id8> › [run waitingApproval]
 [done]
 Edited.
-mao <id8> › bye — continue with `mao repl --resume <id>` or `mao -c -p "<prompt>"`.
+notre <id8> › bye — continue with `notre repl --resume <id>` or `notre -c -p "<prompt>"`.

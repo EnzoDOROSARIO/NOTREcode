@@ -1,6 +1,6 @@
-$ mao packs export parity --include agents,skills
+$ notre packs export parity --include agents,skills
 {
-  "format": "maocode.pack",
+  "format": "notrecode.pack",
   "schema": 2,
   "name": "parity",
   "description": "Exported from <root>/home",

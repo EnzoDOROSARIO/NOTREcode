@@ -505,7 +505,7 @@
  remote  ● idle  default  ✉ 1                                    enter send · ctrl+t inbox · ctrl+j newline · tab focus
 
 --- titles the player drew
-  replay tui-session.maoreplay — frame 1/17 · space play/pause · ← → step · q quit
-  replay tui-session.maoreplay — frame 17/17 · space play/pause · ← → step · q quit
-  replay tui-session.maoreplay — frame 1/17 · space play/pause · ← → step · q quit
-  replay tui-session.maoreplay — frame 2/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 1/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 17/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 1/17 · space play/pause · ← → step · q quit
+  replay tui-session.notrereplay — frame 2/17 · space play/pause · ← → step · q quit

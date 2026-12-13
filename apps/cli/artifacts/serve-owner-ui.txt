@@ -1,4 +1,4 @@
-$ mao serve --port 0 (fresh home)
+$ notre serve --port 0 (fresh home)
 server: minted secret:SERVER_OWNER for local (stored in <home>/secrets, mode 0600; never printed)
 web UI: <link printed on the terminal>
 ui.contributions: 200

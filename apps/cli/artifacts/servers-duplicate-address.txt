@@ -1,4 +1,4 @@
-$ mao servers list # box and box2 were paired at one address, one pasted with a trailing slash
+$ notre servers list # box and box2 were paired at one address, one pasted with a trailing slash
 box2      http://127.0.0.1:49997
 box       http://127.0.0.1:49997/
 elsewhere http://127.0.0.1:49996

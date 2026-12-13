@@ -1,64 +1,64 @@
 $ # one session: wake a thread on a timer, a PR, a script and a webhook; list, dry-run, fire, run the supervisor, read the history
-$ mao threads new 'deploy watch'
+$ notre threads new 'deploy watch'
 <thread>
 deploy watch
 
-$ mao wake <thread> on timer 30m --message 'Check the deploy.'
+$ notre wake <thread> on timer 30m --message 'Check the deploy.'
 <trigger-1>	on	timer	after 30 minutes	0 fires	wake <thread> on timer 30m
 wake <thread> on timer 30m: after 30 minutes (once) → wakes <thread>
-fires while `mao serve` (or `mao triggers run`) runs; see why with `mao triggers history <trigger-1>`
+fires while `notre serve` (or `notre triggers run`) runs; see why with `notre triggers history <trigger-1>`
 
-$ mao wake <thread> on pr astahmer/maocode#12 --event merged
-<trigger-2>	on	github.pr	PR astahmer/maocode#12 merged	0 fires	wake <thread> on pr astahmer/maocode#12 (merged)
-wake <thread> on pr astahmer/maocode#12 (merged): PR astahmer/maocode#12 merged (once) → wakes <thread>
-fires while `mao serve` (or `mao triggers run`) runs; see why with `mao triggers history <trigger-2>`
+$ notre wake <thread> on pr astahmer/notrecode#12 --event merged
+<trigger-2>	on	github.pr	PR astahmer/notrecode#12 merged	0 fires	wake <thread> on pr astahmer/notrecode#12 (merged)
+wake <thread> on pr astahmer/notrecode#12 (merged): PR astahmer/notrecode#12 merged (once) → wakes <thread>
+fires while `notre serve` (or `notre triggers run`) runs; see why with `notre triggers history <trigger-2>`
 
-$ mao wake <thread> on script ./check.sh
+$ notre wake <thread> on script ./check.sh
 <trigger-3>	on	script	script ./check.sh	0 fires	wake <thread> on script ./check.sh
 wake <thread> on script ./check.sh: script ./check.sh → wakes <thread>
-fires while `mao serve` (or `mao triggers run`) runs; see why with `mao triggers history <trigger-3>`
+fires while `notre serve` (or `notre triggers run`) runs; see why with `notre triggers history <trigger-3>`
 
-$ mao wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
+$ notre wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
 <trigger-4>	on	webhook	webhook github pull_request.closed at /hooks/<id>	0 fires	wake <thread> on webhook github (pull_request.closed)
 wake <thread> on webhook github (pull_request.closed): webhook github pull_request.closed at /hooks/<id> → wakes <thread>
-deliveries: POST <mao serve address>/hooks/<trigger-4>
-fires while `mao serve` (or `mao triggers run`) runs; see why with `mao triggers history <trigger-4>`
+deliveries: POST <notre serve address>/hooks/<trigger-4>
+fires while `notre serve` (or `notre triggers run`) runs; see why with `notre triggers history <trigger-4>`
 
-$ mao wake <thread> on pr maocode#12
-error: cannot read "maocode#12" as owner/repo#number
-hint: Use e.g. astahmer/maocode#12.
+$ notre wake <thread> on pr notrecode#12
+error: cannot read "notrecode#12" as owner/repo#number
+hint: Use e.g. astahmer/notrecode#12.
 
-$ mao triggers list
+$ notre triggers list
 <trigger-4>	on	webhook	webhook github pull_request.closed at /hooks/<id>	0 fires	wake <thread> on webhook github (pull_request.closed)
 <trigger-3>	on	script	script ./check.sh	0 fires	wake <thread> on script ./check.sh
-<trigger-2>	on	github.pr	PR astahmer/maocode#12 merged	0 fires	wake <thread> on pr astahmer/maocode#12 (merged)
+<trigger-2>	on	github.pr	PR astahmer/notrecode#12 merged	0 fires	wake <thread> on pr astahmer/notrecode#12 (merged)
 <trigger-1>	on	timer	after 30 minutes	0 fires	wake <thread> on timer 30m
 
-$ mao triggers fire <trigger-1> --dry-run
+$ notre triggers fire <trigger-1> --dry-run
 <time>	dryRun	<trigger-1>	would fire on timer: test fire
 
-$ mao triggers fire <trigger-1> --summary 'manual check'
+$ notre triggers fire <trigger-1> --summary 'manual check'
 <time>	fired	<trigger-1>	timer: manual check
 
-$ mao wake <thread> on timer 200ms --message 'Second look.'
+$ notre wake <thread> on timer 200ms --message 'Second look.'
 <trigger-5>	on	timer	after 200 ms	0 fires	wake <thread> on timer 200ms
 wake <thread> on timer 200ms: after 200 ms (once) → wakes <thread>
-fires while `mao serve` (or `mao triggers run`) runs; see why with `mao triggers history <trigger-5>`
+fires while `notre serve` (or `notre triggers run`) runs; see why with `notre triggers history <trigger-5>`
 
-$ mao triggers run   # Ctrl-C after the first fire
+$ notre triggers run   # Ctrl-C after the first fire
 <time>	fired	<trigger-5>	timer: 200 ms elapsed
 
-$ mao triggers history
+$ notre triggers history
 <time>	fired	<trigger-5>	timer: 200 ms elapsed
 <time>	fired	<trigger-1>	timer: manual check
 <time>	dryRun	<trigger-1>	would fire on timer: test fire
 
-$ mao threads messages <thread>
+$ notre threads messages <thread>
 1	automation:trigger:<trigger-1>	Check the deploy. [trigger.fire]
 2	agent:agent:default	[agent.step] On it: the deploy check is green.
 3	automation:trigger:<trigger-5>	Second look. [trigger.fire]
 
-$ mao triggers sources
+$ notre triggers sources
 cron	A cron schedule. After downtime only the latest missed occurrence fires.
 event	An event on events.watch: MCP server notifications (source mcp:<server>) or anything a plugin publishes with events.publish.
 github.pr	A GitHub pull request changed, polled with `gh pr view`: merged, closed, reopened, review, checks (settled), comment, push.

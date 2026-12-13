@@ -1,2 +1,2 @@
-$ mao plugins onboarding greeter
+$ notre plugins onboarding greeter
 

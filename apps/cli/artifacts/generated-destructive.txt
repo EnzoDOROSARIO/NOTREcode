@@ -1,4 +1,4 @@
-$ mao notes remove n1
-error: mao notes remove is destructive and needs a confirmation
-hint: Re-run with --yes once you are sure: `mao notes remove … --yes`.
+$ notre notes remove n1
+error: notre notes remove is destructive and needs a confirmation
+hint: Re-run with --yes once you are sure: `notre notes remove … --yes`.
 [exit 1]

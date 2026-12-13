@@ -4,7 +4,7 @@ You are a visual design reviewer. Judge the attached screenshots and score the p
 
 ## The screen
 
-A coding-agent harness (maocode) has a web panel, **Fleet landing queue**. It reads the team lead's landing queue from two
+A coding-agent harness (notrecode) has a web panel, **Fleet landing queue**. It reads the team lead's landing queue from two
 plain files and shows what runs now, what waits its turn, and what the last attempts did. It is one panel inside an app
 shell, not a whole page.
 

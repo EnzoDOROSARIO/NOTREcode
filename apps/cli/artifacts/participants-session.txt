@@ -1,19 +1,19 @@
-$ mao participants get|set|avatar|resolve (one session)
-$ mao participants get
+$ notre participants get|set|avatar|resolve (one session)
+$ notre participants get
 local · human:local · default
 
-$ mao participants set --name "Alice B" --color green
+$ notre participants set --name "Alice B" --color green
 Alice B · human:local
 
-$ mao participants set --input '{"avatar":{"mediaType":"image/png","base64":"…"}}'   # a 1×1 PNG
+$ notre participants set --input '{"avatar":{"mediaType":"image/png","base64":"…"}}'   # a 1×1 PNG
 Alice B · human:local
 
-$ mao participants avatar <avatar-hash>
+$ notre participants avatar <avatar-hash>
 image/png · iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA…
 
-$ mao participants get
+$ notre participants get
 Alice B · human:local · custom
 
-$ mao participants resolve --ids local --ids agent:librarian
+$ notre participants resolve --ids local --ids agent:librarian
 Alice B · human:local
 librarian · agent:agent:librarian

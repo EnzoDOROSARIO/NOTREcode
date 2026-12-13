@@ -1,40 +1,40 @@
-$ mao config set integration-queue.paused true, integrations enqueue|cancel|list (one session)
-$ mao plugins enable integration-queue
+$ notre config set integration-queue.paused true, integrations enqueue|cancel|list (one session)
+$ notre plugins enable integration-queue
 enabled integration-queue
   <home>/config.json: plugins.builtin.integration-queue.enabled = true
   generation 3: +integration-queue
 
-$ mao config set integration-queue.paused true
+$ notre config set integration-queue.paused true
 integration-queue.paused = true  [installation: <home>/config.json]
-A running `mao serve` or web app applies it now, without a restart.
+A running `notre serve` or web app applies it now, without a restart.
 
-$ mao integrations list
-queue empty; mao integrations enqueue <thread>
+$ notre integrations list
+queue empty; notre integrations enqueue <thread>
 
-$ mao threads new 'hold me'
+$ notre threads new 'hold me'
 <id1>
 hold me
 
-$ mao workspaces create <id1>
+$ notre workspaces create <id1>
 <project>-threads/thread-<id1>
-workspace thread-<id1> from main; `mao workspaces remove <id1> --yes` undoes it.
+workspace thread-<id1> from main; `notre workspaces remove <id1> --yes` undoes it.
 
-$ mao workspaces snapshot <id1> --message 'hold me'
+$ notre workspaces snapshot <id1> --message 'hold me'
 <change>	hold me
 
-$ mao integrations enqueue <id1>
+$ notre integrations enqueue <id1>
 <entry>	queued	<id1>	<project>#main
 
-$ mao integrations list
+$ notre integrations list
 <entry>	queued	<id1>	<project>#main
 
-$ mao integrations cancel <entry>
+$ notre integrations cancel <entry>
 <entry>	cancelled	<id1>	<project>#main	cancelled before it started
 
-$ mao integrations list
+$ notre integrations list
 <entry>	cancelled	<id1>	<project>#main	cancelled before it started
 
-$ mao integrations cancel <entry>
+$ notre integrations cancel <entry>
 
 error: integration <entry> is already cancelled
 hint: A settled entry is final; enqueue the thread again to try once more.

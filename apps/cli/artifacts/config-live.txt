@@ -1,20 +1,20 @@
-$ mao serve --port 0 (running) while another shell runs mao config set …
-# mao serve is running (pid <pid>); every check below asks that same process over its WebSocket.
+$ notre serve --port 0 (running) while another shell runs notre config set …
+# notre serve is running (pid <pid>); every check below asks that same process over its WebSocket.
 server: approvals=ask builtins=[threads,runs,inbox,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] pendingRestart=[]
-$ mao config set approvals.mode auto-edit
+$ notre config set approvals.mode auto-edit
 approvals.mode = auto-edit  [installation: <home>/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 server: approvals=auto-edit builtins=[threads,runs,inbox,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] pendingRestart=[]  (generation 3, no restart)
-$ mao config set inbox.enabled false
+$ notre config set inbox.enabled false
 inbox.enabled = false  [installation: <home>/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 server: approvals=auto-edit builtins=[threads,runs,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] pendingRestart=[]  (generation 4)
-$ mao config set sqlite elsewhere.sqlite
+$ notre config set sqlite elsewhere.sqlite
 sqlite = elsewhere.sqlite  [installation: <home>/config.json]
-A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.
+A running `notre serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.
 server: approvals=auto-edit builtins=[threads,runs,notification-routing,mcp,usage,decisions,health,triggers,delegation,goals,handoff,reviews,agent-mail,thread-notify,skills,web-tools,artifacts,backup,doctor,secrets,secret-stores,drafts,members,presence,participants,server-clients,docklayout,webmcp,web,web-app,invites,compositions,agent-plan,self-improve,agent-presets,leftovers,activity,plugin-manager,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,ai-accounts,config] pendingRestart=[sqlite]
   sqlite: the database file is opened once and shared by every generation. Stop the process, move the file if you want to keep it, then start again.
-$ mao config set approvals.mode full-access --thread <yolo-thread>
+$ notre config set approvals.mode full-access --thread <yolo-thread>
 approvals.mode = full-access  [thread: <home>/data/config/threads/<yolo-thread>.json]
 Set for this thread only; elsewhere "auto-edit" from installation applies.
 Applies to this thread from its next call.

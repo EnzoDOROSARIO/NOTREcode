@@ -1,6 +1,6 @@
-$ mao config import <tmp>/setup.json --install && mao config import <tmp>/setup.json --install --apply --yes
+$ notre config import <tmp>/setup.json --install && notre config import <tmp>/setup.json --install --apply --yes
 install trophy 1.0.0 from <tmp>/trophy
-Nothing was written. 1 change would apply: re-run with apply and confirm (`mao config import <file> --install --apply --yes`).
+Nothing was written. 1 change would apply: re-run with apply and confirm (`notre config import <file> --install --apply --yes`).
 installed trophy 1.0.0 (sha256-8a632c6088866085e931699cdea322827460920b9103d5a0d1c3fd10513a54a8)
 set    trophy.config = {"label":"gold"}  [installation]
 Installed 1 plugin. Wrote 1 change; a running runtime applies them now.

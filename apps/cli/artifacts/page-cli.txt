@@ -1,4 +1,4 @@
-$ mao page tools --remote --pairing <pairing>
+$ notre page tools --remote --pairing <pairing>
 <browser-origin>
 page.state	read	The web UI as the user sees it now: connection, the panels of the layout (groups, tabs, the focused one), the thread the chrome acts on, and which overlays are open. Read-only; every page.* action answers with it too.
 page.thread.new	write	Shows the new-thread page in the focused thread tab; the next message sent there creates the thread.

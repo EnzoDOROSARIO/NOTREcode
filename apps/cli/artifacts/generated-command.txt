@@ -1,4 +1,4 @@
-$ mao notes add --text 'buy milk' --tags home --tags today --priority high --due.day 3 --due.month 12
+$ notre notes add --text 'buy milk' --tags home --tags today --priority high --due.day 3 --due.month 12
 {
   "id": "n3",
   "text": "buy milk",

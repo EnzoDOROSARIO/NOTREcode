@@ -1,6 +1,6 @@
-$ mao dsh inspect <dshfiles>/apply-patch
+$ notre dsh inspect <dshfiles>/apply-patch
 @dshfiles/apply-patch 0.1.0 → dsh-apply-patch (waiting)
-  skipped  service: fs: required Cordis service maocode does not provide; the maocode equivalent is tools-core fs.* operations
-  skipped  service: workingDirectory: required Cordis service maocode does not provide; the maocode equivalent is the thread workspace (workspace-jj)
-  skipped  service: sessions: required Cordis service maocode does not provide; the maocode equivalent is threads and agent-loop operations
-@dshfiles/apply-patch needs Cordis services maocode does not provide (fs, workingDirectory, sessions); port it with the migrate-dsh-plugin skill onto tools-core fs.* operations, the thread workspace (workspace-jj), threads and agent-loop operations.
+  skipped  service: fs: required Cordis service notrecode does not provide; the notrecode equivalent is tools-core fs.* operations
+  skipped  service: workingDirectory: required Cordis service notrecode does not provide; the notrecode equivalent is the thread workspace (workspace-jj)
+  skipped  service: sessions: required Cordis service notrecode does not provide; the notrecode equivalent is threads and agent-loop operations
+@dshfiles/apply-patch needs Cordis services notrecode does not provide (fs, workingDirectory, sessions); port it with the migrate-dsh-plugin skill onto tools-core fs.* operations, the thread workspace (workspace-jj), threads and agent-loop operations.

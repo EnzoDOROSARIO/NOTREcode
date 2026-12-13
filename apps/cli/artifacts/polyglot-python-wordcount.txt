@@ -1,4 +1,4 @@
-$ mao --json ops run text.wordcount {"text":"three small words"}
+$ notre --json ops run text.wordcount {"text":"three small words"}
 {
   "words": 3,
   "characters": 17

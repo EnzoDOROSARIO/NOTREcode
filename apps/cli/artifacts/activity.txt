@@ -1,2 +1,2 @@
-$ mao activity --since 2h --kinds plugin
-now     plugin   timekeeper active  next: mao plugins history
+$ notre activity --since 2h --kinds plugin
+now     plugin   timekeeper active  next: notre plugins history

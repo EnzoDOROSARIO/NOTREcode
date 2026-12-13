@@ -50,10 +50,10 @@ schemes:
 | `phone-dark.png`    | 390×844  | dark   | the same, dark theme                                                                                                             |
 
 Recipe on the assigned host (the existing harness, `apps/web/test/islands.system.test.ts` and
-`apps/web/test/scene-captures.system.test.ts`): scratch home with `MAOCODE_SCRIPTED_MODEL` (no tokens), one project,
+`apps/web/test/scene-captures.system.test.ts`): scratch home with `NOTRECODE_SCRIPTED_MODEL` (no tokens), one project,
 open a thread, send two messages so the thread records two checkpoints, open Checkpoints from the palette, click the
 older row's Diff and then the newer row's, and capture while the newer row reads (`[data-checkpoint-diff-loading]`
-attached, `[data-checkpoint-diff]` absent) and again once it settles. `MAOCODE_SCREENSHOTS=1` writes the four cells at
+attached, `[data-checkpoint-diff]` absent) and again once it settles. `NOTRECODE_SCREENSHOTS=1` writes the four cells at
 1280×800 and 390×844.
 
 ## Limits

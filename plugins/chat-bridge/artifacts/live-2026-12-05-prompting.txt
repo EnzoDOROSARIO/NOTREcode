@@ -8,7 +8,7 @@ Boot and scope
     --config chat-bridge.discordChannel=1578827168488628244 --config chat-bridge.prompters=owner \
     --config 'chat-bridge.promptChannels=["1578827168488628244"]'
   Bot credential passed from the macOS keychain in the environment. No credential values printed or recorded.
-  Scratch doctor: isolated HOME and MAOCODE_HOME, ephemeral loopback ports, scripted model.
+  Scratch doctor: isolated HOME and NOTRECODE_HOME, ephemeral loopback ports, scripted model.
   chat-bridge status (remote, ephemeral transport): discord ready as maobot, 0 mirrors before the owner post.
   models list (remote): scripted/default and scripted/alt available; no real providers or model tokens used.
   Discord GET /users/@me: maobot 1578823682179203245.
@@ -21,9 +21,9 @@ First owner post (competing scratch listener; rest of proof retried on one liste
   Discord GET thread 1578871176758038661: public type 11, parent #maobot, owner bot maobot.
   Discord GET thread messages: starter references that parent post, bot mirror header 1578871181543481417,
     bot scripted answer 1578871186329313332 (20:30:24.829Z).
-  This run's scratch: claimed inbound Discord post, created maocode thread 753d6032-a226-457b-a5eb-24bb3e90b0b9,
+  This run's scratch: claimed inbound Discord post, created notrecode thread 753d6032-a226-457b-a5eb-24bb3e90b0b9,
     but open-thread returned HTTP 400 / Discord code 160004 (thread already created); no binding or run here.
-  The earlier scratch process group 97050 held the winning binding: Discord 1578871176758038661 → maocode
+  The earlier scratch process group 97050 held the winning binding: Discord 1578871176758038661 → notrecode
     d5347eb2-7522-4949-92b8-efe53064575c, route_model null. The scratch DB contained a chat-bridge message
     with that Discord post id, an agent scripted answer, and completed agent.turn b58a1fa2-ee50-4d65-8070-e02380f976e2.
     Run record step:1:model recorded scripted/default. No /model change or second run in that scratch at read-back.
@@ -33,7 +33,7 @@ First owner post (competing scratch listener; rest of proof retried on one liste
 Fresh owner post (single listener, group 31009)
   1. Discord GET /channels/1578827168488628244/messages/1578872248713089178: human type 0 at
      20:34:38.121Z, thread.id 1578872248713089178. GET /channels/1578872248713089178: public type 11,
-     parent #maobot, guild 123456789012345678, owner maobot. Scratch chat_bindings linked it to new maocode
+     parent #maobot, guild 123456789012345678, owner maobot. Scratch chat_bindings linked it to new notrecode
      thread b42b2252-7675-4dc3-bb58-e861e53bde05; scratch message seq 1 carried that top-level Discord message id.
      Run 3970d796-25a7-4401-94cc-b7e8f76e9270 completed; input and step:1:model record: scripted/default.
      Scratch seq 2 stamped scripted/default; Discord REST thread message 1578872254928789668 at 20:34:39.603Z: Scratch reply 1.

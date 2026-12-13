@@ -1,4 +1,4 @@
-$ mao threads show <thread>
+$ notre threads show <thread>
 <thread>	Names in the timeline
 created <time> · updated <time> · project <home>/project
 1	Ada Lovelace (human:local)	two named authors

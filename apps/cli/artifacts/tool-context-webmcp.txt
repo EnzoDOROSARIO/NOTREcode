@@ -24,4 +24,4 @@ tools.describe
 tools.search
 usage.report
 
-$ mao page call tools.call --input '{"operation":"runs.list","input":{}}' → ok
+$ notre page call tools.call --input '{"operation":"runs.list","input":{}}' → ok

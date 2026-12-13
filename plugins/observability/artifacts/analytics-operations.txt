@@ -1,4 +1,4 @@
-$ mao analytics operations   # a scratch installation with tracing on: a thread created, then listed
+$ notre analytics operations   # a scratch installation with tracing on: a thread created, then listed
 OPERATION         PLUGIN          CALLS  FAIL  RATE   P50 MS  P95 MS
 accounts.list     ai-accounts     10           0.000  0.1     0.3
 profiles.list     config          3            0.000  6.1     6.7
@@ -16,7 +16,7 @@ tools.exposed     mcp             1            0.000  0.0     0.0
 tools.list        mcp             1            0.000  46.7    46.7
 14 operation(s) totalled; --since, --plugin and --limit narrow the same rows
 
-$ mao analytics operations --plugin threads
+$ notre analytics operations --plugin threads
 OPERATION       PLUGIN   CALLS  FAIL  RATE   P50 MS  P95 MS
 threads.create  threads  1            0.000  3.2     3.2
 threads.list    threads  1            0.000  0.9     0.9

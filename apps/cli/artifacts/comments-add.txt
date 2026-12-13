@@ -1,2 +1,2 @@
-$ mao comments add <id1> --message <id2> --text 'why not a lock?'
+$ notre comments add <id1> --message <id2> --text 'why not a lock?'
 <id3>	<id2>	why not a lock?

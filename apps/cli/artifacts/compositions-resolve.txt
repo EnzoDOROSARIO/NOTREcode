@@ -1,4 +1,4 @@
-$ mao compositions resolve
+$ notre compositions resolve
 composition v1 · identity ff71bedc9060679
   source store v1 (installation, loaded)
   inbox/mentions

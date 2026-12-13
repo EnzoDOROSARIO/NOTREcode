@@ -1,3 +1,3 @@
-$ mao compositions proposals
+$ notre compositions proposals
 ID        STATUS   AUTHOR       CHANGES  REASON
 <proposal>  pending  human:local  2        mentions are useful again

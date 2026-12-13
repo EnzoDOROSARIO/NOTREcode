@@ -1,11 +1,11 @@
-$ mao host editors
+$ notre host editors
 vscode          VS Code
 cursor          Cursor
 zed             Zed
 file-manager    File manager
-next: mao host open <thread> <editor> [--path <file>] [--line <n>]
+next: notre host open <thread> <editor> [--path <file>] [--line <n>]
 
-$ mao host editors --json
+$ notre host editors --json
 {
   "editors": [
     {

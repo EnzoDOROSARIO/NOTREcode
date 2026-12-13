@@ -1,3 +1,3 @@
-$ mao improve retro
+$ notre improve retro
 skipped  0 proposal(s)  rules only
-the loop runs on a trigger only when retro.enabled is set, because a fire spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `mao improve review` for one review by hand.
+the loop runs on a trigger only when retro.enabled is set, because a fire spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `notre improve review` for one review by hand.

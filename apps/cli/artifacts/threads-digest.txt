@@ -1,4 +1,4 @@
-$ mao threads digest <thread>
+$ notre threads digest <thread>
 # Write notes.md
 
 `<thread>` · project <project> · created <time> · updated <time>

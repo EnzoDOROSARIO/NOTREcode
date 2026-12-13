@@ -1,28 +1,28 @@
-$ mao projects list|browse|add|remove, threads new --project (one session; ~ is a scratch home)
-$ mao projects list
-no projects yet; next: mao projects add <dir>
+$ notre projects list|browse|add|remove, threads new --project (one session; ~ is a scratch home)
+$ notre projects list
+no projects yet; next: notre projects add <dir>
 
-$ mao projects browse ~/dev/
+$ notre projects browse ~/dev/
 ~/dev
 acme-app/	repository
 notes/
 
-$ mao projects add ~/dev/acme-app
-added ~/dev/acme-app; next: mao threads new --project ~/dev/acme-app
+$ notre projects add ~/dev/acme-app
+added ~/dev/acme-app; next: notre threads new --project ~/dev/acme-app
 
-$ mao projects list
+$ notre projects list
 ~/dev/acme-app	0 open	<time>
 
-$ mao threads new --project ~/dev/acme-app 'Fix the build'
+$ notre threads new --project ~/dev/acme-app 'Fix the build'
 <thread-id>
 Fix the build
 
-$ mao projects list
+$ notre projects list
 ~/dev/acme-app	1 open	<time>
 
-$ mao projects remove ~/dev/acme-app
+$ notre projects remove ~/dev/acme-app
 removed ~/dev/acme-app
 
-$ mao projects list
-no projects yet; next: mao projects add <dir>
+$ notre projects list
+no projects yet; next: notre projects add <dir>
 

@@ -3,15 +3,15 @@
 Session: 2026-11-30, macOS (this Mac, arm64), the repo-pinned Playwright Chromium (`@playwright/test` 1.65.1).
 Build under test: `main@origin` = `617702c2` (`test(web): capture the two same-named project groups at 1280 and 390`),
 built once with `node apps/cli/build.ts --no-binaries` (`dist/.source-commit` = `617702c2e17f`), served by
-`dist/mao.mjs serve --port 7398`.
+`dist/notre.mjs serve --port 7398`.
 
-Surface: **web, served** (`mao serve`, not the Vite dev entry). Host: macOS. Browser: Chromium driven by a Playwright
+Surface: **web, served** (`notre serve`, not the Vite dev entry). Host: macOS. Browser: Chromium driven by a Playwright
 script, one context per cell, viewport-only screenshots (`fullPage: false`: the point is what the window shows).
 
 Isolation proof: scratch home `/tmp/qa-g30/home`, `HOME=/tmp/qa-g30/user`, scratch project `/tmp/qa-g30/project`
 (a real JJ repo: `main` bookmark on its base revision, one empty working copy on top), port `7398` (checked free with
 `lsof -nP -iTCP:7398 -sTCP:LISTEN` first). No provider key and no signed-in CLI: every turn came from
-`MAOCODE_SCRIPTED_MODEL` (no token spent). `~/.maocode` was not read or written; the live `mao serve` on 7340 was
+`NOTRECODE_SCRIPTED_MODEL` (no token spent). `~/.notrecode` was not read or written; the live `notre serve` on 7340 was
 never contacted. Only PIDs and one tmux session started here were stopped; the teardown is recorded at the end.
 
 Scope of this pass: **browser zoom at 200%** and its neighbours (100% in the same window, a 390 px phone cell), on one
@@ -44,7 +44,7 @@ What this cannot reproduce is in [Limits](#limits).
 
 ```sh
 # 1. build once for this revision: the served bundle carries the web UI
-node apps/cli/build.ts --no-binaries          # dist/mao.mjs, .source-commit 617702c2e17f
+node apps/cli/build.ts --no-binaries          # dist/notre.mjs, .source-commit 617702c2e17f
 
 # 2. a sealed home, HOME and a real JJ project (Reviews needs a workspace on a bookmarked base)
 mkdir -p /tmp/qa-g30/{home,user,project,logs}
@@ -58,22 +58,22 @@ node -e '...'   # /tmp/qa-g30/turns.json: [{text:[“Reply one: …”]}, {toolC
 
 # 4. the served app, in its own detached tmux session
 tmux -L qa-g30 -f /dev/null new-session -d -s serve -x 140 -y 40 \
-  "cd /tmp/qa-g30/project && env HOME=/tmp/qa-g30/user MAOCODE_HOME=/tmp/qa-g30/home \
-   MAOCODE_SCRIPTED_MODEL=/tmp/qa-g30/turns.json MAOCODE_OPEN=0 NO_COLOR=1 CI=1 \
-   node <repo>/apps/cli/dist/mao.mjs serve --port 7398 > /tmp/qa-g30/logs/serve.log 2>&1"
+  "cd /tmp/qa-g30/project && env HOME=/tmp/qa-g30/user NOTRECODE_HOME=/tmp/qa-g30/home \
+   NOTRECODE_SCRIPTED_MODEL=/tmp/qa-g30/turns.json NOTRECODE_OPEN=0 NO_COLOR=1 CI=1 \
+   node <repo>/apps/cli/dist/notre.mjs serve --port 7398 > /tmp/qa-g30/logs/serve.log 2>&1"
 
 # 5. one-use login links, one per browser context (three per pass, six for both themes)
-HOME=/tmp/qa-g30/user MAOCODE_HOME=/tmp/qa-g30/home node <repo>/apps/cli/dist/mao.mjs web login --json
+HOME=/tmp/qa-g30/user NOTRECODE_HOME=/tmp/qa-g30/home node <repo>/apps/cli/dist/notre.mjs web login --json
 
 # 6. the fixture's change set, through the app's own operations and the scratch home's owner token
-#    (a served page carries `maocode-served` only, no transport meta tags)
+#    (a served page carries `notrecode-served` only, no transport meta tags)
 curl -sS -X POST http://127.0.0.1:7398/invoke/threads.create -H "authorization: Bearer $(cat $HOME/../home/secrets/SERVER_OWNER)" \
   -H 'content-type: application/json' -d '{"title":"G30 review fixture","project":"/tmp/qa-g30/project"}'
 curl -sS -X POST http://127.0.0.1:7398/invoke/workspaces.create …   # → the workspace path
 #    then rewrite `app.ts` there (5 of 60 lines edited) and `src/notes.md`
 
 # 7. light first, then the same cells in dark: `web.theme` is installation state read at connect
-HOME=/tmp/qa-g30/user MAOCODE_HOME=/tmp/qa-g30/home node <repo>/apps/cli/dist/mao.mjs config set web.theme '{"mode":"dark","name":"default"}'
+HOME=/tmp/qa-g30/user NOTRECODE_HOME=/tmp/qa-g30/home node <repo>/apps/cli/dist/notre.mjs config set web.theme '{"mode":"dark","name":"default"}'
 ```
 
 Cells: `zoom100-1280x800` (viewport 1280×800, dpr 1), `zoom200-640x400` (640×400, dpr 2), `phone-390x844`
@@ -149,7 +149,7 @@ This is a report-only pass, so no test was written; each row names the assertion
 
 ## What worked (do not regress)
 
-1. `mao serve` on a scratch home mints its own owner token, prints a one-use link, and the page connects
+1. `notre serve` on a scratch home mints its own owner token, prints a one-use link, and the page connects
    (`#connection[data-status="connected"]`) in every context: 6 logins (three per pass, one per browser context), 42 connected pages, no manual step.
 2. The scripted model answered every turn (no approval, no token) and a `tools_search` turn drew a real tool row with
    its status dot, name, arguments and expandable body.
@@ -195,13 +195,13 @@ None. This order is report-only: the deliverable is this report and its captures
 
 ## Cleanup record
 
-Stopped only what this session started; `~/.maocode` untouched, the live 7340 server never contacted.
+Stopped only what this session started; `~/.notrecode` untouched, the live 7340 server never contacted.
 
 ```
 tmux -L qa-g30 kill-session -t serve         # the served instance this pass drove
-kill <the pid `mao serve` printed>           # plus any `server run` daemon on /tmp/qa-g30/home
+kill <the pid `notre serve` printed>           # plus any `server run` daemon on /tmp/qa-g30/home
 rm -rf /tmp/qa-g30                           # scratch home, HOME, project and its thread workspaces
-security delete-generic-password -s maocode-<hash>   # the scratch home's own keychain service, if minted
+security delete-generic-password -s notrecode-<hash>   # the scratch home's own keychain service, if minted
 ```
 
 ## Session log row (for the lead, to add to `references/last-sessions.md`)

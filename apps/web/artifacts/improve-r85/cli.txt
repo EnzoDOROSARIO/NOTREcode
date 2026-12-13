@@ -1,9 +1,9 @@
-$ mao threads new 'Refactor the settings save layer'
+$ notre threads new 'Refactor the settings save layer'
 <id>
 Refactor the settings save layer
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budget/src/store.ts","operationId":"shell.run"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budget/src/store.ts","operationId":"shell.run"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -17,12 +17,12 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao threads new 'Retry the flaky fs.edit test'
+$ notre threads new 'Retry the flaky fs.edit test'
 <id>
 Retry the flaky fs.edit test
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","operationId":"fs.edit"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","operationId":"fs.edit"}'
 {
   "id": "<id>",
   "key": "failure:fs.edit:EditError",
@@ -36,7 +36,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"correction","key":"correction:messages.send:unwanted-change","excerpt":"No, only the cause. Do not rewrite that file.","operationId":"messages.send"}'
+$ notre ops run improve.record '{"kind":"correction","key":"correction:messages.send:unwanted-change","excerpt":"No, only the cause. Do not rewrite that file.","operationId":"messages.send"}'
 {
   "id": "<id>",
   "key": "correction:messages.send:unwanted-change",
@@ -50,7 +50,7 @@ $ mao ops run improve.record '{"kind":"correction","key":"correction:messages.se
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","excerpt":"tools.grep took 41 s over the plugins tree","operationId":"tools.grep"}'
+$ notre ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","excerpt":"tools.grep took 41 s over the plugins tree","operationId":"tools.grep"}'
 {
   "id": "<id>",
   "key": "slow:tools.grep:41000",
@@ -64,12 +64,12 @@ $ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","exce
 }
 [exit 0]
 
-$ mao threads list
+$ notre threads list
 <id>	<time>	Retry the flaky fs.edit test
 <id>	<time>	Refactor the settings save layer
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -83,7 +83,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
 {
   "id": "<id>",
   "key": "failure:fs.edit:EditError",
@@ -97,7 +97,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree"}'
+$ notre ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree"}'
 {
   "id": "<id>",
   "key": "slow:tools.grep:41000",
@@ -111,12 +111,12 @@ $ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","oper
 }
 [exit 0]
 
-$ mao -p --resume fbf07522-af64-458b-818f-0b9521060a57 --yes 'No, only the cause. Do not rewrite that file.'
+$ notre -p --resume fbf07522-af64-458b-818f-0b9521060a57 --yes 'No, only the cause. Do not rewrite that file.'
 Scratch reply 1: the scripted model answered without spending a token.
 run <id>: completed
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -130,7 +130,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
 {
   "id": "<id>",
   "key": "failure:fs.edit:EditError",
@@ -144,7 +144,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -158,7 +158,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write"}'
 {
   "id": "<id>",
   "key": "failure:fs.edit:EditError",
@@ -172,44 +172,44 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError
 }
 [exit 0]
 
-$ mao improve signals
+$ notre improve signals
 HITS  THREADS  RECURRING  KEY
 4     1                   failure:fs.edit:EditError
 4     1                   failure:shell.run:ToolFailed
 2     1        -          slow:tools.grep:41000
 1     1        -          correction:messages.send:unwanted-change
-4 signal(s) from 11 event(s); `mao improve review` turns the recurring ones into proposals
+4 signal(s) from 11 event(s); `notre improve review` turns the recurring ones into proposals
 [exit 0]
 
-$ mao improve review
+$ notre improve review
 <id>  open  test  Add a regression test for fs.edit failing with EditError  (4 hits, 1 thread(s))
 <id>  open  test  Add a regression test for shell.run failing with ToolFailed  (4 hits, 1 thread(s))
-2 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+2 open proposal(s): `notre improve apply <id> --yes` or `notre improve dismiss <id> --reason …`
 [exit 0]
 
-$ mao -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
+$ notre -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
 Scratch reply 1: the scripted model answered without spending a token.
 run <id>: completed
 [exit 0]
 
-$ mao -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
+$ notre -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
 Scratch reply 1: the scripted model answered without spending a token.
 run <id>: completed
 [exit 0]
 
-$ mao -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
+$ notre -p --resume ca659041-2b82-4445-9f91-e6405900d70d --yes 'No, only the cause. Do not rewrite that file; keep the diff minimal.'
 Scratch reply 1: the scripted model answered without spending a token.
 run <id>: completed
 [exit 0]
 
-$ mao improve signals --recurring
+$ notre improve signals --recurring
 HITS  THREADS  RECURRING  KEY
 4     1                   failure:fs.edit:EditError
 4     1                   failure:shell.run:ToolFailed
-2 signal(s) from 11 event(s); `mao improve review` turns the recurring ones into proposals
+2 signal(s) from 11 event(s); `notre improve review` turns the recurring ones into proposals
 [exit 0]
 
-$ mao improve signals
+$ notre improve signals
 HITS  THREADS  RECURRING  KEY
 5     2                   failure:shell.run:ToolFailed
 4     1                   failure:fs.edit:EditError
@@ -219,33 +219,33 @@ HITS  THREADS  RECURRING  KEY
 1     1        -          approval-rejected:fs.applyPatch
 1     1        -          slow:trace.read:9200
 1     1        -          failure:run.interrupt:RunNotFound
-8 signal(s) from 17 event(s); `mao improve review` turns the recurring ones into proposals
+8 signal(s) from 17 event(s); `notre improve review` turns the recurring ones into proposals
 [exit 0]
 
-$ mao improve review
+$ notre improve review
 <id>  open  test  Add a regression test for shell.run failing with ToolFailed  (5 hits, 2 thread(s))
 <id>  open  test  Add a regression test for fs.edit failing with EditError  (4 hits, 1 thread(s))
 <id>  open  plugin-fix  Bound or speed up tools.grep  (3 hits, 2 thread(s))
-3 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+3 open proposal(s): `notre improve apply <id> --yes` or `notre improve dismiss <id> --reason …`
 [exit 0]
 
-$ mao improve review
+$ notre improve review
 <id>  open  test  Add a regression test for shell.run failing with ToolFailed  (5 hits, 2 thread(s))
 <id>  open  test  Add a regression test for fs.edit failing with EditError  (4 hits, 1 thread(s))
 <id>  open  plugin-fix  Bound or speed up tools.grep  (3 hits, 2 thread(s))
-3 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+3 open proposal(s): `notre improve apply <id> --yes` or `notre improve dismiss <id> --reason …`
 [exit 0]
 
-$ mao --help
-mao: one harness for people and agents
+$ notre --help
+notre: one harness for people and agents
 
 USAGE
-  mao <command> [flags]
-  mao                  the REPL (or the TUI) on a terminal
-  mao repl             the REPL; -c and --resume continue a thread
-  mao chat "<prompt>"  one turn on a new thread, streamed here
-  mao -p "<prompt>"    one headless turn: prints the answer and exits
-  mao t l              shorthand: (parentheses) mark a one-letter alias
+  notre <command> [flags]
+  notre                  the REPL (or the TUI) on a terminal
+  notre repl             the REPL; -c and --resume continue a thread
+  notre chat "<prompt>"  one turn on a new thread, streamed here
+  notre -p "<prompt>"    one headless turn: prints the answer and exits
+  notre t l              shorthand: (parentheses) mark a one-letter alias
 
 EVERYDAY
   accounts     Provider accounts used through their official CLIs: list, add,…
@@ -262,14 +262,14 @@ EVERYDAY
   tui          The full-screen terminal UI: threads, the timeline, approvals,…
 
 TRY
-  mao setup                      trust, a model, a first thread
-  mao repl                       the REPL, on a terminal: a session you keep
-  mao chat "what is this repo?"  one turn on a new thread, streamed here
-  mao -p "summarise the diff"    one headless turn: the answer, then exit
-  mao serve                      the web UI at its address, with a login link
-  mao ops describe threads.list  one operation, input to output
+  notre setup                      trust, a model, a first thread
+  notre repl                       the REPL, on a terminal: a session you keep
+  notre chat "what is this repo?"  one turn on a new thread, streamed here
+  notre -p "summarise the diff"    one headless turn: the answer, then exit
+  notre serve                      the web UI at its address, with a login link
+  notre ops describe threads.list  one operation, input to output
 
-GROUPS  (mao help <group> explains one)
+GROUPS  (notre help <group> explains one)
   accept acp activity agent agents (a) annotations approvals artifacts assist
   backup budgets catch-up checkpoints clients code comments completions
   compositions compute context decide decisions delegation deny devices
@@ -283,22 +283,22 @@ GROUPS  (mao help <group> explains one)
   toolchain toolkit tools triggers trust tunnel turns ui upgrade usage vcs
   vision wake watchtower web webmcp worker workflows workspaces (w)
 
-  mao <path> --help has its flags, an example and its --json shape.
-  mao help <group> lists one group; mao --help --all lists every path.
-  mao ops list --json is the registry agents and scripts read.
+  notre <path> --help has its flags, an example and its --json shape.
+  notre help <group> lists one group; notre --help --all lists every path.
+  notre ops list --json is the registry agents and scripts read.
 [exit 0]
 
-$ mao threads new 'Refactor the settings save layer'
+$ notre threads new 'Refactor the settings save layer'
 <id>
 Refactor the settings save layer
 [exit 0]
 
-$ mao threads new 'Retry the flaky fs.edit test'
+$ notre threads new 'Retry the flaky fs.edit test'
 <id>
 Retry the flaky fs.edit test
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree before returning 212 matches","thread":"99ef7410-29cc-4dd9-9aff-282631380bb4\nRefactor the settings save layer"}'
+$ notre ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree before returning 212 matches","thread":"99ef7410-29cc-4dd9-9aff-282631380bb4\nRefactor the settings save layer"}'
 {
   "id": "<id>",
   "key": "slow:tools.grep:41000",
@@ -312,7 +312,7 @@ $ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","oper
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts","thread":"99ef7410-29cc-4dd9-9aff-282631380bb4\nRefactor the settings save layer"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts","thread":"99ef7410-29cc-4dd9-9aff-282631380bb4\nRefactor the settings save layer"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -326,7 +326,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
 {
   "id": "<id>",
   "key": "failure:fs.edit:EditError",
@@ -340,7 +340,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -354,7 +354,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 38 s over the plugins tree","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
+$ notre ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 38 s over the plugins tree","thread":"e00ca67d-70c6-4dd3-afc2-3f9d295e5c48\nRetry the flaky fs.edit test"}'
 {
   "id": "<id>",
   "key": "slow:tools.grep:41000",
@@ -368,22 +368,22 @@ $ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","oper
 }
 [exit 0]
 
-$ mao improve review
+$ notre improve review
 no proposals
 warning: no signal is recurring yet: 3 key(s) were seen in fewer than 2 threads and fewer than 3 times. `improve.signals` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.
 [exit 0]
 
-$ mao threads new 'Refactor the settings save layer'
+$ notre threads new 'Refactor the settings save layer'
 <id>
 Refactor the settings save layer
 [exit 0]
 
-$ mao threads new 'Retry the flaky fs.edit test'
+$ notre threads new 'Retry the flaky fs.edit test'
 <id>
 Retry the flaky fs.edit test
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree before returning 212 matches","thread":"ad9942c5-5f44-4e5e-830b-ddfe18714410"}'
+$ notre ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 41 s over the plugins tree before returning 212 matches","thread":"ad9942c5-5f44-4e5e-830b-ddfe18714410"}'
 {
   "id": "<id>",
   "key": "slow:tools.grep:41000",
@@ -397,7 +397,7 @@ $ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","oper
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts","thread":"ad9942c5-5f44-4e5e-830b-ddfe18714410"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 3 errors in plugins/budgets/src/store.ts","thread":"ad9942c5-5f44-4e5e-830b-ddfe18714410"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -411,7 +411,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError","operationId":"fs.edit","excerpt":"fs.edit failed: ENOENT, the file vanished between the read and the write","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
 {
   "id": "<id>",
   "key": "failure:fs.edit:EditError",
@@ -425,7 +425,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:fs.edit:EditError
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
+$ notre ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFailed","operationId":"shell.run","excerpt":"shell.run failed: the build step failed again and again: tsc found 2 errors in plugins/budgets/src/engine.ts","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
 {
   "id": "<id>",
   "key": "failure:shell.run:ToolFailed",
@@ -439,7 +439,7 @@ $ mao ops run improve.record '{"kind":"failure","key":"failure:shell.run:ToolFai
 }
 [exit 0]
 
-$ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 38 s over the plugins tree","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
+$ notre ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","operationId":"tools.grep","excerpt":"tools.grep took 38 s over the plugins tree","thread":"fa8f53fd-3bb6-494e-8093-6dce1f1b3996"}'
 {
   "id": "<id>",
   "key": "slow:tools.grep:41000",
@@ -453,28 +453,28 @@ $ mao ops run improve.record '{"kind":"slow","key":"slow:tools.grep:41000","oper
 }
 [exit 0]
 
-$ mao improve review
+$ notre improve review
 no proposals
 warning: no signal is recurring yet: 3 key(s) were seen in fewer than 2 threads and fewer than 3 times. `improve.signals` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.
 [exit 0]
 
-$ mao improve review
+$ notre improve review
 <id>  open  plugin-fix  Bound or speed up tools.grep  (2 hits, 2 thread(s))
 <id>  open  test  Add a regression test for shell.run failing with ToolFailed  (2 hits, 2 thread(s))
-2 open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`
+2 open proposal(s): `notre improve apply <id> --yes` or `notre improve dismiss <id> --reason …`
 [exit 0]
 
-$ mao improve proposals
+$ notre improve proposals
 <id>  open  test  Add a regression test for shell.run failing with ToolFailed  (2 hits, 2 thread(s))
 <id>  open  plugin-fix  Bound or speed up tools.grep  (2 hits, 2 thread(s))
 [exit 0]
 
-$ mao budgets list
+$ notre budgets list
 error: no budget defined (budgets are off)
-hint: mao budgets set cap --scope project --metric calls --window day --limit 10
+hint: notre budgets set cap --scope project --metric calls --window day --limit 10
 [exit 1]
 
-$ mao budgets set spend-day --metric costMicros --window day --limit 5 --scope installation
+$ notre budgets set spend-day --metric costMicros --window day --limit 5 --scope installation
 enabled budgets
 created spend-day
   state      on
@@ -486,7 +486,7 @@ created spend-day
   source     stored
 [exit 0]
 
-$ mao budgets set tokens-month --metric tokens --window month --limit 2000000 --scope project
+$ notre budgets set tokens-month --metric tokens --window month --limit 2000000 --scope project
 created tokens-month
   state      on
   scope      project
@@ -497,13 +497,13 @@ created tokens-month
   source     stored
 [exit 0]
 
-$ mao budgets list
+$ notre budgets list
 BUDGET        SCOPE         METRIC        SPENT    LIMIT     LEFT  RESETS
 spend-day     installation  costMicros  $0.0000  $0.0000  $0.0000  23h
 tokens-month  project       tokens               2000000
 [exit 0]
 
-$ mao budgets set spend-day --metric costMicros --window day --limit 5000000 --scope installation
+$ notre budgets set spend-day --metric costMicros --window day --limit 5000000 --scope installation
 updated spend-day
   state      on
   scope      installation
@@ -514,7 +514,7 @@ updated spend-day
   source     stored
 [exit 0]
 
-$ mao config schema --json
+$ notre config schema --json
 {
   "plugins": [
     {
@@ -578,7 +578,7 @@ $ mao config schema --json
         {
           "key": "plugins.imports",
           "plugin": "runtime",
-          "description": "What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a maocode checkout.",
+          "description": "What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a notrecode checkout.",
           "path": [
             "plugins",
             "imports"
@@ -681,7 +681,7 @@ $ mao config schema --json
         {
           "key": "profile.default",
           "plugin": "runtime",
-          "description": "The user profile laid over the installation (`mao profiles list`): minimal, full or a named one. `--profile` and MAOCODE_PROFILE win for one invocation; a repository may only suggest one.",
+          "description": "The user profile laid over the installation (`notre profiles list`): minimal, full or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.",
           "path": [
             "profile",
             "default"
@@ -695,7 +695,7 @@ $ mao config schema --json
           "secret": false,
           "hasDefault": false,
           "default": null,
-          "env": "MAOCODE_PROFILE",
+          "env": "NOTRECODE_PROFILE",
           "jsonSchema": {
             "type": "string"
           }
@@ -703,7 +703,7 @@ $ mao config schema --json
         {
           "key": "profile.projects",
           "plugin": "runtime",
-          "description": "The profile this installation uses in a given project: absolute project path → profile name (`mao profiles use <name> --this-project`).",
+          "description": "The profile this installation uses in a given project: absolute project path → profile name (`notre profiles use <name> --this-project`).",
           "path": [
             "profile",
             "projects"
@@ -774,7 +774,7 @@ $ mao config schema --json
         {
           "key": "trust.default",
           "plugin": "runtime",
-          "description": "Whether a project's .maocode/ loads before a human grants trust: ask (default) or trusted.",
+          "description": "Whether a project's .notrecode/ loads before a human grants trust: ask (default) or trusted.",
           "path": [
             "trust",
             "default"
@@ -787,7 +787,7 @@ $ mao config schema --json
           "secret": false,
           "hasDefault": true,
           "default": "ask",
-          "env": "MAOCODE_TRUST_ALL",
+          "env": "NOTRECODE_TRUST_ALL",
           "jsonSchema": {
             "type": "string",
             "enum": [
@@ -820,7 +820,7 @@ $ mao config schema --json
         {
           "key": "cli.defaultInterface",
           "plugin": "runtime",
-          "description": "What bare `mao` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `mao repl` and `mao tui` open either.",
+          "description": "What bare `notre` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `notre repl` and `notre tui` open either.",
           "path": [
             "cli",
             "defaultInterface"
@@ -845,7 +845,7 @@ $ mao config schema --json
         {
           "key": "cli.barePrompt",
           "plugin": "runtime",
-          "description": "What words after `mao` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`mao -p \"<prompt>\"`, `mao chat \"<prompt>\"`, `mao repl`); chat opens the REPL with the prompt as its first message. Bare `mao` opens the REPL/TUI either way.",
+          "description": "What words after `notre` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`notre -p \"<prompt>\"`, `notre chat \"<prompt>\"`, `notre repl`); chat opens the REPL with the prompt as its first message. Bare `notre` opens the REPL/TUI either way.",
           "path": [
             "cli",
             "barePrompt"
@@ -870,7 +870,7 @@ $ mao config schema --json
         {
           "key": "cli.shortcuts",
           "plugin": "runtime",
-          "description": "Letters typed in place of a command word: {\"s\": \"inbox\"} makes `mao s` run `mao inbox`, and {\"threads.l\": \"threads list\"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.",
+          "description": "Letters typed in place of a command word: {\"s\": \"inbox\"} makes `notre s` run `notre inbox`, and {\"threads.l\": \"threads list\"} reaches a verb inside a group as `notre t l`. A key that does not fit its command is refused with the spelling that would; `notre guide commands` lists the effective table.",
           "path": [
             "cli",
             "shortcuts"
@@ -901,7 +901,7 @@ $ mao config schema --json
         {
           "key": "tui.mouse",
           "plugin": "runtime",
-          "description": "Mouse in `mao tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.",
+          "description": "Mouse in `notre tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.",
           "path": [
             "tui",
             "mouse"
@@ -922,7 +922,7 @@ $ mao config schema --json
         {
           "key": "assist.releaseBaseUrl",
           "plugin": "runtime",
-          "description": "Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.",
+          "description": "Where `notre assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.",
           "path": [
             "assist",
             "releaseBaseUrl"
@@ -944,7 +944,7 @@ $ mao config schema --json
         {
           "key": "server.host",
           "plugin": "runtime",
-          "description": "The address `mao serve` binds.",
+          "description": "The address `notre serve` binds.",
           "path": [
             "server",
             "host"
@@ -966,7 +966,7 @@ $ mao config schema --json
         {
           "key": "server.port",
           "plugin": "runtime",
-          "description": "The port `mao serve` binds; 0 picks a free one.",
+          "description": "The port `notre serve` binds; 0 picks a free one.",
           "path": [
             "server",
             "port"
@@ -1103,7 +1103,7 @@ $ mao config schema --json
         {
           "key": "fleet.enabled",
           "plugin": "runtime",
-          "description": "Host the fleet coordinator in `mao serve`; then Fleet › Add a machine enrolls the first worker.",
+          "description": "Host the fleet coordinator in `notre serve`; then Fleet › Add a machine enrolls the first worker.",
           "path": [
             "fleet",
             "enabled"
@@ -1379,7 +1379,7 @@ $ mao config schema --json
           "apply": "restart",
           "secret": false,
           "hasDefault": true,
-          "default": "maocode.sqlite",
+          "default": "notrecode.sqlite",
           "env": null,
           "jsonSchema": {
             "type": "string",
@@ -1411,7 +1411,7 @@ $ mao config schema --json
         {
           "key": "secrets",
           "plugin": "runtime",
-          "description": "secret:ALIAS → the environment variable holding it (default MAOCODE_SECRET_<ALIAS>). Names only, never values.",
+          "description": "secret:ALIAS → the environment variable holding it (default NOTRECODE_SECRET_<ALIAS>). Names only, never values.",
           "path": [
             "secrets"
           ],
@@ -2490,7 +2490,7 @@ $ mao config schema --json
         {
           "key": "mcp.surface",
           "plugin": "mcp",
-          "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool.",
+          "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `notrecode`) always get every tool.",
           "path": [
             "plugins",
             "builtin",
@@ -2544,7 +2544,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool."
+            "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `notrecode`) always get every tool."
           }
         },
         {
@@ -3021,7 +3021,7 @@ $ mao config schema --json
         {
           "key": "budgets.budgets",
           "plugin": "budgets",
-          "description": "Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id.",
+          "description": "Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id.",
           "path": [
             "plugins",
             "builtin",
@@ -3172,7 +3172,7 @@ $ mao config schema --json
               ],
               "additionalProperties": true
             },
-            "description": "Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id."
+            "description": "Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id."
           }
         },
         {
@@ -3416,7 +3416,7 @@ $ mao config schema --json
         {
           "key": "triggers.supervise",
           "plugin": "triggers",
-          "description": "`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
+          "description": "`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
           "path": [
             "plugins",
             "builtin",
@@ -3436,7 +3436,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
+            "description": "`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
             "default": true
           }
         },
@@ -3946,7 +3946,7 @@ $ mao config schema --json
                 "operation": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The operation to guard, as `mao ops list` names it (`messages.send`)."
+                  "description": "The operation to guard, as `notre ops list` names it (`messages.send`)."
                 },
                 "question": {
                   "type": "string",
@@ -4263,12 +4263,12 @@ $ mao config schema --json
     {
       "id": "host-open",
       "title": "Open in editor",
-      "description": "The thread header's Open in editor picker: the editors installed on the machine maocode runs on, and one button to open the thread's workspace in the preferred one.",
+      "description": "The thread header's Open in editor picker: the editors installed on the machine notrecode runs on, and one button to open the thread's workspace in the preferred one.",
       "settings": [
         {
           "key": "host-open.enabled",
           "plugin": "host-open",
-          "description": "Load the host-open plugin. The thread header's Open in editor picker: the editors installed on the machine maocode runs on, and one button to open the thread's workspace in the preferred one.",
+          "description": "Load the host-open plugin. The thread header's Open in editor picker: the editors installed on the machine notrecode runs on, and one button to open the thread's workspace in the preferred one.",
           "path": [
             "plugins",
             "builtin",
@@ -4292,7 +4292,7 @@ $ mao config schema --json
         {
           "key": "host-open.editor",
           "plugin": "host-open",
-          "description": "The editor the header’s Open button uses, by its id (`mao host editors` lists them). Without it, the last editor opened is the preferred one.",
+          "description": "The editor the header’s Open button uses, by its id (`notre host editors` lists them). Without it, the last editor opened is the preferred one.",
           "path": [
             "plugins",
             "builtin",
@@ -4329,7 +4329,7 @@ $ mao config schema --json
               "sublime",
               "file-manager"
             ],
-            "description": "The editor the header’s Open button uses, by its id (`mao host editors` lists them). Without it, the last editor opened is the preferred one."
+            "description": "The editor the header’s Open button uses, by its id (`notre host editors` lists them). Without it, the last editor opened is the preferred one."
           }
         },
         {
@@ -4423,12 +4423,12 @@ $ mao config schema --json
     {
       "id": "project-scripts",
       "title": "Project scripts",
-      "description": "A project's run actions (Dev, Test, Storybook): one press, palette row or `mao scripts run dev` starts it under the process supervisor.",
+      "description": "A project's run actions (Dev, Test, Storybook): one press, palette row or `notre scripts run dev` starts it under the process supervisor.",
       "settings": [
         {
           "key": "project-scripts.enabled",
           "plugin": "project-scripts",
-          "description": "Load the project-scripts plugin. A project's run actions (Dev, Test, Storybook): one press, palette row or `mao scripts run dev` starts it under the process supervisor.",
+          "description": "Load the project-scripts plugin. A project's run actions (Dev, Test, Storybook): one press, palette row or `notre scripts run dev` starts it under the process supervisor.",
           "path": [
             "plugins",
             "builtin",
@@ -4478,7 +4478,7 @@ $ mao config schema --json
                 "id": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{0,31}$",
-                  "description": "A short id, `dev` or `test`: `mao scripts run dev`."
+                  "description": "A short id, `dev` or `test`: `notre scripts run dev`."
                 },
                 "name": {
                   "type": "string",
@@ -4516,12 +4516,12 @@ $ mao config schema --json
     {
       "id": "host-monitor",
       "title": "Host monitor",
-      "description": "The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process maocode owns. Also reads a paired host.",
+      "description": "The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process notrecode owns. Also reads a paired host.",
       "settings": [
         {
           "key": "host-monitor.enabled",
           "plugin": "host-monitor",
-          "description": "Load the host-monitor plugin. The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process maocode owns. Also reads a paired host.",
+          "description": "Load the host-monitor plugin. The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process notrecode owns. Also reads a paired host.",
           "path": [
             "plugins",
             "builtin",
@@ -4628,7 +4628,7 @@ $ mao config schema --json
         {
           "key": "host-monitor.processScope",
           "plugin": "host-monitor",
-          "description": "Which processes the Host panel and `mao host processes` list first: `maocode` (default) only what maocode runs, `all` every process.",
+          "description": "Which processes the Host panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.",
           "path": [
             "plugins",
             "builtin",
@@ -4649,10 +4649,10 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "enum": [
-              "maocode",
+              "notrecode",
               "all"
             ],
-            "description": "Which processes the Host panel and `mao host processes` list first: `maocode` (default) only what maocode runs, `all` every process."
+            "description": "Which processes the Host panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process."
           }
         }
       ]
@@ -5143,7 +5143,7 @@ $ mao config schema --json
         {
           "key": "relay.url",
           "plugin": "relay",
-          "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one).",
+          "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@notrecode/relay/node` relay or the Cloudflare one).",
           "path": [
             "plugins",
             "builtin",
@@ -5163,7 +5163,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one)."
+            "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@notrecode/relay/node` relay or the Cloudflare one)."
           }
         },
         {
@@ -6739,12 +6739,12 @@ $ mao config schema --json
                 "role": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The role template under test (`mao agents templates`) for a configuration that names none."
+                  "description": "The role template under test (`notre agents templates`) for a configuration that names none."
                 },
                 "skill": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The skill under test (`mao skills list`): its instructions open the prompt."
+                  "description": "The skill under test (`notre skills list`): its instructions open the prompt."
                 },
                 "scorers": {
                   "type": "array",
@@ -7096,7 +7096,7 @@ $ mao config schema --json
         {
           "key": "evals.cli",
           "plugin": "evals",
-          "description": "The command and arguments a run starts maocode with in its scratch home. Default: `mao` on PATH.",
+          "description": "The command and arguments a run starts notrecode with in its scratch home. Default: `notre` on PATH.",
           "path": [
             "plugins",
             "builtin",
@@ -7133,7 +7133,7 @@ $ mao config schema --json
               "args"
             ],
             "additionalProperties": true,
-            "description": "The command and arguments a run starts maocode with in its scratch home. Default: `mao` on PATH."
+            "description": "The command and arguments a run starts notrecode with in its scratch home. Default: `notre` on PATH."
           }
         },
         {
@@ -7721,7 +7721,7 @@ $ mao config schema --json
         {
           "key": "cache.writeToken",
           "plugin": "cache",
-          "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `mao secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
+          "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `notre secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
           "path": [
             "plugins",
             "builtin",
@@ -7744,7 +7744,7 @@ $ mao config schema --json
             "allOf": [
               {
                 "pattern": "^secret:[A-Za-z0-9_]+$",
-                "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `mao secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
+                "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `notre secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
                 "format": "secret-ref"
               }
             ]
@@ -9921,7 +9921,7 @@ $ mao config schema --json
         {
           "key": "team.commitTrailers",
           "plugin": "team",
-          "description": "Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged.",
+          "description": "Stamp `NOTREcode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.",
           "path": [
             "plugins",
             "builtin",
@@ -9942,7 +9942,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged.",
+            "description": "Stamp `NOTREcode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.",
             "default": true
           }
         },
@@ -9980,12 +9980,12 @@ $ mao config schema --json
     {
       "id": "chat-bridge",
       "title": "Chat bridge",
-      "description": "Mirror a maocode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
+      "description": "Mirror a notrecode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
       "settings": [
         {
           "key": "chat-bridge.enabled",
           "plugin": "chat-bridge",
-          "description": "Load the chat-bridge plugin. Mirror a maocode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
+          "description": "Load the chat-bridge plugin. Mirror a notrecode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
           "path": [
             "plugins",
             "builtin",
@@ -10009,7 +10009,7 @@ $ mao config schema --json
         {
           "key": "chat-bridge.discordToken",
           "plugin": "chat-bridge",
-          "description": "The Discord bot token, as a secret reference: store it with `mao secrets set DISCORD_BOT_TOKEN`.",
+          "description": "The Discord bot token, as a secret reference: store it with `notre secrets set DISCORD_BOT_TOKEN`.",
           "path": [
             "plugins",
             "builtin",
@@ -10030,7 +10030,7 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^secret:[\\w.-]+$",
-            "description": "The Discord bot token, as a secret reference: store it with `mao secrets set DISCORD_BOT_TOKEN`.",
+            "description": "The Discord bot token, as a secret reference: store it with `notre secrets set DISCORD_BOT_TOKEN`.",
             "default": "secret:DISCORD_BOT_TOKEN"
           }
         },
@@ -10149,7 +10149,7 @@ $ mao config schema --json
         {
           "key": "chat-bridge.relayUrl",
           "plugin": "chat-bridge",
-          "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://maocode-chat-bridge.<account>.workers.dev.",
+          "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://notrecode-chat-bridge.<account>.workers.dev.",
           "path": [
             "plugins",
             "builtin",
@@ -10170,13 +10170,13 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^https?:\\/\\/\\S+$",
-            "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://maocode-chat-bridge.<account>.workers.dev."
+            "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://notrecode-chat-bridge.<account>.workers.dev."
           }
         },
         {
           "key": "chat-bridge.relayToken",
           "plugin": "chat-bridge",
-          "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
+          "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
           "path": [
             "plugins",
             "builtin",
@@ -10197,14 +10197,14 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^secret:[\\w.-]+$",
-            "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
+            "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
             "default": "secret:CHAT_BRIDGE_RELAY_TOKEN"
           }
         },
         {
           "key": "chat-bridge.lockChannel",
           "plugin": "chat-bridge",
-          "description": "A quiet Discord channel id for the single-listener lock (one message naming which maocode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.",
+          "description": "A quiet Discord channel id for the single-listener lock (one message naming which notrecode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.",
           "path": [
             "plugins",
             "builtin",
@@ -10225,7 +10225,7 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^\\d{5,25}$",
-            "description": "A quiet Discord channel id for the single-listener lock (one message naming which maocode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads."
+            "description": "A quiet Discord channel id for the single-listener lock (one message naming which notrecode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads."
           }
         },
         {
@@ -10461,7 +10461,7 @@ $ mao config schema --json
         {
           "key": "doctor.toolchainUpgrade",
           "plugin": "doctor",
-          "description": "Let `mao toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools.",
+          "description": "Let `notre toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools.",
           "path": [
             "plugins",
             "builtin",
@@ -10481,7 +10481,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Let `mao toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools."
+            "description": "Let `notre toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools."
           }
         }
       ]
@@ -10605,7 +10605,7 @@ $ mao config schema --json
         {
           "key": "secret-stores.writeTo",
           "plugin": "secret-stores",
-          "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
+          "description": "Where `notre secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
           "path": [
             "plugins",
             "builtin",
@@ -10625,7 +10625,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one."
+            "description": "Where `notre secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one."
           }
         }
       ]
@@ -10809,7 +10809,7 @@ $ mao config schema --json
         {
           "key": "secret-vaults.pass",
           "plugin": "secret-vaults",
-          "description": "pass: alias → the entry under `maocode/` that `pass show` reads (its first line); read-only here.",
+          "description": "pass: alias → the entry under `notrecode/` that `pass show` reads (its first line); read-only here.",
           "path": [
             "plugins",
             "builtin",
@@ -10852,7 +10852,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "pass: alias → the entry under `maocode/` that `pass show` reads (its first line); read-only here."
+            "description": "pass: alias → the entry under `notrecode/` that `pass show` reads (its first line); read-only here."
           }
         },
         {
@@ -12604,12 +12604,12 @@ $ mao config schema --json
     {
       "id": "webmcp",
       "title": "WebMCP",
-      "description": "WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.",
+      "description": "WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `notre page tools` drives an open page from outside the browser.",
       "settings": [
         {
           "key": "webmcp.enabled",
           "plugin": "webmcp",
-          "description": "Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.",
+          "description": "Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `notre page tools` drives an open page from outside the browser.",
           "path": [
             "plugins",
             "builtin",
@@ -12863,12 +12863,12 @@ $ mao config schema --json
     {
       "id": "tui",
       "title": "Terminal channel",
-      "description": "Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
+      "description": "Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
       "settings": [
         {
           "key": "tui.enabled",
           "plugin": "tui",
-          "description": "Load the tui plugin. Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
+          "description": "Load the tui plugin. Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
           "path": [
             "plugins",
             "builtin",
@@ -12892,7 +12892,7 @@ $ mao config schema --json
         {
           "key": "tui.pairing",
           "plugin": "tui",
-          "description": "Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
+          "description": "Let a running `notre tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
           "path": [
             "plugins",
             "builtin",
@@ -12912,7 +12912,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
+            "description": "Let a running `notre tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
             "default": true
           }
         }
@@ -13430,7 +13430,7 @@ $ mao config schema --json
         {
           "key": "web-app.servers",
           "plugin": "web-app",
-          "description": "Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`).",
+          "description": "Servers shown by `web.servers` and reached by `web.open` (`notre web open <name>`).",
           "path": [
             "plugins",
             "builtin",
@@ -13474,7 +13474,7 @@ $ mao config schema --json
               "additionalProperties": true
             },
             "maxItems": 32,
-            "description": "Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`)."
+            "description": "Servers shown by `web.servers` and reached by `web.open` (`notre web open <name>`)."
           }
         }
       ],
@@ -14376,7 +14376,7 @@ $ mao config schema --json
         {
           "key": "external-hooks.sources",
           "plugin": "external-hooks",
-          "description": "Which files to read. Default `[\"maocode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`.",
+          "description": "Which files to read. Default `[\"notrecode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`.",
           "path": [
             "plugins",
             "builtin",
@@ -14399,12 +14399,12 @@ $ mao config schema --json
             "items": {
               "type": "string",
               "enum": [
-                "maocode",
+                "notrecode",
                 "claude",
                 "codex"
               ]
             },
-            "description": "Which files to read. Default `[\"maocode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`."
+            "description": "Which files to read. Default `[\"notrecode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`."
           }
         },
         {
@@ -14763,7 +14763,7 @@ $ mao config schema --json
         {
           "key": "references.clonesDirectory",
           "plugin": "references",
-          "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`.",
+          "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`.",
           "path": [
             "plugins",
             "builtin",
@@ -14784,7 +14784,7 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "minLength": 1,
-            "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`."
+            "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`."
           }
         },
         {
@@ -15689,7 +15689,7 @@ $ mao config schema --json
         {
           "key": "agent-presets.preset",
           "plugin": "agent-presets",
-          "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.",
+          "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `notre presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.",
           "path": [
             "plugins",
             "builtin",
@@ -15710,7 +15710,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default."
+            "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `notre presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default."
           }
         },
         {
@@ -15921,7 +15921,7 @@ $ mao config schema --json
         {
           "key": "agents.templates",
           "plugin": "agents",
-          "description": "Roles to create agents from (`mao agents templates`), replacing the built-in ones whole.",
+          "description": "Roles to create agents from (`notre agents templates`), replacing the built-in ones whole.",
           "path": [
             "plugins",
             "builtin",
@@ -16075,7 +16075,7 @@ $ mao config schema --json
               ],
               "additionalProperties": true
             },
-            "description": "Roles to create agents from (`mao agents templates`), replacing the built-in ones whole."
+            "description": "Roles to create agents from (`notre agents templates`), replacing the built-in ones whole."
           }
         },
         {
@@ -16302,12 +16302,12 @@ $ mao config schema --json
     {
       "id": "fork-sync",
       "title": "Fork sync",
-      "description": "Run maocode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
+      "description": "Run notrecode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
       "settings": [
         {
           "key": "fork-sync.enabled",
           "plugin": "fork-sync",
-          "description": "Load the fork-sync plugin. Run maocode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
+          "description": "Load the fork-sync plugin. Run notrecode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
           "path": [
             "plugins",
             "builtin",
@@ -16331,7 +16331,7 @@ $ mao config schema --json
         {
           "key": "fork-sync.checkout",
           "plugin": "fork-sync",
-          "description": "The maocode checkout to watch. Default: the checkout this maocode runs from; none (a release or npm install) turns the plugin off.",
+          "description": "The notrecode checkout to watch. Default: the checkout this notrecode runs from; none (a release or npm install) turns the plugin off.",
           "path": [
             "plugins",
             "builtin",
@@ -16351,13 +16351,13 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The maocode checkout to watch. Default: the checkout this maocode runs from; none (a release or npm install) turns the plugin off."
+            "description": "The notrecode checkout to watch. Default: the checkout this notrecode runs from; none (a release or npm install) turns the plugin off."
           }
         },
         {
           "key": "fork-sync.upstreamRemote",
           "plugin": "fork-sync",
-          "description": "The remote that names upstream maocode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`.",
+          "description": "The remote that names upstream notrecode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`.",
           "path": [
             "plugins",
             "builtin",
@@ -16377,13 +16377,13 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The remote that names upstream maocode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`."
+            "description": "The remote that names upstream notrecode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`."
           }
         },
         {
           "key": "fork-sync.upstreamUrl",
           "plugin": "fork-sync",
-          "description": "Where upstream maocode lives, added as the upstream remote by the first `mao fork fetch` when the checkout has none. Default `https://github.com/astahmer/maocode.git`.",
+          "description": "Where upstream notrecode lives, added as the upstream remote by the first `notre fork fetch` when the checkout has none. Default `https://github.com/astahmer/notrecode.git`.",
           "path": [
             "plugins",
             "builtin",
@@ -16403,7 +16403,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Where upstream maocode lives, added as the upstream remote by the first `mao fork fetch` when the checkout has none. Default `https://github.com/astahmer/maocode.git`."
+            "description": "Where upstream notrecode lives, added as the upstream remote by the first `notre fork fetch` when the checkout has none. Default `https://github.com/astahmer/notrecode.git`."
           }
         },
         {
@@ -16688,12 +16688,12 @@ $ mao config schema --json
     {
       "id": "keep-awake",
       "title": "Keep awake",
-      "description": "Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
+      "description": "Keep this machine from sleeping while notrecode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
       "settings": [
         {
           "key": "keep-awake.enabled",
           "plugin": "keep-awake",
-          "description": "Load the keep-awake plugin. Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
+          "description": "Load the keep-awake plugin. Keep this machine from sleeping while notrecode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
           "path": [
             "plugins",
             "builtin",
@@ -17321,12 +17321,12 @@ $ mao config schema --json
     {
       "id": "tailscale",
       "title": "Tailscale",
-      "description": "Tailscale: the machines on this tailnet (online first, this Mac left out), this maocode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
+      "description": "Tailscale: the machines on this tailnet (online first, this Mac left out), this notrecode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
       "settings": [
         {
           "key": "tailscale.enabled",
           "plugin": "tailscale",
-          "description": "Load the tailscale plugin. Tailscale: the machines on this tailnet (online first, this Mac left out), this maocode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
+          "description": "Load the tailscale plugin. Tailscale: the machines on this tailnet (online first, this Mac left out), this notrecode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
           "path": [
             "plugins",
             "builtin",
@@ -17404,7 +17404,7 @@ $ mao config schema --json
         {
           "key": "tailscale.serveHttpsPort",
           "plugin": "tailscale",
-          "description": "The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 8444.",
+          "description": "The HTTPS port `notre tailscale serve start` serves this notrecode on. Default: 8444.",
           "path": [
             "plugins",
             "builtin",
@@ -17426,19 +17426,19 @@ $ mao config schema --json
             "type": "integer",
             "minimum": 1,
             "maximum": 65535,
-            "description": "The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 8444."
+            "description": "The HTTPS port `notre tailscale serve start` serves this notrecode on. Default: 8444."
           }
         },
         {
-          "key": "tailscale.maoPort",
+          "key": "tailscale.notrePort",
           "plugin": "tailscale",
-          "description": "The port a maocode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.",
+          "description": "The port a notrecode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.",
           "path": [
             "plugins",
             "builtin",
             "tailscale",
             "config",
-            "maoPort"
+            "notrePort"
           ],
           "scopes": [
             "installation",
@@ -17454,7 +17454,7 @@ $ mao config schema --json
             "type": "integer",
             "minimum": 1,
             "maximum": 65535,
-            "description": "The port a maocode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340."
+            "description": "The port a notrecode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340."
           }
         }
       ]
@@ -17462,12 +17462,12 @@ $ mao config schema --json
     {
       "id": "tunnel",
       "title": "Public URL",
-      "description": "A public https URL for this `mao serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `mao serve`, and every visitor signs in or holds an invitation.",
+      "description": "A public https URL for this `notre serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `notre serve`, and every visitor signs in or holds an invitation.",
       "settings": [
         {
           "key": "tunnel.enabled",
           "plugin": "tunnel",
-          "description": "Load the tunnel plugin. A public https URL for this `mao serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `mao serve`, and every visitor signs in or holds an invitation.",
+          "description": "Load the tunnel plugin. A public https URL for this `notre serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `notre serve`, and every visitor signs in or holds an invitation.",
           "path": [
             "plugins",
             "builtin",
@@ -17491,7 +17491,7 @@ $ mao config schema --json
         {
           "key": "tunnel.provider",
           "plugin": "tunnel",
-          "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `mao tunnel status` says which can start here.",
+          "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `notre tunnel status` says which can start here.",
           "path": [
             "plugins",
             "builtin",
@@ -17516,7 +17516,7 @@ $ mao config schema --json
               "tailscale-funnel",
               "cloudflared"
             ],
-            "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `mao tunnel status` says which can start here.",
+            "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `notre tunnel status` says which can start here.",
             "default": "auto"
           }
         },
@@ -17665,7 +17665,7 @@ $ mao config schema --json
         {
           "key": "plugin-manager.updates",
           "plugin": "plugin-manager",
-          "description": "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow.",
+          "description": "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow.",
           "path": [
             "plugins",
             "builtin",
@@ -17689,7 +17689,7 @@ $ mao config schema --json
               "checkout": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The maocode checkout Update maocode reads and moves. Default: the checkout this maocode runs from, if any."
+                "description": "The notrecode checkout Update notrecode reads and moves. Default: the checkout this notrecode runs from, if any."
               },
               "remote": {
                 "type": "string",
@@ -17703,7 +17703,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow."
+            "description": "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow."
           }
         },
         {
@@ -17737,7 +17737,7 @@ $ mao config schema --json
               "url": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The maocode.catalog.json to read (a static file). Default: the one in the maocode repository, with the copy this build carries when it cannot be fetched."
+                "description": "The notrecode.catalog.json to read (a static file). Default: the one in the notrecode repository, with the copy this build carries when it cannot be fetched."
               },
               "maxAgeHours": {
                 "anyOf": [
@@ -19461,7 +19461,7 @@ $ mao config schema --json
         {
           "key": "agent-loop.defaultModel",
           "plugin": "agent-loop",
-          "description": "The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`).",
+          "description": "The model the default agent (@default) runs on; every other agent names its own (`notre agents save --agent.model`).",
           "path": [
             "plugins",
             "builtin",
@@ -19482,7 +19482,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`)."
+            "description": "The model the default agent (@default) runs on; every other agent names its own (`notre agents save --agent.model`)."
           }
         },
         {
@@ -20444,7 +20444,7 @@ $ mao config schema --json
         {
           "key": "watchtower.home",
           "plugin": "watchtower",
-          "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`.",
+          "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `NOTRECODE_HOME`, else `$HOME/.notrecode`.",
           "path": [
             "plugins",
             "builtin",
@@ -20464,7 +20464,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`."
+            "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `NOTRECODE_HOME`, else `$HOME/.notrecode`."
           }
         },
         {
@@ -20526,7 +20526,7 @@ $ mao config schema --json
         {
           "key": "watchtower.oursRoot",
           "plugin": "watchtower",
-          "description": "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
+          "description": "notrecode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
           "path": [
             "plugins",
             "builtin",
@@ -20546,7 +20546,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs)."
+            "description": "notrecode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs)."
           }
         },
         {
@@ -20732,12 +20732,12 @@ $ mao config schema --json
     {
       "id": "sessions",
       "title": "Session archive",
-      "description": "Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads (sessions.*), local only.",
+      "description": "Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads (sessions.*), local only.",
       "settings": [
         {
           "key": "sessions.enabled",
           "plugin": "sessions",
-          "description": "Load the sessions plugin. Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads (sessions.*), local only.",
+          "description": "Load the sessions plugin. Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads (sessions.*), local only.",
           "path": [
             "plugins",
             "builtin",
@@ -20761,7 +20761,7 @@ $ mao config schema --json
         {
           "key": "sessions.sources",
           "plugin": "sessions",
-          "description": "Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read.",
+          "description": "Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read.",
           "path": [
             "plugins",
             "builtin",
@@ -20857,7 +20857,7 @@ $ mao config schema --json
                 },
                 "additionalProperties": true
               },
-              "maocode": {
+              "notrecode": {
                 "type": "object",
                 "properties": {
                   "enabled": {
@@ -20874,7 +20874,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read."
+            "description": "Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read."
           }
         },
         {
@@ -21045,7 +21045,7 @@ $ mao config schema --json
         {
           "key": "ai-accounts.profilesRoot",
           "plugin": "ai-accounts",
-          "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`.",
+          "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`.",
           "path": [
             "plugins",
             "builtin",
@@ -21065,7 +21065,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`."
+            "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`."
           }
         },
         {
@@ -21940,7 +21940,7 @@ $ mao config schema --json
         {
           "key": "ai-accounts.machineId",
           "plugin": "ai-accounts",
-          "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches.",
+          "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$NOTRECODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches.",
           "path": [
             "plugins",
             "builtin",
@@ -21960,13 +21960,13 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches."
+            "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$NOTRECODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches."
           }
         },
         {
           "key": "ai-accounts.releaseTrust",
           "plugin": "ai-accounts",
-          "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/maocode` and `.github/workflows/release-cli.yml`.",
+          "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/notrecode` and `.github/workflows/release-cli.yml`.",
           "path": [
             "plugins",
             "builtin",
@@ -21998,7 +21998,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/maocode` and `.github/workflows/release-cli.yml`."
+            "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/notrecode` and `.github/workflows/release-cli.yml`."
           }
         },
         {
@@ -22151,7 +22151,7 @@ $ mao config schema --json
         {
           "key": "agent-runtimes.mcpGateway",
           "plugin": "agent-runtimes",
-          "description": "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+          "description": "Hand each Claude Code and Codex turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
           "path": [
             "plugins",
             "builtin",
@@ -22171,7 +22171,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+            "description": "Hand each Claude Code and Codex turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
             "default": true
           }
         },
@@ -22236,7 +22236,7 @@ $ mao config schema --json
         {
           "key": "config.shareMaxBytes",
           "plugin": "config",
-          "description": "Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.",
+          "description": "Largest export, in share-string characters, that config.export also returns as a pasteable notre1. string.",
           "path": [
             "plugins",
             "builtin",
@@ -22258,7 +22258,7 @@ $ mao config schema --json
             "type": "integer",
             "minimum": 0,
             "maximum": 1048576,
-            "description": "Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.",
+            "description": "Largest export, in share-string characters, that config.export also returns as a pasteable notre1. string.",
             "default": 4096
           }
         }
@@ -22268,7 +22268,7 @@ $ mao config schema --json
 }
 [exit 0]
 
-$ mao config schema --json
+$ notre config schema --json
 {
   "plugins": [
     {
@@ -22332,7 +22332,7 @@ $ mao config schema --json
         {
           "key": "plugins.imports",
           "plugin": "runtime",
-          "description": "What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a maocode checkout.",
+          "description": "What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a notrecode checkout.",
           "path": [
             "plugins",
             "imports"
@@ -22435,7 +22435,7 @@ $ mao config schema --json
         {
           "key": "profile.default",
           "plugin": "runtime",
-          "description": "The user profile laid over the installation (`mao profiles list`): minimal, full or a named one. `--profile` and MAOCODE_PROFILE win for one invocation; a repository may only suggest one.",
+          "description": "The user profile laid over the installation (`notre profiles list`): minimal, full or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.",
           "path": [
             "profile",
             "default"
@@ -22449,7 +22449,7 @@ $ mao config schema --json
           "secret": false,
           "hasDefault": false,
           "default": null,
-          "env": "MAOCODE_PROFILE",
+          "env": "NOTRECODE_PROFILE",
           "jsonSchema": {
             "type": "string"
           }
@@ -22457,7 +22457,7 @@ $ mao config schema --json
         {
           "key": "profile.projects",
           "plugin": "runtime",
-          "description": "The profile this installation uses in a given project: absolute project path → profile name (`mao profiles use <name> --this-project`).",
+          "description": "The profile this installation uses in a given project: absolute project path → profile name (`notre profiles use <name> --this-project`).",
           "path": [
             "profile",
             "projects"
@@ -22528,7 +22528,7 @@ $ mao config schema --json
         {
           "key": "trust.default",
           "plugin": "runtime",
-          "description": "Whether a project's .maocode/ loads before a human grants trust: ask (default) or trusted.",
+          "description": "Whether a project's .notrecode/ loads before a human grants trust: ask (default) or trusted.",
           "path": [
             "trust",
             "default"
@@ -22541,7 +22541,7 @@ $ mao config schema --json
           "secret": false,
           "hasDefault": true,
           "default": "ask",
-          "env": "MAOCODE_TRUST_ALL",
+          "env": "NOTRECODE_TRUST_ALL",
           "jsonSchema": {
             "type": "string",
             "enum": [
@@ -22574,7 +22574,7 @@ $ mao config schema --json
         {
           "key": "cli.defaultInterface",
           "plugin": "runtime",
-          "description": "What bare `mao` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `mao repl` and `mao tui` open either.",
+          "description": "What bare `notre` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `notre repl` and `notre tui` open either.",
           "path": [
             "cli",
             "defaultInterface"
@@ -22599,7 +22599,7 @@ $ mao config schema --json
         {
           "key": "cli.barePrompt",
           "plugin": "runtime",
-          "description": "What words after `mao` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`mao -p \"<prompt>\"`, `mao chat \"<prompt>\"`, `mao repl`); chat opens the REPL with the prompt as its first message. Bare `mao` opens the REPL/TUI either way.",
+          "description": "What words after `notre` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`notre -p \"<prompt>\"`, `notre chat \"<prompt>\"`, `notre repl`); chat opens the REPL with the prompt as its first message. Bare `notre` opens the REPL/TUI either way.",
           "path": [
             "cli",
             "barePrompt"
@@ -22624,7 +22624,7 @@ $ mao config schema --json
         {
           "key": "cli.shortcuts",
           "plugin": "runtime",
-          "description": "Letters typed in place of a command word: {\"s\": \"inbox\"} makes `mao s` run `mao inbox`, and {\"threads.l\": \"threads list\"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.",
+          "description": "Letters typed in place of a command word: {\"s\": \"inbox\"} makes `notre s` run `notre inbox`, and {\"threads.l\": \"threads list\"} reaches a verb inside a group as `notre t l`. A key that does not fit its command is refused with the spelling that would; `notre guide commands` lists the effective table.",
           "path": [
             "cli",
             "shortcuts"
@@ -22655,7 +22655,7 @@ $ mao config schema --json
         {
           "key": "tui.mouse",
           "plugin": "runtime",
-          "description": "Mouse in `mao tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.",
+          "description": "Mouse in `notre tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.",
           "path": [
             "tui",
             "mouse"
@@ -22676,7 +22676,7 @@ $ mao config schema --json
         {
           "key": "assist.releaseBaseUrl",
           "plugin": "runtime",
-          "description": "Where `mao assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.",
+          "description": "Where `notre assist` downloads the binary and reads SHA256SUMS for its one-liner: the public mirror for this version, because GitHub Release assets need a token while the repository is private. `--release-url` wins; unset uses this version’s mirror.",
           "path": [
             "assist",
             "releaseBaseUrl"
@@ -22698,7 +22698,7 @@ $ mao config schema --json
         {
           "key": "server.host",
           "plugin": "runtime",
-          "description": "The address `mao serve` binds.",
+          "description": "The address `notre serve` binds.",
           "path": [
             "server",
             "host"
@@ -22720,7 +22720,7 @@ $ mao config schema --json
         {
           "key": "server.port",
           "plugin": "runtime",
-          "description": "The port `mao serve` binds; 0 picks a free one.",
+          "description": "The port `notre serve` binds; 0 picks a free one.",
           "path": [
             "server",
             "port"
@@ -22857,7 +22857,7 @@ $ mao config schema --json
         {
           "key": "fleet.enabled",
           "plugin": "runtime",
-          "description": "Host the fleet coordinator in `mao serve`; then Fleet › Add a machine enrolls the first worker.",
+          "description": "Host the fleet coordinator in `notre serve`; then Fleet › Add a machine enrolls the first worker.",
           "path": [
             "fleet",
             "enabled"
@@ -23133,7 +23133,7 @@ $ mao config schema --json
           "apply": "restart",
           "secret": false,
           "hasDefault": true,
-          "default": "maocode.sqlite",
+          "default": "notrecode.sqlite",
           "env": null,
           "jsonSchema": {
             "type": "string",
@@ -23165,7 +23165,7 @@ $ mao config schema --json
         {
           "key": "secrets",
           "plugin": "runtime",
-          "description": "secret:ALIAS → the environment variable holding it (default MAOCODE_SECRET_<ALIAS>). Names only, never values.",
+          "description": "secret:ALIAS → the environment variable holding it (default NOTRECODE_SECRET_<ALIAS>). Names only, never values.",
           "path": [
             "secrets"
           ],
@@ -24244,7 +24244,7 @@ $ mao config schema --json
         {
           "key": "mcp.surface",
           "plugin": "mcp",
-          "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool.",
+          "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `notrecode`) always get every tool.",
           "path": [
             "plugins",
             "builtin",
@@ -24298,7 +24298,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool."
+            "description": "How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `notrecode`) always get every tool."
           }
         },
         {
@@ -24775,7 +24775,7 @@ $ mao config schema --json
         {
           "key": "budgets.budgets",
           "plugin": "budgets",
-          "description": "Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id.",
+          "description": "Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id.",
           "path": [
             "plugins",
             "builtin",
@@ -24926,7 +24926,7 @@ $ mao config schema --json
               ],
               "additionalProperties": true
             },
-            "description": "Budgets as config; `mao budgets set` stores more, and a stored budget shadows a config one with the same id."
+            "description": "Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id."
           }
         },
         {
@@ -25170,7 +25170,7 @@ $ mao config schema --json
         {
           "key": "triggers.supervise",
           "plugin": "triggers",
-          "description": "`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
+          "description": "`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
           "path": [
             "plugins",
             "builtin",
@@ -25190,7 +25190,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
+            "description": "`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.",
             "default": true
           }
         },
@@ -25700,7 +25700,7 @@ $ mao config schema --json
                 "operation": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The operation to guard, as `mao ops list` names it (`messages.send`)."
+                  "description": "The operation to guard, as `notre ops list` names it (`messages.send`)."
                 },
                 "question": {
                   "type": "string",
@@ -26017,12 +26017,12 @@ $ mao config schema --json
     {
       "id": "host-open",
       "title": "Open in editor",
-      "description": "The thread header's Open in editor picker: the editors installed on the machine maocode runs on, and one button to open the thread's workspace in the preferred one.",
+      "description": "The thread header's Open in editor picker: the editors installed on the machine notrecode runs on, and one button to open the thread's workspace in the preferred one.",
       "settings": [
         {
           "key": "host-open.enabled",
           "plugin": "host-open",
-          "description": "Load the host-open plugin. The thread header's Open in editor picker: the editors installed on the machine maocode runs on, and one button to open the thread's workspace in the preferred one.",
+          "description": "Load the host-open plugin. The thread header's Open in editor picker: the editors installed on the machine notrecode runs on, and one button to open the thread's workspace in the preferred one.",
           "path": [
             "plugins",
             "builtin",
@@ -26046,7 +26046,7 @@ $ mao config schema --json
         {
           "key": "host-open.editor",
           "plugin": "host-open",
-          "description": "The editor the header’s Open button uses, by its id (`mao host editors` lists them). Without it, the last editor opened is the preferred one.",
+          "description": "The editor the header’s Open button uses, by its id (`notre host editors` lists them). Without it, the last editor opened is the preferred one.",
           "path": [
             "plugins",
             "builtin",
@@ -26083,7 +26083,7 @@ $ mao config schema --json
               "sublime",
               "file-manager"
             ],
-            "description": "The editor the header’s Open button uses, by its id (`mao host editors` lists them). Without it, the last editor opened is the preferred one."
+            "description": "The editor the header’s Open button uses, by its id (`notre host editors` lists them). Without it, the last editor opened is the preferred one."
           }
         },
         {
@@ -26177,12 +26177,12 @@ $ mao config schema --json
     {
       "id": "project-scripts",
       "title": "Project scripts",
-      "description": "A project's run actions (Dev, Test, Storybook): one press, palette row or `mao scripts run dev` starts it under the process supervisor.",
+      "description": "A project's run actions (Dev, Test, Storybook): one press, palette row or `notre scripts run dev` starts it under the process supervisor.",
       "settings": [
         {
           "key": "project-scripts.enabled",
           "plugin": "project-scripts",
-          "description": "Load the project-scripts plugin. A project's run actions (Dev, Test, Storybook): one press, palette row or `mao scripts run dev` starts it under the process supervisor.",
+          "description": "Load the project-scripts plugin. A project's run actions (Dev, Test, Storybook): one press, palette row or `notre scripts run dev` starts it under the process supervisor.",
           "path": [
             "plugins",
             "builtin",
@@ -26232,7 +26232,7 @@ $ mao config schema --json
                 "id": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{0,31}$",
-                  "description": "A short id, `dev` or `test`: `mao scripts run dev`."
+                  "description": "A short id, `dev` or `test`: `notre scripts run dev`."
                 },
                 "name": {
                   "type": "string",
@@ -26270,12 +26270,12 @@ $ mao config schema --json
     {
       "id": "host-monitor",
       "title": "Host monitor",
-      "description": "The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process maocode owns. Also reads a paired host.",
+      "description": "The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process notrecode owns. Also reads a paired host.",
       "settings": [
         {
           "key": "host-monitor.enabled",
           "plugin": "host-monitor",
-          "description": "Load the host-monitor plugin. The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process maocode owns. Also reads a paired host.",
+          "description": "Load the host-monitor plugin. The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process notrecode owns. Also reads a paired host.",
           "path": [
             "plugins",
             "builtin",
@@ -26382,7 +26382,7 @@ $ mao config schema --json
         {
           "key": "host-monitor.processScope",
           "plugin": "host-monitor",
-          "description": "Which processes the Host panel and `mao host processes` list first: `maocode` (default) only what maocode runs, `all` every process.",
+          "description": "Which processes the Host panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.",
           "path": [
             "plugins",
             "builtin",
@@ -26403,10 +26403,10 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "enum": [
-              "maocode",
+              "notrecode",
               "all"
             ],
-            "description": "Which processes the Host panel and `mao host processes` list first: `maocode` (default) only what maocode runs, `all` every process."
+            "description": "Which processes the Host panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process."
           }
         }
       ]
@@ -26897,7 +26897,7 @@ $ mao config schema --json
         {
           "key": "relay.url",
           "plugin": "relay",
-          "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one).",
+          "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@notrecode/relay/node` relay or the Cloudflare one).",
           "path": [
             "plugins",
             "builtin",
@@ -26917,7 +26917,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one)."
+            "description": "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@notrecode/relay/node` relay or the Cloudflare one)."
           }
         },
         {
@@ -28493,12 +28493,12 @@ $ mao config schema --json
                 "role": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The role template under test (`mao agents templates`) for a configuration that names none."
+                  "description": "The role template under test (`notre agents templates`) for a configuration that names none."
                 },
                 "skill": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The skill under test (`mao skills list`): its instructions open the prompt."
+                  "description": "The skill under test (`notre skills list`): its instructions open the prompt."
                 },
                 "scorers": {
                   "type": "array",
@@ -28850,7 +28850,7 @@ $ mao config schema --json
         {
           "key": "evals.cli",
           "plugin": "evals",
-          "description": "The command and arguments a run starts maocode with in its scratch home. Default: `mao` on PATH.",
+          "description": "The command and arguments a run starts notrecode with in its scratch home. Default: `notre` on PATH.",
           "path": [
             "plugins",
             "builtin",
@@ -28887,7 +28887,7 @@ $ mao config schema --json
               "args"
             ],
             "additionalProperties": true,
-            "description": "The command and arguments a run starts maocode with in its scratch home. Default: `mao` on PATH."
+            "description": "The command and arguments a run starts notrecode with in its scratch home. Default: `notre` on PATH."
           }
         },
         {
@@ -29475,7 +29475,7 @@ $ mao config schema --json
         {
           "key": "cache.writeToken",
           "plugin": "cache",
-          "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `mao secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
+          "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `notre secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
           "path": [
             "plugins",
             "builtin",
@@ -29498,7 +29498,7 @@ $ mao config schema --json
             "allOf": [
               {
                 "pattern": "^secret:[A-Za-z0-9_]+$",
-                "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `mao secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
+                "description": "The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `notre secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.",
                 "format": "secret-ref"
               }
             ]
@@ -31675,7 +31675,7 @@ $ mao config schema --json
         {
           "key": "team.commitTrailers",
           "plugin": "team",
-          "description": "Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged.",
+          "description": "Stamp `NOTREcode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.",
           "path": [
             "plugins",
             "builtin",
@@ -31696,7 +31696,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Stamp `Maocode-Thread: mao://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with MAOCODE_NO_TRAILERS=1 — to leave commits untagged.",
+            "description": "Stamp `NOTREcode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.",
             "default": true
           }
         },
@@ -31734,12 +31734,12 @@ $ mao config schema --json
     {
       "id": "chat-bridge",
       "title": "Chat bridge",
-      "description": "Mirror a maocode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
+      "description": "Mirror a notrecode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
       "settings": [
         {
           "key": "chat-bridge.enabled",
           "plugin": "chat-bridge",
-          "description": "Load the chat-bridge plugin. Mirror a maocode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
+          "description": "Load the chat-bridge plugin. Mirror a notrecode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.",
           "path": [
             "plugins",
             "builtin",
@@ -31763,7 +31763,7 @@ $ mao config schema --json
         {
           "key": "chat-bridge.discordToken",
           "plugin": "chat-bridge",
-          "description": "The Discord bot token, as a secret reference: store it with `mao secrets set DISCORD_BOT_TOKEN`.",
+          "description": "The Discord bot token, as a secret reference: store it with `notre secrets set DISCORD_BOT_TOKEN`.",
           "path": [
             "plugins",
             "builtin",
@@ -31784,7 +31784,7 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^secret:[\\w.-]+$",
-            "description": "The Discord bot token, as a secret reference: store it with `mao secrets set DISCORD_BOT_TOKEN`.",
+            "description": "The Discord bot token, as a secret reference: store it with `notre secrets set DISCORD_BOT_TOKEN`.",
             "default": "secret:DISCORD_BOT_TOKEN"
           }
         },
@@ -31903,7 +31903,7 @@ $ mao config schema --json
         {
           "key": "chat-bridge.relayUrl",
           "plugin": "chat-bridge",
-          "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://maocode-chat-bridge.<account>.workers.dev.",
+          "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://notrecode-chat-bridge.<account>.workers.dev.",
           "path": [
             "plugins",
             "builtin",
@@ -31924,13 +31924,13 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^https?:\\/\\/\\S+$",
-            "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://maocode-chat-bridge.<account>.workers.dev."
+            "description": "The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://notrecode-chat-bridge.<account>.workers.dev."
           }
         },
         {
           "key": "chat-bridge.relayToken",
           "plugin": "chat-bridge",
-          "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
+          "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
           "path": [
             "plugins",
             "builtin",
@@ -31951,14 +31951,14 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^secret:[\\w.-]+$",
-            "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `mao secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
+            "description": "The Worker’s RELAY_TOKEN, as a secret reference: store the same value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`.",
             "default": "secret:CHAT_BRIDGE_RELAY_TOKEN"
           }
         },
         {
           "key": "chat-bridge.lockChannel",
           "plugin": "chat-bridge",
-          "description": "A quiet Discord channel id for the single-listener lock (one message naming which maocode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.",
+          "description": "A quiet Discord channel id for the single-listener lock (one message naming which notrecode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.",
           "path": [
             "plugins",
             "builtin",
@@ -31979,7 +31979,7 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "pattern": "^\\d{5,25}$",
-            "description": "A quiet Discord channel id for the single-listener lock (one message naming which maocode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads."
+            "description": "A quiet Discord channel id for the single-listener lock (one message naming which notrecode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads."
           }
         },
         {
@@ -32215,7 +32215,7 @@ $ mao config schema --json
         {
           "key": "doctor.toolchainUpgrade",
           "plugin": "doctor",
-          "description": "Let `mao toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools.",
+          "description": "Let `notre toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools.",
           "path": [
             "plugins",
             "builtin",
@@ -32235,7 +32235,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Let `mao toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools."
+            "description": "Let `notre toolchain upgrade <tool> --apply` run the package manager step it previews (never sudo, never a shell). Default false: it only previews, because the step changes this machine's own tools."
           }
         }
       ]
@@ -32359,7 +32359,7 @@ $ mao config schema --json
         {
           "key": "secret-stores.writeTo",
           "plugin": "secret-stores",
-          "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
+          "description": "Where `notre secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one.",
           "path": [
             "plugins",
             "builtin",
@@ -32379,7 +32379,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Where `mao secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one."
+            "description": "Where `notre secrets set` stores a key: a secret store id, or `auto` (default) for the first ready writable one."
           }
         }
       ]
@@ -32563,7 +32563,7 @@ $ mao config schema --json
         {
           "key": "secret-vaults.pass",
           "plugin": "secret-vaults",
-          "description": "pass: alias → the entry under `maocode/` that `pass show` reads (its first line); read-only here.",
+          "description": "pass: alias → the entry under `notrecode/` that `pass show` reads (its first line); read-only here.",
           "path": [
             "plugins",
             "builtin",
@@ -32606,7 +32606,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "pass: alias → the entry under `maocode/` that `pass show` reads (its first line); read-only here."
+            "description": "pass: alias → the entry under `notrecode/` that `pass show` reads (its first line); read-only here."
           }
         },
         {
@@ -34358,12 +34358,12 @@ $ mao config schema --json
     {
       "id": "webmcp",
       "title": "WebMCP",
-      "description": "WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.",
+      "description": "WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `notre page tools` drives an open page from outside the browser.",
       "settings": [
         {
           "key": "webmcp.enabled",
           "plugin": "webmcp",
-          "description": "Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `mao page tools` drives an open page from outside the browser.",
+          "description": "Load the webmcp plugin. WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `notre page tools` drives an open page from outside the browser.",
           "path": [
             "plugins",
             "builtin",
@@ -34617,12 +34617,12 @@ $ mao config schema --json
     {
       "id": "tui",
       "title": "Terminal channel",
-      "description": "Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
+      "description": "Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
       "settings": [
         {
           "key": "tui.enabled",
           "plugin": "tui",
-          "description": "Load the tui plugin. Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
+          "description": "Load the tui plugin. Terminal channel: a running `notre tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.",
           "path": [
             "plugins",
             "builtin",
@@ -34646,7 +34646,7 @@ $ mao config schema --json
         {
           "key": "tui.pairing",
           "plugin": "tui",
-          "description": "Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
+          "description": "Let a running `notre tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
           "path": [
             "plugins",
             "builtin",
@@ -34666,7 +34666,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
+            "description": "Let a running `notre tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.",
             "default": true
           }
         }
@@ -35184,7 +35184,7 @@ $ mao config schema --json
         {
           "key": "web-app.servers",
           "plugin": "web-app",
-          "description": "Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`).",
+          "description": "Servers shown by `web.servers` and reached by `web.open` (`notre web open <name>`).",
           "path": [
             "plugins",
             "builtin",
@@ -35228,7 +35228,7 @@ $ mao config schema --json
               "additionalProperties": true
             },
             "maxItems": 32,
-            "description": "Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`)."
+            "description": "Servers shown by `web.servers` and reached by `web.open` (`notre web open <name>`)."
           }
         }
       ],
@@ -36130,7 +36130,7 @@ $ mao config schema --json
         {
           "key": "external-hooks.sources",
           "plugin": "external-hooks",
-          "description": "Which files to read. Default `[\"maocode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`.",
+          "description": "Which files to read. Default `[\"notrecode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`.",
           "path": [
             "plugins",
             "builtin",
@@ -36153,12 +36153,12 @@ $ mao config schema --json
             "items": {
               "type": "string",
               "enum": [
-                "maocode",
+                "notrecode",
                 "claude",
                 "codex"
               ]
             },
-            "description": "Which files to read. Default `[\"maocode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.maocode/hooks.json`."
+            "description": "Which files to read. Default `[\"notrecode\"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`."
           }
         },
         {
@@ -36517,7 +36517,7 @@ $ mao config schema --json
         {
           "key": "references.clonesDirectory",
           "plugin": "references",
-          "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`.",
+          "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`.",
           "path": [
             "plugins",
             "builtin",
@@ -36538,7 +36538,7 @@ $ mao config schema --json
           "jsonSchema": {
             "type": "string",
             "minLength": 1,
-            "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`."
+            "description": "Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`."
           }
         },
         {
@@ -37443,7 +37443,7 @@ $ mao config schema --json
         {
           "key": "agent-presets.preset",
           "plugin": "agent-presets",
-          "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.",
+          "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `notre presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default.",
           "path": [
             "plugins",
             "builtin",
@@ -37464,7 +37464,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `mao presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default."
+            "description": "The preset a thread without its own runs with: unset (default) leaves every thread as the agent loop configures it. A thread chooses its own with `notre presets set <id> <thread>` (the thread value of this same setting); a thread value `none` opts that thread out of the default."
           }
         },
         {
@@ -37675,7 +37675,7 @@ $ mao config schema --json
         {
           "key": "agents.templates",
           "plugin": "agents",
-          "description": "Roles to create agents from (`mao agents templates`), replacing the built-in ones whole.",
+          "description": "Roles to create agents from (`notre agents templates`), replacing the built-in ones whole.",
           "path": [
             "plugins",
             "builtin",
@@ -37829,7 +37829,7 @@ $ mao config schema --json
               ],
               "additionalProperties": true
             },
-            "description": "Roles to create agents from (`mao agents templates`), replacing the built-in ones whole."
+            "description": "Roles to create agents from (`notre agents templates`), replacing the built-in ones whole."
           }
         },
         {
@@ -38056,12 +38056,12 @@ $ mao config schema --json
     {
       "id": "fork-sync",
       "title": "Fork sync",
-      "description": "Run maocode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
+      "description": "Run notrecode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
       "settings": [
         {
           "key": "fork-sync.enabled",
           "plugin": "fork-sync",
-          "description": "Load the fork-sync plugin. Run maocode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
+          "description": "Load the fork-sync plugin. Run notrecode from a fork: see how far it is from upstream, what upstream changed, when to sync, and sync it.",
           "path": [
             "plugins",
             "builtin",
@@ -38085,7 +38085,7 @@ $ mao config schema --json
         {
           "key": "fork-sync.checkout",
           "plugin": "fork-sync",
-          "description": "The maocode checkout to watch. Default: the checkout this maocode runs from; none (a release or npm install) turns the plugin off.",
+          "description": "The notrecode checkout to watch. Default: the checkout this notrecode runs from; none (a release or npm install) turns the plugin off.",
           "path": [
             "plugins",
             "builtin",
@@ -38105,13 +38105,13 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The maocode checkout to watch. Default: the checkout this maocode runs from; none (a release or npm install) turns the plugin off."
+            "description": "The notrecode checkout to watch. Default: the checkout this notrecode runs from; none (a release or npm install) turns the plugin off."
           }
         },
         {
           "key": "fork-sync.upstreamRemote",
           "plugin": "fork-sync",
-          "description": "The remote that names upstream maocode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`.",
+          "description": "The remote that names upstream notrecode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`.",
           "path": [
             "plugins",
             "builtin",
@@ -38131,13 +38131,13 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The remote that names upstream maocode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`."
+            "description": "The remote that names upstream notrecode in the checkout. Default `upstream`; a clone of upstream itself follows `origin`."
           }
         },
         {
           "key": "fork-sync.upstreamUrl",
           "plugin": "fork-sync",
-          "description": "Where upstream maocode lives, added as the upstream remote by the first `mao fork fetch` when the checkout has none. Default `https://github.com/astahmer/maocode.git`.",
+          "description": "Where upstream notrecode lives, added as the upstream remote by the first `notre fork fetch` when the checkout has none. Default `https://github.com/astahmer/notrecode.git`.",
           "path": [
             "plugins",
             "builtin",
@@ -38157,7 +38157,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Where upstream maocode lives, added as the upstream remote by the first `mao fork fetch` when the checkout has none. Default `https://github.com/astahmer/maocode.git`."
+            "description": "Where upstream notrecode lives, added as the upstream remote by the first `notre fork fetch` when the checkout has none. Default `https://github.com/astahmer/notrecode.git`."
           }
         },
         {
@@ -38442,12 +38442,12 @@ $ mao config schema --json
     {
       "id": "keep-awake",
       "title": "Keep awake",
-      "description": "Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
+      "description": "Keep this machine from sleeping while notrecode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
       "settings": [
         {
           "key": "keep-awake.enabled",
           "plugin": "keep-awake",
-          "description": "Load the keep-awake plugin. Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
+          "description": "Load the keep-awake plugin. Keep this machine from sleeping while notrecode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.",
           "path": [
             "plugins",
             "builtin",
@@ -39075,12 +39075,12 @@ $ mao config schema --json
     {
       "id": "tailscale",
       "title": "Tailscale",
-      "description": "Tailscale: the machines on this tailnet (online first, this Mac left out), this maocode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
+      "description": "Tailscale: the machines on this tailnet (online first, this Mac left out), this notrecode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
       "settings": [
         {
           "key": "tailscale.enabled",
           "plugin": "tailscale",
-          "description": "Load the tailscale plugin. Tailscale: the machines on this tailnet (online first, this Mac left out), this maocode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
+          "description": "Load the tailscale plugin. Tailscale: the machines on this tailnet (online first, this Mac left out), this notrecode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.",
           "path": [
             "plugins",
             "builtin",
@@ -39158,7 +39158,7 @@ $ mao config schema --json
         {
           "key": "tailscale.serveHttpsPort",
           "plugin": "tailscale",
-          "description": "The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 8444.",
+          "description": "The HTTPS port `notre tailscale serve start` serves this notrecode on. Default: 8444.",
           "path": [
             "plugins",
             "builtin",
@@ -39180,19 +39180,19 @@ $ mao config schema --json
             "type": "integer",
             "minimum": 1,
             "maximum": 65535,
-            "description": "The HTTPS port `mao tailscale serve start` serves this maocode on. Default: 8444."
+            "description": "The HTTPS port `notre tailscale serve start` serves this notrecode on. Default: 8444."
           }
         },
         {
-          "key": "tailscale.maoPort",
+          "key": "tailscale.notrePort",
           "plugin": "tailscale",
-          "description": "The port a maocode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.",
+          "description": "The port a notrecode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.",
           "path": [
             "plugins",
             "builtin",
             "tailscale",
             "config",
-            "maoPort"
+            "notrePort"
           ],
           "scopes": [
             "installation",
@@ -39208,7 +39208,7 @@ $ mao config schema --json
             "type": "integer",
             "minimum": 1,
             "maximum": 65535,
-            "description": "The port a maocode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340."
+            "description": "The port a notrecode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340."
           }
         }
       ]
@@ -39216,12 +39216,12 @@ $ mao config schema --json
     {
       "id": "tunnel",
       "title": "Public URL",
-      "description": "A public https URL for this `mao serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `mao serve`, and every visitor signs in or holds an invitation.",
+      "description": "A public https URL for this `notre serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `notre serve`, and every visitor signs in or holds an invitation.",
       "settings": [
         {
           "key": "tunnel.enabled",
           "plugin": "tunnel",
-          "description": "Load the tunnel plugin. A public https URL for this `mao serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `mao serve`, and every visitor signs in or holds an invitation.",
+          "description": "Load the tunnel plugin. A public https URL for this `notre serve`, started only when asked: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. It stops with `notre serve`, and every visitor signs in or holds an invitation.",
           "path": [
             "plugins",
             "builtin",
@@ -39245,7 +39245,7 @@ $ mao config schema --json
         {
           "key": "tunnel.provider",
           "plugin": "tunnel",
-          "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `mao tunnel status` says which can start here.",
+          "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `notre tunnel status` says which can start here.",
           "path": [
             "plugins",
             "builtin",
@@ -39270,7 +39270,7 @@ $ mao config schema --json
               "tailscale-funnel",
               "cloudflared"
             ],
-            "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `mao tunnel status` says which can start here.",
+            "description": "The tunnel Make reachable starts: `auto` takes the first usable of Tailscale Funnel and cloudflared; `tailscale-funnel` or `cloudflared` always that one. `notre tunnel status` says which can start here.",
             "default": "auto"
           }
         },
@@ -39419,7 +39419,7 @@ $ mao config schema --json
         {
           "key": "plugin-manager.updates",
           "plugin": "plugin-manager",
-          "description": "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow.",
+          "description": "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow.",
           "path": [
             "plugins",
             "builtin",
@@ -39443,7 +39443,7 @@ $ mao config schema --json
               "checkout": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The maocode checkout Update maocode reads and moves. Default: the checkout this maocode runs from, if any."
+                "description": "The notrecode checkout Update notrecode reads and moves. Default: the checkout this notrecode runs from, if any."
               },
               "remote": {
                 "type": "string",
@@ -39457,7 +39457,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow."
+            "description": "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow."
           }
         },
         {
@@ -39491,7 +39491,7 @@ $ mao config schema --json
               "url": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The maocode.catalog.json to read (a static file). Default: the one in the maocode repository, with the copy this build carries when it cannot be fetched."
+                "description": "The notrecode.catalog.json to read (a static file). Default: the one in the notrecode repository, with the copy this build carries when it cannot be fetched."
               },
               "maxAgeHours": {
                 "anyOf": [
@@ -41215,7 +41215,7 @@ $ mao config schema --json
         {
           "key": "agent-loop.defaultModel",
           "plugin": "agent-loop",
-          "description": "The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`).",
+          "description": "The model the default agent (@default) runs on; every other agent names its own (`notre agents save --agent.model`).",
           "path": [
             "plugins",
             "builtin",
@@ -41236,7 +41236,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The model the default agent (@default) runs on; every other agent names its own (`mao agents save --agent.model`)."
+            "description": "The model the default agent (@default) runs on; every other agent names its own (`notre agents save --agent.model`)."
           }
         },
         {
@@ -42198,7 +42198,7 @@ $ mao config schema --json
         {
           "key": "watchtower.home",
           "plugin": "watchtower",
-          "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`.",
+          "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `NOTRECODE_HOME`, else `$HOME/.notrecode`.",
           "path": [
             "plugins",
             "builtin",
@@ -42218,7 +42218,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `MAOCODE_HOME`, else `$HOME/.maocode`."
+            "description": "Installation home; the git cache lives in `<home>/watchtower/sources`. Default `NOTRECODE_HOME`, else `$HOME/.notrecode`."
           }
         },
         {
@@ -42280,7 +42280,7 @@ $ mao config schema --json
         {
           "key": "watchtower.oursRoot",
           "plugin": "watchtower",
-          "description": "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
+          "description": "notrecode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
           "path": [
             "plugins",
             "builtin",
@@ -42300,7 +42300,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs)."
+            "description": "notrecode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs)."
           }
         },
         {
@@ -42486,12 +42486,12 @@ $ mao config schema --json
     {
       "id": "sessions",
       "title": "Session archive",
-      "description": "Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads (sessions.*), local only.",
+      "description": "Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads (sessions.*), local only.",
       "settings": [
         {
           "key": "sessions.enabled",
           "plugin": "sessions",
-          "description": "Load the sessions plugin. Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads (sessions.*), local only.",
+          "description": "Load the sessions plugin. Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads (sessions.*), local only.",
           "path": [
             "plugins",
             "builtin",
@@ -42515,7 +42515,7 @@ $ mao config schema --json
         {
           "key": "sessions.sources",
           "plugin": "sessions",
-          "description": "Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read.",
+          "description": "Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read.",
           "path": [
             "plugins",
             "builtin",
@@ -42611,7 +42611,7 @@ $ mao config schema --json
                 },
                 "additionalProperties": true
               },
-              "maocode": {
+              "notrecode": {
                 "type": "object",
                 "properties": {
                   "enabled": {
@@ -42628,7 +42628,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read."
+            "description": "Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read."
           }
         },
         {
@@ -42799,7 +42799,7 @@ $ mao config schema --json
         {
           "key": "ai-accounts.profilesRoot",
           "plugin": "ai-accounts",
-          "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`.",
+          "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`.",
           "path": [
             "plugins",
             "builtin",
@@ -42819,7 +42819,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$MAOCODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`."
+            "description": "Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`."
           }
         },
         {
@@ -43694,7 +43694,7 @@ $ mao config schema --json
         {
           "key": "ai-accounts.machineId",
           "plugin": "ai-accounts",
-          "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches.",
+          "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$NOTRECODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches.",
           "path": [
             "plugins",
             "builtin",
@@ -43714,13 +43714,13 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "string",
-            "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches."
+            "description": "The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$NOTRECODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches."
           }
         },
         {
           "key": "ai-accounts.releaseTrust",
           "plugin": "ai-accounts",
-          "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/maocode` and `.github/workflows/release-cli.yml`.",
+          "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/notrecode` and `.github/workflows/release-cli.yml`.",
           "path": [
             "plugins",
             "builtin",
@@ -43752,7 +43752,7 @@ $ mao config schema --json
               }
             },
             "additionalProperties": true,
-            "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/maocode` and `.github/workflows/release-cli.yml`."
+            "description": "Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/notrecode` and `.github/workflows/release-cli.yml`."
           }
         },
         {
@@ -43905,7 +43905,7 @@ $ mao config schema --json
         {
           "key": "agent-runtimes.mcpGateway",
           "plugin": "agent-runtimes",
-          "description": "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+          "description": "Hand each Claude Code and Codex turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
           "path": [
             "plugins",
             "builtin",
@@ -43925,7 +43925,7 @@ $ mao config schema --json
           "env": null,
           "jsonSchema": {
             "type": "boolean",
-            "description": "Hand each Claude Code and Codex turn on this machine maocode's own MCP server (`mao mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+            "description": "Hand each Claude Code and Codex turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
             "default": true
           }
         },
@@ -43990,7 +43990,7 @@ $ mao config schema --json
         {
           "key": "config.shareMaxBytes",
           "plugin": "config",
-          "description": "Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.",
+          "description": "Largest export, in share-string characters, that config.export also returns as a pasteable notre1. string.",
           "path": [
             "plugins",
             "builtin",
@@ -44012,7 +44012,7 @@ $ mao config schema --json
             "type": "integer",
             "minimum": 0,
             "maximum": 1048576,
-            "description": "Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string.",
+            "description": "Largest export, in share-string characters, that config.export also returns as a pasteable notre1. string.",
             "default": 4096
           }
         }
@@ -44022,12 +44022,12 @@ $ mao config schema --json
 }
 [exit 0]
 
-$ mao config set web.regions '{"statusbar.items":{"hidden":["statusbar.sessions"],"order":["host-monitor.memory","host-monitor.cpu"],"shown":[]},"thread.header.actions":{"hidden":["core:mode"],"order":[],"shown":[]}}'
+$ notre config set web.regions '{"statusbar.items":{"hidden":["statusbar.sessions"],"order":["host-monitor.memory","host-monitor.cpu"],"shown":[]},"thread.header.actions":{"hidden":["core:mode"],"order":[],"shown":[]}}'
 web.regions = {"statusbar.items":{"hidden":["statusbar.sessions"],"order":["host-monitor.memory","host-monitor.cpu"],"shown":[]},"thread.header.actions":{"hidden":["core:mode"],"order":[],"shown":[]}}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
+$ notre ops run ui.contributions '{"slot":"statusbar.items"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44044,11 +44044,11 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "_tag": "SlotItem",
     "plugin": "plugin-manager",
     "slot": "statusbar.items",
-    "id": "maocode-update.chip",
-    "title": "Update maocode",
+    "id": "notrecode-update.chip",
+    "title": "Update notrecode",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/plugin-manager/ui/update-chip"
+      "module": "@notrecode/plugin-manager/ui/update-chip"
     }
   },
   {
@@ -44059,7 +44059,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "title": "Keeping awake",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/keep-awake/ui/chip"
+      "module": "@notrecode/keep-awake/ui/chip"
     }
   },
   {
@@ -44072,7 +44072,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "hiddenByDefault": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-monitor/ui/status-cpu"
+      "module": "@notrecode/host-monitor/ui/status-cpu"
     }
   },
   {
@@ -44085,7 +44085,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "hiddenByDefault": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-monitor/ui/status-memory"
+      "module": "@notrecode/host-monitor/ui/status-memory"
     }
   },
   {
@@ -44098,7 +44098,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "hiddenByDefault": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-monitor/ui/status-disk"
+      "module": "@notrecode/host-monitor/ui/status-disk"
     }
   },
   {
@@ -44109,7 +44109,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "title": "Sync fork",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/fork-sync/ui/fork-chip"
+      "module": "@notrecode/fork-sync/ui/fork-chip"
     }
   },
   {
@@ -44120,13 +44120,13 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "title": "AI accounts",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/ai-accounts/ui/status"
+      "module": "@notrecode/ai-accounts/ui/status"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
+$ notre ops run ui.contributions '{"slot":"statusbar.items"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44143,11 +44143,11 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "_tag": "SlotItem",
     "plugin": "plugin-manager",
     "slot": "statusbar.items",
-    "id": "maocode-update.chip",
-    "title": "Update maocode",
+    "id": "notrecode-update.chip",
+    "title": "Update notrecode",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/plugin-manager/ui/update-chip"
+      "module": "@notrecode/plugin-manager/ui/update-chip"
     }
   },
   {
@@ -44158,7 +44158,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "title": "Keeping awake",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/keep-awake/ui/chip"
+      "module": "@notrecode/keep-awake/ui/chip"
     }
   },
   {
@@ -44171,7 +44171,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "hiddenByDefault": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-monitor/ui/status-cpu"
+      "module": "@notrecode/host-monitor/ui/status-cpu"
     }
   },
   {
@@ -44184,7 +44184,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "hiddenByDefault": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-monitor/ui/status-memory"
+      "module": "@notrecode/host-monitor/ui/status-memory"
     }
   },
   {
@@ -44197,7 +44197,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "hiddenByDefault": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-monitor/ui/status-disk"
+      "module": "@notrecode/host-monitor/ui/status-disk"
     }
   },
   {
@@ -44208,7 +44208,7 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "title": "Sync fork",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/fork-sync/ui/fork-chip"
+      "module": "@notrecode/fork-sync/ui/fork-chip"
     }
   },
   {
@@ -44219,17 +44219,17 @@ $ mao ops run ui.contributions '{"slot":"statusbar.items"}' --json
     "title": "AI accounts",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/ai-accounts/ui/status"
+      "module": "@notrecode/ai-accounts/ui/status"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.header"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.header"}' --json
 []
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.header.lead"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.header.lead"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44241,13 +44241,13 @@ $ mao ops run ui.contributions '{"slot":"thread.header.lead"}' --json
     "placement": "menu",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/processes/ui/ports"
+      "module": "@notrecode/processes/ui/ports"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.header.actions"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44267,7 +44267,7 @@ $ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
     "placement": "bar",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/workspace-jj/ui/workspace-chip"
+      "module": "@notrecode/workspace-jj/ui/workspace-chip"
     }
   },
   {
@@ -44283,7 +44283,7 @@ $ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
     "placement": "bar",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/reviews/ui/diff-stat"
+      "module": "@notrecode/reviews/ui/diff-stat"
     }
   },
   {
@@ -44298,7 +44298,7 @@ $ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
     "placement": "menu",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/project-scripts/ui/scripts-menu"
+      "module": "@notrecode/project-scripts/ui/scripts-menu"
     }
   },
   {
@@ -44322,7 +44322,7 @@ $ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
     "pinned": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/invites/ui/share"
+      "module": "@notrecode/invites/ui/share"
     }
   },
   {
@@ -44337,7 +44337,7 @@ $ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
     "placement": "menu",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/host-open/ui/picker"
+      "module": "@notrecode/host-open/ui/picker"
     }
   },
   {
@@ -44356,13 +44356,13 @@ $ mao ops run ui.contributions '{"slot":"thread.header.actions"}' --json
     "pinned": true,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/ai-accounts/ui/route-chip"
+      "module": "@notrecode/ai-accounts/ui/route-chip"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.body"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.body"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44375,7 +44375,7 @@ $ mao ops run ui.contributions '{"slot":"thread.body"}' --json
     ],
     "source": {
       "_tag": "Island",
-      "module": "@maocode/catch-up/ui/bar"
+      "module": "@notrecode/catch-up/ui/bar"
     }
   },
   {
@@ -44389,13 +44389,13 @@ $ mao ops run ui.contributions '{"slot":"thread.body"}' --json
     ],
     "source": {
       "_tag": "Island",
-      "module": "@maocode/annotations/ui/layer"
+      "module": "@notrecode/annotations/ui/layer"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.composer"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.composer"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44412,13 +44412,13 @@ $ mao ops run ui.contributions '{"slot":"thread.composer"}' --json
     ],
     "source": {
       "_tag": "Island",
-      "module": "@maocode/comments/ui/bar"
+      "module": "@notrecode/comments/ui/bar"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.composer.attachments"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.composer.attachments"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44431,13 +44431,13 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.attachments"}' --json
     ],
     "source": {
       "_tag": "Island",
-      "module": "@maocode/annotations/ui/chip"
+      "module": "@notrecode/annotations/ui/chip"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.composer.start"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.composer.start"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44450,17 +44450,17 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.start"}' --json
     ],
     "source": {
       "_tag": "Island",
-      "module": "@maocode/agent-presets/ui/tools"
+      "module": "@notrecode/agent-presets/ui/tools"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.composer.end"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.composer.end"}' --json
 []
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.composer.dock"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.composer.dock"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44471,7 +44471,7 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.dock"}' --json
     "rank": 110,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/processes/ui/process-rows"
+      "module": "@notrecode/processes/ui/process-rows"
     }
   },
   {
@@ -44483,7 +44483,7 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.dock"}' --json
     "rank": 200,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/goals/ui/goal-row"
+      "module": "@notrecode/goals/ui/goal-row"
     }
   },
   {
@@ -44495,7 +44495,7 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.dock"}' --json
     "rank": 120,
     "source": {
       "_tag": "Island",
-      "module": "@maocode/delegation/ui/subagent-rows"
+      "module": "@notrecode/delegation/ui/subagent-rows"
     }
   },
   {
@@ -44515,13 +44515,13 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.dock"}' --json
     ],
     "source": {
       "_tag": "Island",
-      "module": "@maocode/agent-plan/ui/plan"
+      "module": "@notrecode/agent-plan/ui/plan"
     }
   }
 ]
 [exit 0]
 
-$ mao ops run ui.contributions '{"slot":"thread.composer.meter"}' --json
+$ notre ops run ui.contributions '{"slot":"thread.composer.meter"}' --json
 [
   {
     "_tag": "SlotItem",
@@ -44531,43 +44531,43 @@ $ mao ops run ui.contributions '{"slot":"thread.composer.meter"}' --json
     "title": "Thread statistics and token usage",
     "source": {
       "_tag": "Island",
-      "module": "@maocode/observability/ui/thread-meter"
+      "module": "@notrecode/observability/ui/thread-meter"
     }
   }
 ]
 [exit 0]
 
-$ mao config set web.regions '{"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}'
+$ notre config set web.regions '{"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}'
 web.regions = {"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao config set web.regions '{"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}'
+$ notre config set web.regions '{"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}'
 web.regions = {"statusbar.items":{"hidden":["ai-accounts.status","fork-sync.chip"],"order":["host-monitor.memory","host-monitor.cpu","keep-awake.chip"],"shown":[]},"thread.header.actions":{"hidden":["reviews.diff-stat"],"order":["workspace-jj.chip","presence.watching"],"shown":[]}}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao config get plugins.builtin.mcp
+$ notre config get plugins.builtin.mcp
 error: no setting is named plugins.builtin.mcp
-hint: Did you mean plugins.load? `mao config search plugins.load` shows it with its value and where that comes from.
+hint: Did you mean plugins.load? `notre config search plugins.load` shows it with its value and where that comes from.
 [exit 1]
 
-$ mao config get mcp.surface
+$ notre config get mcp.surface
 mcp.surface = (plugin default)
   source  default
   default (computed by the plugin)
   applies live, without a restart; scopes installation, project
   How MCP clients see the tools: `auto` (default) lists a core plus
   tools.search/describe/call past 40 tools or ~10k tokens; `flatClients`
-  (default `claude-code`, `maocode`) always get every tool.
+  (default `claude-code`, `notrecode`) always get every tool.
 [exit 0]
 
-$ mao config search surface
+$ notre config search surface
 KEY             VALUE             SOURCE
 mcp.surface     (plugin default)  default
   How MCP clients see the tools: `auto` (default) lists a core plus
   tools.search/describe/call past 40 tools or ~10k tokens; `flatClients`
-  (default `claude-code`, `maocode`) always get every tool.
+  (default `claude-code`, `notrecode`) always get every tool.
 webmcp.surface  (plugin default)  default
   Which exposed operations the page registers as WebMCP tools: `mode` auto
   (default: all while they fit maxTools 40 and maxTokens 10000, else a core plus
@@ -44576,28 +44576,28 @@ webmcp.surface  (plugin default)  default
 2 settings found
 [exit 0]
 
-$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
-mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+$ notre config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao config set webmcp.surface '{"core":["backlog.*","agents.*"]}'
+$ notre config set webmcp.surface '{"core":["backlog.*","agents.*"]}'
 webmcp.surface = {"core":["backlog.*","agents.*"]}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
-mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+$ notre config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
-mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+$ notre config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 
-$ mao config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}'
-mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","maocode","gemini-cli"]}  [installation: <scratch>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+$ notre config set mcp.surface '{"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}'
+mcp.surface = {"mode":"progressive","core":["threads.list","threads.create","messages.send"],"flatClients":["claude-code","notrecode","gemini-cli"]}  [installation: <scratch>/home/config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 [exit 0]
 

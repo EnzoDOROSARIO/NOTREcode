@@ -1,12 +1,12 @@
-$ mao replay (bare) / replay play <a file that is not a recording> (one session)
-$ mao replay
+$ notre replay (bare) / replay play <a file that is not a recording> (one session)
+$ notre replay
 DESCRIPTION
-  Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.maoreplay`, `replay play` opens one in the player (play/pause, step, jump).
+  Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.notrereplay`, `replay play` opens one in the player (play/pause, step, jump).
 
 --json: not applicable (interactive)
 
 USAGE
-  mao replay <subcommand> [flags]
+  notre replay <subcommand> [flags]
 
 GLOBAL FLAGS
   --help, -h       Show help information
@@ -14,23 +14,23 @@ GLOBAL FLAGS
   --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
   --quiet, -q      No human success output; JSON and errors unchanged.
   --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
-  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).
+  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as NOTRECODE_SAFE=1).
   --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
 
 SUBCOMMANDS
   record    Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors.
-  play      Open a .maoreplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.
+  play      Open a .notrereplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.
 
-$ mao replay play <scratch>/project/documents.maoreplay
-error: <scratch>/project/documents.maoreplay does not exist
-hint: Record one with `mao replay record`, or ask for the `.maoreplay` a bug report attached.
+$ notre replay play <scratch>/project/documents.notrereplay
+error: <scratch>/project/documents.notrereplay does not exist
+hint: Record one with `notre replay record`, or ask for the `.notrereplay` a bug report attached.
 
-$ mao replay play <scratch>/project/garbage.maoreplay
-garbage.maoreplay: space play/pause, ← → step, home/end first/last, q quit
+$ notre replay play <scratch>/project/garbage.notrereplay
+garbage.notrereplay: space play/pause, ← → step, home/end first/last, q quit
 error: ReplayMalformed (line 0, reason the line is not JSON)
-hint: Line 1 of the recording is not a .maoreplay v1 line: re-export it from the recording session, or pick another file.
+hint: Line 1 of the recording is not a .notrereplay v1 line: re-export it from the recording session, or pick another file.
 
-$ mao replay play <scratch>/project/newer.maoreplay
-newer.maoreplay: space play/pause, ← → step, home/end first/last, q quit
+$ notre replay play <scratch>/project/newer.notrereplay
+newer.notrereplay: space play/pause, ← → step, home/end first/last, q quit
 error: ReplayUnsupported (field formatVersion, value "9.0")
-hint: This .maoreplay was written by another major version: open it with the app version that recorded it, or re-record it.
+hint: This .notrereplay was written by another major version: open it with the app version that recorded it, or re-record it.

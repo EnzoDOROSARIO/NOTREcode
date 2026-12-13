@@ -1,6 +1,6 @@
 # E18 dogfood — delivery times on a TUI mail receipt
 
-What this order asked: have maocode's agent implement the lifecycle lines in the Mail screen's `entryText` — `queued`
+What this order asked: have notrecode's agent implement the lifecycle lines in the Mail screen's `entryText` — `queued`
 from `createdAt`, `delivered` and `read` only when set, UTC with an explicit `Z` — while the first-line list and the
 reply form stay as they are. The coding session was to run on an already approved model route; the receipt fixture on the
 scripted model.
@@ -18,17 +18,17 @@ $ node apps/cli/src/main.ts models recommend --json
 A one-turn probe on a scratch home answers the same way, in words:
 
 ```
-No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a login or add an
-API key, then `mao models recommend` to see what can answer, and ask again.
+No model account is set up yet, so this is the offline fallback answering. Run `notre setup` to adopt a login or add an
+API key, then `notre models recommend` to see what can answer, and ask again.
 ```
 
-The signed-in CLIs on this machine (`claude`, `codex`, `opencode`) are not adopted into any maocode home, and adopting
+The signed-in CLIs on this machine (`claude`, `codex`, `opencode`) are not adopted into any notrecode home, and adopting
 one — or an API key — is a change to an account, not something a work order authorizes. So the dogfood session ran on the
-fleet executor (Mistral Vibe) rather than on a maocode agent turn, and every other rule of the order held: own
+fleet executor (Mistral Vibe) rather than on a notrecode agent turn, and every other rule of the order held: own
 participant identities only, no real mail, the receipt fixture on the scripted model, no change to mail semantics.
 
 **Finding for the lead:** a dogfood order that needs a coding session needs the route to exist before dispatch, or it
-needs the authorization to provision one (`mao setup` adopting a CLI login, or `mao plugins configure models` with an API
+needs the authorization to provision one (`notre setup` adopting a CLI login, or `notre plugins configure models` with an API
 key). Otherwise the dogfood measures the executor, not the app.
 
 ## The prompt the agent got

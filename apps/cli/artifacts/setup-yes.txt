@@ -1,13 +1,13 @@
-$ mao --json setup --yes
+$ notre --json setup --yes
   ✓ Adopt logins: opencode-default; agent runtimes turned on
   ✓ Set approvals: ask
   · harness/recommended-plugins: left for you (Off by default and worth having. Discover lists every other plugin.)
-  · harness/first-thread: left for you (mao onboarding explain-repo --route opencode)
-  · sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)
-  · sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)
+  · harness/first-thread: left for you (notre onboarding explain-repo --route opencode)
+  · sessions/session-sources: left for you (notre sessions enable claude && notre sessions index)
+  · sessions/import-recent: left for you (notre sessions index && notre sessions import <id>)
   ✓ Use profile: minimal
-  · config/own-profile: left for you (mao profiles create <name> --from-current && mao profiles use <name>)
-  · harness/serve-web: left for you (mao serve)
+  · config/own-profile: left for you (notre profiles create <name> --from-current && notre profiles use <name>)
+  · harness/serve-web: left for you (notre serve)
 {
   "outcomes": [
     {
@@ -28,17 +28,17 @@ $ mao --json setup --yes
     {
       "step": "harness/first-thread",
       "outcome": "left",
-      "message": "harness/first-thread: left for you (mao onboarding explain-repo --route opencode)"
+      "message": "harness/first-thread: left for you (notre onboarding explain-repo --route opencode)"
     },
     {
       "step": "sessions/session-sources",
       "outcome": "left",
-      "message": "sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)"
+      "message": "sessions/session-sources: left for you (notre sessions enable claude && notre sessions index)"
     },
     {
       "step": "sessions/import-recent",
       "outcome": "left",
-      "message": "sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)"
+      "message": "sessions/import-recent: left for you (notre sessions index && notre sessions import <id>)"
     },
     {
       "step": "config/profile",
@@ -48,12 +48,12 @@ $ mao --json setup --yes
     {
       "step": "config/own-profile",
       "outcome": "left",
-      "message": "config/own-profile: left for you (mao profiles create <name> --from-current && mao profiles use <name>)"
+      "message": "config/own-profile: left for you (notre profiles create <name> --from-current && notre profiles use <name>)"
     },
     {
       "step": "harness/serve-web",
       "outcome": "left",
-      "message": "harness/serve-web: left for you (mao serve)"
+      "message": "harness/serve-web: left for you (notre serve)"
     }
   ],
   "report": {
@@ -66,8 +66,8 @@ $ mao --json setup --yes
         "status": "done",
         "optional": false,
         "unattended": "run",
-        "hint": "Trust the project so its .maocode/ config and plugins load; you see what would load first.",
-        "command": "mao trust",
+        "hint": "Trust the project so its .notrecode/ config and plugins load; you see what would load first.",
+        "command": "notre trust",
         "action": null
       },
       {
@@ -77,8 +77,8 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "leave",
-        "hint": "Each DSH account becomes a maocode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.",
-        "command": "mao accounts import-from dsh --apply",
+        "hint": "Each DSH account becomes a notrecode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.",
+        "command": "notre accounts import-from dsh --apply",
         "action": null
       },
       {
@@ -88,8 +88,8 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "run",
-        "hint": "Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: maocode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.",
-        "command": "mao accounts adopt",
+        "hint": "Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: notrecode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.",
+        "command": "notre accounts adopt",
         "action": null
       },
       {
@@ -100,7 +100,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "run",
         "hint": "No subscription needs its runtime enabled.",
-        "command": "mao plugins enable agent-runtimes",
+        "command": "notre plugins enable agent-runtimes",
         "action": null
       },
       {
@@ -110,8 +110,8 @@ $ mao --json setup --yes
         "status": "done",
         "optional": false,
         "unattended": "leave",
-        "hint": "Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then nothing answers a turn.",
-        "command": "mao accounts adopt",
+        "hint": "Adopt a Claude Code or Codex login (notre accounts adopt) or add an API key; until then nothing answers a turn.",
+        "command": "notre accounts adopt",
         "action": null
       },
       {
@@ -122,7 +122,7 @@ $ mao --json setup --yes
         "optional": false,
         "unattended": "run",
         "hint": "ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.",
-        "command": "mao config set approvals.mode ask",
+        "command": "notre config set approvals.mode ask",
         "action": null
       },
       {
@@ -172,7 +172,7 @@ $ mao --json setup --yes
                 {
                   "value": "notification-os",
                   "label": "OS notifications",
-                  "detail": "An OS notification for each sign-in request, with Approve and Deny buttons, for the person at the machine that runs `mao serve`, and for the inbox rows a category routes to the desktop. Off by default: a popup interrupts and spawns a process. For a sign-in it shows the title and the two-word match code only, never a command, a path or the browser's request id; a click runs `web.approveAccess` or `web.denyAccess` as that person, so the request is re-checked (already decided or expired refuses) before anything is granted. It is the one desktop delivery system: an event a producer publishes pops once, and the inbox row it records never pops a second time."
+                  "detail": "An OS notification for each sign-in request, with Approve and Deny buttons, for the person at the machine that runs `notre serve`, and for the inbox rows a category routes to the desktop. Off by default: a popup interrupts and spawns a process. For a sign-in it shows the title and the two-word match code only, never a command, a path or the browser's request id; a click runs `web.approveAccess` or `web.denyAccess` as that person, so the request is re-checked (already decided or expired refuses) before anything is granted. It is the one desktop delivery system: an event a producer publishes pops once, and the inbox row it records never pops a second time."
                 },
                 {
                   "value": "prompt-stash",
@@ -197,7 +197,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "leave",
         "hint": "A first task that changes nothing: the agent reads the project and explains it, so you see your account answer.",
-        "command": "mao onboarding explain-repo --route opencode",
+        "command": "notre onboarding explain-repo --route opencode",
         "observed": {
           "operation": "threads.list",
           "path": "threads",
@@ -237,7 +237,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "leave",
         "hint": "Enable a source to index that tool's local session files (read only, never sent anywhere), then index them.",
-        "command": "mao sessions enable claude && mao sessions index",
+        "command": "notre sessions enable claude && notre sessions index",
         "observed": {
           "operation": "sessions.sources",
           "path": "enabledExternal",
@@ -274,8 +274,8 @@ $ mao --json setup --yes
         "status": "todo",
         "optional": true,
         "unattended": "leave",
-        "hint": "Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.",
-        "command": "mao sessions index && mao sessions import <id>",
+        "hint": "Index the enabled sources and import the three most recent sessions as notrecode threads, to pick up where you left off.",
+        "command": "notre sessions index && notre sessions import <id>",
         "observed": {
           "operation": "sessions.sources",
           "path": "importedExternal",
@@ -298,7 +298,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "run",
         "hint": "minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own.",
-        "command": "mao profiles use <name>",
+        "command": "notre profiles use <name>",
         "action": null
       },
       {
@@ -309,7 +309,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "leave",
         "hint": "Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it.",
-        "command": "mao profiles create <name> --from-current && mao profiles use <name>",
+        "command": "notre profiles create <name> --from-current && notre profiles use <name>",
         "observed": {
           "operation": "profiles.list",
           "path": "active.source",
@@ -342,7 +342,7 @@ $ mao --json setup --yes
         "optional": false,
         "unattended": "leave",
         "hint": "No network sandbox here (sandbox-exec on macOS, unshare on Linux): installed plugins not granted `net` are refused. Grant one plugin the network, or allow them all to run unenforced.",
-        "command": "mao plugins enable <id> --grant net",
+        "command": "notre plugins enable <id> --grant net",
         "action": null
       },
       {
@@ -352,7 +352,7 @@ $ mao --json setup --yes
         "status": "done",
         "optional": true,
         "unattended": "leave",
-        "hint": "Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.",
+        "hint": "Add an account for a model provider; its API key stays an environment variable (NOTRECODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.",
         "command": null,
         "action": null
       },
@@ -363,8 +363,8 @@ $ mao --json setup --yes
         "status": "todo",
         "optional": true,
         "unattended": "leave",
-        "hint": "Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.",
-        "command": "mao serve",
+        "hint": "Mint the owner server token (stored in NOTRECODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `notre serve` then prints a one-use web login link.",
+        "command": "notre serve",
         "observed": {
           "operation": "config.get",
           "path": "settings.0.modified",

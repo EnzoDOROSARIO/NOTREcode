@@ -1,4 +1,4 @@
-$ mao traces get <trace>
+$ notre traces get <trace>
 trace <trace> · op agent.run · 96.7 ms · 83 span(s) · 1 failed · run <id>
        n.n      2.2 ms  op agent.run
        n.n      1.1 ms    agent thread settings

@@ -1,2 +1,2 @@
-$ mao skills list
+$ notre skills list
 changelog  (installed, pack review-kit)  Write a changelog entry in Keep a Changelog format.

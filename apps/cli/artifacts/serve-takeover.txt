@@ -1,19 +1,19 @@
 2026-12-11 · cachyos (systemd 262) · scratch home, --port 0 · .tmp proof script of l-z5-serve
 Two Node bundles (node apps/cli/build.ts --no-binaries --out-dir old|new), one commit apart; the unit is the
-text `mao serve install --dir` writes, run as a transient user unit (its MAOCODE_SERVE_UNIT renamed to that unit).
-built old: mao 0.0.3 (source d1d968c8abb9)
-built new: mao 0.0.3 (source 5e1e0a478331)
+text `notre serve install --dir` writes, run as a transient user unit (its NOTRECODE_SERVE_UNIT renamed to that unit).
+built old: notre 0.0.3 (source d1d968c8abb9)
+built new: notre 0.0.3 (source 5e1e0a478331)
 
-### 1. nothing serves: node old/mao.mjs serve --port 0 starts in the foreground
+### 1. nothing serves: node old/notre.mjs serve --port 0 starts in the foreground
 http://127.0.0.1:36983
 record: 1899950 mxj5wasf-6a4dadda - 0.0.3 (source d1d968c8abb9)
 
-### 2. same build: node old/mao.mjs serve
+### 2. same build: node old/notre.mjs serve
 already running at http://127.0.0.1:36983
 web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
 [exit 0]
 
-### 3. another (newer) build: node new/mao.mjs serve
+### 3. another (newer) build: node new/notre.mjs serve
 took http://127.0.0.1:36983 over: pid 1900353 serves it now
 version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source 5e1e0a478331)
 pid 1899950 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
@@ -22,11 +22,11 @@ web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
 record: 1900353 mxj5x974-990362f2 - 0.0.3 (source 5e1e0a478331)
 old pid 1899950 exited
 
-### 4. same build again: node new/mao.mjs serve --json
+### 4. same build again: node new/notre.mjs serve --json
 {"url":"http://127.0.0.1:36983","alreadyRunning":true,"link":"http://127.0.0.1:36983/#login=<code>"}
 [exit 0]
 
-### 5. the running build is newer than this CLI: node old/mao.mjs serve
+### 5. the running build is newer than this CLI: node old/notre.mjs serve
 took http://127.0.0.1:36983 over: pid 1900892 serves it now
 version: 0.0.3 (source 5e1e0a478331) → 0.0.3 (source d1d968c8abb9)
 pid 1900353 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
@@ -34,7 +34,7 @@ web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
 [exit 0]
 record: 1900892 mxj5wasf-6a4dadda - 0.0.3 (source d1d968c8abb9)
 
-### 6. a wedged server on the same build: node old/mao.mjs serve --restart
+### 6. a wedged server on the same build: node old/notre.mjs serve --restart
 took http://127.0.0.1:36983 over: pid 1901160 serves it now
 version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source d1d968c8abb9)
 pid 1900892 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
@@ -43,20 +43,20 @@ web UI: http://127.0.0.1:36983/#login=<code>  (one use, expires <time>)
 record: 1901160 mxj5wasf-6a4dadda - 0.0.3 (source d1d968c8abb9)
 
 ### 7. removed spellings
-$ mao serve restart -> [exit 2] error: Unknown subcommand "restart" for "mao serve"
-$ mao serve --takeover -> [exit 2] error: Unrecognized flag: --takeover in command mao serve
-$ mao serve --no-takeover -> [exit 2] error: Unrecognized flag: --no-takeover in command mao serve
-$ mao serve --same-binary -> [exit 2] error: Unrecognized flag: --same-binary in command mao serve
+$ notre serve restart -> [exit 2] error: Unknown subcommand "restart" for "notre serve"
+$ notre serve --takeover -> [exit 2] error: Unrecognized flag: --takeover in command notre serve
+$ notre serve --no-takeover -> [exit 2] error: Unrecognized flag: --no-takeover in command notre serve
+$ notre serve --same-binary -> [exit 2] error: Unrecognized flag: --same-binary in command notre serve
 servers left: none
 
-### 8. systemd: the unit mao serve install --dir writes, run as a transient user unit (z5-serve-proof)
+### 8. systemd: the unit notre serve install --dir writes, run as a transient user unit (z5-serve-proof)
 linger: on — this service starts at boot and keeps running after logout
 Type=simple
 Environment=NO_COLOR=1
-Environment=MAOCODE_HOME=<scratch>/home
-Environment=MAOCODE_PROJECT=<scratch>/home
-Environment=MAOCODE_SERVE_UNIT=maocode-serve.service
-ExecStart=node <scratch>/old/mao.mjs serve --host 127.0.0.1 --port 0
+Environment=NOTRECODE_HOME=<scratch>/home
+Environment=NOTRECODE_PROJECT=<scratch>/home
+Environment=NOTRECODE_SERVE_UNIT=notrecode-serve.service
+ExecStart=node <scratch>/old/notre.mjs serve --host 127.0.0.1 --port 0
 Restart=on-failure
 NotifyAccess=all
 KillMode=process
@@ -66,12 +66,12 @@ ActiveState=active
 SubState=running
 MainPID=1902282
 
-### 9. a takeover from a terminal: node new/mao.mjs serve
+### 9. a takeover from a terminal: node new/notre.mjs serve
 took http://127.0.0.1:41031 over: pid 1902651 serves it now, under z5-serve-proof.service
 version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source d1d968c8abb9)
 pid 1902282 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
 web UI: http://127.0.0.1:41031/#login=<code>  (one use, expires <time>)
-z5-serve-proof.service runs the build it was installed with, not this CLI's: run `mao serve install --now` from this CLI to serve this build under it
+z5-serve-proof.service runs the build it was installed with, not this CLI's: run `notre serve install --now` from this CLI to serve this build under it
 [exit 0]
 record: 1902651 mxj5wasf-6a4dadda z5-serve-proof.service 0.0.3 (source d1d968c8abb9)
 ActiveState=active
@@ -85,7 +85,7 @@ took http://127.0.0.1:41031 over: pid 1903429 serves it now, under z5-serve-proo
 version: 0.0.3 (source d1d968c8abb9) → 0.0.3 (source d1d968c8abb9)
 pid 1902651 finishes the turns it drives, then exits; its log is <scratch>/home/logs/serve.log
 web UI: http://127.0.0.1:41031/#login=<code>  (one use, expires <time>)
-z5-serve-proof.service runs the build it was installed with, not this CLI's: run `mao serve install --now` from this CLI to serve this build under it
+z5-serve-proof.service runs the build it was installed with, not this CLI's: run `notre serve install --now` from this CLI to serve this build under it
 [exit 0]
 ActiveState=active
 SubState=running

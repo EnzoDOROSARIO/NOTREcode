@@ -1,11 +1,11 @@
 # Scratch home, a live supervisor whose registration names protocol 1 (this build speaks 2). Recorded 2026-12-05.
-$ mao processes list
-Error: a supervisor from another maocode build still runs for this home (pid <pid>, protocol 1; this build speaks protocol 2)
-hint: Run `mao processes shutdown` on that machine to stop it and the processes it runs; the next terminal, preview or process call starts a current one.
-$ mao processes shutdown --yes
+$ notre processes list
+Error: a supervisor from another notrecode build still runs for this home (pid <pid>, protocol 1; this build speaks protocol 2)
+hint: Run `notre processes shutdown` on that machine to stop it and the processes it runs; the next terminal, preview or process call starts a current one.
+$ notre processes shutdown --yes
 {
   "stopped": []
 }
-$ mao processes list
-no processes yet; `mao processes start <name> "<command>"` starts one.
+$ notre processes list
+no processes yet; `notre processes start <name> "<command>"` starts one.
 # Before (live install, dogfood 2026-12-05 d-web #1): docs/research/dogfood-2026-12-05-d-web.md, apps/web/artifacts/dogfood-2026-12-05/d-web/11-terminal.png

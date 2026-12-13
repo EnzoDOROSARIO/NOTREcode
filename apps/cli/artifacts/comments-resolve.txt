@@ -1,2 +1,2 @@
-$ mao comments resolve <id1> --comment <id3> --resolved true
+$ notre comments resolve <id1> --comment <id3> --resolved true
 <id3>	<id2>	why not a lock?

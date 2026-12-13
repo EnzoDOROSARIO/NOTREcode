@@ -1,3 +1,3 @@
-$ mao references list --thread t1
+$ notre references list --thread t1
 docs	directory	<tmp>/docs	(<tmp>/docs)
 attached: docs

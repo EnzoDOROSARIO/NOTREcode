@@ -1,16 +1,16 @@
-$ mao sessions sources
+$ notre sessions sources
 claude	disabled	0 sessions	never indexed
 	<home>/.claude/projects
-  Disabled: Claude Code sessions are not read. Enable with `mao sessions enable claude` (sessions.enable), then `mao sessions index`.
+  Disabled: Claude Code sessions are not read. Enable with `notre sessions enable claude` (sessions.enable), then `notre sessions index`.
 codex	disabled	0 sessions	never indexed
 	<home>/.codex/sessions
 	<home>/.codex/archived_sessions
-  Disabled: Codex sessions are not read. Enable with `mao sessions enable codex` (sessions.enable), then `mao sessions index`.
+  Disabled: Codex sessions are not read. Enable with `notre sessions enable codex` (sessions.enable), then `notre sessions index`.
 opencode	disabled	0 sessions	never indexed
 	<home>/.local/share/opencode/storage
-  Disabled: opencode sessions are not read. Enable with `mao sessions enable opencode` (sessions.enable), then `mao sessions index`.
+  Disabled: opencode sessions are not read. Enable with `notre sessions enable opencode` (sessions.enable), then `notre sessions index`.
 pi	disabled	0 sessions	never indexed
 	<home>/.pi/agent/sessions
-  Disabled: pi sessions are not read. Enable with `mao sessions enable pi` (sessions.enable), then `mao sessions index`.
-maocode	enabled	0 sessions	never indexed
-  Enabled, not indexed yet: run `mao sessions index --source maocode` (sessions.index).
+  Disabled: pi sessions are not read. Enable with `notre sessions enable pi` (sessions.enable), then `notre sessions index`.
+notrecode	enabled	0 sessions	never indexed
+  Enabled, not indexed yet: run `notre sessions index --source notrecode` (sessions.index).

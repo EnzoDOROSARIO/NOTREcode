@@ -1,42 +1,42 @@
-$ mao web requests
+$ notre web requests
 nobody is waiting to sign in.
-looked in <home>, whose `mao serve` at http://127.0.0.1:<port> records every request its page sends.
+looked in <home>, whose `notre serve` at http://127.0.0.1:<port> records every request its page sends.
 
 $ curl -X POST http://127.0.0.1:<port>/web/request -H "origin: http://127.0.0.1:<port>" -d '{"name":"Laptop"}'
-{"requestId":"<kept by the browser>","matchCode":"onion-symptom","host":"127.0.0.1:<port>","expiresAt":1795801769474,"approveCommand":"mao approve onion-symptom","otherHome":true}
+{"requestId":"<kept by the browser>","matchCode":"onion-symptom","host":"127.0.0.1:<port>","expiresAt":1795801769474,"approveCommand":"notre approve onion-symptom","otherHome":true}
 
-# mao serve stdout:
-sign-in request from Laptop at 127.0.0.1, match onion-symptom (expires 06:49 PM): approve with `MAOCODE_HOME=<home> mao approve onion-symptom`
+# notre serve stdout:
+sign-in request from Laptop at 127.0.0.1, match onion-symptom (expires 06:49 PM): approve with `NOTRECODE_HOME=<home> notre approve onion-symptom`
 
-$ mao web requests
+$ notre web requests
 id           who     from       client       match          expires
 HN3QX-5Z54X  Laptop  127.0.0.1  curl/8.22.0  onion-symptom  2026-11-27T17:49:29.474Z
 
-$ mao approve onion-symptom
+$ notre approve onion-symptom
 approved HN3QX-5Z54X: the browser signs in as local on its next poll.
 
-$ mao web requests approve onion-symptom
+$ notre web requests approve onion-symptom
 error: that sign-in request was already approved
 hint: Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.
 [exit code: 1]
 
-# On a laptop that paired the server (QA remote #5): its own shell runs no `mao serve`, and the empty list names the
+# On a laptop that paired the server (QA remote #5): its own shell runs no `notre serve`, and the empty list names the
 # flag and the alias that reach the one it paired.
-$ mao servers add scratch http://127.0.0.1:<port>/#login=<code>
+$ notre servers add scratch http://127.0.0.1:<port>/#login=<code>
 paired scratch · http://127.0.0.1:<port>
 token stored as secret:SERVER_SCRATCH in file; use it with `--server scratch`
 
-$ mao web requests
+$ notre web requests
 nobody is waiting to sign in.
-looked in <its home>, where no `mao serve` is running, but this installation paired scratch: run `mao web requests --server scratch` to read the requests that server records (names: scratch; `mao servers list` shows them), or on that machine run `MAOCODE_HOME=<its home> mao web requests`.
+looked in <its home>, where no `notre serve` is running, but this installation paired scratch: run `notre web requests --server scratch` to read the requests that server records (names: scratch; `notre servers list` shows them), or on that machine run `NOTRECODE_HOME=<its home> notre web requests`.
 
 # the served page asks: match oven-afford
 
-$ mao web requests --server scratch
+$ notre web requests --server scratch
 id           who     from       client  match        expires
 HB3CD-JC5AM  Laptop  127.0.0.1  node    oven-afford  2026-12-01T05:35:34.152Z
 
-$ mao serve
-error: `mao serve` (pid <pid>) already serves <home> at http://127.0.0.1:<port>; two servers on one home would run its triggers and schedules twice
-hint: Open it with `MAOCODE_HOME=<home> mao web login`, stop it with `kill <pid>`, or serve another installation with `MAOCODE_HOME=<another directory> mao serve`.
+$ notre serve
+error: `notre serve` (pid <pid>) already serves <home> at http://127.0.0.1:<port>; two servers on one home would run its triggers and schedules twice
+hint: Open it with `NOTRECODE_HOME=<home> notre web login`, stop it with `kill <pid>`, or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`.
 [exit code: 1]

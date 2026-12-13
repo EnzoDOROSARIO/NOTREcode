@@ -1,42 +1,42 @@
-$ mao agents share (B) / mao peers discover (A) / mao agents send --via peer (A) / mao agents send --reply-to (B) / mao agents mail (A)
-[A] $ mao federation id
+$ notre agents share (B) / notre peers discover (A) / notre agents send --via peer (A) / notre agents send --reply-to (B) / notre agents mail (A)
+[A] $ notre federation id
 <A installation>
 http://127.0.0.1:<A port>
 
-[A] $ mao op run identities.ensure {"name":"local"}
+[A] $ notre op run identities.ensure {"name":"local"}
 {
   "did": "<A participant>"
 }
 
-[B] $ mao agents share default --with <A participant> --scope invoke
-{"capability":{"capability":{"id":"<id-1>","resource":"mao://<B installation>/agent/default","issuer":"<B installation>","grantee":"<A participant>","operations":["agents.remote.describe","agents.remote.run","agents.remote.events"],"expiresAt":<ms>},"signature":"<signature>"},"host":{"record":{"resource":"mao://<B installation>/agent/default","installation":"<B installation>","url":"http://127.0.0.1:<B port>","version":1,"issuedAt":<ms>},"signature":"<signature>"}}
-shared mao://<B installation>/agent/default (agents.remote.describe, agents.remote.run, agents.remote.events) until <time>; the agent acts as <B agent>
-on the peer: `mao peers discover <this installation url> --accept`, or `mao accept` the JSON above
+[B] $ notre agents share default --with <A participant> --scope invoke
+{"capability":{"capability":{"id":"<id-1>","resource":"notre://<B installation>/agent/default","issuer":"<B installation>","grantee":"<A participant>","operations":["agents.remote.describe","agents.remote.run","agents.remote.events"],"expiresAt":<ms>},"signature":"<signature>"},"host":{"record":{"resource":"notre://<B installation>/agent/default","installation":"<B installation>","url":"http://127.0.0.1:<B port>","version":1,"issuedAt":<ms>},"signature":"<signature>"}}
+shared notre://<B installation>/agent/default (agents.remote.describe, agents.remote.run, agents.remote.events) until <time>; the agent acts as <B agent>
+on the peer: `notre peers discover <this installation url> --accept`, or `notre accept` the JSON above
 
-[A] $ mao peers discover http://127.0.0.1:<B port> --accept
-agent	mao://<B installation>/agent/default	agents.remote.describe,agents.remote.run,agents.remote.events	until <time>
+[A] $ notre peers discover http://127.0.0.1:<B port> --accept
+agent	notre://<B installation>/agent/default	agents.remote.describe,agents.remote.run,agents.remote.events	until <time>
 
-[A] $ mao agents send mao://<B installation>/agent/default --body 'What is 2+2?' --via peer
-message <id-2> to mao://<B installation>/agent/default: delivered
+[A] $ notre agents send notre://<B installation>/agent/default --body 'What is 2+2?' --via peer
+message <id-2> to notre://<B installation>/agent/default: delivered
 thread <id-3>
 
-[B] $ mao agents read --box all
+[B] $ notre agents read --box all
 <id-4>	read	<A participant> → agent:default	What is 2+2?
 
-[B] $ mao agents send --reply-to <id-4> --body '4, from B'
-message <id-5> to mao://<A installation>/thread/<id-3>: delivered
-thread mao://<A installation>/thread/<id-3>
+[B] $ notre agents send --reply-to <id-4> --body '4, from B'
+message <id-5> to notre://<A installation>/thread/<id-3>: delivered
+thread notre://<A installation>/thread/<id-3>
 
-[B] $ mao agents read --box all
-<id-5>	delivered	agent:default → mao://<A installation>/thread/<id-3>	4, from B
+[B] $ notre agents read --box all
+<id-5>	delivered	agent:default → notre://<A installation>/thread/<id-3>	4, from B
 <id-4>	answered	<A participant> → agent:default	What is 2+2?
 
-[A] $ mao agents mail <id-2>
-message <id-2> from local to mao://<B installation>/agent/default: answered
+[A] $ notre agents mail <id-2>
+message <id-2> from local to notre://<B installation>/agent/default: answered
 queued <time>, delivered <time>, read <time>, answered <time> by <id-6>
 What is 2+2?
 
-[A] $ mao agents mail <id-6>
+[A] $ notre agents mail <id-6>
 message <id-6> from <B agent> to thread:<id-3>: delivered
 queued <time>, delivered <time>
 4, from B

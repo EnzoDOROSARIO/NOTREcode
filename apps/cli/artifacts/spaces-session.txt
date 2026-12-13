@@ -1,16 +1,16 @@
-$ mao spaces … (one session: enable the built-in, create a team space, create a page, append an agent edit, read the merged body, list its revisions)
-$ mao plugins enable spaces
+$ notre spaces … (one session: enable the built-in, create a team space, create a page, append an agent edit, read the merged body, list its revisions)
+$ notre plugins enable spaces
 enabled spaces
   <home>/config.json: plugins.builtin.spaces.enabled = true
   generation 3: +spaces
 
-$ mao spaces create --title "Launch plan" --scope '{"kind":"team"}'
+$ notre spaces create --title "Launch plan" --scope '{"kind":"team"}'
 created launch-plan — Launch plan
 
-$ mao spaces page create launch-plan Plan --text $'# Plan\n\n- freeze at 18:00\n'
+$ notre spaces page create launch-plan Plan --text $'# Plan\n\n- freeze at 18:00\n'
 created launch-plan/plan
 
-$ mao spaces page append launch-plan/plan --text $'Agent: risks listed.\n'
+$ notre spaces page append launch-plan/plan --text $'Agent: risks listed.\n'
 {
   "page": {
     "id": "<id>",
@@ -31,7 +31,7 @@ $ mao spaces page append launch-plan/plan --text $'Agent: risks listed.\n'
   "truncated": false
 }
 
-$ mao spaces page read launch-plan/plan
+$ notre spaces page read launch-plan/plan
 Plan
 launch-plan/plan · version 1 · rev 2
 
@@ -40,7 +40,7 @@ launch-plan/plan · version 1 · rev 2
 - freeze at 18:00
 Agent: risks listed.
 
-$ mao spaces page history launch-plan/plan
+$ notre spaces page history launch-plan/plan
 REV  KIND   AUTHOR  AT
 2    agent  local   <time>
 1    agent  local   <time>

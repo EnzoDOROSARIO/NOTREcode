@@ -8,7 +8,7 @@
 │ │ › approvals.mode ask · default                                           │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │  ! approvals.mode is set by a project that does not load here: `mao tru… │ │
+│ │  ! approvals.mode is set by a project that does not load here: `notre t… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

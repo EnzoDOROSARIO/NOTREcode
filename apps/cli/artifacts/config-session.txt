@@ -1,89 +1,89 @@
-$ mao config … (one session: two installations, the second imports the first)
-$ mao config set server.port 8080
+$ notre config … (one session: two installations, the second imports the first)
+$ notre config set server.port 8080
 server.port = 8080  [installation: <source>/home/config.json]
-A running `mao serve` rebinds to it now; connected clients reconnect.
+A running `notre serve` rebinds to it now; connected clients reconnect.
 
-$ mao config set server.tokens '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
+$ notre config set server.tokens '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
 server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation: <source>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
-$ mao config set runs.pollIntervalMillis 250
+$ notre config set runs.pollIntervalMillis 250
 runs.pollIntervalMillis = 250  [installation: <source>/home/config.json]
-A running `mao serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
 
-$ mao config set plugins.load once --scope project
-plugins.load = once  [project: <source>/project/.maocode/config.json]
+$ notre config set plugins.load once --scope project
+plugins.load = once  [project: <source>/project/.notrecode/config.json]
 effective value is watch from default.
-The project is not trusted, so its value does not load; `mao trust` loads it.
-A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.
+The project is not trusted, so its value does not load; `notre trust` loads it.
+A running `notre serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.
 
-$ mao config get server.port
+$ notre config get server.port
 server.port = 8080
   source   installation
   default  7340
   applies  live; clients of the old address reconnect; scopes installation
   installation 8080  (<source>/home/config.json)
-  The port `mao serve` binds; 0 picks a free one.
+  The port `notre serve` binds; 0 picks a free one.
 
-$ mao config set runs.pollIntervalMillis 1
+$ notre config set runs.pollIntervalMillis 1
 error: runs.pollIntervalMillis: plugins.builtin.runs.config is invalid: Expected a value between 10 and 3600000
   at ["pollIntervalMillis"]
-hint: `mao config schema --plugin runs` shows what it accepts.
+hint: `notre config schema --plugin runs` shows what it accepts.
 
-$ mao config set server.port 1 --scope project
+$ notre config set server.port 1 --scope project
 error: server.port cannot be set at the project scope
 hint: It takes installation. Drop --project/--thread to set it for the installation.
 
-$ mao config get sever.port
+$ notre config get sever.port
 error: no setting is named sever.port
-hint: Did you mean server.port? `mao config search <words>` finds a setting; `mao config schema` lists them all.
+hint: Did you mean server.port? `notre config search <words>` finds a setting; `notre config schema` lists them all.
 
-$ mao config diff
+$ notre config diff
 runtime
-  plugins.load = watch  [default]  default watch  (project sets once, not loaded until `mao trust`)
+  plugins.load = watch  [default]  default watch  (project sets once, not loaded until `notre trust`)
   server.port = 8080  [installation]  default 7340
   server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation]  default []
 runs
   runs.pollIntervalMillis = 250  [installation]  default (plugin default)
 
-$ mao config search poll --modified
+$ notre config search poll --modified
 * runs.pollIntervalMillis = 250  [installation]  How often a parked run checks for its approval or cancellation, in milliseconds.
 1 setting found
 
-$ mao config export --out <source>/maocode-config.json
-wrote <source>/maocode-config.json: 4 settings
+$ notre config export --out <source>/notrecode-config.json
+wrote <source>/notrecode-config.json: 4 settings
 secrets are exported as references only: secret:CLI_TOKEN
 
-$ mao config import <source>/maocode-config.json
+$ notre config import <source>/notrecode-config.json
 set    plugins.load = once  [project]
 set    server.port = 8080  [installation]
 set    server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation]
 set    runs.pollIntervalMillis = 250  [installation]
-missing secrets: MAOCODE_SECRET_CLI_TOKEN
-Nothing was written. 4 changes would apply: re-run with apply and confirm (`mao config import <file> --apply --yes`).
+missing secrets: NOTRECODE_SECRET_CLI_TOKEN
+Nothing was written. 4 changes would apply: re-run with apply and confirm (`notre config import <file> --apply --yes`).
 
-$ mao config import <source>/maocode-config.json --apply
+$ notre config import <source>/notrecode-config.json --apply
 set    plugins.load = once  [project]
 set    server.port = 8080  [installation]
 set    server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation]
 set    runs.pollIntervalMillis = 250  [installation]
-missing secrets: MAOCODE_SECRET_CLI_TOKEN
+missing secrets: NOTRECODE_SECRET_CLI_TOKEN
 error: the import would write 4 changes and nobody can be asked
 hint: Re-run with --apply --yes to write them.
 
-$ mao config import <source>/maocode-config.json --apply --yes
+$ notre config import <source>/notrecode-config.json --apply --yes
 set    plugins.load = once  [project]
 set    server.port = 8080  [installation]
 set    server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation]
 set    runs.pollIntervalMillis = 250  [installation]
-missing secrets: MAOCODE_SECRET_CLI_TOKEN
-Wrote 4 changes; a running runtime applies them now. Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them). Provide MAOCODE_SECRET_CLI_TOKEN before the settings that use them work.
+missing secrets: NOTRECODE_SECRET_CLI_TOKEN
+Wrote 4 changes; a running runtime applies them now. Restart `notre serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them). Provide NOTRECODE_SECRET_CLI_TOKEN before the settings that use them work.
 
-$ mao config edit
+$ notre config edit
 set    server.port = 9090  [installation]  was 8080
-A running `mao serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.
+A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.
 
-$ mao config edit
+$ notre config edit
 error: invalid: Expected number
   at ["server"]["port"]
-hint: Nothing was written; your edit is kept in <tmp>/mao-config-XXXXXX/config.json.
+hint: Nothing was written; your edit is kept in <tmp>/notre-config-XXXXXX/config.json.

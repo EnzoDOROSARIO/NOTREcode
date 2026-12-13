@@ -1,4 +1,4 @@
-$ mao presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off
+$ notre presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-loop on, web-tools off
 [
   {
     "name": "essentials",
@@ -13,7 +13,7 @@ $ mao presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-
   {
     "name": "daily",
     "version": "1.0.0",
-    "description": "Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `mao setup`.",
+    "description": "Day-to-day coding: the agent loop, as essentials leaves it; add a model account, tools and a workspace with `notre setup`.",
     "plugins": [
       "agent-loop"
     ],
@@ -73,7 +73,7 @@ $ mao presets catalog --json   # <scratch>/presets.json holds quiet-desk: agent-
   }
 ]
 
-$ mao presets preview --name quiet-desk
+$ notre presets preview --name quiet-desk
 {
   "preset": "quiet-desk",
   "version": "1.0.0",
@@ -101,7 +101,7 @@ $ mao presets preview --name quiet-desk
   "warnings": []
 }
 
-$ mao presets install-preview --name quiet-desk   # the plan an apply takes: it carries the token
+$ notre presets install-preview --name quiet-desk   # the plan an apply takes: it carries the token
 {
   "preset": {
     "name": "quiet-desk",
@@ -136,16 +136,16 @@ $ mao presets install-preview --name quiet-desk   # the plan an apply takes: it 
   "warnings": []
 }
 
-$ mao plugins configure web-tools '{"fetch":{"maxBytes":2097152}}'   # one mentioned plugin, changed independently
+$ notre plugins configure web-tools '{"fetch":{"maxBytes":2097152}}'   # one mentioned plugin, changed independently
 configured web-tools
   <scratch>/config.json: plugins.builtin.web-tools.config = {"fetch":{"maxBytes":2097152}}
   generation 3 (no plugin changed)
 
-$ mao presets apply --name quiet-desk --token <token> --yes   # the preview above is stale now
+$ notre presets apply --name quiet-desk --token <token> --yes   # the preview above is stale now
 error: quiet-desk changed since the preview
-hint: Nothing was written. Preview it again and apply the token that plan returned: `mao presets catalog` then `mao presets preview <name>`; another caller previews with presets.installPreview.
+hint: Nothing was written. Preview it again and apply the token that plan returned: `notre presets catalog` then `notre presets preview <name>`; another caller previews with presets.installPreview.
 
-$ mao plugins info web-tools   # nothing was written: the switch and the config are as they were
+$ notre plugins info web-tools   # nothing was written: the switch and the config are as they were
 ● Web search and fetch (web-tools) 0.1.0
 Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
 kind      builtin
@@ -155,9 +155,9 @@ exposes   web.fetch, web.search, web.providers
 uses      net, secrets
 installation config: enabled default, config {"fetch":{"maxBytes":2097152}}
 project config: enabled default
-config    {"fetch":{"maxBytes":2097152}}; schema: mao plugins info web-tools --json
+config    {"fetch":{"maxBytes":2097152}}; schema: notre plugins info web-tools --json
 
-$ mao presets install-preview --name quiet-desk   # the fresh plan, as the refusal asks
+$ notre presets install-preview --name quiet-desk   # the fresh plan, as the refusal asks
 {
   "preset": {
     "name": "quiet-desk",
@@ -192,7 +192,7 @@ $ mao presets install-preview --name quiet-desk   # the fresh plan, as the refus
   "warnings": []
 }
 
-$ mao presets apply --name quiet-desk --token <token> --yes
+$ notre presets apply --name quiet-desk --token <token> --yes
 {
   "pack": "quiet-desk",
   "installed": [],
@@ -244,7 +244,7 @@ $ mao presets apply --name quiet-desk --token <token> --yes
   "record": "<scratch>/packs/installed/quiet-desk.json"
 }
 
-$ mao plugins info web-tools   # the fresh plan applied, and the edit made since stayed
+$ notre plugins info web-tools   # the fresh plan applied, and the edit made since stayed
 ○ Web search and fetch (web-tools)
 Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).
 kind      builtin
@@ -254,4 +254,4 @@ exposes   web.*
 uses      net, secrets
 installation config: enabled false, config {"fetch":{"maxBytes":2097152}}
 project config: enabled default
-config    {"fetch":{"maxBytes":2097152}}; schema: mao plugins info web-tools --json
+config    {"fetch":{"maxBytes":2097152}}; schema: notre plugins info web-tools --json

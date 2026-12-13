@@ -1,4 +1,4 @@
-$ mao models list
+$ notre models list
 no account	openrouter/anthropic/claude-sonnet-4.5	openrouter	price unknown
 no account	openrouter/qwen/qwen3-coder	openrouter	price unknown
 no account	openrouter/z-ai/glm-4.6	openrouter	price unknown

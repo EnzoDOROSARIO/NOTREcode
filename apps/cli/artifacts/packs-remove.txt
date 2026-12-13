@@ -1,4 +1,4 @@
-$ mao packs remove review-kit --yes
+$ notre packs remove review-kit --yes
 removed pack review-kit
   removed  prompt /review — Review the current diff
   removed  prompt /git:summary — Summarize recent commits

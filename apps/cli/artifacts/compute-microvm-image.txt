@@ -1,11 +1,11 @@
-$ mao compute microvm image build --recipe '{"sizeMb":64,…}'
+$ notre compute microvm image build --recipe '{"sizeMb":64,…}'
 image 7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8 on here: built (64 MiB)
-path /tmp/maocode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
+path /tmp/notrecode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
 sha256 5d271644096e37388720c11397e249c66294b82ec4a4b174651b234edee6af85
-use it: set rootfsImage of host here to /tmp/maocode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
+use it: set rootfsImage of host here to /tmp/notrecode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
 
-$ mao compute microvm image build --recipe '{"sizeMb":64,…}'
+$ notre compute microvm image build --recipe '{"sizeMb":64,…}'
 image 7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8 on here: cached (64 MiB)
-path /tmp/maocode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
+path /tmp/notrecode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
 sha256 5d271644096e37388720c11397e249c66294b82ec4a4b174651b234edee6af85
-use it: set rootfsImage of host here to /tmp/maocode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4
+use it: set rootfsImage of host here to /tmp/notrecode-image/home/images/7e495271b71f5ef4f9a35aa376fae57ceba6ec02342774817bcd66564d79b2b8.ext4

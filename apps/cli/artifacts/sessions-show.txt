@@ -1,4 +1,4 @@
-$ mao sessions show claude:claude-1
+$ notre sessions show claude:claude-1
 Flaky login
 claude:claude-1 · 3 messages · /work/app · <home>/.claude/projects/-work-app/claude-1.jsonl
 

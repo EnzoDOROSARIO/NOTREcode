@@ -10,7 +10,7 @@ on.
 The Model now carries the read it is on, `read: 'reading' | 'read' | 'failed'`. `init` starts at `reading`; `Loaded`
 sets `read: 'read'` and leaves `busy` alone; a list failure arrives as its own `ListFailed` message instead of sharing
 `Failed` with the decisions, keeps `busy` and the rows of a list already read (only a list never read becomes
-`failed`), and its message names the two-second retry and `mao web requests` as the terminal equivalent. The view:
+`failed`), and its message names the two-second retry and `notre web requests` as the terminal equivalent. The view:
 `reading` draws "Reading sign-in requests…" in a `data-access-reading` status line, `failed` draws nothing under the
 alert, and only a read, empty list says nobody waits.
 

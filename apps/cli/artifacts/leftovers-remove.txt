@@ -1,11 +1,11 @@
-$ mao leftovers remove --older-than-days 0 --yes, then leftovers (one session)
-$ mao leftovers remove workspace:<id1> --older-than-days 0 --yes
+$ notre leftovers remove --older-than-days 0 --yes, then leftovers (one session)
+$ notre leftovers remove workspace:<id1> --older-than-days 0 --yes
 workspace:<id1>	removed	Workspace forgotten and its folder deleted.
 
-$ mao leftovers remove workspace:<id1> --older-than-days 0 --yes
+$ notre leftovers remove workspace:<id1> --older-than-days 0 --yes
 workspace:<id1>	kept	Not a current leftover: run leftovers.list again.
 
-$ mao leftovers --older-than-days 0
+$ notre leftovers --older-than-days 0
 No leftovers.
 process         ok          0
 workspace       ok          0
@@ -14,5 +14,5 @@ run             ok          0
 artifact        ok          0
 owned           ok          0
 
-$ mao workspaces list
-no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.
+$ notre workspaces list
+no thread workspaces yet; `notre chat new "<text>" --workspace` creates one with its thread.

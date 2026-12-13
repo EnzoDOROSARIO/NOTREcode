@@ -13,15 +13,15 @@ live run below is recorded. No subscription was signed in and nothing was spent.
 
 ```bash
 MAO=apps/cli/src/main.ts
-export MAOCODE_HOME=/tmp/k29h/home MAOCODE_PROJECT=/tmp/k29h/project MAOCODE_OPEN=0 NO_COLOR=1
-mkdir -p "$MAOCODE_HOME" "$MAOCODE_PROJECT/reference"
+export NOTRECODE_HOME=/tmp/k29h/home NOTRECODE_PROJECT=/tmp/k29h/project NOTRECODE_OPEN=0 NO_COLOR=1
+mkdir -p "$NOTRECODE_HOME" "$NOTRECODE_PROJECT/reference"
 # The note is `plugins/agent-plan/test/fixtures/reference-task/api-note.md`, copied in; the fixture to fix is
 #   export const createOrder = (sku: string, quantity: number) => ({ body: { sku, quantity, retries: 3 } })
 node $MAO plugins enable references --json
-node $MAO references save api-note "$MAOCODE_PROJECT/reference" --description "the partner API note" --json
+node $MAO references save api-note "$NOTRECODE_PROJECT/reference" --description "the partner API note" --json
 T=$(node $MAO threads new "obey the API note" --json | grep '"id"' | head -1 | sed 's/.*"id": "//;s/".*//')
 node $MAO references attach api-note --thread "$T" --json
-MAOCODE_SCRIPTED_MODEL=/tmp/k29h/turns.json \
+NOTRECODE_SCRIPTED_MODEL=/tmp/k29h/turns.json \
   node $MAO -p -r "$T" "Follow the attached API note when writing request bodies." --yes --output-format stream-json
 ```
 
@@ -31,8 +31,8 @@ The same sequence is asserted on a temp home by
 
 ## What the run actually did
 
-The prompt before the turn (`mao ops run agent.context '{"threadId":"…"}' --json`): one instruction document,
-`maocode:references/d50db1a9-f0ae-45d2-8b56-ac346dcd7a0d`, whose text is
+The prompt before the turn (`notre ops run agent.context '{"threadId":"…"}' --json`): one instruction document,
+`notrecode:references/d50db1a9-f0ae-45d2-8b56-ac346dcd7a0d`, whose text is
 
 ```text
 Attached references: read-only material outside the working directory. Read them through their absolute paths when the task needs them; never edit them.
@@ -53,7 +53,7 @@ stream-json`, the operation journal of the turn, `seq` from the stream):
 | 65  | `todos.write`  | both steps completed                                                                                     |
 | 86  | `result`       | `state: completed`, 7 steps, 4798 input / 21 output tokens, $0 (scripted provider)                       |
 
-The plan as the thread shows it (`mao todos get --thread "$T" --json`): `"writes": 2`, `"label": "2 of 2 done"`, both
+The plan as the thread shows it (`notre todos get --thread "$T" --json`): `"writes": 2`, `"label": "2 of 2 done"`, both
 steps `completed`.
 
 The diff:
@@ -86,7 +86,7 @@ then green):
    automatically beyond `--yes` on the fixture edit; run it yourself, and it is the only thing that can close DC6:
 
    ```bash
-   MAOCODE_SCRIPTED_MODEL= node apps/cli/src/main.ts -p -r "$T" \
+   NOTRECODE_SCRIPTED_MODEL= node apps/cli/src/main.ts -p -r "$T" \
      "The attached API note is the partner's v2 contract. Read it, then make client.ts's request body obey it." \
      --model <provider/model> --yes --output-format stream-json
    ```

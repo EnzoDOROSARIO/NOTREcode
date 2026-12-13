@@ -1,4 +1,4 @@
-$ mao --json ops run text.shout {"text":"quiet"}
+$ notre --json ops run text.shout {"text":"quiet"}
 {
   "text": "QUIET"
 }

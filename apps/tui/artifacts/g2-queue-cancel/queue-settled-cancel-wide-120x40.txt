@@ -13,7 +13,7 @@
 │              │   ✗ aa11bb22 cancelled queued 2026-01-01 00:02                                         │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │
-│              │  ! already landed: mao integrations enqueue 6b1d0f2a-1c3e-4f5a-8b7c-9d0e1f2a3b4c       │              │
+│              │  ! already landed: notre integrations enqueue 6b1d0f2a-1c3e-4f5a-8b7c-9d0e1f2a3b4c     │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

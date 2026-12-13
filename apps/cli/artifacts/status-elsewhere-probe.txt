@@ -1,5 +1,5 @@
-$ mao status
-! needs setup — run mao setup to pick a model
+$ notre status
+! needs setup — run notre setup to pick a model
 
 Installation
   mode      local
@@ -14,41 +14,17 @@ Model & approvals
   model     offline/default — the offline demo answers
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
+· nothing runs here · elsewhere not checked (notre servers list, notre harness peers)
 
 Elsewhere
-  server linux · mao servers list
-  machine peer-a (worker) · mao harness peers
-  machine peer-b (worker) · mao harness peers
-  machine peer-c (server) · mao harness peers
-  not probed: cached places only · mao status --probe
+  server linux · notre servers list
+  machine peer-a (worker) · notre harness peers
+  machine peer-b (worker) · notre harness peers
+  machine peer-c (server) · notre harness peers
+  not probed: cached places only · notre status --probe
 
-$ mao status --probe
-! needs setup — run mao setup to pick a model
-
-Installation
-  mode      local
-  home      ~
-  project   <project>
-  who       local (human)
-  plugins   once: plugin files load at boot
-  builtins  57 (--verbose lists them)
-  trust     trusted
-
-Model & approvals
-  model     offline/default — the offline demo answers
-  approvals ask: a change waits for you
-
-· nothing runs here
-
-Elsewhere
-  server linux running · mao servers list
-  machine peer-a (worker) idle · mao harness peers
-  machine peer-b (worker) unreachable: timed out after 2 s · mao harness peers
-  machine peer-c (server) refused: run mao harness trust · mao harness peers
-
-$ mao status --probe   # a plugin that takes probe and answers from its own records
-! needs setup — run mao setup to pick a model
+$ notre status --probe
+! needs setup — run notre setup to pick a model
 
 Installation
   mode      local
@@ -66,10 +42,34 @@ Model & approvals
 · nothing runs here
 
 Elsewhere
-  probe unavailable: no live scan (mao ops describe runs.elsewhere)
+  server linux running · notre servers list
+  machine peer-a (worker) idle · notre harness peers
+  machine peer-b (worker) unreachable: timed out after 2 s · notre harness peers
+  machine peer-c (server) refused: run notre harness trust · notre harness peers
 
-$ mao status --remote-url <url>
-! needs setup — run mao setup to pick a model
+$ notre status --probe   # a plugin that takes probe and answers from its own records
+! needs setup — run notre setup to pick a model
+
+Installation
+  mode      local
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   once: plugin files load at boot
+  builtins  57 (--verbose lists them)
+  trust     trusted
+
+Model & approvals
+  model     offline/default — the offline demo answers
+  approvals ask: a change waits for you
+
+· nothing runs here
+
+Elsewhere
+  probe unavailable: no live scan (notre ops describe runs.elsewhere)
+
+$ notre status --remote-url <url>
+! needs setup — run notre setup to pick a model
 
 Installation
   mode      server
@@ -85,17 +85,17 @@ Model & approvals
   model     offline/default — the offline demo answers
   approvals ask: a change waits for you
 
-· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
+· nothing runs here · elsewhere not checked (notre servers list, notre harness peers)
 
 Elsewhere
-  server linux · mao servers list
-  machine peer-a (worker) · mao harness peers
-  machine peer-b (worker) · mao harness peers
-  machine peer-c (server) · mao harness peers
-  not probed: cached places only · mao status --probe
+  server linux · notre servers list
+  machine peer-a (worker) · notre harness peers
+  machine peer-b (worker) · notre harness peers
+  machine peer-c (server) · notre harness peers
+  not probed: cached places only · notre status --probe
 
-$ mao status --probe --remote-url <url>
-! needs setup — run mao setup to pick a model
+$ notre status --probe --remote-url <url>
+! needs setup — run notre setup to pick a model
 
 Installation
   mode      server
@@ -114,10 +114,10 @@ Model & approvals
 · nothing runs here
 
 Elsewhere
-  server linux running · mao servers list
-  machine peer-a (worker) idle · mao harness peers
-  machine peer-b (worker) unreachable: timed out after 2 s · mao harness peers
-  machine peer-c (server) refused: run mao harness trust · mao harness peers
+  server linux running · notre servers list
+  machine peer-a (worker) idle · notre harness peers
+  machine peer-b (worker) unreachable: timed out after 2 s · notre harness peers
+  machine peer-c (server) refused: run notre harness trust · notre harness peers
 
 # The rows are the fixture’s (status-elsewhere-probe.test.ts answers for runs.elsewhere): `probes` is keyed by the
 # place id each row prints — `server:<name>`, `machine:<peerId>`, `shared:<owner>:<threadId>` — so a row can only

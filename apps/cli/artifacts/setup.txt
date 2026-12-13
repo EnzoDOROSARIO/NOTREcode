@@ -1,12 +1,12 @@
-$ mao setup
+$ notre setup
 ✓ harness/trust	Trust this project
 ◻ harness/model-account	Add a model account
-    Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
-    mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
+    Add an account for a model provider; its API key stays an environment variable (NOTRECODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
+    notre plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
     operation: plugins.configure {"id":"models","config":{"accounts":[{"id":"{{provider}}","provider":"{{provider}}","apiKey":"secret:{{secret}}"}]}}
 ◻ harness/first-thread	Start a first thread (optional)
     Start a thread: ask the agent something about this project.
-    mao chat new "What does this project do?"
+    notre chat new "What does this project do?"
     operation: threads.create {"title":"{{title}}"}
 ✓ greeter/greeting	Choose a greeting
-setup incomplete: run `mao setup` on a terminal for the guided version
+setup incomplete: run `notre setup` on a terminal for the guided version

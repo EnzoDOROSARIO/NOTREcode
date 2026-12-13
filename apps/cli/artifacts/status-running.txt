@@ -1,5 +1,5 @@
-$ mao status
-! needs setup — run mao setup to pick a model
+$ notre status
+! needs setup — run notre setup to pick a model
 
 Installation
   profile   local
@@ -15,6 +15,6 @@ Model & approvals
   approvals ask: a change waits for you
 
 Activity
-  inbox     1 unread · 1 need you · mao inbox
-  thread <thread> waiting for you · now · mao chat <thread> --follow
-  leftovers 1 · mao leftovers
+  inbox     1 unread · 1 need you · notre inbox
+  thread <thread> waiting for you · now · notre chat <thread> --follow
+  leftovers 1 · notre leftovers

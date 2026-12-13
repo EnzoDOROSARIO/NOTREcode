@@ -1,32 +1,32 @@
-$ mao compute microvm probe
+$ notre compute microvm probe
 host  via  reachable  os            kvm  engine       isolation  fork
 box   ssh  yes        Linux x86_64  yes  firecracker  microvm    no
 
-$ mao compute provision --provider microvm --id vm-1 --labels microvm --cpu 2 --memory-mb 256
+$ notre compute provision --provider microvm --id vm-1 --labels microvm --cpu 2 --memory-mb 256
 provisioned vm-1 on microvm: ready
 worker vm-1
 isolation microvm (firecracker)
 labels microvm
 cost $0.01 at $1.00/h, idle TTL 900000 ms
-! provisioning run compute-provision-vm-1 (mao runs timeline compute-provision-vm-1)
+! provisioning run compute-provision-vm-1 (notre runs timeline compute-provision-vm-1)
 
-$ mao compute list
+$ notre compute list
 machine  provider  state  labels   cost
 vm-1     microvm   ready  microvm  $0.01
 
-$ mao compute show vm-1
+$ notre compute show vm-1
 machine vm-1 on microvm: ready
 worker vm-1
 isolation microvm (firecracker)
 labels microvm
 cost $0.01 at $1.00/h, idle TTL 900000 ms
-! provisioning run compute-provision-vm-1 (mao runs timeline compute-provision-vm-1)
+! provisioning run compute-provision-vm-1 (notre runs timeline compute-provision-vm-1)
 
-$ mao compute release vm-1 --confirm
+$ notre compute release vm-1 --confirm
 released vm-1 on microvm: released
 worker vm-1
 reason: released on request
 isolation microvm (firecracker)
 labels microvm
 cost $0.01 at $1.00/h, idle TTL 900000 ms
-! provisioning run compute-provision-vm-1 (mao runs timeline compute-provision-vm-1)
+! provisioning run compute-provision-vm-1 (notre runs timeline compute-provision-vm-1)

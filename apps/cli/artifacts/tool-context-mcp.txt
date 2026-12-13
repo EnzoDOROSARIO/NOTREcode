@@ -1,4 +1,4 @@
-$ mao mcp serve (profile full) as an MCP client without tool search, then as claude-code
+$ notre mcp serve (profile full) as an MCP client without tool search, then as claude-code
 client some-agent: tools/list → 11 tools, ~1666 tokens
 inbox.list
 messages.list

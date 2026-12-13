@@ -1,6 +1,6 @@
 # Dogfood K28 — a mention that lands on the wrong participant
 
-What this records: the mention collision, the red run on unchanged source, the fix, one maocode agent session on a
+What this records: the mention collision, the red run on unchanged source, the fix, one notrecode agent session on a
 synthetic collaboration project, and what that session did and did not prove.
 
 ## The bug
@@ -72,8 +72,8 @@ channel groups and permissions are untouched.
 
 ## The agent session
 
-Scripted, on a sealed scratch home: `MAOCODE_SCRIPTED_MODEL` replays the turns and no provider is contacted, so this is
-**mechanics, not model autonomy**. HOME and `MAOCODE_HOME` were `/tmp/k28-dogfood/{user,home}`; the live `~/.maocode`
+Scripted, on a sealed scratch home: `NOTRECODE_SCRIPTED_MODEL` replays the turns and no provider is contacted, so this is
+**mechanics, not model autonomy**. HOME and `NOTRECODE_HOME` were `/tmp/k28-dogfood/{user,home}`; the live `~/.notrecode`
 was never opened.
 
 - run `84ecb08b-7fed-4e8b-ac7f-7b7ea5976b9d` · thread `55b98a6c-c5a8-49a1-a8a8-36d7dc99e903` · agent `default` ·

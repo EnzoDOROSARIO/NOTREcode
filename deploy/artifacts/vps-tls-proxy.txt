@@ -23,16 +23,16 @@
  RUN  v5.1.1 <checkout>
 
 stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > HTTP answers the same over TLS as directly: /health, the owner’s threads.list, and a 401 for a synthetic bearer
-[<time>] INFO (#24): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+[<time>] INFO (#24): notrecode VPS listening on http://127.0.0.1:<port> (home /tmp/notrecode-vps-tls-<home>, sqlite /tmp/notrecode-vps-tls-<home>/data/notrecode.sqlite)
 
 stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > the owner’s WebSocket round-trips over TLS: the same participant, the same threads, and a refusal for a bad bearer
-[<time>] INFO (#449): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+[<time>] INFO (#449): notrecode VPS listening on http://127.0.0.1:<port> (home /tmp/notrecode-vps-tls-<home>, sqlite /tmp/notrecode-vps-tls-<home>/data/notrecode.sqlite)
 
 stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > a proxy that drops the upgrade keeps every HTTP route and loses the WebSocket: the mutation the proof rests on
-[<time>] INFO (#872): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+[<time>] INFO (#872): notrecode VPS listening on http://127.0.0.1:<port> (home /tmp/notrecode-vps-tls-<home>, sqlite /tmp/notrecode-vps-tls-<home>/data/notrecode.sqlite)
 
 stdout | deploy/test/vps-tls-proxy.system.test.ts > the vps profile behind a disposable TLS reverse proxy > the client trusts only the CA this run generated: without it nothing reaches the proxy, over HTTP or a WebSocket
-[<time>] INFO (#1259): maocode VPS listening on http://127.0.0.1:<port> (home /tmp/maocode-vps-tls-<home>, sqlite /tmp/maocode-vps-tls-<home>/data/maocode.sqlite)
+[<time>] INFO (#1259): notrecode VPS listening on http://127.0.0.1:<port> (home /tmp/notrecode-vps-tls-<home>, sqlite /tmp/notrecode-vps-tls-<home>/data/notrecode.sqlite)
 
  ✓  system  deploy/test/vps-tls-proxy.system.test.ts (4 tests) 9584ms
    ✓ the vps profile behind a disposable TLS reverse proxy (4)
