@@ -777,33 +777,43 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const read = yield* Effect.forEach(
             views,
             view =>
-              Effect.all({ reading: catalogOf(view.account, start), hidden: curation.hiddenOf(view.account.id) }).pipe(
-                Effect.map(found => ({ view, reading: found.reading, hidden: new Set(found.hidden) })),
+              Effect.flatMap(catalogOf(view.account, start), reading =>
+                Effect.map(curation.pickerChoicesOf(view.account.id, reading.ids), offered => ({ view, reading, offered })),
               ),
             { concurrency: 'unbounded' },
           )
 
-          const merged = new Map<string, { source: 'discovered' | 'configured'; accounts: Array<string>; available: boolean }>()
-          // A model the account's own settings hide (the AI accounts panel's Show model) is not offered through it.
-          for (const { view, reading, hidden } of read)
-            for (const id of reading.ids.filter(candidate => !hidden.has(candidate))) {
+          const merged = new Map<
+            string,
+            { source: 'discovered' | 'configured'; accounts: Array<string>; available: boolean; favorite: boolean; position: number }
+          >()
+          // Each account offers its ids as its Models tab lists them: hidden ones left out, favourites first, then its own
+          // order. Merged, a favourite on any account leads, then the best place any account gives the model.
+          for (const { view, reading, offered } of read)
+            offered.forEach(({ id, favorite }, position) => {
               const known = merged.get(id) ?? {
                 source: reading.state === 'discovered' ? ('discovered' as const) : ('configured' as const),
                 accounts: [],
                 available: false,
+                favorite: false,
+                position,
               }
               merged.set(id, {
                 source: known.source === 'discovered' || reading.state === 'discovered' ? 'discovered' : 'configured',
                 accounts: [...known.accounts, view.account.id],
                 available: known.available || usable(view),
+                favorite: known.favorite || favorite,
+                position: Math.min(known.position, position),
               })
-            }
+            })
           const states = read.map(entry => entry.reading.state)
           // The furthest any profile's read got: one discovered list wins over configured ids, those over an unread one.
           const state: ExternalModelCatalog['state'] = (['discovered', 'configured', 'unread'] as const).find(each => states.includes(each)) ?? 'unavailable'
           const details = [...new Set(read.map(entry => entry.reading.detail))]
           return {
-            choices: [...merged].map(([id, choice]) => ({ id, ...choice })),
+            choices: [...merged]
+              .toSorted(([, left], [, right]) => Number(right.favorite) - Number(left.favorite) || left.position - right.position)
+              .map(([id, { source, accounts, available }]) => ({ id, source, accounts, available })),
             state,
             detail: details.slice(0, 2).join(' '),
           }
