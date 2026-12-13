@@ -59,14 +59,14 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Secret sharing slice 2 with persistent grants ^ask00027 state:answered seen:#35034 owner:agent
 - [ ] WebMCP native registration ^ask00028 state:decided seen:#38737 owner:person
   - question: Should the page register its tools natively on document.modelContext?
-  - option A: No: `mao page` stays the page channel (nothing is registered by default, a native callback cannot authenticate a session, and the stub that registers refuses every call)
+  - option A: No: `notre page` stays the page channel (nothing is registered by default, a native callback cannot authenticate a session, and the stub that registers refuses every call)
   - option B: Register natively as the README describes
   - option C: Both, plus a narrow page-tools-only bridge mode
   - recommended: A
   - decision: A by lead (owner delegation) on 2026-12-08
 - [ ] Iroh as a share route ^ask00029 state:answered seen:#41679 owner:agent
 - [ ] tsrs memory: newer tsrs, shared cache, project references ^ask00030 state:answered seen:#42728 owner:agent
-- [ ] mao serve slow after a reboot, and slow one-shot commands ^ask00031 state:landed rev:8b3781c50e owner:agent
+- [ ] notre serve slow after a reboot, and slow one-shot commands ^ask00031 state:landed rev:8b3781c50e owner:agent
 - [ ] Harnesses view, ordered account fallback, and the executor stopping on spent quota ^ask00032 state:answered seen:#46765 owner:agent
 - [ ] Progressive takeover, several workstream backends, a mocked share, and changelog quality ^ask00033 state:decided seen:#46765 owner:person
   - question: Do we mock a share of the slow tests?

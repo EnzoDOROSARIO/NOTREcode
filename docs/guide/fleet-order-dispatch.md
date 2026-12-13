@@ -30,7 +30,7 @@ configured.
       "request": { "version": 1, "title": "Batch M12", "landing": "gm12-17-reviewed-dispatch-tick", "base": "<40-hex>", "orders": [] },
       "digest": "<64-hex from plans.previewOrders>",
       "base": "<40-hex, the same base>",
-      "project": "/home/you/dev/maocode",
+      "project": "/home/you/dev/notrecode",
       "orders": [{ "key": "m17", "execution": { "workerId": "alita", "account": "codex-work", "model": "deepseek-v4.1-flash" } }],
       "tickMinutes": 15
     }

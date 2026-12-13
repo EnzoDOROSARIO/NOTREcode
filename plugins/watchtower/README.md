@@ -36,8 +36,8 @@ import { watchtowerPlugin, watchtowerWeeklyPlugin } from '@notrecode/watchtower'
 makeKernel([
   runsPlugin(),
   triggersPlugin(),
-  watchtowerPlugin({ oursRoot: '~/dev/maocode' }),
-  watchtowerWeeklyPlugin({ reportPath: '~/dev/maocode/COMPARISON.md' }, { enabled: true, cadence: '1 day' }),
+  watchtowerPlugin({ oursRoot: '~/dev/notrecode' }),
+  watchtowerWeeklyPlugin({ reportPath: '~/dev/notrecode/COMPARISON.md' }, { enabled: true, cadence: '1 day' }),
 ])
 ```
 
@@ -62,7 +62,7 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 
 ```cron
 # crontab -e: every Monday 08:00
-0 8 * * 1  cd ~/dev/maocode && notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'
+0 8 * * 1  cd ~/dev/notrecode && notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'
 ```
 
 ```xml
@@ -70,7 +70,7 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.notrecode.watchtower</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>-lc</string>
-    <string>cd ~/dev/maocode &amp;&amp; notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
+    <string>cd ~/dev/notrecode &amp;&amp; notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer></dict>
 </dict></plist>
 ```

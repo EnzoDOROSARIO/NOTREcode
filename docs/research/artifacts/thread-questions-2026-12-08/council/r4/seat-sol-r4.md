@@ -1,4 +1,4 @@
-OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone sheet stop keeps the latest turn visible. The tall stop covers it.
+OUGABOUGA Both notrecode desktop surfaces score below the 8 bar. The first phone sheet stop keeps the latest turn visible. The tall stop covers it.
 
 ## SHOWCASE
 
@@ -7,7 +7,7 @@ OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone s
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
 | #1 GitHub | 8.5 | 8.0 | 8.2 | 8.7 | 8.6 | **8.4** |
-| #2 maocode S1 | 7.4 | 7.9 | 7.4 | 7.5 | 7.6 | **7.6** |
+| #2 notrecode S1 | 7.4 | 7.9 | 7.4 | 7.5 | 7.6 | **7.6** |
 
 1. **Alignment.** The title hugs the pane edge, tabs start at the list inset, and search extends past the list’s right edge. Align the controls to the 720 px lane. The 48 px rows already work.
 2. **Action hierarchy.** `Needs you` comes after three metadata fields in nearly the same type size. Give it a consistent position beside the question title so the three requests stand out from your own open ask.
@@ -22,7 +22,7 @@ OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone s
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
 | #3 Linear | 9.0 | 8.2 | 8.8 | 8.1 | 8.8 | **8.6** |
-| #4 maocode S2 | 7.9 | 8.0 | 7.2 | 7.5 | 7.7 | **7.7** |
+| #4 notrecode S2 | 7.9 | 8.0 | 7.2 | 7.5 | 7.7 | **7.7** |
 
 1. **Header.** `3 questions wait` clips to `3 question…` in the 320 px pane. Round 3’s muted date is quiet, but giving it the same line costs the card its most important phrase.
 2. **Row states.** The three questions waiting on you show titles and `now`. Only your own ask gets an explicit state. Make `Needs you` visible on the rows too, especially where a wrapped title breaks the scan rhythm.

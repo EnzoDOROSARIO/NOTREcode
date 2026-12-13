@@ -52,7 +52,7 @@ so the plan's "on emi only" became "on one named Linux host, both trees there". 
 605 of 607 emitted files are identical in content (the other two differ between any two builds of one source), so the
 forge changes no module of the bundle and the boot and RSS rows differ by host noise only. Per-command closures from
 `forge.json`: median 19 chunks, 1 017 KiB and 2 plugin packages; p90 31 chunks, 5 packages; the largest is
-`mao get-help` (128 chunks, 74 packages). No saving is claimed: nothing loads by closure yet.
+`notre get-help` (128 chunks, 74 packages). No saving is claimed: nothing loads by closure yet.
 
 The inventory numbers below (437 chunks, 1 875 modules, 8.8 MiB) are from 2026-11-28; the release has since grown to 607
 chunks and 2 483 modules. Rerun `node tooling/composition/inventory.ts` rather than quoting either.
@@ -79,7 +79,7 @@ list), and a fingerprint over all of it. Tests: `tooling/composition/test/forge.
    They are chosen from the CLI manifest, not from `forge.json`. Left: a check that every boot set is covered by its
    command's forge closure plus the runtime loader table, and that help, `plugins`, a custom profile, dynamic discovery
    and an `unknown` closure (full profile) keep their behaviour.
-2. `OPEN` the compiled binary carries `forge.json` (Bun compiles `mao.mjs` only; the manifest sits beside it in `dist/`).
+2. `OPEN` the compiled binary carries `forge.json` (Bun compiles `notre.mjs` only; the manifest sits beside it in `dist/`).
 3. `OPEN` forge a custom distribution end to end (`--distribution <file>` through regen and build).
 4. `OPEN` the regression gate: `forge-graph.ts` reports, it does not fail. The budget it would enforce is the owner's
    (acceptance 4); the table above is the recorded baseline to compare against.
@@ -90,18 +90,18 @@ Resume here: item 1 (the F5-against-forge check); item 4 waits for the owner's b
 
 The consumer inventory picked storage over agent runtimes. `agent-runtimes` already registers its providers through
 `protocols.ts` (Copilot, opencode, vibe, pi, Codex app-server, CommandCode), so a second adapter there proves nothing new;
-the storage port (`@maocode/storage`: `StorageDriver`, `openStorage`, `storage.driver`, the `sqlStorageCases` suite) had
+the storage port (`@notrecode/storage`: `StorageDriver`, `openStorage`, `storage.driver`, the `sqlStorageCases` suite) had
 only a test fixture behind it, SQLite `:memory:` through the same client. Postgres and PGlite were rejected for the
 pilot: every plugin's migrations are SQLite dialect, so nothing past the suite would boot.
 
-`PREFERRED` — `@maocode/storage-libsql`, a `StorageDriver` over `@libsql/client` 0.18.0 through `@effect/sql-libsql`
+`PREFERRED` — `@notrecode/storage-libsql`, a `StorageDriver` over `@libsql/client` 0.18.0 through `@effect/sql-libsql`
 4.1.7: a different engine build and client, the same dialect and file format. It touches no composition core file, and
-`distribution.json` does not list it (not shipped; no bundle or `mao` change). Proof, `plugins/storage-libsql/test/libsql.test.ts`:
+`distribution.json` does not list it (not shipped; no bundle or `notre` change). Proof, `plugins/storage-libsql/test/libsql.test.ts`:
 
 1. Substitution: the driver suite observes on libSQL what it observes on SQLite. It failed first: libSQL returns a BLOB
    as an `ArrayBuffer` and the port promises the `Uint8Array` it was written as, so the driver converts rows that carry one.
 2. The runtime: `local({ storageDrivers: [libsqlDriver] })` with `storage.driver: libsql` boots every default built-in,
-   opens `<home>/data/maocode.sqlite` through libSQL (the test counts the opening), creates and lists a thread; the same
+   opens `<home>/data/notrecode.sqlite` through libSQL (the test counts the opening), creates and lists a thread; the same
    home with the setting removed boots on SQLite and lists both threads.
 3. Migration compatibility: a database migrated under one driver opens under the other with its `_migrations` ledger;
    the migration ran once across three sessions (sqlite → libsql → sqlite).
@@ -122,7 +122,7 @@ libSQL costs 7–15 ms more on a cold boot and 3–5× per statement inside a tr
 the release pays it. What the pilot leaves open:
 
 1. `OPEN` a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not in
-   `distribution.json`, so `mao` cannot select libSQL; making that data is a composition-core change (chunk 3).
+   `distribution.json`, so `notre` cannot select libSQL; making that data is a composition-core change (chunk 3).
 2. `OPEN` driver options: a remote libSQL database (`libsql://`, an auth token as `secret:ALIAS`) needs a
    `storage.libsql` section; `StorageOpenOptions` carries a file name, the read-only flag and `synchronous` only.
 3. `OPEN` verification debt CF2 (another engine family running the plugins' SQL) stays open: libSQL speaks SQLite.
@@ -144,7 +144,7 @@ Each chunk owns distinct files; establish exact paths in the initial inventory a
 
 ## Measured inventory
 
-Chunk 1 of this plan: what `apps/cli/src` imports from each `@maocode` package, and what the release bundle actually
+Chunk 1 of this plan: what `apps/cli/src` imports from each `@notrecode` package, and what the release bundle actually
 builds. Measured by `node tooling/composition/inventory.ts --markdown` on this checkout (`main@origin` `1bb2820e`,
 2026-11-28, Apple M4): 121 CLI sources parsed with oxc, then a rolldown build of `apps/cli/src/main.ts` with
 `apps/cli/build.ts`'s externals and module split. Rerun it instead of quoting these numbers.
@@ -161,7 +161,7 @@ The five kinds are the ones chunk 1 asked for, and the rules live in `tooling/co
 
 ### Headline
 
-1. `apps/cli/src`: 299 `@maocode` specifiers, 52 packages, 123 files — 32 type-only, 184 contract, 4 built-in registry,
+1. `apps/cli/src`: 299 `@notrecode` specifiers, 52 packages, 123 files — 32 type-only, 184 contract, 4 built-in registry,
    79 runtime code, 0 test kit. The type-only and contract imports are what a composition host is supposed to write; the
    79 runtime imports are the gap, and 60 of them are one generated table.
 2. `packages/runtime/src`: 261 specifiers, 83 packages, 100 files — 13 type-only, 148 contract, 100 runtime code, 0 test
@@ -170,8 +170,8 @@ The five kinds are the ones chunk 1 asked for, and the rules live in `tooling/co
 3. The shipped bundle is not the import list: 437 chunks, 1 875 modules, 8.8 MiB after chunk 4's loader table (387 and
    1 873 before it: the table costs 50 chunk files and 0.5% of the bytes, and the entry chunk is byte-identical), of which
    873 modules come from 90 `plugins/*` packages and 213 from 14 `packages/*` libraries.
-4. The entry chunk a bare `mao` evaluates is 3 modules, 1.1 KiB (`main.ts`, `version.ts`, `host/process-name`), and the
-   boot after it is 125 ms for `mao --help` on the built Node bundle. The composition problem is therefore not the core's
+4. The entry chunk a bare `notre` evaluates is 3 modules, 1.1 KiB (`main.ts`, `version.ts`, `host/process-name`), and the
+   boot after it is 125 ms for `notre --help` on the built Node bundle. The composition problem is therefore not the core's
    size: it is that `apps/cli` names 52 packages in `package.json` and `packages/runtime` 82, while the binary ships 90
    plugin ownership units — and that 29 imports still make a plugin's code a module edge rather than a loader row
    (19 in the CLI, 10 in the core).
@@ -182,58 +182,58 @@ The generated table below is `node tooling/composition/inventory.ts --markdown`,
 
 | package | imports | type-only | contract | built-in registry | runtime | test-kit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| @maocode/acp | 2 | 1 | 0 | 0 | 1 | 0 |
-| @maocode/activity | 3 | 0 | 3 | 0 | 0 | 0 |
-| @maocode/agent-loop | 11 | 0 | 6 | 0 | 5 | 0 |
-| @maocode/artifacts | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/assist | 5 | 0 | 1 | 0 | 4 | 0 |
-| @maocode/budgets | 9 | 0 | 1 | 0 | 8 | 0 |
-| @maocode/capability-builtins | 2 | 0 | 1 | 1 | 0 | 0 |
-| @maocode/checkpoints | 4 | 1 | 3 | 0 | 0 | 0 |
-| @maocode/cli-plugin | 18 | 9 | 9 | 0 | 0 | 0 |
-| @maocode/code-intel | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/compute | 6 | 0 | 1 | 0 | 5 | 0 |
-| @maocode/compute-microvm | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/config | 13 | 0 | 3 | 1 | 9 | 0 |
-| @maocode/delegation | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/drafts | 2 | 0 | 2 | 0 | 0 | 0 |
-| @maocode/drop | 4 | 0 | 3 | 0 | 1 | 0 |
-| @maocode/federation | 4 | 0 | 3 | 0 | 1 | 0 |
-| @maocode/fleet | 5 | 0 | 1 | 0 | 4 | 0 |
-| @maocode/handoff | 2 | 0 | 2 | 0 | 0 | 0 |
-| @maocode/host | 21 | 0 | 21 | 0 | 0 | 0 |
-| @maocode/inbox | 6 | 0 | 3 | 0 | 3 | 0 |
-| @maocode/instructions | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/integration-queue | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/kernel | 24 | 10 | 14 | 0 | 0 | 0 |
-| @maocode/mcp | 18 | 3 | 5 | 0 | 10 | 0 |
-| @maocode/memory | 3 | 0 | 1 | 0 | 2 | 0 |
-| @maocode/models | 5 | 2 | 3 | 0 | 0 | 0 |
-| @maocode/observability | 7 | 1 | 3 | 0 | 3 | 0 |
-| @maocode/pairing | 2 | 0 | 1 | 0 | 1 | 0 |
-| @maocode/plugin-host | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/plugin-manager | 6 | 0 | 3 | 2 | 1 | 0 |
-| @maocode/portals | 2 | 0 | 2 | 0 | 0 | 0 |
-| @maocode/processes | 3 | 0 | 2 | 0 | 1 | 0 |
-| @maocode/prompt-stash | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/relay | 7 | 0 | 1 | 0 | 6 | 0 |
-| @maocode/reviews | 4 | 0 | 1 | 0 | 3 | 0 |
-| @maocode/runs | 8 | 0 | 6 | 0 | 2 | 0 |
-| @maocode/runtime | 26 | 1 | 25 | 0 | 0 | 0 |
-| @maocode/runtime-contracts | 8 | 0 | 8 | 0 | 0 | 0 |
-| @maocode/sdk | 5 | 1 | 4 | 0 | 0 | 0 |
-| @maocode/sessions | 3 | 0 | 2 | 0 | 1 | 0 |
-| @maocode/skills | 2 | 0 | 1 | 0 | 1 | 0 |
-| @maocode/storage-sqlite | 1 | 0 | 0 | 0 | 1 | 0 |
-| @maocode/threads | 14 | 2 | 6 | 0 | 6 | 0 |
-| @maocode/tools-core | 5 | 0 | 5 | 0 | 0 | 0 |
-| @maocode/transport | 5 | 0 | 5 | 0 | 0 | 0 |
-| @maocode/triggers | 2 | 0 | 2 | 0 | 0 | 0 |
-| @maocode/tui | 4 | 1 | 3 | 0 | 0 | 0 |
-| @maocode/watchtower | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/web-app | 4 | 0 | 4 | 0 | 0 | 0 |
-| @maocode/webmcp | 2 | 0 | 2 | 0 | 0 | 0 |
-| @maocode/workspace-jj | 3 | 0 | 3 | 0 | 0 | 0 |
+| @notrecode/acp | 2 | 1 | 0 | 0 | 1 | 0 |
+| @notrecode/activity | 3 | 0 | 3 | 0 | 0 | 0 |
+| @notrecode/agent-loop | 11 | 0 | 6 | 0 | 5 | 0 |
+| @notrecode/artifacts | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/assist | 5 | 0 | 1 | 0 | 4 | 0 |
+| @notrecode/budgets | 9 | 0 | 1 | 0 | 8 | 0 |
+| @notrecode/capability-builtins | 2 | 0 | 1 | 1 | 0 | 0 |
+| @notrecode/checkpoints | 4 | 1 | 3 | 0 | 0 | 0 |
+| @notrecode/cli-plugin | 18 | 9 | 9 | 0 | 0 | 0 |
+| @notrecode/code-intel | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/compute | 6 | 0 | 1 | 0 | 5 | 0 |
+| @notrecode/compute-microvm | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/config | 13 | 0 | 3 | 1 | 9 | 0 |
+| @notrecode/delegation | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/drafts | 2 | 0 | 2 | 0 | 0 | 0 |
+| @notrecode/drop | 4 | 0 | 3 | 0 | 1 | 0 |
+| @notrecode/federation | 4 | 0 | 3 | 0 | 1 | 0 |
+| @notrecode/fleet | 5 | 0 | 1 | 0 | 4 | 0 |
+| @notrecode/handoff | 2 | 0 | 2 | 0 | 0 | 0 |
+| @notrecode/host | 21 | 0 | 21 | 0 | 0 | 0 |
+| @notrecode/inbox | 6 | 0 | 3 | 0 | 3 | 0 |
+| @notrecode/instructions | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/integration-queue | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/kernel | 24 | 10 | 14 | 0 | 0 | 0 |
+| @notrecode/mcp | 18 | 3 | 5 | 0 | 10 | 0 |
+| @notrecode/memory | 3 | 0 | 1 | 0 | 2 | 0 |
+| @notrecode/models | 5 | 2 | 3 | 0 | 0 | 0 |
+| @notrecode/observability | 7 | 1 | 3 | 0 | 3 | 0 |
+| @notrecode/pairing | 2 | 0 | 1 | 0 | 1 | 0 |
+| @notrecode/plugin-host | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/plugin-manager | 6 | 0 | 3 | 2 | 1 | 0 |
+| @notrecode/portals | 2 | 0 | 2 | 0 | 0 | 0 |
+| @notrecode/processes | 3 | 0 | 2 | 0 | 1 | 0 |
+| @notrecode/prompt-stash | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/relay | 7 | 0 | 1 | 0 | 6 | 0 |
+| @notrecode/reviews | 4 | 0 | 1 | 0 | 3 | 0 |
+| @notrecode/runs | 8 | 0 | 6 | 0 | 2 | 0 |
+| @notrecode/runtime | 26 | 1 | 25 | 0 | 0 | 0 |
+| @notrecode/runtime-contracts | 8 | 0 | 8 | 0 | 0 | 0 |
+| @notrecode/sdk | 5 | 1 | 4 | 0 | 0 | 0 |
+| @notrecode/sessions | 3 | 0 | 2 | 0 | 1 | 0 |
+| @notrecode/skills | 2 | 0 | 1 | 0 | 1 | 0 |
+| @notrecode/storage-sqlite | 1 | 0 | 0 | 0 | 1 | 0 |
+| @notrecode/threads | 14 | 2 | 6 | 0 | 6 | 0 |
+| @notrecode/tools-core | 5 | 0 | 5 | 0 | 0 | 0 |
+| @notrecode/transport | 5 | 0 | 5 | 0 | 0 | 0 |
+| @notrecode/triggers | 2 | 0 | 2 | 0 | 0 | 0 |
+| @notrecode/tui | 4 | 1 | 3 | 0 | 0 | 0 |
+| @notrecode/watchtower | 1 | 0 | 1 | 0 | 0 | 0 |
+| @notrecode/web-app | 4 | 0 | 4 | 0 | 0 | 0 |
+| @notrecode/webmcp | 2 | 0 | 2 | 0 | 0 | 0 |
+| @notrecode/workspace-jj | 3 | 0 | 3 | 0 | 0 | 0 |
 | total | 299 | 32 | 184 | 4 | 79 | 0 |
 ### Plugin runtime code
 
@@ -245,16 +245,16 @@ package roots are rows of the generated loader table (above); the 20 subpath loa
 written where they are used. The 10 static edges are the boot's own Layer composition plus three helpers, each reviewed
 in `tooling/composition/allow.json` under `runtimeStatic`, with the reason it stays and what would remove it:
 
-    packages/runtime/src/config-store-sqlite.ts @maocode/storage-sqlite
-    packages/runtime/src/config.ts @maocode/federation/redaction
-    packages/runtime/src/doctor-plugin.ts @maocode/observability/health
-    packages/runtime/src/profiles.ts @maocode/events-bus
-    packages/runtime/src/profiles.ts @maocode/observability/decisions-sql
-    packages/runtime/src/profiles.ts @maocode/observability/health
-    packages/runtime/src/profiles.ts @maocode/observability/usage-store-sql
-    packages/runtime/src/profiles.ts @maocode/relay/carrier
-    packages/runtime/src/profiles.ts @maocode/storage-sqlite/platform
-    packages/runtime/src/share-links-mount.ts @maocode/share-links/page
+    packages/runtime/src/config-store-sqlite.ts @notrecode/storage-sqlite
+    packages/runtime/src/config.ts @notrecode/federation/redaction
+    packages/runtime/src/doctor-plugin.ts @notrecode/observability/health
+    packages/runtime/src/profiles.ts @notrecode/events-bus
+    packages/runtime/src/profiles.ts @notrecode/observability/decisions-sql
+    packages/runtime/src/profiles.ts @notrecode/observability/health
+    packages/runtime/src/profiles.ts @notrecode/observability/usage-store-sql
+    packages/runtime/src/profiles.ts @notrecode/relay/carrier
+    packages/runtime/src/profiles.ts @notrecode/storage-sqlite/platform
+    packages/runtime/src/share-links-mount.ts @notrecode/share-links/page
 
 The eight `*/config` edges between them are gone: a settings Schema is a contract surface, so `config` joins the
 contract subpaths. `apps/cli/src` is unchanged at 79 reviewed imports (19 static, 60 generated rows); its remaining 19 are
@@ -291,28 +291,28 @@ fails on an entry that no longer matches an import, so this list cannot rot sile
 
 | file | specifier |
 | --- | --- |
-| `apps/cli/src/commands/acp.ts` | `@maocode/acp` |
-| `apps/cli/src/commands/activity.ts` | `@maocode/mcp/render` |
-| `apps/cli/src/commands/drop.ts` | `@maocode/drop/seal` |
-| `apps/cli/src/commands/logs.ts` | `@maocode/memory/redaction` |
-| `apps/cli/src/commands/mcp.ts` | `@maocode/mcp` |
-| `apps/cli/src/commands/secrets.ts` | `@maocode/mcp/render` |
-| `apps/cli/src/commands/setup.ts` | `@maocode/plugin-manager` |
-| `apps/cli/src/context-env.ts` | `@maocode/runs/scope` |
+| `apps/cli/src/commands/acp.ts` | `@notrecode/acp` |
+| `apps/cli/src/commands/activity.ts` | `@notrecode/mcp/render` |
+| `apps/cli/src/commands/drop.ts` | `@notrecode/drop/seal` |
+| `apps/cli/src/commands/logs.ts` | `@notrecode/memory/redaction` |
+| `apps/cli/src/commands/mcp.ts` | `@notrecode/mcp` |
+| `apps/cli/src/commands/secrets.ts` | `@notrecode/mcp/render` |
+| `apps/cli/src/commands/setup.ts` | `@notrecode/plugin-manager` |
+| `apps/cli/src/context-env.ts` | `@notrecode/runs/scope` |
 | `apps/cli/src/contributed-loaders.gen.ts` | every specifier: the generated loader table |
-| `apps/cli/src/contributed-parser.ts` | `@maocode/mcp/schema-fields` |
-| `apps/cli/src/errors.ts` | `@maocode/mcp/kebab` |
-| `apps/cli/src/exposed/call.ts` | `@maocode/mcp/render` |
-| `apps/cli/src/exposed/manifest.ts` | `@maocode/mcp/cli-naming`, `@maocode/mcp/render` |
-| `apps/cli/src/exposed/plan.ts` | `@maocode/mcp/kebab`, `@maocode/mcp/schema-fields` |
-| `apps/cli/src/lkg/data.ts` | `@maocode/storage-sqlite/platform` |
-| `apps/cli/src/main.ts` | `@maocode/processes/supervisor/daemon` |
-| `apps/cli/src/registry.ts` | `@maocode/agent-loop/context`, `@maocode/agent-loop/modes` |
-| `apps/cli/src/repl-loop.ts` | `@maocode/agent-loop/modes`, `@maocode/inbox/lines`, `@maocode/observability/usage-lines` |
+| `apps/cli/src/contributed-parser.ts` | `@notrecode/mcp/schema-fields` |
+| `apps/cli/src/errors.ts` | `@notrecode/mcp/kebab` |
+| `apps/cli/src/exposed/call.ts` | `@notrecode/mcp/render` |
+| `apps/cli/src/exposed/manifest.ts` | `@notrecode/mcp/cli-naming`, `@notrecode/mcp/render` |
+| `apps/cli/src/exposed/plan.ts` | `@notrecode/mcp/kebab`, `@notrecode/mcp/schema-fields` |
+| `apps/cli/src/lkg/data.ts` | `@notrecode/storage-sqlite/platform` |
+| `apps/cli/src/main.ts` | `@notrecode/processes/supervisor/daemon` |
+| `apps/cli/src/registry.ts` | `@notrecode/agent-loop/context`, `@notrecode/agent-loop/modes` |
+| `apps/cli/src/repl-loop.ts` | `@notrecode/agent-loop/modes`, `@notrecode/inbox/lines`, `@notrecode/observability/usage-lines` |
 
-Two patterns in that list are worth naming for chunk 3, because they are helpers, not plugins: `@maocode/mcp/render`,
+Two patterns in that list are worth naming for chunk 3, because they are helpers, not plugins: `@notrecode/mcp/render`,
 `/kebab`, `/schema-fields`, `/cli-naming` (9 imports, four files) are pure functions over a Schema or a string that the
-CLI's own output path needs, and `@maocode/drop/seal` seals a drop with no server. Each could move into a `packages/*`
+CLI's own output path needs, and `@notrecode/drop/seal` seals a drop with no server. Each could move into a `packages/*`
 library, which removes a plugin's code from the CLI's static graph without a manifest.
 
 ### The distribution
@@ -321,12 +321,12 @@ library, which removes a plugin's code from the CLI's static graph without a man
 plugin packages a build ships, plus a default profile — which is what the profile feature already is. The two are kept
 apart in the file:
 
-1. `packages`: 90 `@maocode/*` plugin package names, the minimal list of what this build ships or makes installable. The
+1. `packages`: 90 `@notrecode/*` plugin package names, the minimal list of what this build ships or makes installable. The
    inventory compares it with the bundle's own plugin packages on every run (the measured bundle had 89 listed, 89
    contained, the same set; `starters` joined both after that measurement), so the list cannot claim a set the binary does
    not contain nor leave one out.
-2. `profile`: a `maocode.profile` document, decoded with `UserProfileFile` from `packages/runtime/src/config.ts` — the
-   format `mao --profile` reads. Its `plugins.builtin` record names the 68 built-in ids in boot order, each with no
+2. `profile`: a `notrecode.profile` document, decoded with `UserProfileFile` from `packages/runtime/src/config.ts` — the
+   format `notre --profile` reads. Its `plugins.builtin` record names the 68 built-in ids in boot order, each with no
    setting, so a built-in keeps its own default and nothing is duplicated. (The profile code already reads that record's
    keys as the built-in ids a profile switches: `ActiveProfile.builtinIds`.)
 
@@ -351,7 +351,7 @@ static imports: making them distribution entries is the migration chunk (chunk 3
 
 `packages/runtime/src/plugin-loaders.gen.ts` is generated by `node tooling/composition/loaders.ts`, registered in
 `tooling/regen` as `distribution-loaders`: one row per plugin package the core loads,
-`'@maocode/threads': () => import('@maocode/threads')`, and `loadPlugin('<package>')` hands back the module typed by its
+`'@notrecode/threads': () => import('@notrecode/threads')`, and `loadPlugin('<package>')` hands back the module typed by its
 specifier, so a caller still destructures the plugin factory it expects. The 70 package roots that used to be written out
 in 50 built-in entry files now live in that one file. `packages/runtime/distribution.json` decides what may appear: a
 source naming a package the manifest does not ship fails generation with the package and the fix, not boot.
@@ -369,15 +369,15 @@ behaviour is identical.
 ### What a boot reads of a plugin, and where it lives
 
 `DECIDED` — a boot reads a plugin's settings Schema and the formats it decodes before any plugin loads from the plugin's
-`contracts` subpath, never from its root entry. A module that a static chunk and the loader's `import('@maocode/models')`
-both reach is assigned to one chunk, and the static edge names it: two boot sources did that for `@maocode/models`, so
+`contracts` subpath, never from its root entry. A module that a static chunk and the loader's `import('@notrecode/models')`
+both reach is assigned to one chunk, and the static edge names it: two boot sources did that for `@notrecode/models`, so
 `apps/cli/test/cli.system.test.ts`'s budget ("the chunk holding `Check the account plugin, or configure
 models.accounts.` stays out of the profile's static closure", `plans/03-harness.md`) failed.
-`packages/capability-builtins/src/builtins.ts` read `ModelsSettings` from `@maocode/models/settings`, and
+`packages/capability-builtins/src/builtins.ts` read `ModelsSettings` from `@notrecode/models/settings`, and
 `apps/cli/src/scripted.ts` read `ScriptFile`/`toTurn` from the package root — the crossing `allow.json` reviewed with
 "moving that Schema and `toTurn` into the plugin's `contracts` subpath is what removes this review".
 
-Both now live in `@maocode/models/contracts`, the module the boot already imports for the operation contracts and
+Both now live in `@notrecode/models/contracts`, the module the boot already imports for the operation contracts and
 `ModelId`; `plugins/models/src/config.ts` keeps the service and the layer, `scripted.ts` keeps the provider, and the
 `./settings` subpath is gone with the Schema nothing imports any more. Measured on this checkout (a rolldown build of
 `apps/cli/src/main.ts`, walking the static imports the test's `eagerChunks` walks): before,
@@ -425,59 +425,59 @@ Five verdicts:
 | --- | ---: | ---: | ---: | ---: | ---: |
 | @agentclientprotocol/sdk | devDependencies | test kit | 0 | 0 | 1 |
 | @effect/platform-node | dependencies | runtime | 11 (2 dynamic) | 0 | 183 |
-| @maocode/acp | dependencies | runtime | 1 (1 dynamic) | 1 | 0 |
-| @maocode/activity | dependencies | runtime | 3 | 0 | 2 |
-| @maocode/agent-loop | dependencies | runtime | 11 (2 dynamic) | 0 | 5 |
-| @maocode/artifacts | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/assist | dependencies | runtime | 5 (4 dynamic) | 0 | 2 |
-| @maocode/budgets | dependencies | runtime | 9 (8 dynamic) | 0 | 0 |
-| @maocode/capability-builtins | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/checkpoints | dependencies | runtime | 3 | 1 | 0 |
-| @maocode/cli-plugin | dependencies | runtime | 9 | 9 | 0 |
-| @maocode/code-intel | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/compute | dependencies | runtime | 6 (5 dynamic) | 0 | 0 |
-| @maocode/compute-microvm | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/config | dependencies | runtime | 13 (9 dynamic) | 0 | 5 |
-| @maocode/delegation | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/drafts | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/drop | dependencies | runtime | 4 | 0 | 0 |
-| @maocode/federation | dependencies | runtime | 4 (1 dynamic) | 0 | 0 |
-| @maocode/fleet | dependencies | runtime | 5 (4 dynamic) | 0 | 0 |
-| @maocode/handoff | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/host | dependencies | runtime | 21 | 0 | 6 |
-| @maocode/inbox | dependencies | runtime | 6 (2 dynamic) | 0 | 2 |
-| @maocode/instructions | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/integration-queue | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/kernel | dependencies | runtime | 14 | 10 | 21 |
-| @maocode/kernel-test | devDependencies | test kit | 0 | 0 | 10 |
-| @maocode/mcp | dependencies | runtime | 15 (2 dynamic) | 3 | 6 |
-| @maocode/memory | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
-| @maocode/models | dependencies | runtime | 4 | 1 | 4 |
-| @maocode/observability | dependencies | runtime | 6 (2 dynamic) | 1 | 1 |
-| @maocode/pairing | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/plugin-host | dependencies | runtime | 1 | 0 | 1 |
-| @maocode/plugin-manager | dependencies | runtime | 6 | 0 | 0 |
-| @maocode/portals | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/processes | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
-| @maocode/prompt-stash | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/relay | dependencies | runtime | 7 (6 dynamic) | 0 | 13 |
-| @maocode/reviews | dependencies | runtime | 4 (3 dynamic) | 0 | 0 |
-| @maocode/runs | dependencies | runtime | 8 (1 dynamic) | 0 | 9 |
-| @maocode/runtime | dependencies | runtime | 25 (5 dynamic) | 1 | 15 |
-| @maocode/runtime-contracts | dependencies | runtime | 8 | 0 | 0 |
-| @maocode/sdk | dependencies | runtime | 4 (3 dynamic) | 1 | 0 |
-| @maocode/sessions | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
-| @maocode/skills | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/storage-sqlite | dependencies | runtime | 1 | 0 | 10 |
-| @maocode/threads | dependencies | runtime | 12 (6 dynamic) | 2 | 17 |
-| @maocode/tools-core | dependencies | runtime | 5 | 0 | 5 |
-| @maocode/transport | dependencies | runtime | 5 | 0 | 14 |
-| @maocode/triggers | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/tui | dependencies | runtime | 3 | 1 | 0 |
-| @maocode/watchtower | dependencies | runtime | 1 | 0 | 0 |
-| @maocode/web-app | dependencies | runtime | 4 | 0 | 1 |
-| @maocode/webmcp | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/workspace-jj | dependencies | runtime | 3 | 0 | 2 |
+| @notrecode/acp | dependencies | runtime | 1 (1 dynamic) | 1 | 0 |
+| @notrecode/activity | dependencies | runtime | 3 | 0 | 2 |
+| @notrecode/agent-loop | dependencies | runtime | 11 (2 dynamic) | 0 | 5 |
+| @notrecode/artifacts | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/assist | dependencies | runtime | 5 (4 dynamic) | 0 | 2 |
+| @notrecode/budgets | dependencies | runtime | 9 (8 dynamic) | 0 | 0 |
+| @notrecode/capability-builtins | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/checkpoints | dependencies | runtime | 3 | 1 | 0 |
+| @notrecode/cli-plugin | dependencies | runtime | 9 | 9 | 0 |
+| @notrecode/code-intel | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/compute | dependencies | runtime | 6 (5 dynamic) | 0 | 0 |
+| @notrecode/compute-microvm | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/config | dependencies | runtime | 13 (9 dynamic) | 0 | 5 |
+| @notrecode/delegation | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/drafts | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/drop | dependencies | runtime | 4 | 0 | 0 |
+| @notrecode/federation | dependencies | runtime | 4 (1 dynamic) | 0 | 0 |
+| @notrecode/fleet | dependencies | runtime | 5 (4 dynamic) | 0 | 0 |
+| @notrecode/handoff | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/host | dependencies | runtime | 21 | 0 | 6 |
+| @notrecode/inbox | dependencies | runtime | 6 (2 dynamic) | 0 | 2 |
+| @notrecode/instructions | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/integration-queue | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/kernel | dependencies | runtime | 14 | 10 | 21 |
+| @notrecode/kernel-test | devDependencies | test kit | 0 | 0 | 10 |
+| @notrecode/mcp | dependencies | runtime | 15 (2 dynamic) | 3 | 6 |
+| @notrecode/memory | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
+| @notrecode/models | dependencies | runtime | 4 | 1 | 4 |
+| @notrecode/observability | dependencies | runtime | 6 (2 dynamic) | 1 | 1 |
+| @notrecode/pairing | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/plugin-host | dependencies | runtime | 1 | 0 | 1 |
+| @notrecode/plugin-manager | dependencies | runtime | 6 | 0 | 0 |
+| @notrecode/portals | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/processes | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
+| @notrecode/prompt-stash | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/relay | dependencies | runtime | 7 (6 dynamic) | 0 | 13 |
+| @notrecode/reviews | dependencies | runtime | 4 (3 dynamic) | 0 | 0 |
+| @notrecode/runs | dependencies | runtime | 8 (1 dynamic) | 0 | 9 |
+| @notrecode/runtime | dependencies | runtime | 25 (5 dynamic) | 1 | 15 |
+| @notrecode/runtime-contracts | dependencies | runtime | 8 | 0 | 0 |
+| @notrecode/sdk | dependencies | runtime | 4 (3 dynamic) | 1 | 0 |
+| @notrecode/sessions | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
+| @notrecode/skills | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/storage-sqlite | dependencies | runtime | 1 | 0 | 10 |
+| @notrecode/threads | dependencies | runtime | 12 (6 dynamic) | 2 | 17 |
+| @notrecode/tools-core | dependencies | runtime | 5 | 0 | 5 |
+| @notrecode/transport | dependencies | runtime | 5 | 0 | 14 |
+| @notrecode/triggers | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/tui | dependencies | runtime | 3 | 1 | 0 |
+| @notrecode/watchtower | dependencies | runtime | 1 | 0 | 0 |
+| @notrecode/web-app | dependencies | runtime | 4 | 0 | 1 |
+| @notrecode/webmcp | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/workspace-jj | dependencies | runtime | 3 | 0 | 2 |
 | @playwright/test | devDependencies | test kit | 0 | 0 | 2 |
 | effect | dependencies | runtime | 149 | 1 | 269 |
 | rolldown | devDependencies | test kit | 0 | 0 | 5 |
@@ -488,92 +488,92 @@ Five verdicts:
 | package | section | verdict | src value | src type-only | tests/scripts |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | @effect/platform-node | dependencies | runtime | 1 (1 dynamic) | 0 | 13 |
-| @maocode/activity | dependencies | runtime | 2 (2 dynamic) | 0 | 2 |
-| @maocode/advisor | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/agent-loop | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/agent-mail | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
-| @maocode/agent-plan | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/agent-presets | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/agent-runtimes | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/ai-accounts | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/artifacts | dependencies | runtime | 4 (2 dynamic) | 0 | 1 |
-| @maocode/backlog | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
-| @maocode/budgets | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
-| @maocode/cache | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
-| @maocode/carrier-iroh | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/carrier-lan | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/compositions | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/compute | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/compute-boatdev | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/compute-docker | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/compute-hetzner | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/compute-local | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/compute-microvm | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/compute-ssh | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/decide | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/delegation | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/discovery | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/docklayout | dependencies | runtime | 12 (10 dynamic) | 0 | 8 |
-| @maocode/drafts | dependencies | runtime | 2 (1 dynamic) | 0 | 1 |
-| @maocode/drop | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/dsh-compat | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/events-bus | dependencies | runtime | 2 | 0 | 0 |
-| @maocode/external-hooks | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
-| @maocode/federation | dependencies | runtime | 4 (3 dynamic) | 0 | 1 |
-| @maocode/fleet | dependencies | runtime | 1 (1 dynamic) | 0 | 1 |
-| @maocode/goals | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
-| @maocode/handoff | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/inbox | dependencies | runtime | 3 (2 dynamic) | 1 | 3 |
-| @maocode/integration-queue | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
-| @maocode/invites | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/keep-awake | dependencies | runtime | 2 (2 dynamic) | 0 | 1 |
-| @maocode/kernel | dependencies | runtime | 45 (2 dynamic) | 7 | 31 |
-| @maocode/kernel-test | devDependencies | test kit | 0 | 0 | 7 |
-| @maocode/language-host | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/leftovers | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
-| @maocode/mcp | dependencies | runtime | 13 (4 dynamic) | 0 | 8 |
-| @maocode/members | dependencies | runtime | 3 (2 dynamic) | 0 | 2 |
-| @maocode/notification-os | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/notification-routing | dependencies | runtime | 1 (1 dynamic) | 0 | 1 |
-| @maocode/observability | dependencies | runtime | 7 (3 dynamic) | 1 | 3 |
-| @maocode/pairing | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/participants | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/plans | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/plugin-host | dependencies | runtime | 4 (2 dynamic) | 3 | 1 |
-| @maocode/policies | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/pools | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/portals | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/pr-steward | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/presence | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/project-checks | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/prompt-stash | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/references | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/relay | dependencies | runtime | 7 (2 dynamic) | 0 | 0 |
-| @maocode/reviews | dependencies | runtime | 4 (2 dynamic) | 0 | 0 |
-| @maocode/runs | dependencies | runtime | 2 (1 dynamic) | 0 | 4 |
-| @maocode/runtime-contracts | dependencies | runtime | 12 | 0 | 2 |
-| @maocode/secret-stores | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/secret-vaults | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/self-improve | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/server-clients | dependencies | runtime | 5 (2 dynamic) | 1 | 0 |
-| @maocode/share-links | dependencies | runtime | 4 (1 dynamic) | 0 | 1 |
-| @maocode/side-chat | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/skills | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
-| @maocode/spaces | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/starters | dependencies | runtime | 2 (2 dynamic) | 0 | 1 |
-| @maocode/storage | dependencies | runtime | 3 | 0 | 0 |
-| @maocode/storage-sqlite | dependencies | runtime | 1 | 0 | 1 |
-| @maocode/task-collab | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/team | dependencies | runtime | 2 (1 dynamic) | 0 | 1 |
-| @maocode/thread-notify | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/threads | dependencies | runtime | 1 (1 dynamic) | 0 | 9 |
-| @maocode/tools-core | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
-| @maocode/transport | dependencies | runtime | 2 | 1 | 4 |
-| @maocode/triggers | dependencies | runtime | 1 (1 dynamic) | 0 | 1 |
-| @maocode/tui-mcp | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/web-app | dependencies | runtime | 4 (3 dynamic) | 0 | 2 |
-| @maocode/web-tools | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
-| @maocode/webmcp | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/activity | dependencies | runtime | 2 (2 dynamic) | 0 | 2 |
+| @notrecode/advisor | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/agent-loop | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/agent-mail | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
+| @notrecode/agent-plan | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/agent-presets | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/agent-runtimes | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/ai-accounts | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/artifacts | dependencies | runtime | 4 (2 dynamic) | 0 | 1 |
+| @notrecode/backlog | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
+| @notrecode/budgets | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
+| @notrecode/cache | dependencies | runtime | 3 (1 dynamic) | 0 | 0 |
+| @notrecode/carrier-iroh | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/carrier-lan | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/compositions | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/compute | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/compute-boatdev | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/compute-docker | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/compute-hetzner | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/compute-local | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/compute-microvm | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/compute-ssh | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/decide | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/delegation | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/discovery | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/docklayout | dependencies | runtime | 12 (10 dynamic) | 0 | 8 |
+| @notrecode/drafts | dependencies | runtime | 2 (1 dynamic) | 0 | 1 |
+| @notrecode/drop | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/dsh-compat | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/events-bus | dependencies | runtime | 2 | 0 | 0 |
+| @notrecode/external-hooks | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
+| @notrecode/federation | dependencies | runtime | 4 (3 dynamic) | 0 | 1 |
+| @notrecode/fleet | dependencies | runtime | 1 (1 dynamic) | 0 | 1 |
+| @notrecode/goals | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
+| @notrecode/handoff | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/inbox | dependencies | runtime | 3 (2 dynamic) | 1 | 3 |
+| @notrecode/integration-queue | dependencies | runtime | 3 (2 dynamic) | 0 | 0 |
+| @notrecode/invites | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/keep-awake | dependencies | runtime | 2 (2 dynamic) | 0 | 1 |
+| @notrecode/kernel | dependencies | runtime | 45 (2 dynamic) | 7 | 31 |
+| @notrecode/kernel-test | devDependencies | test kit | 0 | 0 | 7 |
+| @notrecode/language-host | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/leftovers | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
+| @notrecode/mcp | dependencies | runtime | 13 (4 dynamic) | 0 | 8 |
+| @notrecode/members | dependencies | runtime | 3 (2 dynamic) | 0 | 2 |
+| @notrecode/notification-os | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/notification-routing | dependencies | runtime | 1 (1 dynamic) | 0 | 1 |
+| @notrecode/observability | dependencies | runtime | 7 (3 dynamic) | 1 | 3 |
+| @notrecode/pairing | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/participants | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/plans | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/plugin-host | dependencies | runtime | 4 (2 dynamic) | 3 | 1 |
+| @notrecode/policies | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/pools | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/portals | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/pr-steward | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/presence | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/project-checks | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/prompt-stash | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/references | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/relay | dependencies | runtime | 7 (2 dynamic) | 0 | 0 |
+| @notrecode/reviews | dependencies | runtime | 4 (2 dynamic) | 0 | 0 |
+| @notrecode/runs | dependencies | runtime | 2 (1 dynamic) | 0 | 4 |
+| @notrecode/runtime-contracts | dependencies | runtime | 12 | 0 | 2 |
+| @notrecode/secret-stores | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/secret-vaults | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/self-improve | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/server-clients | dependencies | runtime | 5 (2 dynamic) | 1 | 0 |
+| @notrecode/share-links | dependencies | runtime | 4 (1 dynamic) | 0 | 1 |
+| @notrecode/side-chat | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/skills | dependencies | runtime | 2 (2 dynamic) | 0 | 0 |
+| @notrecode/spaces | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/starters | dependencies | runtime | 2 (2 dynamic) | 0 | 1 |
+| @notrecode/storage | dependencies | runtime | 3 | 0 | 0 |
+| @notrecode/storage-sqlite | dependencies | runtime | 1 | 0 | 1 |
+| @notrecode/task-collab | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/team | dependencies | runtime | 2 (1 dynamic) | 0 | 1 |
+| @notrecode/thread-notify | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/threads | dependencies | runtime | 1 (1 dynamic) | 0 | 9 |
+| @notrecode/tools-core | dependencies | runtime | 1 (1 dynamic) | 0 | 0 |
+| @notrecode/transport | dependencies | runtime | 2 | 1 | 4 |
+| @notrecode/triggers | dependencies | runtime | 1 (1 dynamic) | 0 | 1 |
+| @notrecode/tui-mcp | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/web-app | dependencies | runtime | 4 (3 dynamic) | 0 | 2 |
+| @notrecode/web-tools | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
+| @notrecode/webmcp | dependencies | runtime | 2 (1 dynamic) | 0 | 0 |
 | effect | dependencies | runtime | 240 | 8 | 61 |
 
 What the first run proved unnecessary, and what each survivor is:
@@ -585,15 +585,15 @@ What the first run proved unnecessary, and what each survivor is:
 | `apps/cli` | `rolldown` | `dependencies` | `devDependencies` | `apps/cli/build.ts` and the bundle tests only, never `src/` |
 
 The other 57 declarations stay, each with a line the package writes behind it: `effect` (149 value imports),
-`@effect/platform-node` (11), and 52 `@maocode` packages — the libraries the CLI composes (`@maocode/kernel` 14,
-`@maocode/runtime` 25, `@maocode/transport` 5, …) and the plugin packages whose command modules
+`@effect/platform-node` (11), and 52 `@notrecode` packages — the libraries the CLI composes (`@notrecode/kernel` 14,
+`@notrecode/runtime` 25, `@notrecode/transport` 5, …) and the plugin packages whose command modules
 `apps/cli/src/contributed-loaders.gen.ts` loads with a dynamic import. A dynamic import is a row of that generated table,
-so the package must resolve at build time, but nothing is evaluated until its command runs. `@maocode/kernel-test`,
+so the package must resolve at build time, but nothing is evaluated until its command runs. `@notrecode/kernel-test`,
 `@playwright/test`, `@agentclientprotocol/sdk` and `rolldown` are the test kits, and they sit in `devDependencies`.
 
 `packages/runtime` lost nothing: 87 of its 88 direct packages are named by its own `src/`, 32 of them only through
 `plugin-loaders.gen.ts` (the table's 70 rows, one per shipped plugin), 9 as the boot's reviewed static edges, and the rest
-as the contract modules a built-in factory reads; `@maocode/kernel-test` is already a `devDependency`. A package the
+as the contract modules a built-in factory reads; `@notrecode/kernel-test` is already a `devDependency`. A package the
 table would have called `unused` there is one the loader table would have failed to resolve at build time.
 
 The gate is a test, not this table: `tooling/composition/test/boundary.test.ts` now fails when a direct dependency of

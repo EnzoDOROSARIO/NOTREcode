@@ -12,9 +12,9 @@ context stays near 2k tokens. Status: `DECIDED` (user ratified 2026-11-25, [09](
 
 Tokens counted with a real tokenizer: `o200k_base` (js-tiktoken 1.x; Claude's tokenizer is not public, o200k is the
 closest public proxy, and JSON tool schemas came out at 4.1 characters per token). Each consumer's payload was captured
-from the real CLI with a fresh `MAOCODE_HOME`: `mao tools --json`, `mao ops run agent.tools`, `mao ops run code.api`
-(codemode turned on in a scratch profile), and `tools/list` from a real `mao mcp serve` over stdio. `alex` is
-`.maocode/profiles/alex.json` copied to the scratch home (it `extends: full`; its extra built-ins expose no further
+from the real CLI with a fresh `NOTRECODE_HOME`: `notre tools --json`, `notre ops run agent.tools`, `notre ops run code.api`
+(codemode turned on in a scratch profile), and `tools/list` from a real `notre mcp serve` over stdio. `alex` is
+`.notrecode/profiles/alex.json` copied to the scratch home (it `extends: full`; its extra built-ins expose no further
 tools in this boot, so it measures the same as `full`).
 
 | Profile | Consumer                                         |          Tools |      o200k tokens | Note                                             |
@@ -73,7 +73,7 @@ whole catalog: an MCP client without its own tool search (Cursor, Zed, most agen
 Best of both: one declaration (the exposure marks, `tools.list`) is still the only source; what each consumer _sees_
 is a surface computed from it.
 
-1. **`tools.surface { channel, surface?, client?, view? }`** (query, exposed; `mao tools surface mcp`): the listed tools,
+1. **`tools.surface { channel, surface?, client?, view? }`** (query, exposed; `notre tools surface mcp`): the listed tools,
    the mode and why, the deferred count, and token estimates for the listed and the flat list. Modes: `auto` (default:
    flat while ≤ `maxTools` 40 and ≤ `maxTokens` 10 000, progressive past either), `flat`, `progressive`.
 2. **Progressive = meta-tools + core + view.** Always `tools.search`, `tools.describe` (new: full input schema of ids),
@@ -81,7 +81,7 @@ is a surface computed from it.
    `messages.list/send`, `inbox.list`, `runs.get`); then, for WebMCP, the tools whose id prefix names an open panel kind,
    while `maxTools` leaves room. If any meta-tool is not exposed the surface stays flat: nothing may become unreachable.
 3. **MCP** (`plugins.builtin.mcp.config.surface`): every tool stays registered; `tools/list` hides the deferred ones per
-   client (`EnabledWhen` gets `clientInfo`), so `flatClients` (default `claude-code`, `maocode`) still get every tool and
+   client (`EnabledWhen` gets `clientInfo`), so `flatClients` (default `claude-code`, `notrecode`) still get every tool and
    defer them themselves. `tools.call` is dispatched by the server to the named tool's own handler: same caller, same
    guards, same elicited approval for that tool and input. A surface change without a tool change still sends
    `tools/list_changed`.
@@ -125,10 +125,10 @@ Recorded: [`apps/cli/artifacts/tool-context-mcp.txt`](../apps/cli/artifacts/tool
    `webmcp:<tool>:<n>`); the registry follows the surface and aborts the signals of a closed view's tools.
 3. `plugins/codemode/test/allowlist.test.ts`: a program may call the deferred catalog, `code.api` declares only the
    offered tools. Red without the catalog in the allowlist.
-4. `apps/cli/test/tool-context.system.test.ts` (real processes): `mao mcp serve` with the `full` profile lists ≤ 15
+4. `apps/cli/test/tool-context.system.test.ts` (real processes): `notre mcp serve` with the `full` profile lists ≤ 15
    tools and ≤ 5 000 tokens to a client without tool search, ≥ 200 to `claude-code`; search → describe → call reaches
    `runs.list`. The dev app in Chromium with WebMCP registers ≤ 40 operations, `tools.search` and `tools.call` work
-   through `mao page call`. Red with the page hook back on `tools.list`: 207 operations registered.
+   through `notre page call`. Red with the page hook back on `tools.list`: 207 operations registered.
 
 ## 6. Open
 

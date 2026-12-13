@@ -6,7 +6,7 @@ clients: refactor/unify, maintain 1 system instead of 2+". Read-only survey of `
 
 Not repeated here, cited instead:
 
-1. [dupes-knip](dupes-knip.v2026-11-27.md): test kits (C2 `@maocode/kernel-test`, C3 shared-server kit), markdown
+1. [dupes-knip](dupes-knip.v2026-11-27.md): test kits (C2 `@notrecode/kernel-test`, C3 shared-server kit), markdown
    (`packages/docklayout/src/markdown.ts`), bounded output, the secret runner. Still open there: T3 served-UI boot,
    T8 scripted boot (now **35** CLI test files write `turns.json` against **24** using `withScript`).
 2. [ownership-round-2](ownership-round-2.md) C1/T2/T4: REPL and TUI slash tables and the TUI `@` menu belong to plugins.
@@ -72,14 +72,14 @@ Every slice: own jj revision, Conventional Commit, migrate every caller and dele
 ### D3 — One error→hint table (F5) · 4 h
 
 1. Move the tag table to `packages/sdk/src/errors.ts` as `errorHint({ error, channel: 'cli' | 'mcp' | 'sdk' })`: one
-   entry per tag with the channel's command (`mao ops describe X` vs `tools.list`). The operation's own `hint` wins.
+   entry per tag with the channel's command (`notre ops describe X` vs `tools.list`). The operation's own `hint` wins.
 2. `apps/cli/src/errors.ts:241-263` and `plugins/mcp/src/server.ts:194-220` call it; `web-plugin/src/errors.ts`
    keeps its page remedies and takes `errorHint(…, 'sdk')` as the fallback instead of the raw server hint.
 3. Failing first: `packages/sdk/test/error-hint.test.ts` — for every tag in `SdkError` × channel, the hint is non-empty
    and names a command; `apps/cli/test/errors.test.ts` asserts `renderError(new ResolutionError(…)).hint` equals
    `errorHint({ …, channel: 'cli' })` (fails before: CLI text differs).
-4. Check first that `apps/cli` and `plugins/mcp` may depend on `@maocode/sdk` (`node --run lint:cycles`); if not, put
-   the table in `@maocode/runtime-contracts/errors` and let sdk re-export it.
+4. Check first that `apps/cli` and `plugins/mcp` may depend on `@notrecode/sdk` (`node --run lint:cycles`); if not, put
+   the table in `@notrecode/runtime-contracts/errors` and let sdk re-export it.
 
 ### D4 — One process runner (F6) · 4 h
 
@@ -105,7 +105,7 @@ Every slice: own jj revision, Conventional Commit, migrate every caller and dele
    `readFileSettings({ home, project? })` (Effect `FileSystem`/`Path`; missing file → defaults; malformed → defaults
    plus a typed warning the caller may print).
 2. Migrate the 8 readers in F8; delete `apps/tui/src/mouse-setting.ts`; one home resolution (`sharedServerSlots.homeOf`).
-3. Failing first: `packages/runtime-contracts/test/cli-settings.test.ts` — `--home` and `MAOCODE_HOME` give the same
+3. Failing first: `packages/runtime-contracts/test/cli-settings.test.ts` — `--home` and `NOTRECODE_HOME` give the same
    `tui.mouse` in the thin TUI and the full TUI (fails before: two resolutions).
 4. Keep `apps/cli/test/help-no-boot.test.ts` and the import-graph test green (no runtime import).
 
@@ -152,10 +152,10 @@ Verified on `main@origin` `39462350` (2026-12-07).
 | D3    | ✓ built (this revision): `errorHint({ error, channel })` in `packages/runtime-contracts/src/error-hints.ts` (sdk depends on mcp, so the table cannot live in sdk); CLI `errors.ts` and MCP `server.ts` read it; tests `packages/runtime-contracts/test/error-hints.test.ts`, `apps/cli/test/errors.test.ts`. Kept by reason: CLI overrides that need its manifest or command table (unknown operation, boundary input, undecodable answer), MCP overrides that need the client (elicitation, deferred schemas), the web's page remedies (page actions, not commands) |
 | D4    | ✓ built (this revision): `captureProcess` in `packages/kernel/src/bounded-output.ts` (bounded tails, `timedOut` keeps what was printed, one `process run` span), `packages/kernel/test/capture.test.ts`; the 9 runners in F6 call it and keep only a thin adapter to their owner's error type. Not migrated (⚠ follow-up): the `collect` copies in `external-hooks`, `fork-sync`, `backlog` github, `watchtower` git, `pr-steward`, `fleet` host-reading, `ai-accounts` provision-mint, `toolchain` installer |
 | D5    | blocked on ownership-round-2 C1/T2 (not started)                                                                                                                                                                                              |
-| D6    | ✓ built (this revision): `installationHomeOf` and `readFileSettings` (`cli` + `tui.mouse`) in `packages/runtime-contracts/src/cli-settings.ts`, `packages/runtime-contracts/test/cli-settings.test.ts`; the shared-server mode, default interface, query route, daemon settings, thin and full TUI mouse, aliases and first-frame cache read through them; `apps/tui/src/mouse-setting.ts` and `sharedServerSlots.homeOf` deleted. F8's `exposed/plugin-state.ts` and `exposed/manifest.ts` read plugin layers and stamps, not settings: no change. ⚠ `served.ts` and `commands/logs.ts` keep their own `MAOCODE_HOME` reads (they fail or answer differently when none is set) |
+| D6    | ✓ built (this revision): `installationHomeOf` and `readFileSettings` (`cli` + `tui.mouse`) in `packages/runtime-contracts/src/cli-settings.ts`, `packages/runtime-contracts/test/cli-settings.test.ts`; the shared-server mode, default interface, query route, daemon settings, thin and full TUI mouse, aliases and first-frame cache read through them; `apps/tui/src/mouse-setting.ts` and `sharedServerSlots.homeOf` deleted. F8's `exposed/plugin-state.ts` and `exposed/manifest.ts` read plugin layers and stamps, not settings: no change. ⚠ `served.ts` and `commands/logs.ts` keep their own `NOTRECODE_HOME` reads (they fail or answer differently when none is set) |
 | D7    | ✓ built (this revision, with `44274122`, `b44e065e`): goals and task-collab TUI screens draw their state through `presentation.statusGlyph` (same glyphs as `RunStateIcons`); the local width pads in inbox, activity, ai-accounts provision, budgets and the usage report use the existing `padToWidth` (`packages/cli-plugin/src/cell-width.ts`), no new helper. Kept: `padEnd` over ASCII words (command names, phases), plugin-manager's plugin and onboarding marks (their own states, no run role fits). ⚠ new finding: `cli-plugin` holds two `cellWidth` implementations (`presentation.ts:102`, `cell-width.ts:68`) |
 | D8    | not started (after PP3, partial)                                                                                                                                                                                                              |
-| D9    | ✓ built (this revision): `BootFlags` in `apps/web/src/web/url-state.ts` declares `replay`, `gallery`, `relay`, `setup`; the entry, the replay page and the connection choice read them through it; `apps/web/test/boot-flags.test.ts`. Kept by reason: `web-plugin/src/params.ts` (`PluginUrl`) stays in `@maocode/web-plugin`, which `apps/web` depends on, so it cannot read the shell's parser; it already parses only its own `p.<plugin>.*` names |
-| D10   | ✓ T8 done in four revisions: every CLI test that keeps its script in the scratch project writes it through `withScript` (13 files, `attach` and `repl-exit-pty` among the system tests). Kept by reason: the tests that keep the script in the scratch root or a home they build themselves (outside the project the agent reads: `remote-chat`, `remote-b2`, `serve-approve`, `remote-generated`, `side-chat`, and 11 system tests), `cli.test` (a missing file on purpose), `scripted.test` (tests the loader). T3 ✓ already on main under another name: `apps/web/test/served-app.ts` (`a03e6d24`, one `mao serve` bundle per system run) is imported by 26 served-UI tests and no test boots its own `mao serve` |
+| D9    | ✓ built (this revision): `BootFlags` in `apps/web/src/web/url-state.ts` declares `replay`, `gallery`, `relay`, `setup`; the entry, the replay page and the connection choice read them through it; `apps/web/test/boot-flags.test.ts`. Kept by reason: `web-plugin/src/params.ts` (`PluginUrl`) stays in `@notrecode/web-plugin`, which `apps/web` depends on, so it cannot read the shell's parser; it already parses only its own `p.<plugin>.*` names |
+| D10   | ✓ T8 done in four revisions: every CLI test that keeps its script in the scratch project writes it through `withScript` (13 files, `attach` and `repl-exit-pty` among the system tests). Kept by reason: the tests that keep the script in the scratch root or a home they build themselves (outside the project the agent reads: `remote-chat`, `remote-b2`, `serve-approve`, `remote-generated`, `side-chat`, and 11 system tests), `cli.test` (a missing file on purpose), `scripted.test` (tests the loader). T3 ✓ already on main under another name: `apps/web/test/served-app.ts` (`a03e6d24`, one `notre serve` bundle per system run) is imported by 26 served-UI tests and no test boots its own `notre serve` |
 
 Resume here: D5 waits on ownership-round-2 C1/T2 and D8 on web-polish-phase PP3; D2's 24 leftover inline plurals (several print the count apart from the word, some in packages without the text kit) are optional.

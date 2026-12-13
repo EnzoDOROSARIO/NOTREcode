@@ -41,7 +41,7 @@ The second question, `plans/{xxx}`, has an existing answer that was never applie
 is `DECIDED` (2026-12-06) for Workstream › Phase › Plan › Item with markdown front matter (`work: workstream|phase|plan`),
 and the plugin and check for it are built (`plugins/workstream`, `plans:check`). Only four files under `plans/` carry that
 front matter today: `plans/work/work-hierarchy.md`, `plans/work/asks.md` (workstream `wsasks01`),
-`plans/work/maocode-roadmap.md` (workstream `rcjhw814`) and `plans/work/open-work-2026-12-07.md`. Everything else is a
+`plans/work/notrecode-roadmap.md` (workstream `rcjhw814`) and `plans/work/open-work-2026-12-07.md`. Everything else is a
 free-standing markdown file, two number prefixes are used twice (`23-dshfiles-review.md` + `23-starwatch.md`,
 `24-star-scout.md` + `24-user-preferences.md`), and `plans/work/` mixes live plans with parked roadmaps.
 
@@ -277,7 +277,7 @@ that answers for all of them stays at the root.
 
 Files that stay at the root because they answer for every workstream: `00-charter` (product intent), `09-decisions`
 (the register), `31-deferred` (the deferral index), `upstream-issues`, `README` (becomes the map). Two files dissolve:
-`maocode-roadmap.md` (its content is the six workstream files this split creates) and `open-work-2026-12-07.md`
+`notrecode-roadmap.md` (its content is the six workstream files this split creates) and `open-work-2026-12-07.md`
 (its ledger moves to `plans/open-work.md` at the root, beside the deferral index, because it names items of every
 workstream). `plans/work/work-hierarchy.md` stays the model's own plan under `repo` until its last slice lands, then its
 living rules move to `plans/README.md` (the `complete-plan` skill).

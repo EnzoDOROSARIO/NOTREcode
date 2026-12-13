@@ -10,7 +10,7 @@ nothing installed"; then read §7 (alternatives) and §8 (the shim question) bef
 ## 1. Decision
 
 A link can cover one folder in desktop Chromium: no shell, no installs, no access outside the folder. It does not
-serve the main use case (setting up or fixing someone's machine), which `mao assist` / `mao get-help` cover — see
+serve the main use case (setting up or fixing someone's machine), which `notre assist` / `notre get-help` cover — see
 [the help-session verdict](../plugins/assist/README.md) and plan 17's AS rows. The pieces that already landed stay:
 they are reusable. W4–W6 (in-memory device store, the page, the end-to-end test) are not built.
 
@@ -21,10 +21,10 @@ either until a user asks.
 ## 2. What a link-only host can and cannot do
 
 Instant help = a browser host runtime for help-link's `get-help`, not a new protocol: the helper runs
-`mao assist invite --browser`, the host opens a page whose fragment carries the invite, picks **one** folder, and the
+`notre assist invite --browser`, the host opens a page whose fragment carries the invite, picks **one** folder, and the
 helper's agent reads and edits it while the tab stays open.
 
-| Can (instant link)                                                                               | Cannot (needs `mao get-help`, an install)                                                  |
+| Can (instant link)                                                                               | Cannot (needs `notre get-help`, an install)                                                |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | read / search / edit / create / delete files in the picked folder (`fs.*` tools)                 | any shell on the real OS: `git`, `npm`, `make`, compilers, the project's own test suite    |
 | run JS/wasm in a sandbox on a copy of the files (v2: WebContainer/Nodebox; v3: Linux VM in wasm) | install software, touch files outside the folder, see processes, ports, env vars, `~/.ssh` |
@@ -34,7 +34,7 @@ helper's agent reads and edits it while the tab stays open.
 Useful scenarios: review and fix a project folder or a config; help a non-developer edit docs, a site's content, a
 CSV or a theme; a teacher fixing a student's exercise folder; v2, run a pure-JS project's scripts or tests in a
 sandbox copy and write the fixes back. Not covered: "my build fails", anything that needs the host's toolchain,
-Docker, databases or native modules — the page offers the install path (`mao get-help`) as its recovery hint.
+Docker, databases or native modules — the page offers the install path (`notre get-help`) as its recovery hint.
 
 ## 3. Research (measured 2026-11-26)
 
@@ -64,11 +64,11 @@ Docker, databases or native modules — the page offers the install path (`mao g
    browsers is relay-only; LAN direct from an `https` page to `ws://192.168…` is blocked (mixed content and Private
    Network Access). Decision: the existing relay WebSocket only, with the same end-to-end handshake already proven in
    Chromium (`apps/web/src/web/pair.ts`, `apps/web/test/relay-pair.system.test.ts`).
-6. **maocode already fits.** The kernel is browser-safe (`packages/sdk/test/browser-entry.test.ts` allow-lists
-   `@maocode/kernel` and `effect/crypto`; `deploy/src/kernel-probe.ts` ran unchanged in Node and workerd). The fs
+6. **notrecode already fits.** The kernel is browser-safe (`packages/sdk/test/browser-entry.test.ts` allow-lists
+   `@notrecode/kernel` and `effect/crypto`; `deploy/src/kernel-probe.ts` ran unchanged in Node and workerd). The fs
    tools need only `FileSystem`, `Path` and `Glob` and use ten methods; Effect 4.1 ships no browser FileSystem, so we
    wrote one over `FileSystemDirectoryHandle` (§4).
-7. **Blockers found, now partly fixed.** (a) `@maocode/transport`'s root re-exported `node-server.ts`, so a browser
+7. **Blockers found, now partly fixed.** (a) `@notrecode/transport`'s root re-exported `node-server.ts`, so a browser
    host bundle pulled `node:http` — fixed by the `./server` subpath (§4). (b) `tools-core/src/plugin.ts` always built
    `shellContributions`, which needs `ChildProcessSpawner` — fixed by the fs-only plugin (§4). (c) `DeviceStore` is a
    `SqlClient` store; a tab has no SQLite, hence W4's in-memory store (not built). (d) There is no vitest browser mode;
@@ -82,21 +82,21 @@ Docker, databases or native modules — the page offers the install path (`mao g
    `fs-errors.ts:isNotFound` recognizes, `readLink` is refused (no links), `stat` maps `size`/`mtime`, writes use
    `createWritable()` + `close()`. Proof: `apps/web/test/instant-fs.system.test.ts` seeds OPFS through the layer.
 2. **fs-only tools-core plugin** — `plugins/tools-core/src/fs-plugin.ts` (id `tools-core-fs`, exported as
-   `@maocode/tools-core/fs`): the same `fs.*` and `workspace.root` operations without `shellContributions`, no
-   `@maocode/host`, no `@effect/platform-node`. Proof: `plugins/tools-core/test/fs-plugin.test.ts` (write then read,
+   `@notrecode/tools-core/fs`): the same `fs.*` and `workspace.root` operations without `shellContributions`, no
+   `@notrecode/host`, no `@effect/platform-node`. Proof: `plugins/tools-core/test/fs-plugin.test.ts` (write then read,
    `shell.run` absent) and the import-graph assertion.
 3. **Browser-safe transport entry** — `packages/transport/src/server-entry.ts` (exported as
-   `@maocode/transport/server`) re-exports `makeTransportApp`, `serveSocket`, `TransportOptions`, `Authenticate`,
+   `@notrecode/transport/server`) re-exports `makeTransportApp`, `serveSocket`, `TransportOptions`, `Authenticate`,
    `layerStaticTokens` and the authenticated/unauthenticated types, without `node-server.ts`. Proof:
    `packages/transport/test/browser-safe-server.test.ts` walks the import graph for `node:` and
    `@effect/platform-node`.
 
 What still rides on help-link and is **not** part of this plan's residue: the relay's pairing, SAS, carriers, the
-pairing plugin and `mao assist` / `mao get-help` all landed (see plan 17's AS rows for what remains unproven there).
+pairing plugin and `notre assist` / `notre get-help` all landed (see plan 17's AS rows for what remains unproven there).
 
 ## 5. Design (unchanged, deferred)
 
-1. Helper runs `mao assist invite --browser` → prints/QRs `https://<page origin>/instant#<invite fields>` (fragment
+1. Helper runs `notre assist invite --browser` → prints/QRs `https://<page origin>/instant#<invite fields>` (fragment
    only, never sent to a server, like the pairing links).
 2. Host page (`apps/web/src/web/instant/file-system.ts`, Foldkit, phone-width safe): feature-detect `showDirectoryPicker` → consent
    screen (helper name/did, relay host, scope verbs, minutes, "only the folder you pick; no programs run on your
@@ -110,7 +110,7 @@ pairing plugin and `mao assist` / `mao get-help` all landed (see plan 17's AS ro
    never covered by "always": the helper could plant a hook the host's real shell runs later.
 5. **Page origin** (`OPEN`): the page code holds the folder handle and enforces approval, so a helper-hosted page
    protects the host only from the helper's agent, not from the helper's own deploy. Recommended: one canonical
-   static build of `apps/web` published from the maocode repo, relay URL as fragment data, `connect-src wss:`; the
+   static build of `apps/web` published from the notrecode repo, relay URL as fragment data, `connect-src wss:`; the
    helper's own `appUrl` as an explicit choice. A separate origin keeps app credentials out of its storage.
 6. Later: v2 sandbox run (WebContainer or Nodebox as an `OFF`-by-default plugin `compute-webcontainer`: copy the folder,
    `shell.run` inside the sandbox, diff back as a asked `fs.applyPatch`); v3 Linux VM (container2wasm/CheerpX,
@@ -131,7 +131,7 @@ Rows (2026-11-26 sweep; source `.tmp/plans/instant.md`, unversioned):
 
 1. The browser sandbox is the hard boundary: one picked folder, readwrite only after the browser's own prompt, gone
    when the tab closes; no process, no OS API, no other folder. Chromium refuses system/home-root picks.
-2. The maocode layer (page code) adds: SAS confirm before any call; every mutation asked (`y` / `a` / `n`, 120 s then
+2. The notrecode layer (page code) adds: SAS confirm before any call; every mutation asked (`y` / `a` / `n`, 120 s then
    deny); §5.4 risky paths always asked; reads auto-allowed and logged; a live log on screen; Stop revokes.
 3. Secrets live only in the URL fragment; the invite is single-use with a TTL; the channel is end-to-end and the relay
    sees ciphertext plus IPs.

@@ -1,6 +1,6 @@
 # A long-lived Claude runtime that never loses a message (2026-12-11)
 
-Owner goal: maocode is an excellent daily driver with a flawless Claude implementation. Planner: d3-runtime for the
+Owner goal: notrecode is an excellent daily driver with a flawless Claude implementation. Planner: d3-runtime for the
 web-ux lead. Read-only research on `main@origin` (`8a6ee224`); every `file:line` below was read for this plan. Status
 tags: `PREFERRED` until the owner confirms. Council round 1 (Sol, 6/10 for S0–S2 readiness,
 `lead-tools/council/claude-runtime-sol-r1.md`) is folded in: durable inbox first with per-turn as the fallback,
@@ -16,7 +16,7 @@ Hardening of this design after the 2026-12-11 QA (failure modes, conformance, ch
 | F1 | Sending while a claude-code turn runs fails ("reads its prompt only when it starts…") and the message is lost; the error never clears | The web composer sends `agent.steer {mode:'now'}` (`apps/web/src/web/shell/thread/thread-view-part.ts:1153-1162`); the runtime refuses `now` for every CLI (`plugins/agent-runtimes/src/plugin.ts:459-465`). `sentFrom` clears the draft *before* the command answers (`thread-view-part.ts:1143`) and `SteerFailed` only sets `error` (`:1555-1556`): text gone, error stays until the next success. |
 | F1b | (found) Queued messages on a Claude thread never send | The queue follower and `send` read only `kind: 'agent.turn'` runs (`plugins/agent-loop/src/queue.ts:81,114`); external runs are `agent.external.<id>` (`packages/agent-runtime-contracts/src/contracts.ts:13`). It also fires only on `completed` (`queue.ts:110`): a failed turn strands the queue. `next-step` on an external run is an in-memory `forkIn` follow-up (`plugin.ts:474-484`) lost on any restart. |
 | F2 | Turn ended, final message never reached the thread; next run fails `lostDispatch`; Retry loops | The keeper spawns the CLI first (`keeper/keeper-main.ts:41-53`), binds its socket later (`:164`) and writes its record last (`:172-185`). `KeeperClient.start` polls the record for 10 s (`keeper/client.ts:85-94`), then fails; the keeper still runs the CLI unattached until `attachTimeoutMs` = 60 s (`turn.ts:183`, `keeper-main.ts:188-197`). The intent was written before the start (`turn.ts:1072-1085`), so every Retry of that run hits `lostDispatch` (`external-receipt.ts:112-117`) forever. |
-| F3 | Background subagents die when `claude -p` exits | Traced on the M4 home (2026-12-11). Run `b1eb88bc` (claude-code, `claude-r`) posted its final text at 22:14:26 after launching 7 background `Agent`s. The 2 that ended by 22:19 reported `completed`. The other 5, plus 2 background Bash tasks, all reported `status: "stopped"` in the same second, **22:24:26, exactly 10 min 00 s after the final text**. The CLI then exited 0, and maocode journaled the run `completed` with no wake turn and no final message. Nothing in maocode killed it: one `external` attempt, no cancel, and no keeper re-attach in the timeline. **Cause: a headless `claude -p` whose stdin is closed (maocode's per-turn shape, `process.ts:315-323`, `keeper-main.ts:52-53`) waits at most ≈10 min after its last result for background work, then stops it and exits 0.** The S0 5 s capture is inside that grace, so it saw the wait. The confirming capture `background-agent-stdin-closed-long` held the subagent for 11 min. At exactly 600 s, claude 2.1.332 wrote to stderr: "Background tasks still running 10m after the last turn … stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely". Hotfix (`vzponlow`): claude-code turns set that ceiling to 4 h through the new `ExternalProtocol.environment`. Consequence: D1's live stdin is the fix, and until then a turn that ends with background work running must keep stdin open (D5). Secondary gap: a run that exits 0 after `stopped` tasks journals `completed` with no answer and no signal, so the turn end must check for it (D6). |
+| F3 | Background subagents die when `claude -p` exits | Traced on the M4 home (2026-12-11). Run `b1eb88bc` (claude-code, `claude-r`) posted its final text at 22:14:26 after launching 7 background `Agent`s. The 2 that ended by 22:19 reported `completed`. The other 5, plus 2 background Bash tasks, all reported `status: "stopped"` in the same second, **22:24:26, exactly 10 min 00 s after the final text**. The CLI then exited 0, and notrecode journaled the run `completed` with no wake turn and no final message. Nothing in notrecode killed it: one `external` attempt, no cancel, and no keeper re-attach in the timeline. **Cause: a headless `claude -p` whose stdin is closed (notrecode's per-turn shape, `process.ts:315-323`, `keeper-main.ts:52-53`) waits at most ≈10 min after its last result for background work, then stops it and exits 0.** The S0 5 s capture is inside that grace, so it saw the wait. The confirming capture `background-agent-stdin-closed-long` held the subagent for 11 min. At exactly 600 s, claude 2.1.332 wrote to stderr: "Background tasks still running 10m after the last turn … stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely". Hotfix (`vzponlow`): claude-code turns set that ceiling to 4 h through the new `ExternalProtocol.environment`. Consequence: D1's live stdin is the fix, and until then a turn that ends with background work running must keep stdin open (D5). Secondary gap: a run that exits 0 after `stopped` tasks journals `completed` with no answer and no signal, so the turn end must check for it (D6). |
 | F4 | Meter reads "0 turns 5 steps" | `usage.thread` counts `runs.list {kind:'agent.turn'}` (`plugins/observability/src/usage-plugin.ts:209`, also `:226`, `:265`); steps come from usage rows, which external turns do record. |
 | F5 | Subagent with a claude model fails "codex cannot run claude-code/claude-opus-5-5" | Delegation inherits `agent` from the coordinator's turn and `model` from the task independently (`plugins/delegation/src/plugin.ts:277,290`); `externalTurnBody` then refuses the mismatch at run time (`turn.ts:204-210`, `protocols.ts:363-368`). |
 | F6 | Remote threads stuck "Working/Thinking"; "wait for the green dot" while green | ⚠ unverified. Remote turns stream through `fleet.exec` (`remote-process.ts`), no keeper, no liveness line. The quoted error text is not in the tree (grep: only `apps/web/src/web/kernel-client.ts:20`). Needs `traces-first` on a captured case before a fix. |
@@ -55,7 +55,7 @@ process lifetime is not turn lifetime.
    profile dir) and its epoch. A signature change means a new generation at the next turn boundary. It is refused
    while background tasks run (t3code `:969`). A session id is never resumed under another account's profile.
 2. It runs **under a keeper** (`keeper-main.ts`), now per thread session instead of per run, so a server restart or
-   hand-over keeps it. The keeper is titled `mao keeper claude <thread> for <home>` (rule 13).
+   hand-over keeps it. The keeper is titled `notre keeper claude <thread> for <home>` (rule 13).
 3. **Turns are correlated by message uuid, not by seq range.** The CLI emits `command_lifecycle` for each input uuid,
    and each `result` lists the `user_message_uuids` it answered (Sol r1, measured on CLI 2.1.314). A run owns the
    uuids of its inbox rows. It settles at the `result` that lists them. A `result` listing two uuids (a steer merged
@@ -202,7 +202,7 @@ file and shares it.
 | S8 | Thread session pool | new `agent-runtimes/src/claude-session.ts` (`SessionPool` service: key, generation, idle, warm-idle cap, LRU idle), `turn.ts` path for `claude-code`, config Schema (`idleMs`, `maxWarmIdleSessions` per installation/account with a host-derived default, `backgroundPinMs`) | new `test/claude-live.system.test.ts`: "two turns on one thread start one claude" (`FAKE_CLI_SPAWNS` has 1 line; fails: 2); "an idle session is reaped and the next turn resumes with --resume" (TestClock or `idleMs: 0`); "over the warm-idle cap the LRU idle process is reaped and the new turn starts at once"; "running turns over the cap are never refused or queued". |
 | S9 | Real steering; Now after drain | `claude-session.ts`, `plugin.ts` steer contribution for claude-code | `claude-live.system.test.ts`: "a next-step steer is answered in the running turn, and its result lists both uuids" (fails: `delivered: 'new-run'`); "Now during a running tool and a held permission drains, then answers" (fails: `SteerUnsupported`). Now is shown only after this passes. |
 | S10 | Background survival + wake runs by task id | `claude-session.ts`, `protocols.ts:462-471` (counter → task ids), threads status | `claude-live.system.test.ts`: "a task finishing after the result posts its output in a wake run correlated to its id"; "idle reap waits for an outstanding task". Both fail today: the process is gone. |
-| S12 ✓ | Remote stall line (built 2026-12-11 on the lead's call, before an F6 capture) | `remote-process.ts`, `turn.ts`, `threads/src/remote-stalls.ts`, web/TUI timelines, `threads` CLI text | A `fleet.exec` turn silent for `remoteStallMs` (default 1 min) posts one `agent.remote-stall` notice per silence: "No output from <worker> for 1m: its CLI may be waiting on something, or the link to <worker> stalled. Check the worker with `mao fleet workers`, or stop the turn." It reports only; the turn keeps running. `remote.system.test.ts` "a remote turn with no output for remoteStallMs posts a stall line…" (red: no line in 10 s); web and TUI `timeline.test.ts` draw it as a Notice. |
+| S12 ✓ | Remote stall line (built 2026-12-11 on the lead's call, before an F6 capture) | `remote-process.ts`, `turn.ts`, `threads/src/remote-stalls.ts`, web/TUI timelines, `threads` CLI text | A `fleet.exec` turn silent for `remoteStallMs` (default 1 min) posts one `agent.remote-stall` notice per silence: "No output from <worker> for 1m: its CLI may be waiting on something, or the link to <worker> stalled. Check the worker with `notre fleet workers`, or stop the turn." It reports only; the turn keeps running. `remote.system.test.ts` "a remote turn with no output for remoteStallMs posts a stall line…" (red: no line in 10 s); web and TUI `timeline.test.ts` draw it as a Notice. |
 
 Order (council r1): the real S0 spike first. Then S1 + S2 with delivery cuts. S5 lands now. S6 (atomic
 message+inbox, boot drain) lands before any live write. S3 and S4 are independent. Then S7 → S8 → S9 → S10. S12
@@ -220,29 +220,29 @@ has no CLI to kill); `claudeStdin` as a per-spawn prompt (`protocols.ts:411-421`
 
 1. **Thinly documented CLI surface.** `--replay-user-messages` is in `claude --help`. `priority` and `interrupt()`
    are in the Agent SDK docs. The raw interrupt envelope is implementation, not a promise (Sol r1, CLI 2.1.314).
-   Mitigation: the pinned-binary captures in S0, a `mao doctor` line naming the tested version, and the per-turn +
+   Mitigation: the pinned-binary captures in S0, a `notre doctor` line naming the tested version, and the per-turn +
    inbox fallback (D1) when a newer CLI breaks a capture invariant.
 2. **Durable-run model vs a process spanning runs.** Receipts are keyed by uuid sets, not seq ranges. A crash
    mid-turn leaves the run **uncertain** until re-attach settles it from the spool, or a reviewed fresh Retry
    replaces it. No second CLI (rule 14).
 3. **Memory and quota.** Measured on cachyos (2026-12-11, below): a warm `claude` 2.1.332 holds 245–270 MB RSS,
    not dshfiles' ~150 MB. The host-derived warm-idle default divides a quarter of the memory by 250 MB (S8). dshfiles labels `CLAUDE_CODE_ENTRYPOINT` because the default `sdk-cli` label drains the 5-hour window faster
-   (`claude-cli.ts:488`, ⚠ unverified claim); maocode sets none today — measure, then decide (separate slice).
+   (`claude-cli.ts:488`, ⚠ unverified claim); notrecode sets none today — measure, then decide (separate slice).
 4. **Session file races.** A person running `claude --resume <id>` in a terminal while the live process holds it
    (t3code checks for missed messages, `ClaudeAdapterV2.ts:1578`): detect on the next turn and restart with resume.
 5. **Account switch mid-thread** = new profile dir = new process; refused while background tasks run, like a model
    change (t3code `:969-974`).
 6. **Keeper per thread outliving its owner** (rule 13): idle reap + `backgroundPinMs` cap + owner pid in the record +
-   the existing `leftovers` sweep; a test asserts no keeper survives `mao serve` stop after the handover window.
+   the existing `leftovers` sweep; a test asserts no keeper survives `notre serve` stop after the handover window.
 7. **F6 is unverified**: S12 shipped without its capture (lead, 2026-12-11), so the line names the two likely causes, not the measured one.
 
 ## 5. Measured: warm session vs a CLI per turn (S8, 2026-12-11)
 
 One real run, cachyos-x8664-alex (12 threads, shared with lander shards; load not sampled), `claude` 2.1.332 on its default login,
 checked before the run to be Claude Work (org Najar, team plan); Claude A was not used. Bundled CLI, scratch
-`MAOCODE_HOME`, a `mao serve` driven with `mao chat --remote`, one thread per mode, 5 turns of "Reply with exactly:
+`NOTRECODE_HOME`, a `notre serve` driven with `notre chat --remote`, one thread per mode, 5 turns of "Reply with exactly:
 ok N" (the default model). Script: `verification/results/d4/measure-real.sh` (gitignored; numbers copied here).
-Latency is the wall time of `mao chat` (client boot included in both modes). Tokens are the thread's `usage.report`
+Latency is the wall time of `notre chat` (client boot included in both modes). Tokens are the thread's `usage.report`
 delta per turn: input (whole prompt) / cached / output / cost in µ$.
 
 | turn | per-turn ms | per-turn tokens | warm ms | warm tokens |
@@ -257,7 +257,7 @@ delta per turn: input (whole prompt) / cached / output / cost in µ$.
 2. **Tokens**: a steady warm turn sends ~37.7 k prompt tokens vs ~32.5 k per turn (+16 %), all but the new message
    cached, and costs ~7.8 k µ$ vs ~6.8 k µ$ (+15 %). Warm turn 2 wrote ~6.4 k fresh cache tokens (57.7 k µ$). The
    first turns are not comparable: the warm run started on the cache the per-turn run had just written.
-   Why: see "Where the extra warm tokens come from" below. It is not a cache miss and not maocode's framing.
+   Why: see "Where the extra warm tokens come from" below. It is not a cache miss and not notrecode's framing.
 3. **Memory**: the warm `claude` held 269 MB RSS after its first turn and 245–249 MB after each later one; one
    process for 5 turns. Per-turn mode left no process between turns.
 4. ⚠ One run, one host, one tiny prompt, a shared machine: enough to set the memory default and to show the latency
@@ -276,7 +276,7 @@ logged each start's argv, stdin and stdout, and each mode's Claude session trans
 
 1. **Not a cache miss.** Each warm turn reads the previous turn's prompt from the cache (31 223, then 37 667).
    The only fresh write is the one-time 6 444 tokens of turn 2.
-2. **Not replayed messages.** maocode does not pass `--replay-user-messages`; no `isReplay` line was printed.
+2. **Not replayed messages.** notrecode does not pass `--replay-user-messages`; no `isReplay` line was printed.
 3. **Not the system prompt or our framing.** Both modes sent the same 29 781-char system block. The `uuid`,
    `session_id` and `parent_tool_use_id` keys on a warm stdin line are not part of the prompt; the transcripts hold
    the same 77-char user entry in both modes.
@@ -290,6 +290,6 @@ logged each start's argv, stdin and stdout, and each mode's Claude session trans
    connectors.
 5. **Fix: not ours to make in the turn.** Leaving the connectors out of warm turns would make both modes equally
    blind to them. If a person wants Claude Code turns without them, that is a separate, opt-in setting that turns
-   off Claude Code's claude.ai connectors for maocode turns. ⚠ The switch that does it is not verified, so nothing
+   off Claude Code's claude.ai connectors for notrecode turns. ⚠ The switch that does it is not verified, so nothing
    is built. The gap is the connectors, not the warm session itself. ⚠ That both modes cost the same without connectors
    is expected but not measured (no connector-free login was run).

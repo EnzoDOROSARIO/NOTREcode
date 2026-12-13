@@ -5,17 +5,17 @@ profile builder, local only); phases 3–6 (guide split, versions, deploy, previ
 
 ## Progress
 
-| Phase                           | State       | Evidence                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0 — spike                       | done        | Astro 7.3.1 + Starlight 0.42.0 + starlight-links-validator 0.26.0 as `@maocode/docs` dependencies (no new workspace package); Astro's own Vite coexists with the catalog's 8.3.8; `astro build` 137 pages + Pagefind in 9 s, `docs:build` ≈25 s end to end (Apple M4, arm64, at load average ~30 shared with other agents); Pagefind index 2.2 MB, `dist` 21 MB (4.4 MB of copied screenshots) |
-| 1 — reference through Starlight | done        | `docs/src/starlight.ts` writes `src/content/docs/**.md` with front matter; `docs/reference/*.md` stays checked in, `docs:check` unchanged in guarantee and extended (catalog.json, catalog pages, links)                                                                                                                                                                                       |
-| 2 — source pages                | done        | README/PRINCIPLES/AGENTS/guide/package/plugin/app pages through the prebuild; relative links → page routes, `/media/` copies or GitHub URLs; missing targets and broken anchors fail the build (generator + links validator); `marked` and `Site.render` deleted, their tests ported to `Starlight.generate`                                                                                   |
-| + plugin catalog                | done        | one page per built-in from `docs/reference/catalog.json` + `docs/catalog/<id>.md` (use cases, key settings, screenshots, CLI recordings as terminal blocks); `docs:check` fails on a built-in without a page                                                                                                                                                                                   |
-| + profile builder               | done        | `/builder/`, client-side: presets (`minimal`/`full` from `profiles.list`, everything on), toggles, validated key settings, diff vs defaults, `mao1.` and `maoprofile1.` strings, profile file, `config set` lines, state in the URL fragment                                                                                                                                                   |
-| + `mao setup --web`             | replaced    | 2026-12-06: the bridge that served this page with an apply flow is gone (one concern, one system); `mao setup --web` opens the web UI's own `?setup` page, and the site only writes strings and files                                                                                                                                                                                          |
-| 3 — guide split                 | `CANDIDATE` |                                                                                                                                                                                                                                                                                                                                                                                                |
-| 4 — versions                    | `CANDIDATE` | no release yet                                                                                                                                                                                                                                                                                                                                                                                 |
-| 5 — deploy, previews            | `CANDIDATE` | no credentials on this machine; not attempted                                                                                                                                                                                                                                                                                                                                                  |
+| Phase                           | State       | Evidence                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0 — spike                       | done        | Astro 7.3.1 + Starlight 0.42.0 + starlight-links-validator 0.26.0 as `@notrecode/docs` dependencies (no new workspace package); Astro's own Vite coexists with the catalog's 8.3.8; `astro build` 137 pages + Pagefind in 9 s, `docs:build` ≈25 s end to end (Apple M4, arm64, at load average ~30 shared with other agents); Pagefind index 2.2 MB, `dist` 21 MB (4.4 MB of copied screenshots) |
+| 1 — reference through Starlight | done        | `docs/src/starlight.ts` writes `src/content/docs/**.md` with front matter; `docs/reference/*.md` stays checked in, `docs:check` unchanged in guarantee and extended (catalog.json, catalog pages, links)                                                                                                                                                                                         |
+| 2 — source pages                | done        | README/PRINCIPLES/AGENTS/guide/package/plugin/app pages through the prebuild; relative links → page routes, `/media/` copies or GitHub URLs; missing targets and broken anchors fail the build (generator + links validator); `marked` and `Site.render` deleted, their tests ported to `Starlight.generate`                                                                                     |
+| + plugin catalog                | done        | one page per built-in from `docs/reference/catalog.json` + `docs/catalog/<id>.md` (use cases, key settings, screenshots, CLI recordings as terminal blocks); `docs:check` fails on a built-in without a page                                                                                                                                                                                     |
+| + profile builder               | done        | `/builder/`, client-side: presets (`minimal`/`full` from `profiles.list`, everything on), toggles, validated key settings, diff vs defaults, `notre1.` and `notreprofile1.` strings, profile file, `config set` lines, state in the URL fragment                                                                                                                                                 |
+| + `notre setup --web`           | replaced    | 2026-12-06: the bridge that served this page with an apply flow is gone (one concern, one system); `notre setup --web` opens the web UI's own `?setup` page, and the site only writes strings and files                                                                                                                                                                                          |
+| 3 — guide split                 | `CANDIDATE` |                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 4 — versions                    | `CANDIDATE` | no release yet                                                                                                                                                                                                                                                                                                                                                                                   |
+| 5 — deploy, previews            | `CANDIDATE` | no credentials on this machine; not attempted                                                                                                                                                                                                                                                                                                                                                    |
 
 Resume here: phase 3 (split the plugin-author guide into pages) or short GIF/webm clips for the catalog (Playwright
 `recordVideo` + ffmpeg); deploy only when asked.
@@ -87,10 +87,10 @@ read), and `alchemy` exposes `--stage` (as [deploy/README.md](../deploy/README.m
 ## Target design
 
 1. **The generator stays the data layer, not the renderer.** `docs/src/collect.ts` and `docs/src/reference.ts` keep
-   producing the reference markdown from the real `mao` JSON on a scratch installation; only the container changes.
-2. **A new Astro app at `docs/site/`**, workspace member `@maocode/docs-site`: `astro.config.mjs`,
+   producing the reference markdown from the real `notre` JSON on a scratch installation; only the container changes.
+2. **A new Astro app at `docs/site/`**, workspace member `@notrecode/docs-site`: `astro.config.mjs`,
    `src/content.config.ts` (`docsLoader`/`docsSchema`), a generated sidebar manifest (Reference, Packages, Plugins, Apps
-   generated; Start and Guides hand-written), `src/styles/theme.css` over the maocode/YumCSS tokens, one `SiteTitle`.
+   generated; Start and Guides hand-written), `src/styles/theme.css` over the notrecode/YumCSS tokens, one `SiteTitle`.
 3. **Prebuild step feeds content collections.** `docs/src/starlight.ts` writes MDX before `astro build`:
    `reference/*.mdx` from the checked-in `docs/reference/*.md` (frontmatter + `sidebar.order`),
    `packages|plugins|apps/*.mdx` from each README (what the generator does today),
@@ -101,7 +101,7 @@ read), and `alchemy` exposes `--stage` (as [deploy/README.md](../deploy/README.m
 4. **Search.** Starlight's Pagefind build: no configuration; hide the per-schema JSON pages from the index; measure the
    index size with the 250 KB of reference tables included.
 5. **Links.** Keep GitHub heading anchors. Repository-file links stop being checkout-relative (`../../<path>`, which is a
-   404 on a deployed origin) and become forge URLs (`https://github.com/astahmer/maocode/blob/main/<path>`).
+   404 on a deployed origin) and become forge URLs (`https://github.com/astahmer/NOTREcode/blob/main/<path>`).
    `starlight-links-validator` then fails the build on a broken internal link, replacing today's printed warnings.
 6. **Versions.** `starlight-versions` with `next` + the latest release, only once a release exists: each version's
    reference pages are generated from that tag's CLI, so an old version documents the operations it served. Cap at two
@@ -162,7 +162,7 @@ Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that
 
 ## What stays from the current generator
 
-1. `docs/src/collect.ts`: the registry read from the real `mao` JSON (`ops --json`, `tools.list`, `tools.exposed`,
+1. `docs/src/collect.ts`: the registry read from the real `notre` JSON (`ops --json`, `tools.list`, `tools.exposed`,
    `guide commands --json`, `config schema --json`) on a scratch installation — unchanged.
 2. `docs/src/reference.ts`: the operations/commands/config tables and the per-operation JSON Schema files — same text,
    new container.
@@ -185,7 +185,7 @@ Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that
 3. Which Astro/Starlight versions, and does Astro's Vite conflict with the repo's Vite 8.3 catalog pin? (yumcss:
    astro 7.3.1, starlight 0.42.0, TypeScript 6.) Answered 2026-11-25: the yumcss pair; no conflict (Astro resolves its
    own Vite; the root typecheck does not include `docs/site`).
-4. Docs inside the existing `maocode-cloudflare` stack or its own `maocode-docs` stack (previews then never touch the
+4. Docs inside the existing `notrecode-cloudflare` stack or its own `notrecode-docs` stack (previews then never touch the
    production Worker)?
 5. Ship per-page OG images (yumcss generates them) or start without them?
 

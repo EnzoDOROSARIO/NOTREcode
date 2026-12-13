@@ -1,4 +1,4 @@
-# Visual council seat — round 13: Questions panel and thread Questions card (maocode)
+# Visual council seat — round 13: Questions panel and thread Questions card (notrecode)
 
 Read-only seat. Judge what you see. No edits, no builds, no tests, no commands. Open each image with the Read tool.
 

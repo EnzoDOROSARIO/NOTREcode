@@ -7,23 +7,23 @@ A visual council needs its Opus seat (helper rule 29). Start it as a DSH subagen
 - Save the answer verbatim as `seat-opus-r4.md` here, then record it:
 
 ```sh
-bash ~/dev/maocode-threads/lead-tools/briefs/council-round.sh add \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/round-r4.json \
+bash lead-tools/briefs/council-round.sh add \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/round-r4.json \
   claude-opus-5-5 claude \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/seat-opus-r4.md \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/pair1-a.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/pair2-a.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-answer-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-answered-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-direction-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-390.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-390.png \
-  ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-sheet-390.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/seat-opus-r4.md \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/pair1-a.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/pair2-a.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-answer-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-answered-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-direction-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-panel-390.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-390.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-sheet-390.png \
 ```
 
-Then `bash ~/dev/maocode-threads/lead-tools/briefs/council-round.sh median ~/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/round-r4.json`
+Then `bash lead-tools/briefs/council-round.sh median <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r4/round-r4.json`
 prints the median (Flash ×2 and Sol are already recorded).
 
 ## Images, in order
@@ -41,7 +41,7 @@ prints the median (Flash ×2 and Sol are already recorded).
 
 ## Seat prompt (send verbatim)
 
-# Visual council seat — round 4: Questions panel and thread Questions card (maocode, r130-q2r4)
+# Visual council seat — round 4: Questions panel and thread Questions card (notrecode, r130-q2r4)
 
 Read-only seat. Judge what you see. No edits, no builds, no tests.
 

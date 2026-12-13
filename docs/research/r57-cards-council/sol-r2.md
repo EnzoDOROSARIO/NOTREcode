@@ -8,7 +8,7 @@ WARNING: This thread is configured to ask a human for approval. `codex exec` run
 
 ---
 
-workdir: ~/dev/maocode-threads/agent-web-ux-r57-cards
+workdir: <workspace>
 model: gpt-6.2-sol
 provider: openai
 approval: on-request

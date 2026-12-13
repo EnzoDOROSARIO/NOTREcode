@@ -7,40 +7,40 @@ A visual council needs its Opus seat (helper rule 29). Start it as a DSH subagen
 - Save the answer verbatim as `seat-opus-r2.md` here, then record it:
 
 ```sh
-bash ~/dev/maocode-threads/lead-tools/briefs/council-round.sh add \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/round-r2.json \
+bash lead-tools/briefs/council-round.sh add \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/round-r2.json \
   claude-opus-5-5 claude \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/seat-opus-r2.md \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/pair1-a.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/pair2-a.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answer-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answered-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-direction-1280.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-390.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-390.png \
-  ~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-sheet-390.png
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/seat-opus-r2.md \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/pair1-a.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/pair2-a.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answer-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answered-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-direction-1280.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-390.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-390.png \
+  <workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-sheet-390.png
 ```
 
 Then `bash .../council-round.sh median .../r2/round-r2.json` prints the median (Flash ×2 and Sol are already recorded).
 
 ## Images, in order
 
-1. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/pair1-a.png` — REFERENCE A (GitHub), not ours
-2. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-1280.png` — OURS S1, the panel
-3. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/pair2-a.png` — REFERENCE B (Linear), not ours
-4. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-1280.png` — OURS S2, the thread card
-5. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answer-1280.png` — OURS S3, the expanded row
-6. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answered-1280.png` — OURS S4, the Answered tab
-7. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-direction-1280.png` — OURS S5, "You asked"
-8. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-390.png` — OURS S6, the phone panel
-9. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-390.png` — OURS S7, the phone strip
-10. `~/dev/maocode-threads/agent-web-ux-r116-q2fix/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-sheet-390.png` — OURS S8, the phone sheet
+1. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/pair1-a.png` — REFERENCE A (GitHub), not ours
+2. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-1280.png` — OURS S1, the panel
+3. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/pair2-a.png` — REFERENCE B (Linear), not ours
+4. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-1280.png` — OURS S2, the thread card
+5. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answer-1280.png` — OURS S3, the expanded row
+6. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-answered-1280.png` — OURS S4, the Answered tab
+7. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-direction-1280.png` — OURS S5, "You asked"
+8. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-panel-390.png` — OURS S6, the phone panel
+9. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-390.png` — OURS S7, the phone strip
+10. `<workspace>/docs/research/artifacts/thread-questions-2026-12-08/council/r2/ours-thread-sheet-390.png` — OURS S8, the phone sheet
 
 ## Seat prompt (send verbatim)
 
-# Visual council seat — round 2: Questions panel and thread Questions card (maocode, r116-q2fix)
+# Visual council seat — round 2: Questions panel and thread Questions card (notrecode, r116-q2fix)
 
 Read-only seat. Judge what you see. No edits, no builds, no tests.
 

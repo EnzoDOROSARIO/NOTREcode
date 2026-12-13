@@ -47,7 +47,7 @@ const lower = (value: string) => value.toLowerCase()
 /** A node filter matches the id exactly or the title as a case-insensitive substring. */
 const namesNode = (node: Filterable['workstream'], wanted: string) => node !== null && (node.id === wanted || lower(node.title).includes(lower(wanted)))
 
-/** A project filter matches the root exactly, its directory name, or any path suffix (`/dev/maocode`). */
+/** A project filter matches the root exactly, its directory name, or any path suffix (`/dev/notrecode`). */
 const namesProject = (root: string, wanted: string) => {
   if (root === wanted) return true
   const name =

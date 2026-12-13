@@ -18,7 +18,7 @@ not. Siblings from the same review: [themes-v2](themes-v2.md), [portability](por
 
 | # | Claim (seat) | Verdict | Evidence |
 | - | ------------ | ------- | -------- |
-| 1 | The runtime is the monolith: ~114 `@maocode/*` deps (Opus) | ✓ | `packages/runtime/package.json`: 114 entries |
+| 1 | The runtime is the monolith: ~114 `@notrecode/*` deps (Opus) | ✓ | `packages/runtime/package.json`: 114 entries |
 | 2 | 60 `*-builtin.ts` files live in the runtime (Opus) | ✗ count, ✓ shape | 52 files `packages/runtime/src/*-builtin.ts`; 20 packages load through their own `./builtin` (`packages/runtime/src/builtin-entries.gen.ts`, 20 `import()` rows) |
 | 3 | `apps/web` has 93 workspace deps; islands and decorations are build-time `import()` maps (Opus) | ✓ | `apps/web/package.json` 94 entries; `apps/web/src/web/plugin-islands.gen.ts` (123 lines), `apps/web/src/web/theme-decorations.gen.ts:2-7` |
 | 4 | The CLI subcommand table is built the same way (Opus, Flash) | ✓ | `apps/cli/src/contributed-loaders.gen.ts` (124 lines), `contract-loaders.gen.ts`, `apps/tui/src/app/screens.gen.ts` |
@@ -65,9 +65,9 @@ of slice P0.
 | Cold CLI start | Node 82 ms, Bun 55 ms (Apple M1 Pro, 2026-11-25) | [plans/03](../03-harness.md#performance-budgets) | budget < 200 ms |
 | Warm CLI start | Bun 35.5 ms, Node 71.1 ms (M1 Pro, load 80, 2026-11-30) | plans/03 | budget < 50 ms |
 | `--version` / `--help` / `threads list --json` | 60.3 / 322.6 / 816.8 ms; peak RSS 73 / 117 / 167 MB (cachyos, 2026-12-06) | [apps/cli/bench/forge-graph.md](../../apps/cli/bench/forge-graph.md) | ±10 % (load 10–18) |
-| `mao tui` first frame / bare `mao` prompt | 177 / 205 ms (emi, 2026-11-30) | plans/03 | budget < 200 ms |
+| `notre tui` first frame / bare `notre` prompt | 177 / 205 ms (emi, 2026-11-30) | plans/03 | budget < 200 ms |
 | Idle REPL phys_footprint | Node 62 MB, Bun 60 MB | plans/03 | budget Node < 80, Bun < 115 MB |
-| `mao threads list` peak phys_footprint | Node 68.2 MB (over its 65 MB budget), Bun 82.4 MB | plans/03 | must not grow |
+| `notre threads list` peak phys_footprint | Node 68.2 MB (over its 65 MB budget), Bun 82.4 MB | plans/03 | must not grow |
 | CLI release bundle | 607 chunks, 12.3 MiB emitted (cachyos, 2026-12-06) | forge-graph.md | slim distribution smaller |
 | Release binary without web | 124 856 946 B (darwin-arm64, Bun 1.4.2) | [cli-core-split](cli-core-split.md) S12 | slim smaller |
 | Web entry / initial chunks, gzip | 71 023 / 340 062 B gz, all chunks 4 699 147 B gz (Apple M4, this checkout, 2026-12-06, morning); budgets since raised by four landings (kit, context column, r38-perf, r38-audit) to 72 100 / 346 100 B (`apps/web/src/bundle-size.ts:906`, review 2026-12-06): the measured floor is stale, P0 re-measures it | `node apps/web/src/bundle-size.ts` | must not grow |
@@ -82,8 +82,8 @@ Each slice names the test that fails before it and passes after, and the gates i
 | Slice | What | Fails first | Gates | Depends | State |
 | ----- | ---- | ----------- | ----- | ------- | ----- |
 | P0 | Record the floor: one script `verification/bench/composability/floor.ts` runs the table above on one named host and writes `results/floor-<date>.json`; the web TTI row comes from r38-perf's measurement | none (a measurement) | all | — | open |
-| P1 | Manifest schema v2: per-package `builtin`, `commands`, `screens`, `islands`, `decorations`, `settings` (D1); `tooling/composition/distribution.ts` decodes it; generators read only it | `tooling/composition/test/boundary.test.ts`: a forged manifest without `@maocode/backlog` produces tables with no backlog row (today the islands map still has one) | build graph identical for `full` | — | open |
-| P2 | Generated deps (D3): regen target `distribution-deps` writes the plugin entries of `apps/cli`, `apps/web`, `packages/runtime`; `--check` fails on a hand edit | a new boundary case: a hand-added `@maocode/x` dep in `apps/cli/package.json` fails `node --run regen -- --check` | install time, lockfile size | P1 | open |
+| P1 | Manifest schema v2: per-package `builtin`, `commands`, `screens`, `islands`, `decorations`, `settings` (D1); `tooling/composition/distribution.ts` decodes it; generators read only it | `tooling/composition/test/boundary.test.ts`: a forged manifest without `@notrecode/backlog` produces tables with no backlog row (today the islands map still has one) | build graph identical for `full` | — | open |
+| P2 | Generated deps (D3): regen target `distribution-deps` writes the plugin entries of `apps/cli`, `apps/web`, `packages/runtime`; `--check` fails on a hand edit | a new boundary case: a hand-added `@notrecode/x` dep in `apps/cli/package.json` fails `node --run regen -- --check` | install time, lockfile size | P1 | open |
 | P3 | Built-ins into their plugins (D2), in batches of ~10 by owner directory; `uiPackages` into the manifest | `packages/runtime/test/builtins.test.ts` pins `ls packages/runtime/src/*-builtin.ts` to the shrinking list (52 → 0 kept files besides registry) | cold start, `--help`, entry chunk unchanged | P1 | open |
 | P4 | Per-distribution `ui/` embedding (D4) | `apps/cli/test/build-ui-assets.test.ts`: `--no-web` build lists 0 ui files; a forged two-plugin manifest lists only theirs | binary size (smaller), panel load still works (`ui.module`) | P1 | open |
 | P5 | `themes` and the other data-only built-ins behind `load` (Flash #3) | `builtin-entries.gen.ts` boundary: no static `./builtin` import for a package whose entry is data | entry chunk ≤ today | P3 | open |
@@ -158,7 +158,7 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | D13 | **The command snapshot splits per command group.** `builtin-operations.gen.ts` becomes a small index plus one chunk per group, so a narrowed query parses its group only. | `PREFERRED` |
 | D14 | **Web assets decode per request.** The embedded build keeps a path → offset table and decodes one asset on its first request (cached by hash); precompressed bytes are served as they are. | `PREFERRED` |
 | D15 | **The local SDK boots through the runtime's selected loaders** instead of importing implementations statically. | `PREFERRED` |
-| D16 | Self-improve and WebMCP are off on a fresh install (an existing installation keeps its setting); each turns on with one switch from Settings, the palette or `mao plugins enable`. Code today: `packages/runtime/src/self-improve-builtin.ts:16`, `plugins/webmcp/src/builtin.ts:20` still `true`; slice P15. | `DECIDED` (lead for the owner, 2026-12-06) |
+| D16 | Self-improve and WebMCP are off on a fresh install (an existing installation keeps its setting); each turns on with one switch from Settings, the palette or `notre plugins enable`. Code today: `packages/runtime/src/self-improve-builtin.ts:16`, `plugins/webmcp/src/builtin.ts:20` still `true`; slice P15. | `DECIDED` (lead for the owner, 2026-12-06) |
 
 | Slice | What | Fails first | Gates | Depends | State |
 | ----- | ---- | ----------- | ----- | ------- | ----- |

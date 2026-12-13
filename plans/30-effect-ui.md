@@ -90,7 +90,7 @@ Measured during planning (Apple M-series, machine under load; commands run in th
 Rendering correctness (frames from the PoC run): OpenTUI drew the sidebar right after `wrapMode: 'none'` (its default
 wraps titles onto two rows); it truncates in the middle with ASCII `...` where ours ends with `…`; its search field
 replaced the `/ ` prefix. All fixable, none better than ours. OpenTUI needs **Node ≥ 26.4 with `--experimental-ffi` or
-Bun**: our pin is Node 24.11.1, `mao` ships a Node bundle, and prebuilt native libs exist only for
+Bun**: our pin is Node 24.11.1, `notre` ships a Node bundle, and prebuilt native libs exist only for
 darwin/linux(glibc, musl)/win32 × x64/arm64 (no Android/Termux, no FreeBSD) — against golden rule 6 (runs anywhere) and
 rule 10 (CLI budget: warm start < 50 ms). Code size: the Effect UI sidebar is 79 lines self-contained; ours is 52
 sidebar lines on a 700-line in-repo renderer we already own and test.
@@ -234,7 +234,7 @@ Files: new `plugins/observability/src/ui/usage-parts.ts`, `plugins/observability
 5. Done: `pnpm exec vitest run apps/web/test/usage.effect.test.ts apps/web/test/empty-states.scene.test.ts
    apps/web/test/bundle-budget.test.ts`; `pnpm exec vitest run apps/web/test/usage-settings.system.test.ts`
    (Playwright, desktop + 390×844); `node apps/web/src/bundle-size.ts`: initial unchanged (±1 %), `usage-body` lazy chunk
-   grows by Effect UI (record the number); `MAOCODE_SCREENSHOTS=1` phone + desktop shots of Settings › Usage, empty and
+   grows by Effect UI (record the number); `NOTRECODE_SCREENSHOTS=1` phone + desktop shots of Settings › Usage, empty and
    with rows.
 
 ### Chunk E — record the TUI decision (executor 2, any time)
@@ -262,7 +262,7 @@ new `apps/web/test/plugins.effect.test.ts`,
    (`1 failed / 3 passed`). `empty-states.scene.test.ts` keeps a Foldkit Scene on the host element and its Mount.
 4. Done: `plugins.effect` 4/4, `empty-states.scene` 7/7, `plugins.system` 1/1; `node apps/web/src/bundle-size.ts`: entry
    63 806 → 62 972 B gz, initial 317 169 → 316 335 B gz, the island and Effect UI in a 36 919 B gz lazy `island` chunk;
-   `MAOCODE_SCREENSHOTS=1` shots of the panel with one and with two versions at 1280×800 and 390×844.
+   `NOTRECODE_SCREENSHOTS=1` shots of the panel with one and with two versions at 1280×800 and 390×844.
 5. Trap found: a dev home always holds one active version entry (the boot writes it), so the panel's empty state is
    reachable only from a home that never loaded plugin files; the Scene test covers it, the screenshots show the list.
 
@@ -295,11 +295,11 @@ their first import, so it reported them unused (`apps/web dependencies 2 > 0`, `
 2026-11-26: importing the two packages from a reachable file, and a test with the `// @vitest-environment happy-dom`
 pragma, clear all three; the chunk A commit kept the cap and the gate untouched rather than raising it. D's first import
 cleared it, and F took the `apps/web types` cap down one (9 → 8) after the shell's Model type went away. G and H took it down once more
-(7 → 6), and the two old bodies' nested ternaries left the lint ratchet with them (`maocode(no-deeply-nested-ternary)` 22 → 21, `antislop(no-known-value-widening)` 142 → 141).
-Config and the plugin manager took two more down as their bodies left: `maocode(no-deeply-nested-ternary)` 21 → 20 and
+(7 → 6), and the two old bodies' nested ternaries left the lint ratchet with them (`notrecode(no-deeply-nested-ternary)` 22 → 21, `antislop(no-known-value-widening)` 142 → 141).
+Config and the plugin manager took two more down as their bodies left: `notrecode(no-deeply-nested-ternary)` 21 → 20 and
 `antislop(no-conditional-empty-object-spread)` 512 → 508; removing the Foldkit `setting-fields.ts` left `apps/web files` at 0.
 The Backlog island took `antislop(no-conditional-empty-object-spread)` 508 → 506, `antislop(no-unknown-parameters)` 173 → 172
-and `maocode(no-deeply-nested-ternary)` 20 → 19 with its Foldkit body, and one export (`apps/web exports` 20 → 19) with the
+and `notrecode(no-deeply-nested-ternary)` 20 → 19 with its Foldkit body, and one export (`apps/web exports` 20 → 19) with the
 typed scene test it replaced.
 
 Done criteria for the chunk batch (lead): `pnpm exec vitest run
@@ -331,7 +331,7 @@ initial chunk; `pnpm run typecheck`, `pnpm run lint`, `node --run fmt:check`.
    component model across web and TUI pays off; (b) Effect UI is on npm or its API held for 4 weeks; (c) a windowed
    sidebar measures ≤ +15 % instructions per update and ≤ 2× our peak memory (today +28 % and 3.6× with the unwindowed
    caveat). Expected cost when the gate opens: host to parity ~1.2–1.8 k lines, then `apps/tui` (3.5 k lines) screen by
-   screen behind a flag; the CLI startup budget is re-measured with the real `mao tui` bundle first.
+   screen behind a flag; the CLI startup budget is re-measured with the real `notre tui` bundle first.
 2. Phase 2's plugin Module API shape (what the page hands an Effect UI module): decided and built in
    the retired effect-ui-module-v2 plan — the namespaces and the hosting supplied by the page; the
    module answers `{ component, events }` (docs/guide/plugin-author.md §4b).

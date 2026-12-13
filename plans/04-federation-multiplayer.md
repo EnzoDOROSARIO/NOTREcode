@@ -34,7 +34,7 @@ Borrowed ideas (the user asked "mirror atproto? torrents? iroh?"):
 
 Humans, local agents, remote agents, bots, services, external assistants, webhooks, MCP callers, automations and workers are participants. Every operation call carries the participant, delegation chain and correlation id, so provenance follows delegated actions across installations. Sharing a resource never implicitly shares credentials or unrelated resources.
 
-`CANDIDATE` (2026-11-29): a verified chat author can act as a thread-scoped guest without a maocode account. The chat binding scopes what a platform author may request; members and the resource owner's federation grants still authorize access. A remote bridge may attest the actor for audit, never impersonate a local member or inherit a user's private grants. See [chat bots](work/chat-bots.md#operations-and-authority) for the queue-vs-steer boundary and executor tests.
+`CANDIDATE` (2026-11-29): a verified chat author can act as a thread-scoped guest without a notrecode account. The chat binding scopes what a platform author may request; members and the resource owner's federation grants still authorize access. A remote bridge may attest the actor for audit, never impersonate a local member or inherit a user's private grants. See [chat bots](work/chat-bots.md#operations-and-authority) for the queue-vs-steer boundary and executor tests.
 
 ## Teams (`DECIDED` 2026-11-29)
 

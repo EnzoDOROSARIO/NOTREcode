@@ -97,7 +97,7 @@ panels" group became "Palette and pickers" plus "Thread list" (the S5 split, don
 ### S3 — `/` focuses the thread search; `Alt+↑`/`Alt+↓` previous/next thread (F4) — **implemented**
 
 As built: the list lives in a plugin, so it publishes its drawn order on `threadOrderChannel`
-(`@maocode/web-plugin/shell-channel`) and the shell keeps it as `threadOrder` (fallback: `threads.list` order). Alt+↑/↓ are ignored in a textarea and on a control whose
+(`@notrecode/web-plugin/shell-channel`) and the shell keeps it as `threadOrder` (fallback: `threads.list` order). Alt+↑/↓ are ignored in a textarea and on a control whose
 `aria-keyshortcuts` claims them (the queue row). Test: `apps/web/test/thread-next-previous.test.ts`.
 
 `DECIDED` (lead, 2026-12-04): `Alt+↑`/`Alt+↓` open the previous/next thread, and the shortcut sheet lists them.
@@ -171,7 +171,7 @@ plugin's files only and can run in parallel with anything. S9 waits for the owne
 
 ## Decisions and bugs after S1b–S4 (2026-12-04)
 
-1. `DECIDED` (maocode lead, 2026-12-04): `Alt+↑`/`Alt+↓` also open the previous/next thread from the message box while
+1. `DECIDED` (notrecode lead, 2026-12-04): `Alt+↑`/`Alt+↓` also open the previous/next thread from the message box while
    its draft is empty (a draft keeps them for the caret and the queue row). Next slice, no code yet: the S3 listener's
    textarea exception checks the draft.
 2. Bug, owned by this plan (open): on a phone, back on Threads after opening a thread, the Pinned group shows its count

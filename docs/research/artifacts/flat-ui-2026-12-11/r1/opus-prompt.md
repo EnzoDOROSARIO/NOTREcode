@@ -4,11 +4,11 @@ A visual council needs its Opus seat. Start it read-only (Claude Opus 5.5), atta
 (real files), save the answer verbatim as `seat-opus-r1.md` in this folder, then record it:
 
 ```sh
-R=/Users/astahmer/dev/maocode-threads/agent-web-ux-u1-design/docs/research/artifacts/flat-ui-2026-12-11/r1
-bash ~/dev/maocode-threads/lead-tools/briefs/council-round.sh add $R/round-r1.json claude-opus-5-5 claude $R/seat-opus-r1.md \
+R=<workspace>/docs/research/artifacts/flat-ui-2026-12-11/r1
+bash lead-tools/briefs/council-round.sh add $R/round-r1.json claude-opus-5-5 claude $R/seat-opus-r1.md \
   $R/pair1-a.png $R/pair1-b.png $R/pair2-a.png $R/pair2-b.png $R/pair3-a.png $R/pair3-b.png \
   $R/ours-thread-dark-1280.png $R/ours-ask-390.png $R/ours-work-390.png
-COUNCIL_REPO=/Users/astahmer/dev/maocode-threads/agent-web-ux-u1-design bash ~/dev/maocode-threads/lead-tools/briefs/council-round.sh median $R/round-r1.json
+COUNCIL_REPO=<workspace> bash lead-tools/briefs/council-round.sh median $R/round-r1.json
 ```
 
 Flash ×2 are already recorded: mathias MEDIAN 7.75, alex MEDIAN 7.25.

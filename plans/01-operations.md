@@ -115,7 +115,7 @@ Guards and observers accumulate across scopes; a lower scope opts out only where
 
 Per-field merge strategy declared on the Schema (Effect `Combiner`/`Reducer`): `unique` (conflict = error, default), `override`, `union`, `ordered` (before/default/after buckets, never import order), `deep`. Every resolved value keeps provenance (scope + file).
 
-Compositions are data: stored, versioned, diffed and rolled back like code. Format (`DECIDED` 2026-11-24): TS modules for plugins; `maocode.composition` v1 (JSON/YAML) for user/agent-authored compositions, applied by the kernel's `arrangeContributions` seam ([plugins/compositions](../plugins/compositions/README.md)).
+Compositions are data: stored, versioned, diffed and rolled back like code. Format (`DECIDED` 2026-11-24): TS modules for plugins; `notrecode.composition` v1 (JSON/YAML) for user/agent-authored compositions, applied by the kernel's `arrangeContributions` seam ([plugins/compositions](../plugins/compositions/README.md)).
 
 ### Streams and subscriptions
 
@@ -210,5 +210,5 @@ The kernel only knows typed contributions. An `external-hooks` plugin reads Clau
 3. Strict vs lenient resolution: strict for `impl` conflicts (proposed), lenient for dangling constraints.
 4. Per-element stream mappers and backpressure limits.
 5. Type safety of decorators that add context downstream (`RpcMiddleware`-style `provides`) across dynamically loaded plugins.
-6. ~~Declarative composition format.~~ Decided: `maocode.composition` v1 (see Configuration merge).
+6. ~~Declarative composition format.~~ Decided: `notrecode.composition` v1 (see Configuration merge).
 7. Whether the closed band enum turns into a new priority war; keep it closed and visible in `explain`.

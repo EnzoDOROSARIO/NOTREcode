@@ -33,7 +33,7 @@ OUGABOUGA.
 
 **Pair 2 — S2 vs Linear**
 1. Layout 9 / 7.5 · Density 8.5 / 7.5 · Type 9 / 8 · States 8.5 / 7.5 · Polish 9 / 7.5. Overall Linear 8.8 / ours 7.4.
-2. Card gaps: (a) two of three titles truncate mid-word (`@maocode/a…`, `settings car…`) in a 288 px rail — unscannable without hover; (b) "Latest answer" quote runs 2 lines against the promised 3, so a returning reader loses the resolution; (c) card and panel use different state grammar (age column 40m/5h/3d vs "waiting 40m").
+2. Card gaps: (a) two of three titles truncate mid-word (`@notrecode/a…`, `settings car…`) in a 288 px rail — unscannable without hover; (b) "Latest answer" quote runs 2 lines against the promised 3, so a returning reader loses the resolution; (c) card and panel use different state grammar (age column 40m/5h/3d vs "waiting 40m").
 3. Linear wins on affordance contrast — real cards, timestamps, `Worked for 1 minute`, action row.
 
 **S3–S9**

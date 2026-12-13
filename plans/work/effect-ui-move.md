@@ -173,18 +173,18 @@ other UI lines is the main cost. Announce a 2-hour UI freeze.
 3. ui-kit coverage: `plugins/ui-kit/test/coverage.test.ts` must list every kit component a view imports under the new keys;
    the Dialog, Drawer, Popover, Menu, Tooltip, Select, Combobox scenes in `packages/web-plugin/src/effect-ui-kit.kit.ts`
    cover the portal and Menu changes.
-4. Scenes and captures: `MAOCODE_SCREENSHOTS=1 node --run proofs:generate -- --group <g>` for every group whose capture
+4. Scenes and captures: `NOTRECODE_SCREENSHOTS=1 node --run proofs:generate -- --group <g>` for every group whose capture
    shows a dialog, popover, drawer or menu; compare against main's images (portal + top-layer CSS is the visual risk).
 5. System: `node --run test:system` on cachyos (real browser: focus trap, inert, scroll lock, `Mod+K` in open menus, tap vs
    hover on 390 px).
 6. Bundle: `node apps/web/build.ts` + `apps/web/src/bundle-size.ts` budgets; record before/after; never raise a budget
    without the measured reason.
-7. CLI bundle: `node apps/cli/build.ts --no-binaries` and `mao --help` (Effect 4.2 core moved under the CLI too).
-8. Scratch server (`verify-maocode`, `--port 0`): plugin disable/enable/hot reload of one UI plugin, phone width.
+7. CLI bundle: `node apps/cli/build.ts --no-binaries` and `notre --help` (Effect 4.2 core moved under the CLI too).
+8. Scratch server (`verify-notrecode`, `--port 0`): plugin disable/enable/hot reload of one UI plugin, phone width.
 
 ## Risk to the live server
 
-1. The live server (:7340, mao-live) only changes when `mao-update` builds main; M1 never touches it before landing.
+1. The live server (:7340, notre-live) only changes when `notre-update` builds main; M1 never touches it before landing.
 2. Risks after landing: a dialog that cannot be closed (focus/inert regression), a keyboard chord now swallowed or leaked
    (#11629), MCP/RPC stdio servers if `layerProtocolStdio` call sites are missed (typecheck catches these), HttpRouter
    sub-app isolation changing which routes the web server answers (runtime only — system tests cover `/api` and islands).
@@ -194,7 +194,7 @@ other UI lines is the main cost. Announce a 2-hour UI freeze.
 ## Rollback
 
 M1 is one revision. Roll back with `jj revert` of M1 (pins, lockfile, imports and docs revert together), land it, then
-`mao-update`. P1 stays (it compiles on both). Before landing M1, keep the last good CLI bundle the updater built so the
+`notre-update`. P1 stays (it compiles on both). Before landing M1, keep the last good CLI bundle the updater built so the
 owner can restart on it without rebuilding.
 
 ## Estimate

@@ -29,7 +29,7 @@ OUGABOUGA. Judge pixels only.
 
 **Pair 2 — S2 vs Linear (3)**
 1. Ours card reads as a product module: header count, 3 rows, "Latest answer" divider, quote with green check, "You · now · commit 373bd54b", footer link. Strong trust signal Linear lacks.
-2. Gaps: "Rename the package to @maoco…", "Which mockup should the setting…", time "3d" clipped; no state word per row; quote truncated inside its own marks.
+2. Gaps: "Rename the package to @notreco…", "Which mockup should the setting…", time "3d" clipped; no state word per row; quote truncated inside its own marks.
 3. Linear wins on air and avatar-led hierarchy; ours wins on information per pixel. ours L8 D8 T7 S8 P8 → 7.8; Linear 8.5.
 
 **S3** ✓ disabled Answer now clearly inert, Skip is the only dark control — but that makes Skip primary. Radios 14px, 32px pitch. 8.

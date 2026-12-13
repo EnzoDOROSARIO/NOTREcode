@@ -2,19 +2,19 @@
 
 Owner, 2026-12-08: "we need the actual true HMR, so plan and implement whatever is needed, then properly test it".
 Architecture rule 6 (make-before-break, reversible, versions by content hash, probation, `plugins.revert`) already holds
-for plugin *files*; the zero-downtime `mao serve` takeover (plans/03, 2026-12-07) holds for whole-process swaps. This
-plan closes the gap between them: an edit to maocode's own plugin or web source on a running server is swapped
+for plugin *files*; the zero-downtime `notre serve` takeover (plans/03, 2026-12-07) holds for whole-process swaps. This
+plan closes the gap between them: an edit to notrecode's own plugin or web source on a running server is swapped
 in-process, and only a kernel, runtime or dependency change needs the takeover.
 
 ## What happens today (main, 2026-12-08)
 
 | Edit | Today | Evidence |
 | --- | --- | --- |
-| A local plugin file (`<home>/plugins/*.plugin.ts`, a trusted project's `.maocode/plugins`) | `mao serve` (`pluginLoad: 'config'` → `watch`) re-imports it on save, builds the next generation, swaps, drains the old one; `check` export probes it; a probation defect reverts it; `plugins.revert` by hash. Helpers reload only under `plugins.imports: 'closure'` (Vite module runner) | `packages/plugin-host/src/plugin-host.ts`, `apps/cli/test/serve-hot-manifest.system.test.ts` |
+| A local plugin file (`<home>/plugins/*.plugin.ts`, a trusted project's `.notrecode/plugins`) | `notre serve` (`pluginLoad: 'config'` → `watch`) re-imports it on save, builds the next generation, swaps, drains the old one; `check` export probes it; a probation defect reverts it; `plugins.revert` by hash. Helpers reload only under `plugins.imports: 'closure'` (Vite module runner) | `packages/plugin-host/src/plugin-host.ts`, `apps/cli/test/serve-hot-manifest.system.test.ts` |
 | A built-in plugin's source (`plugins/<x>/src/**`) | Nothing. Built-ins are the host's `base` ("never reload"); `loadPlugin()` is a native `import()` Node caches for the life of the process. A config apply re-runs every built-in's `load(config)` but gets the same cached module. Needs a restart (takeover) | `packages/runtime/src/plugin-loaders.gen.ts`, `profiles.ts` `applyConfig`, plans/31 row H9 (`DEFERRED`) |
-| A web view (`plugins/<x>/src/ui/**`, `apps/web/src/web/**`) under `mao serve` | Nothing until someone rebuilds `apps/web/dist` *and* the page reconnects or a chunk fails: then `build-skew.ts` reads `/views/manifest.json` and `build-swap.ts` swaps the changed views (same shell) or offers Reload (shell changed). The web-app's asset loader is per generation, so a rebuilt dist is served only after the next generation | `apps/web/src/web/build-skew.ts`, `build-swap.ts`, `plugins/web-app/src/assets-source.ts` |
-| A web view under `apps/web` `vite dev` | Vite HMR swaps the island and keeps its model (with `MAOCODE_EFFECT_UI_DEVTOOLS=1`) | `3cc4fbbc` test(web): prove a hot reload keeps the page's state |
-| Kernel, runtime, transport, CLI, a dependency bump | `mao serve --restart`: successor boots, binds, old drains, rollback if the successor dies in probation; the page reconnects and resubscribes | plans/03 zero-downtime rows, `apps/cli/test/serve-takeover.system.test.ts` |
+| A web view (`plugins/<x>/src/ui/**`, `apps/web/src/web/**`) under `notre serve` | Nothing until someone rebuilds `apps/web/dist` *and* the page reconnects or a chunk fails: then `build-skew.ts` reads `/views/manifest.json` and `build-swap.ts` swaps the changed views (same shell) or offers Reload (shell changed). The web-app's asset loader is per generation, so a rebuilt dist is served only after the next generation | `apps/web/src/web/build-skew.ts`, `build-swap.ts`, `plugins/web-app/src/assets-source.ts` |
+| A web view under `apps/web` `vite dev` | Vite HMR swaps the island and keeps its model (with `NOTRECODE_EFFECT_UI_DEVTOOLS=1`) | `3cc4fbbc` test(web): prove a hot reload keeps the page's state |
+| Kernel, runtime, transport, CLI, a dependency bump | `notre serve --restart`: successor boots, binds, old drains, rollback if the successor dies in probation; the page reconnects and resubscribes | plans/03 zero-downtime rows, `apps/cli/test/serve-takeover.system.test.ts` |
 
 ## True HMR, per layer (the definition the tests hold)
 
@@ -28,7 +28,7 @@ in-process, and only a kernel, runtime or dependency change needs the takeover.
    Reload, never reloads under the person.
 3. **Everything else** (kernel, runtime, transport, CLI, a lockfile or dependency change): only these need the takeover.
 
-All of it is opt-in dev behaviour: `mao serve --hot` from a source checkout (a bundle has no sources to watch). Off by
+All of it is opt-in dev behaviour: `notre serve --hot` from a source checkout (a bundle has no sources to watch). Off by
 default, no cost when off (rule 7, golden rule 10).
 
 ## Gaps
@@ -45,17 +45,17 @@ default, no cost when off (rule 7, golden rule 10).
 ## Slices (each its own revision, failing-first system test on cachyos)
 
 1. **S1 `test(serve)`: a plugin edit on a running server is live with no restart, no reconnect, the run unaffected.**
-   Spawn `mao serve --port 0` (scratch home, scripted model), open the page in Chromium, start a run that streams
+   Spawn `notre serve --port 0` (scratch home, scripted model), open the page in Chromium, start a run that streams
    (scripted turn that waits on a tool), edit a local plugin file's impl; assert: the operation answers the new text
    within the wait, the page's WebSocket never closed (`framesent`/`close` on the page's socket), the run completes with
    its pinned output, `served.json` pid unchanged. If green on main, it lands as a test-only slice and S2 reuses the
    fixture for a built-in.
-2. **S2 `feat(runtime)`: `mao serve --hot` reloads a built-in plugin's server code in-process.** `--hot` watches every
+2. **S2 `feat(runtime)`: `notre serve --hot` reloads a built-in plugin's server code in-process.** `--hot` watches every
    built-in package's `src/` (only a checkout has one); a save imports that package's entry through a Vite module runner
    that leaves every bare import to Node (`makeModuleGraph({ externalPackages: true })`: one kernel, one Effect), stamps
    each plugin `version+hot.<content hash>`, points `loadPlugin(<package>)` at it (`reloadPlugin`, generated beside
    `loadPlugin`) and re-applies the configuration with `strict`. A rejected edit restores the previous loader, keeps the
-   generation and is reported in `mao health list` (`hot:<package>`, the file to fix); the next save that loads answers
+   generation and is reported in `notre health list` (`hot:<package>`, the file to fix); the next save that loads answers
    it. Boot awaits the watchers, so a save after the address is printed is never missed. Failing-first: the same fixture
    with `args: []` (main has no `--hot`) never serves the edited launcher description.
 3. **S3 `feat(web)`: a web view edit swaps in the open page without a reload.** `--hot` runs the web build in watch mode
@@ -68,7 +68,7 @@ default, no cost when off (rule 7, golden rule 10).
 5. **S5 `feat(serve)`: under `--hot`, a kernel, runtime or dependency edit takes over automatically.** Owner,
    2026-12-08: not a message. A save under `packages/{kernel,runtime,transport,…}`, `apps/cli`, or a lockfile change runs
    the existing make-before-break takeover (`serve.restart`, rollback when the successor dies), reusing the path the
-   queued `l-r83-serve` line adds for a plain `mao serve` meeting an older build (no second path), and the page survives
+   queued `l-r83-serve` line adds for a plain `notre serve` meeting an older build (no second path), and the page survives
    it (`served-takeover.system.test.ts`).
 6. **S6 `perf(serve)`: `--hot` makes nothing worse.** `verification/bench/hmr/`: boot time and RSS with `--hot` off equal to main; with it on, RSS after 50 reloads within a stated bound (old generations collected) and reload latency. Numbers in the commit bodies. A server whose heap leaks past its bound takes over (default +64 MB of heap held for 3 reloads, RSS ceiling 2048 MB, § Memory under `--hot`).
 7. **S7 `feat(serve)`: `--hot` is the default on a source checkout**, once a breaker round finds nothing new.
@@ -83,8 +83,8 @@ default, no cost when off (rule 7, golden rule 10).
 
 ## Breaker brief (for the lead's Flash breakers)
 
-Goal: make `mao serve --hot` lose a run, drop a connection, change pid, serve stale code, leak memory, or keep a broken
-version without saying so. Never touch `~/.maocode`, `:7340` or mao-live; scratch home, `--port 0`, stop every PID you
+Goal: make `notre serve --hot` lose a run, drop a connection, change pid, serve stale code, leak memory, or keep a broken
+version without saying so. Never touch `~/.notrecode`, `:7340` or notre-live; scratch home, `--port 0`, stop every PID you
 start.
 
 Scratch server (from the checkout under test, `<ws>`):
@@ -92,12 +92,12 @@ Scratch server (from the checkout under test, `<ws>`):
 ```sh
 R=$(mktemp -d); mkdir -p $R/home $R/project; echo '{"approvals":{"mode":"full-access"}}' > $R/home/config.json
 node <ws>/apps/web/src/build.ts --out-dir $R/web        # once; the page's build
-cd $R/project && HOME=$R/home MAOCODE_HOME=$R/home MAOCODE_OPEN=0 MAOCODE_SHARED_SERVER=off \
-  MAOCODE_WEB_DIST=$R/web MAOCODE_SCRIPTED_MODEL=$R/turns.json \
+cd $R/project && HOME=$R/home NOTRECODE_HOME=$R/home NOTRECODE_OPEN=0 NOTRECODE_SHARED_SERVER=off \
+  NOTRECODE_WEB_DIST=$R/web NOTRECODE_SCRIPTED_MODEL=$R/turns.json \
   node <ws>/apps/cli/src/main.ts serve --port 0 --hot > $R/out.log 2> $R/err.log & echo $! > $R/pid
 # address: first line of $R/out.log; owner token: $R/home/secrets/SERVER_OWNER
 # call: curl -s -X POST -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{}' $URL/invoke/<op>
-# reloads and rejections: grep 'hot:' $R/err.log; mao health list = POST /invoke/health.list
+# reloads and rejections: grep 'hot:' $R/err.log; notre health list = POST /invoke/health.list
 ```
 
 A gated turn for "edit during a streaming run": `turns.json` as in `apps/web/test/served-hot-reload.system.test.ts`
@@ -118,24 +118,24 @@ failing-first (unit when the cause is in-process, system when it needs a real se
 
 | # | Finding (round, breaker) | Test | Fixed in |
 | --- | --- | --- | --- |
-| B0 | (own run, before the breakers) `mao serve` printed its address before writing `served.json`; a reader of the address saw no record | `apps/web/test/served-hot-reload.system.test.ts` (reads `served.json` right after the address) | `fix(serve): record the address before printing it` |
+| B0 | (own run, before the breakers) `notre serve` printed its address before writing `served.json`; a reader of the address saw no record | `apps/web/test/served-hot-reload.system.test.ts` (reads `served.json` right after the address) | `fix(serve): record the address before printing it` |
 | B0' | (own run) `--hot` watchers started after the address was printed; a save right after boot was missed | same file, rollback case | S2 |
 | B1 | (round 1, hmr-break1) One save of a good and a broken built-in kept both out under one health entry naming both, never answered; the good edit stayed unserved | `apps/web/test/served-hot-reload.system.test.ts` "a save mixing a good and a broken built-in" | `fix(serve): a --hot save that mixes a good and a broken built-in…` |
 | B2 | (round 1, hmr-break1) An edit that leaves a contribution on a removed operation is rejected with a message that names no contribution | `packages/kernel/test/operations.test.ts` "names the contributions" | `fix(kernel): name the contributions that target an unknown operation` |
 | B3 | (round 1, hmr-break1) The owner calling an operation a reload removed hears "not exposed … add it to server.expose" | `packages/transport/test/protocol.test.ts` "the owner hears an unknown operation" | `fix(transport): the owner hears that an operation is unknown` |
 | B4 | (own find) The 23 built-ins that carry their own `./builtin` entry load outside `loadPlugin`, so `--hot` neither watches nor reloads them | `apps/web/test/served-hot-reload.system.test.ts` "a built-in that carries its own entry (diagrams)" | `fix(serve): --hot reloads the built-ins that carry their own entry too` |
-| P1 | (round 1, hmr-break2) A swapped view starts from init: an open popover closes, two Agents panels go back to the list | `packages/docklayout/test/model-carry.test.ts` (popover kept, two panels kept apart, a reshaped Model starts over with `[data-wb-restarted]`; 3/3 red with the carry off), `apps/web/test/served-hot-reload.system.test.ts` "keeps each panel's state" (Agents, real `--hot` server; red with the carry off) and `apps/web/test/bundle-budget.test.ts` (no carry in a production build) | `fix(web): a view swapped under --hot keeps each panel's state` — option (b): the layout's body mount (`docklayout/src/ui/model-carry.ts`, `Registry.carry`), compiled only into the `--hot` watch build (`import.meta.env.MAOCODE_HOT`; a normal build drops it: docklayout eager 38,446 → 38,458 B gz), encodes the old instance's Model with its model Schema and decodes it with the new one's; `Schema.Redacted` and `transient(...)` fields (`@maocode/web-plugin`) take the new init's value; drafts keep their own store (plans/31 row for an Effect UI public API) |
+| P1 | (round 1, hmr-break2) A swapped view starts from init: an open popover closes, two Agents panels go back to the list | `packages/docklayout/test/model-carry.test.ts` (popover kept, two panels kept apart, a reshaped Model starts over with `[data-wb-restarted]`; 3/3 red with the carry off), `apps/web/test/served-hot-reload.system.test.ts` "keeps each panel's state" (Agents, real `--hot` server; red with the carry off) and `apps/web/test/bundle-budget.test.ts` (no carry in a production build) | `fix(web): a view swapped under --hot keeps each panel's state` — option (b): the layout's body mount (`docklayout/src/ui/model-carry.ts`, `Registry.carry`), compiled only into the `--hot` watch build (`import.meta.env.NOTRECODE_HOT`; a normal build drops it: docklayout eager 38,446 → 38,458 B gz), encodes the old instance's Model with its model Schema and decodes it with the new one's; `Schema.Redacted` and `transient(...)` fields (`@notrecode/web-plugin`) take the new init's value; drafts keep their own store (plans/31 row for an Effect UI public API) |
 | P2 | (round 1, hmr-break2) A `packages/design` token edit never reached the served CSS, and the prompt offered a plain reload | `apps/web/test/served-hot-reload.system.test.ts` "a design token edit under `--hot` hands the server over and repaints the open page in place, saying that it restarted" (red: timed out waiting for the new stylesheet, 270 s) | `fix(web): swap the new stylesheet in place when the shell cannot…` |
 | R3 | (round 2, hmr-break3) A token edit took over and served the new CSS (`style-04q1RYNJ` → `style-kPU-yTNx`), but the open page never applied it: the shell hash moves too (the shared tokens chunk), so build-swap refused, the old `<link>` stayed, the body stayed `rgb(254,252,250)` and the bar said "Update ready / Reload to update" | same test as P2 | `fix(web): swap the new stylesheet in place when the shell cannot…` |
 | P3 | (round 1, hmr-break2) Each swap leaves one more `<link rel=modulepreload>` and its listeners; heap +0.3 MB per swap | `apps/web/test/served-hot-reload.system.test.ts` "thirty web view swaps keep the preload links and listeners flat, and the chunk heap within its stated bound" (red 207 → 236 links before the fix) | `fix(web): release the preload hints a swapped view replaces` |
-| R4 | (round 2, hmr-break3) 5 kernel+launcher save bursts in 5 s gave 2 takeovers: a core save made after the old server handed over and before its successor watched reached neither server | `apps/web/test/served-hot-reload.system.test.ts` "a kernel save made while the successor still boots is not lost" | `fix(serve): a core save made while a --hot successor boots is not lost` — the old server stamps the successor's start (`MAOCODE_HOT_SINCE`); once its watchers are live the successor hands over again for any core file saved since, and a handover waits until the server has bound |
+| R4 | (round 2, hmr-break3) 5 kernel+launcher save bursts in 5 s gave 2 takeovers: a core save made after the old server handed over and before its successor watched reached neither server | `apps/web/test/served-hot-reload.system.test.ts` "a kernel save made while the successor still boots is not lost" | `fix(serve): a core save made while a --hot successor boots is not lost` — the old server stamps the successor's start (`NOTRECODE_HOT_SINCE`); once its watchers are live the successor hands over again for any core file saved since, and a handover waits until the server has bound |
 | R4b | (own find, R4 fix) A server whose successor died (at boot, or rolled back) stayed marked handed over and ignored every later core save, the one that fixes the crash included | `apps/web/test/served-hot-reload.system.test.ts` "a server whose successor died keeps watching core saves" | `fix(serve): a --hot server whose successor died watches core saves again` — `serve.restart` watches the successor it started: gone while this server still holds the address, it publishes `servingAgain`; `--hot` clears its mark and serves the core changes made since the handover began |
 | R4c | (own find, R4 fix) A core file deleted during a handover was missed: the successor compared mtimes only | same file, "a core file deleted while the successor still boots" | same revision — the handing-over server leaves its core paths in `<home>/cache/hot/core-paths.json`; a path gone from that set counts as a change |
 | R8 | (round 2, hmr-break3) Plan error, not a code bug: an asking CLI turn never runs under a keeper, so "re-attaches through the keeper" cannot pass; observed: approval recorded once by the successor, run completed once, the CLI child alive | `apps/cli/test/serve-takeover.system.test.ts` "keeps an asking Claude Code turn parked on an approval" | criterion rewritten (§ Breaker round 2) |
 | P4 | (round 1, hmr-break2) A web syntax error logged only "web build failed", nothing named the file or reached the person | `apps/web/test/served-hot-reload.system.test.ts` "a web view saved with a syntax error" | `fix(web): a --hot web build that fails names the file and line…` |
-| B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `MAOCODE_HOT_SINCE` (a core save still hands over once more instead) |
+| B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `NOTRECODE_HOT_SINCE` (a core save still hands over once more instead) |
 | B6 | (round 3, hmr-break6) A memory-bound handover whose successor died left the bound spent for good: `servingAgain` cleared the core mark but not the memory one, so 60 more saves (44 reloads) on the same pid never handed over again | `apps/web/test/served-hot-reload.system.test.ts` "a --hot server whose memory-bound successor died hands over again once it grows past the bound" (the successor is SIGKILLed as it boots) | `fix(runtime): a --hot server whose memory-bound successor died keeps its bound` — `servingAgain` clears both marks |
-| B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without maocode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | open: a failing-first test in `apps/web/test/served-hot-reload.system.test.ts` (two rename-saves of the launcher, the second served) | open (`packages/runtime/src/hot-plugins.ts`: re-arm the package watch on a rename event, or watch directories non-recursively) |
+| B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without notrecode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | open: a failing-first test in `apps/web/test/served-hot-reload.system.test.ts` (two rename-saves of the launcher, the second served) | open (`packages/runtime/src/hot-plugins.ts`: re-arm the package watch on a rename event, or watch directories non-recursively) |
 
 ## Breaker round 2
 
@@ -148,7 +148,7 @@ lines, pid and RSS before/after, `/health`).
 | R1 | Island state across a swap with a changed model shape: open a popover and fill a field in a view, save that view once with a cosmetic edit, then with a field added to its model | cosmetic: the popover and field stay; shape change: the view starts fresh and the swap notice names it | screenshot before/after each save; `document.querySelector` on the popover; the notice text |
 | R2 | Two panels of one view and an open popover during a core-edit takeover (edit `packages/kernel/src/index.ts`) | served pid changes; the page fires no `load`; both panels keep their own state; the popover state follows R1's rule | `served.json` pid; Playwright `page.on('load')`; per-panel DOM state |
 | R3 | A style token edit through S5 (`packages/design/src/tokens.ts`, `$tone-0`) | the takeover happens, the served stylesheet name changes and the new colour computes on the page; the prompt (if any) says the server restarted | `served.json` pid; `getComputedStyle`; the stylesheet `href` before/after |
-| R4 | Rapid mixed edits: a core file and a built-in plugin saved within 1 s, then 5 times in 5 s | one takeover per burst, never two servers serving one port; the plugin edit is live on the successor | `ps` for `mao serve` processes on the home; `served.json`; `ui.contributions` |
+| R4 | Rapid mixed edits: a core file and a built-in plugin saved within 1 s, then 5 times in 5 s | one takeover per burst, never two servers serving one port; the plugin edit is live on the successor | `ps` for `notre serve` processes on the home; `served.json`; `ui.contributions` |
 | R5 | A dependency bump: touch `pnpm-lock.yaml` (or change a version and `pnpm install`) | a takeover runs; a successor that fails to boot hands the port back and `/health` stays 200 throughout | `/health` polled every 200 ms; `serve.log` |
 | R6 | Hours-long memory: 500 plugin reloads and 100 web swaps over an hour | server RSS plateaus (state the plateau); page heap grows at most the documented ~0.3 MB per swapped chunk; preload links do not grow | `ps -o rss=`; CDP `Runtime.getHeapUsage`; `document.querySelectorAll('link[rel=modulepreload]').length` |
 | R7 | A phone (390 px, Playwright mobile emulation) on a weak network (CDP throttling: 400 kbps, 400 ms RTT) during a view swap and a takeover | no reload; the swapped view arrives; the connection bar never stays stuck | screenshots; `load` events; the bar's `data-status` |
@@ -156,8 +156,8 @@ lines, pid and RSS before/after, `/health`).
 
 ## Breaker round 4 (2026-12-11, z5-serve, before S7)
 
-On the tip that carries l-z5-serve (main + one `mao serve`), from source on cachyos, scratch home, `--port 0`, the round-1
-recipe (`mao serve --port 0 --hot`, `MAOCODE_WEB_DIST`). Scripts: the helper's `.tmp/breaker*.sh` (not versioned).
+On the tip that carries l-z5-serve (main + one `notre serve`), from source on cachyos, scratch home, `--port 0`, the round-1
+recipe (`notre serve --port 0 --hot`, `NOTRECODE_WEB_DIST`). Scripts: the helper's `.tmp/breaker*.sh` (not versioned).
 
 | # | Scenario | Result |
 | --- | --- | --- |
@@ -168,12 +168,12 @@ recipe (`mao serve --port 0 --hot`, `MAOCODE_WEB_DIST`). Scripts: the helper's `
 | E | back to the booted bytes | pass |
 | F | launcher and diagrams saved in one burst | pass: both reloaded |
 | G | a kernel save under `/health` polled every 200 ms | pass: takeover, 0 non-200 polls, the successor serves the earlier launcher edit, `hot: true` recorded, the old pid exits |
-| H | a plain `mao serve` from the same checkout while the hot server serves | pass: `already running` and a link, pid unchanged |
+| H | a plain `notre serve` from the same checkout while the hot server serves | pass: `already running` and a link, pid unchanged |
 | I | a built-in save 300 ms after a core save, twice | pass: each served by its successor, no server left behind |
 | J | the core file restored | pass: one takeover, then quiet; RSS 448 MB |
 | K | an open page (1280 px, Chromium) across a web view edit, a core takeover, and the view put back | pass: the view swapped, the takeover moved the pid, 0 `load` events, the window marker and the draft kept, the swapped view still shown, then served back by the successor |
 
-B7 without maocode (Linux, Node 24.11.1 and 24.21.0): the first rename-save prints three `change ui/m.ts` events, the
+B7 without notrecode (Linux, Node 24.11.1 and 24.21.0): the first rename-save prints three `change ui/m.ts` events, the
 second rename-save and the plain write print nothing, a new file prints `rename ui/n.ts`.
 
 ```sh
@@ -196,7 +196,7 @@ S7 waits: B7 is new, so `--hot` stays opt-in until it is fixed and a round finds
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
-`verification/bench/hmr/serve-hot.ts` did not complete on m1-perso (it hung after the first `--hot` boot awaiting an address, then a landing gate started; the lander never gave a window longer than ~6 s, so the host was abandoned and its trees deleted). The numbers below come from a synchronous runner with the same steps (spawn `mao serve --port 0` from source on a scratch home, time to the printed address, RSS 3 s later, 50 saves of `plugins/launcher/src/ui-metadata.ts` with the `hot: reloaded` line timed), run on cachyos with the tip (`l-r102-hmrp3`, `--hot` work) and `main@origin` (`ff54186e`) **interleaved pair by pair**, 10 pairs per round, two rounds back to back (20 boots each side). Load range 16.0–48.4 on 12 cores — a noisy host, deliberately spread over both builds.
+`verification/bench/hmr/serve-hot.ts` did not complete on m1-perso (it hung after the first `--hot` boot awaiting an address, then a landing gate started; the lander never gave a window longer than ~6 s, so the host was abandoned and its trees deleted). The numbers below come from a synchronous runner with the same steps (spawn `notre serve --port 0` from source on a scratch home, time to the printed address, RSS 3 s later, 50 saves of `plugins/launcher/src/ui-metadata.ts` with the `hot: reloaded` line timed), run on cachyos with the tip (`l-r102-hmrp3`, `--hot` work) and `main@origin` (`ff54186e`) **interleaved pair by pair**, 10 pairs per round, two rounds back to back (20 boots each side). Load range 16.0–48.4 on 12 cores — a noisy host, deliberately spread over both builds.
 
 | `--hot` off | median | IQR | min–max |
 | --- | --- | --- | --- |
@@ -222,7 +222,7 @@ Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is t
 
 **Nothing we retain grows per reload.** `reloadPlugin` keeps exactly one replaced loader per package (`plugin-loaders.gen.ts`) and `reloadBuiltinLoad` one per built-in entry, so a rejected save can put the previous version back; the kernel keeps a retired generation only while a pinned run holds it (`maybeClose` in `kernel.ts`), and the on-disk plugin history is capped (`historyLimit`, default 200). There is no unbounded in-memory revert history to cap: revert reloads from the content-hash store on disk.
 
-**What lands.** A `--hot` server that leaks past its bound hands the address to a fresh server on the same code through the existing S5 takeover: the successor boots clean, the open pages reconnect without a reload. The trigger is the JS heap, not RSS (owner via the lead, 2026-12-08, after the real-server A/B in `docs/research/hmr-memory-2026-12-08.md` §4: post-GC heap flat across saves, RSS 769–927 MB with no trend, swung by the per-save web build): after each settled reload but the first, `heapUsed` is sampled; the baseline is the lowest of the first 3 samples, and the server hands over once the lowest of the last 3 is `memoryBoundMb` over it (default +64 MB; `MAOCODE_HOT_MEMORY_BOUND_MB`; `0` off), so a sample caught before a GC never counts. RSS is only a hard ceiling (`MAOCODE_HOT_RSS_CEILING_MB`, default 2048 MB, `0` off). Round 3 (hmr-break6, #3): the RSS bound counted a server's first reload (~50 MB) and chained boots under bound 40. Tests in `apps/web/test/served-hot-reload.system.test.ts`: "a --hot server whose heap grows past its memory bound hands the address…" (8 MB of heap kept per import, bound 16) and "a --hot server whose RSS grows while its heap does not keeps serving under a 40 MB bound" (48 MB of Buffer kept per import; red with the RSS trigger).
+**What lands.** A `--hot` server that leaks past its bound hands the address to a fresh server on the same code through the existing S5 takeover: the successor boots clean, the open pages reconnect without a reload. The trigger is the JS heap, not RSS (owner via the lead, 2026-12-08, after the real-server A/B in `docs/research/hmr-memory-2026-12-08.md` §4: post-GC heap flat across saves, RSS 769–927 MB with no trend, swung by the per-save web build): after each settled reload but the first, `heapUsed` is sampled; the baseline is the lowest of the first 3 samples, and the server hands over once the lowest of the last 3 is `memoryBoundMb` over it (default +64 MB; `NOTRECODE_HOT_MEMORY_BOUND_MB`; `0` off), so a sample caught before a GC never counts. RSS is only a hard ceiling (`NOTRECODE_HOT_RSS_CEILING_MB`, default 2048 MB, `0` off). Round 3 (hmr-break6, #3): the RSS bound counted a server's first reload (~50 MB) and chained boots under bound 40. Tests in `apps/web/test/served-hot-reload.system.test.ts`: "a --hot server whose heap grows past its memory bound hands the address…" (8 MB of heap kept per import, bound 16) and "a --hot server whose RSS grows while its heap does not keeps serving under a 40 MB bound" (48 MB of Buffer kept per import; red with the RSS trigger).
 
 **Options weighed.** (a) A disposable context per hot generation (a worker thread, or `vm.SourceTextModule` in its own context) frees the generation's code with the context, but each context would boot a whole second kernel and runtime (hundreds of MB and a boot per save) and break in-process plugin contracts (one kernel, shared Effect, `instanceof` on contracts): not worth it against ~0.2 MB of code kept per reload. (b) The bound takeover reuses the S5 path, costs one boot per ~150 MB of growth, and keeps the page: chosen. Heap flags (`--max-semi-space-size`) only if measured: they tune young-generation GC, and the snapshots show code space, not semi-space, as the retainer, so none is set. `global.gc` is never product code.
 

@@ -15,7 +15,7 @@ plan.
    root (`WorkstreamRepo.workingFiles`, `plugins/workstream/src/plugin.ts`). The live :7340 server's root is
    `~/dev/maocode`, whose `@` is an empty `wip` on top of a day-old revision (`8a6ee224`, 2026-12-11), so even what
    landed on main does not show until that checkout moves. Evidence: `notre workstream board --json` →
-   `projects[0].root = /Users/astahmer/dev/maocode`, and that checkout's `open-work-2026-12-07.md` has 612 lines against
+   `projects[0].root = /Users/astahmer/dev/notrecode`, and that checkout's `open-work-2026-12-07.md` has 612 lines against
    639 on `main@origin` `caf01a85`.
 3. **There is no history to show.** Each item's sheet has an Activity section (`plugins/workstream/src/ui/work.ts`
    around line 2650), but it lists only the threads linked to the item and the commits whose trailers name it. Edits to

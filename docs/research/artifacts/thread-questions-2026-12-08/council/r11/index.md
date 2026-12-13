@@ -1,7 +1,7 @@
 # Questions UI round 11 captures (l-questions-ui-r11)
 
 Captured 2026-12-09 on cachyos from the `l-questions-ui-r11` working copy, stacked on r10. One scratch instance
-(`verify-maocode`, scripted model, no tokens), light theme, `reducedMotion: reduce`, pointer parked off the rows.
+(`verify-notrecode`, scripted model, no tokens), light theme, `reducedMotion: reduce`, pointer parked off the rows.
 `.tmp/q5/seed-r11.sh` builds the fixture and `.tmp/q5/capture-r11.mjs` drives Playwright (round 10's scripts plus the
 flat Answered shot and the old-read phase); neither is checked in. The fixture processes were stopped by their recorded
 PIDs and the instance removed with `scratch down`.

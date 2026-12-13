@@ -7,7 +7,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 ## How to run a slice (every executor)
 
 1. One slice per jj workspace: `jj workspace add ../agent-web-ux-<slice> -r main@origin -m wip`, then
-   `~/.dsh/plugins/memory/projects/Users-astahmer-dev-maocode/setup.sh <workspace>`.
+   `$DSH_HOME/plugins/memory/projects/<project>/setup.sh <workspace>`.
 2. Read `AGENTS.md` (golden rules; Writing plugins 1-9), `apps/web/DESIGN.md`, and the helper rules
    `thread-410c9f/.tmp/owner-ux-2026-12-02/briefs/00-rules.md` (rule 15: broad test runs go to cachyos through
    `briefs/remote-test.sh`; only single files run on the owner's Mac).
@@ -28,7 +28,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP4 | Harnesses and Accounts sections as real panels; every section audited (r17 #12, r18 #4-5) | ✓ r17-settings (audit below; Secrets, Skills, Past sessions) + r18 (Harnesses and Accounts as compact rows, Accounts links to AI accounts, shared secret-ref control, Secrets mapping as rows, 44 px Secrets targets) | PP3 |
 | PP5 | Activity panel, wide and narrow | ✓ integ14 (compact filter menus, one Filter menu when narrow, day groups, kind dot, quiet notice; proven wide, phone and narrow dock) | — |
 | PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
-| PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ✓ integ14 (sign-in moved into `plugins/web-auth`; with it off, loopback needs no sign-in and the served page opens straight into the app; sign-in stays on by default; op ids stay `web.*`) | — |
+| PP7 | Auth as plugins: notrecode works with no sign-in (`web-auth`) | ✓ integ14 (sign-in moved into `plugins/web-auth`; with it off, loopback needs no sign-in and the served page opens straight into the app; sign-in stays on by default; op ids stay `web.*`) | — |
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ◐ stage (a) done in integ14; (b) planned below | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ✓ `agent-web-ux-h-review` (dock-fit checks 28 px controls, two-row bars, 20 ch columns; 7 panels fixed); open: the left-dock composer row overlaps its model chip and send button, which no check measures yet | PP5 |
 | PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); integ14 adds PP10b: thread-regions reads the new-thread page, an empty thread is a draft from `threads.list`'s `empty` on the first draw, tab-strip types by `#message-draft` | — |
@@ -91,7 +91,7 @@ Verdicts: ✓ real panel, ◐ generic form that reads fine, ✗ raw or misleadin
 4. ◐→✓ every section with an unshaped Config (Agent toolkit, Annotations, Backup, Compositions, Docklayout, Doctor,
    Launcher, Starters, Memory, Usage, Secrets): one closed "Edit as JSON · Not set" line instead of an empty textarea.
 5. ✓ Runtime › Tokens (r18-img4): `secret:` prefix only on the token; the walker reads `format: 'secret-ref'` per field
-   (`@maocode/runtime-contracts/secret-reference`).
+   (`@notrecode/runtime-contracts/secret-reference`).
 
 Still open, worst first:
 1. ✓ Harnesses (r14-img6, r18): one compact row per CLI (version move, owner chip, state dot, Update); path and prose behind Details / How to update.
@@ -126,9 +126,9 @@ descriptions and empty-state strings for backticks / op-id patterns.
 
 ### PP7 — auth as plugins (r14-img4)
 
-DECIDED (maocode lead, 2026-12-04): every auth surface (sign-in page, Settings sections for signed-in browsers, login
+DECIDED (notrecode lead, 2026-12-04): every auth surface (sign-in page, Settings sections for signed-in browsers, login
 links, session TTLs, the sign-out timer, the session store) belongs to one `web-auth` plugin, on by default. Guards:
-(a) web-auth may be off only while the server binds loopback: `mao serve` refuses a non-loopback bind (LAN, tailnet,
+(a) web-auth may be off only while the server binds loopback: `notre serve` refuses a non-loopback bind (LAN, tailnet,
 0.0.0.0) with web-auth off, naming one next step ("enable web-auth or bind 127.0.0.1"); (b) loopback without sign-in
 still checks Host and Origin (DNS-rebinding guard). Steps: first a test pinning today's loopback no-token behaviour, then
 inventory web-app's auth code (login links, sessions, `sessionMaxDays`, sign-out timer, signed-in browsers), then move it
@@ -142,15 +142,15 @@ Landed (2026-12-04, integrated with the plugin-off, request dedup and keyboard s
 2. `/web/local` hands the credential only to this server's own origin: an `Origin` must equal the Host the request
    reached over plain HTTP, so a page on another loopback port (a dev server) is refused with 403
    (`packages/runtime/test/web-sign-in.test.ts`).
-3. `DECIDED` (maocode lead, 2026-12-04): a reverse proxy that rewrites `Host` to loopback and adds no forwarding header
-   would get the local credential. Documented limit; `publicUrl` or `web-auth.localSignIn` closes it, and `mao doctor`
+3. `DECIDED` (notrecode lead, 2026-12-04): a reverse proxy that rewrites `Host` to loopback and adds no forwarding header
+   would get the local credential. Documented limit; `publicUrl` or `web-auth.localSignIn` closes it, and `notre doctor`
    warns, naming both, when it sees that setup. Next slice: the doctor warning.
-4. `DECIDED` (maocode lead, 2026-12-04): only `/web/local` guards `Host` while web-auth is on; the `Origin` check stays on
+4. `DECIDED` (notrecode lead, 2026-12-04): only `/web/local` guards `Host` while web-auth is on; the `Origin` check stays on
    every state-changing request.
 
 ### PP8 — threads UI in the threads plugin
 
-DECIDED (maocode lead): staged. (a) now: the thread list and the new-thread page become panel kinds of the threads
+DECIDED (notrecode lead): staged. (a) now: the thread list and the new-thread page become panel kinds of the threads
 plugin (like the B1 moves in `web-ui-ownership-audit.md`). (b) after (a): a `thread-ui` plugin contributes the `thread`
 panel kind (timeline + composer); the shell keeps only layout, dock, palette frame, dialog host and typed page commands;
 the kind loads lazily and the entry chunk must shrink (measure before and after). (c) inside (b): a conformance test where
@@ -174,7 +174,7 @@ the thread list reads` and `feat(threads): the thread list is the threads plugin
 2. Row picked → `page.thread.open`; New thread / a project's `+` → `page.thread.new`; a press →
    `IslandEvents.PressedSource` (the layout's drag); archive → the shell's own `threads.watch` `Removed`
    (`ShellMessage.ThreadLeftList`), so a CLI archive closes tabs too. URL keys are `p.threads.{q,sort,filter,group,project}`.
-3. New seams in `@maocode/web-plugin`: `shell-channel`, `toast`, `viewer`, `host-call`, `slot-items` + `page-sources`
+3. New seams in `@notrecode/web-plugin`: `shell-channel`, `toast`, `viewer`, `host-call`, `slot-items` + `page-sources`
    (slot source and turn steps, provided in `apps/web/src/web/shell/page-registry.ts`), `folder-picker`, `iconMasks.folder`.
    `page-sources` turn steps exist because agent-loop depends on threads (the list cannot import `agent.events`).
 4. Bundle (`node apps/web/src/bundle-size.ts`, this Mac): entry 57925 → 56827 B gz, initial 361903 → 362021 B gz (budget
@@ -249,7 +249,7 @@ From `dsh-gap-2026-12-04.md` rows 6 and 7 (DSH's `html_render` / `html_preview` 
    `artifacts.put` so it survives reloads and appears in Deliverables.
 2. Agent questions (the questions card) accept an HTML preview per option rendered the same way.
 3. The nudge: the tool's description says when to use it (charts, mockups, tables, diagrams: show, don't tell), and the
-   agent-loop default instructions / a skill mention it, as DSH does; check what maocode's default prompt already says.
+   agent-loop default instructions / a skill mention it, as DSH does; check what notrecode's default prompt already says.
 4. Tests: op tests (size cap, sandbox attributes), scene test of the card, browser test (scripted turn calls the tool;
    the card draws; the frame has no network), desktop + phone screenshots.
 

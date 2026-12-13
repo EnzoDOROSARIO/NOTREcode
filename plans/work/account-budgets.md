@@ -41,7 +41,7 @@ percent), and cannot count windows.
    `resetsAt` at `from`; each later reset counts one, and the rule's `until` becomes the Nth reset. Nothing else in the
    engine changes: the activation period from point 1 does the rest.
 4. **Presentation**: each rule reads as one sentence on the account card ("Keeps 10 % of Weekly until Mon 09:00",
-   "20 % of Weekly until 23:00 · 6 % used"), the card links to Settings › Budgets, and `mao budgets set` takes
+   "20 % of Weekly until 23:00 · 6 % used"), the card links to Settings › Budgets, and `notre budgets set` takes
    `--from` / `--until` (built) and later `--share` / `--windows`.
 
 ## Progress

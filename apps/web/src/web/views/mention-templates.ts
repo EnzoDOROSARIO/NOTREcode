@@ -15,7 +15,7 @@ const fieldOf = (value: Schema.Json | undefined, path: string): Schema.Json | un
 
 const textOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
 
-/** `~/dev/maocode`'s last two folders, as a row's muted caption names a project. */
+/** `~/dev/notrecode`'s last two folders, as a row's muted caption names a project. */
 const tail = (path: string) =>
   path
     .split('/')

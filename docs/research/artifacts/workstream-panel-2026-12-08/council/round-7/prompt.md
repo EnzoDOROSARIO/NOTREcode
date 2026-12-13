@@ -45,14 +45,14 @@ phone: N
 
 The images (absolute paths):
 
-1. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/1-a.png
-2. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/1-b.png
-3. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/2-a.png
-4. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/2-b.png
-5. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/2-c.png
-6. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/3-a.png
-7. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/3-b.png
-8. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-list.png
-9. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-peek.png
-10. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-peek-ask.png
-11. ~/dev/maocode-threads/agent-web-ux-r129-workux5/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-board.png
+1. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/1-a.png
+2. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/1-b.png
+3. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/2-a.png
+4. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/2-b.png
+5. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/2-c.png
+6. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/3-a.png
+7. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/3-b.png
+8. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-list.png
+9. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-peek.png
+10. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-peek-ask.png
+11. <workspace>/docs/research/artifacts/workstream-panel-2026-12-08/council/round-7/4-phone-board.png

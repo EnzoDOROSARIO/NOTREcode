@@ -32,7 +32,7 @@ OUGABOUGA. All 12 read. Judged on pixels.
 
 1. B: layout 9, density 7.5, type 9, states 8, polish 9 → **8.5**.
 2. Ours: layout 8, density 7, type 8, states 7.5, polish 8 → **7.7**. Latest answer in the rail with no scroll is genuinely better than B.
-3. Biggest gaps: (B1) mid-word truncation in a 296 px rail — "@maoco…", "setting…" — while 40 px of rail sit unused; (B2) card's quoted answer has no left rule, so card and panel don't share the promised grammar; (B3) no hover, no row action, no clickable cue anywhere.
+3. Biggest gaps: (B1) mid-word truncation in a 296 px rail — "@notreco…", "setting…" — while 40 px of rail sit unused; (B2) card's quoted answer has no left rule, so card and panel don't share the promised grammar; (B3) no hover, no row action, no clickable cue anywhere.
 4. Ship **B** on restraint; **ours** on usefulness. B.
 
 **Own scores**

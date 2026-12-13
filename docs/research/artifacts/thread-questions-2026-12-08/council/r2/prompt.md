@@ -1,4 +1,4 @@
-# Visual council seat — round 2: Questions panel and thread Questions card (maocode, r116-q2fix)
+# Visual council seat — round 2: Questions panel and thread Questions card (notrecode, r116-q2fix)
 
 Read-only seat. Judge what you see. No edits, no builds, no tests.
 

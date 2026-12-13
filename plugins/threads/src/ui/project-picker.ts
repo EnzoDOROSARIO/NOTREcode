@@ -18,7 +18,7 @@ import { ThreadRow } from './thread-list-helpers.ts'
 /**
  * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
  * path (`~/dev/`, `/srv/app`) lists the folders under it through `projects.browse`, and Enter on a folder opens it
- * (`~/dev/` → `~/dev/maocode/`) until "Use …" picks the folder that is open. `choose` is the new-thread page's folder
+ * (`~/dev/` → `~/dev/notrecode/`) until "Use …" picks the folder that is open. `choose` is the new-thread page's folder
  * chip (`Chose`, `''` for the server's own folder); `add` is the thread list's Add project (`projects.add`, then `Added`).
  * A thread that exists draws its folder as a quiet chip: a thread never moves.
  */

@@ -1,4 +1,4 @@
-OUGABOUGA Both maocode desktop views are below the 8 bar. Overall scores average the five criteria.
+OUGABOUGA Both notrecode desktop views are below the 8 bar. Overall scores average the five criteria.
 
 ## SHOWCASE
 
@@ -6,7 +6,7 @@ OUGABOUGA Both maocode desktop views are below the 8 bar. Overall scores average
 
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
-| #2 · maocode S1 | 7.0 | 8.0 | 7.0 | 7.0 | 7.0 | **7.2** |
+| #2 · notrecode S1 | 7.0 | 8.0 | 7.0 | 7.0 | 7.0 | **7.2** |
 | #1 · GitHub | 8.5 | 8.0 | 8.5 | 8.5 | 8.5 | **8.4** |
 
 1. The 48 px rows scan well. Across the 720 px lane, short titles sit several hundred pixels from their states. Bring search onto the list toolbar and tighten the distance from title to status.
@@ -21,7 +21,7 @@ OUGABOUGA Both maocode desktop views are below the 8 bar. Overall scores average
 
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
-| #4 · maocode S2 | 7.5 | 7.5 | 7.0 | 6.5 | 7.0 | **7.1** |
+| #4 · notrecode S2 | 7.5 | 7.5 | 7.0 | 6.5 | 7.0 | **7.1** |
 | #3 · Linear | 8.5 | 8.0 | 9.0 | 8.0 | 9.0 | **8.5** |
 
 1. The three waiting prompts sit on roughly 28 px centers and read like plain text. Removing repeated labels went too far here. Give the three a shared action cue and keep `You asked · In progress` on the person’s own row.

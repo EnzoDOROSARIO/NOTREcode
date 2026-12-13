@@ -17,7 +17,7 @@
 | Opening one thread                        | same, click a sidebar row                                             | 57–63 calls, 20 script requests                                                       |
 | Opening Settings                          | same, `#open-settings`                                                | 9 calls, 4 script requests                                                            |
 
-The probe is a throwaway Playwright script against one scripted scratch instance (`verify-maocode`): it records every
+The probe is a throwaway Playwright script against one scripted scratch instance (`verify-notrecode`): it records every
 request, every `Invoke`/`Stream` frame with its input and the time of its first answer. It is not committed; slice L9
 turns it into `verification/bench/web-boot`.
 
@@ -78,7 +78,7 @@ turns it into `verification/bench/web-boot`.
 ### Calls at boot after L2, L3 and L4 (2026-12-04)
 
 Same probe (Invoke/Stream frames the page sends in its first 5 s, 1280×800, one warm-up load first), on one scratch
-instance per side with three threads made by `mao threads new`, this Mac. Vite dev page (`verification/src/scratch`
+instance per side with three threads made by `notre threads new`, this Mac. Vite dev page (`verification/src/scratch`
 `up`), not the built page: the frames are the same, the script requests are not, so only calls are compared.
 
 | Operation          | `main@origin` `692d94d9` | After L2+L3+L4 | Slice |
@@ -202,7 +202,7 @@ Files: `views/thread-list-component.ts` (row pointer-enter / focus), `shell/chro
 1. Pointer-enter or focus on a thread row for 80 ms starts the thread panel's lazy imports (timeline, composer,
    header) and `threads.get`; the Settings button does the same for the Settings chunks. Idle after boot prefetches the
    timeline chunk once.
-2. Test first: `bundle-budget.test.ts`-style build plus a browser test (`MAOCODE_SCREENSHOTS=1`) that hovers a row,
+2. Test first: `bundle-budget.test.ts`-style build plus a browser test (`NOTRECODE_SCREENSHOTS=1`) that hovers a row,
    then clicks, and asserts no script request after the click.
 
 ### L8 — Fewer, larger lazy chunks
@@ -226,7 +226,7 @@ Lives in the kernel client / transport, in this order: in-flight dedup of identi
 the calls made in the same tick into one frame, then per-kind hover/idle prefetch (reads only, cancelled when the hover
 ends; L7). The duplicates measured above (Reads at boot, Opening a thread) justify starting now.
 
-`DECIDED` (maocode lead, 2026-12-04): the server's contract handshake sends each operation's kind, so `invokeById`
+`DECIDED` (notrecode lead, 2026-12-04): the server's contract handshake sends each operation's kind, so `invokeById`
 reads can join and merge like `invoke`; only queries merge, never mutations. Next slice, no code yet.
 
 ## Upstream notes (not filed, owner 2026-12-04)

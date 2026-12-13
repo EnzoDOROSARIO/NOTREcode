@@ -1,6 +1,6 @@
 # Solo and team: one product that excels alone and together, switched by profile
 
-Owner, 2026-12-06: "does maocode feel multiplayer-first AND solo-first? it must excel at both through different
+Owner, 2026-12-06: "does notrecode feel multiplayer-first AND solo-first? it must excel at both through different
 config/profile/plugins." The blind three-seat review scored this 6 / 7 / 6: multiplayer depth is real (participants,
 delegation chains, presence, co-typed composers, comments, teams, steer leases), but solo pays a multiplayer tax and the
 switch between the two is config editing. Multiplayer features themselves: [multiplayer](multiplayer.md) and
@@ -30,7 +30,7 @@ switch between the two is config editing. Multiplayer features themselves: [mult
 | M2  | **Lazy-on at the first share.** "Share", "Invite", "Pair a device" and "Join a team" stay visible in solo as page commands owned by a small always-on `sharing-entry` contribution (no multiplayer module loads); the first press previews which plugins switch on, then switches them through the existing generation reload (make-before-break) and continues the action. Nothing loads until then. | `PREFERRED` |
 | M3  | **A `team` profile**: the multiplayer plugins on, web-auth required on non-loopback, presence and comments on, notification rules for mentions, and the round 38 permission defaults (sharer keeps full access, approvals per role). It replaces today's `team` preset, which only adds threads, runs and inbox. | `PREFERRED` |
 | M4  | **Profiles own plugin sets.** A profile declares `plugins: { on: [...], off: [...] }` beside `packs`; the effective set is defaults → installation → profile → project, as settings are. `profiles.diff` shows the set (portability R4). | `PREFERRED` |
-| M5  | **One switch with an indicator.** The rail foot shows the profile's name (`minimal`) or the team's name; pressing it opens a menu (switch profile, invite, the team switcher of VISION 6.27); `mao profiles use minimal\|team`, the palette and the TUI status bar show the same. Switching keeps thread ids, run pins and accounts. | `PREFERRED` |
+| M5  | **One switch with an indicator.** The rail foot shows the profile's name (`minimal`) or the team's name; pressing it opens a menu (switch profile, invite, the team switcher of VISION 6.27); `notre profiles use minimal\|team`, the palette and the TUI status bar show the same. Switching keeps thread ids, run pins and accounts. | `PREFERRED` |
 | M6  | **Measured zero solo cost.** Solo must equal or beat today's numbers on every row of [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor), and a solo boot loads no module of a multiplayer plugin (boot-closure test), opens no socket a multiplayer plugin owns and runs no presence poll. | `DECIDED` (owner: "measured") |
 | M7  | **Presence poll only when shared.** The composer gate reads the thread's share state first and subscribes to presence events only for a thread shared with someone; solo never polls (Sol's #3). | `PREFERRED` |
 | M8  | `daily` preset: deleted (pre-release rule: no duplicate of `essentials`). | `DECIDED` (owner, 2026-12-06) |
@@ -78,10 +78,10 @@ Q5 (solo and multiplayer): Sol 6.5 (solo 7.5, multiplayer 7, switching 5), Opus 
 | - | ------------ | ------- | -------- |
 | 11 | The `full` profile says members and drafts are left out because they open the installation, yet both are default-on, so `minimal` already boots them (Opus) | ✓ | `packages/runtime/src/user-profiles.ts:84-88` against `members-builtin.ts:19`, `drafts-builtin.ts:18`; owner M1 resolves it |
 | 12 | A preset never carries a removal: going from team back to solo is impossible through presets (Opus) | ✓ | `plugins/plugin-manager/src/preset-document.ts:64` |
-| 13 | The REPL stays in-process under a profile switch; the TUI attach path has no such check (Sol) | ✓ | `apps/cli/src/shared-server/thin-repl.ts:53-57` checks `MAOCODE_PROFILE`; `thin-tui.ts` never reads it |
+| 13 | The REPL stays in-process under a profile switch; the TUI attach path has no such check (Sol) | ✓ | `apps/cli/src/shared-server/thin-repl.ts:53-57` checks `NOTRECODE_PROFILE`; `thin-tui.ts` never reads it |
 | 14 | Organisation threads default to `shared` (Sol) | ✓ | `plugins/members/src/plugin.ts:126` `defaultVisibility ?? 'shared'` |
 | 15 | A second watcher seeds the shared draft with the first person's unsent text (Sol) | ✓ | `apps/web/src/web/views/shared-composer.ts:41-43` ("seed it with what was typed before the second person arrived") |
-| 16 | The offline first answer is a test-only switch; a solo first run needs a real model (Sol) | ✓ | `packages/capability-builtins/src/builtins.ts:84-90` (`MAOCODE_OFFLINE_MODEL`) |
+| 16 | The offline first answer is a test-only switch; a solo first run needs a real model (Sol) | ✓ | `packages/capability-builtins/src/builtins.ts:84-90` (`NOTRECODE_OFFLINE_MODEL`) |
 | 17 | A one-shot CLI run dies with its process (Opus) | ✓ | VISION 6.10 ◐ |
 | 18 | `profiles.use` on a shared host is an admin write to the installation default (Sol) | ⚠ | not traced |
 
@@ -95,7 +95,7 @@ Q5 (solo and multiplayer): Sol 6.5 (solo 7.5, multiplayer 7, switching 5), Opus 
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| M12 | TUI profile check | `apps/cli/test/thin-tui.test.ts`: `MAOCODE_PROFILE=team mao tui` stays in-process | — | open |
+| M12 | TUI profile check | `apps/cli/test/thin-tui.test.ts`: `NOTRECODE_PROFILE=team notre tui` stays in-process | — | open |
 | M13 | Private default | `plugins/members/test/policy.test.ts`: a new thread on an organisation installation is visible to its creator only | M3 | open |
 | M14 | Explicit draft publish | `apps/web/test/shared-composer.test.ts`: a second watcher sees an empty draft until "Share draft" | — | open |
 | M11 | Presets with removals | `plugins/plugin-manager/test/presets.test.ts`: applying a preset with `enabled: false` turns the plugin off, undo restores | M8 | open |

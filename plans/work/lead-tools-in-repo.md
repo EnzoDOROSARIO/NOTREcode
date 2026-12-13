@@ -3,7 +3,7 @@
 Status: `OPEN` — S1 repo side built. Resume here: switch the private wrapper and process probes between batches
 ([instructions](../../tooling/land-line/README.md)), then retire the four copies. S2 next.
 
-`/Users/astahmer/dev/maocode-threads/lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
+`lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three
 copies of the same resolver (`tooling/land-line/` and lead-tools), two landing queues (`tooling/land-queue/landq.sh` 38 KB
 against the lead's 57 KB), a pre-queue precheck implemented twice, and doc habits (QA, recap, incidents, council answers)

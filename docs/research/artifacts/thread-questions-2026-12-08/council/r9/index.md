@@ -1,7 +1,7 @@
 # Questions UI round 9 captures (l-questions-ui-r9)
 
 Captured 2026-12-09 on cachyos from the `l-questions-ui-r9` working copy, stacked on r8. One scratch instance
-(`verify-maocode`, scripted model, no tokens), light theme, `reducedMotion: reduce`, pointer parked off the rows.
+(`verify-notrecode`, scripted model, no tokens), light theme, `reducedMotion: reduce`, pointer parked off the rows.
 `.tmp/q5/seed9.sh` builds the fixture and `.tmp/q5/capture9.mjs` drives Playwright; neither is checked in. The run went
 through in one pass.
 

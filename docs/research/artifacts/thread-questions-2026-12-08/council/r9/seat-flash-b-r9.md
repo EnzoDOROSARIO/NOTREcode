@@ -31,7 +31,7 @@ Biggest gaps in S1:
 **S2 vs B (Linear).** B: layout 9, density 9, type 9.5, states 9, polish 9.5 → 9.2. Ours: 7.5 / 7.5 / 7 / 7.5 / 7 → **7.4**. B breathes because it commits to one message shape; ours packs three rows, a label block, and a footer into 290px.
 
 Biggest gaps in S2:
-1. Mid-word clipping: "@maocode/a…", "settings car…" — two of three questions are unreadable past 30 characters. Wrap question to two lines; drop the truncated tail only on the meta.
+1. Mid-word clipping: "@notrecode/a…", "settings car…" — two of three questions are unreadable past 30 characters. Wrap question to two lines; drop the truncated tail only on the meta.
 2. Header "Questions · 3 waiting on you · 1 new" is three greys at one weight. One bold, two muted, or a separated count chip.
 3. "Latest answer" label + checked answer + "now · commit" + green check fight for the same left rail. The check should sit on the state, not the quote.
 

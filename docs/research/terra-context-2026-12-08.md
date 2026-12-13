@@ -37,7 +37,7 @@ shadow home's `sessions` symlink lands them in `~/.codex/sessions`). Account:
 
 ## 2. What actually failed on the DSH side (today, ~12:23)
 
-Both DSH sessions are stored under `~/.dsh/sessions/--Users-astahmer-dev-maocode-threads-agent-web-ux--/`. Nothing in
+Both DSH sessions are stored under one folder under `~/.dsh/sessions/`. Nothing in
 a Codex rollout file: the DSH route is not the Codex CLI. It is DSH's `dsh-llm-pi-ai` adapter calling pi-ai's
 `openai-codex-responses` API directly (`store: false`, `instructions` from the system message, the model's tool list,
 `reasoning: { effort }`; no `max_output_tokens` field). That is why there is no `~/.codex/sessions/…` rollout for these
