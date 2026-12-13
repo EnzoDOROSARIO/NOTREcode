@@ -138,7 +138,9 @@ which settles `OPEN` 4 above.
 
 ## Implementation steps
 
-Resume here: S3b (consumer lease and status in TypeScript). S1 and S3a are built. Paths below are relative to `plugins/integration-queue/` unless qualified. Each row owns only
+Resume here: S5 (transport: probes, drift, mirror). S1, S3a, S3b, S3c and S4 are built; LANDQ_TS is on in the live
+queue (2026-12-13), and the shell paths it replaced are deleted once it has run a day. Owner rule for every later slice:
+swap behind a flag, prove it, then delete the shell it replaced in one change (no flag, no fallback, no dead code). Paths below are relative to `plugins/integration-queue/` unless qualified. Each row owns only
 its named files and test; write the named failing case first. Internal adapters have no standalone public path or
 activation. S9 alone registers the operations, binds the adapters and owns generated metadata. Use real scratch
 files, local repositories and TestClock; never a live queue, deployed host or production remote.
@@ -147,7 +149,11 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 | --- | --- | --- |
 | S1 | Independent adapter | Built (`src/landing-mirror.ts`) |
 | S3a | Ledger intake behind `LANDQ_TS=1` | Built (`src/landing-ledger.ts`, `test/fleet-ledger.test.ts`) |
-| S2–S4 | Independent adapters | Planned |
+| S3b | Status and unlock behind `LANDQ_TS=1` | Built (`src/landing-status.ts`, `test/fleet-status.test.ts`) |
+| S3c | Guarded requeue behind `LANDQ_TS_GUARD=1` | Built (`src/landing-guard.ts`, `test/fleet-guard.test.ts`) |
+| R5, R5b | Scoped re-gate (`LAND_REGATE=1`) and its lander affinity (`LANDQ_REGATE_AFFINITY=1`) | Built (`src/landing-regate.ts`, `test/fleet-regate.test.ts`, `tooling/land-queue/test/regate-stub.sh`) |
+| S4 | Publication behind `LANDQ_TS_PUSH=1` | Built (`src/landing-push.ts`, `test/fleet-push.test.ts`) |
+| S2 | Independent adapter | Planned |
 | S5–S8 | Contracts below; no registration | Planned |
 | S9 | S1–S8, deploy/drift parity from lead-tools S5 | Planned |
 | S10 | S9 and operator approval | Blocked until rehearsal |

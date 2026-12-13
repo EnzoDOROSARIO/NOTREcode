@@ -1,8 +1,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Clock, Config, Console, Effect, Option, Runtime, Schema, Stdio, Stream } from 'effect'
+import { Array, Clock, Config, Console, Effect, FileSystem, Option, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeLandingGuard } from './landing-guard.ts'
+import { makeLandingPush } from './landing-push.ts'
 import { LedgerFormat, makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStatus } from './landing-status.ts'
 
@@ -19,6 +20,10 @@ import { makeLandingStatus } from './landing-status.ts'
  *   unlock                              remove a consumer lock whose owner is gone; exit 1 while it is alive
  *   guard infra --seq N --branch B --why W [--host H] --main SHA
  *   guard excuse --seq N --branch B --detail D --main SHA --files-cmd CMD
+ *   push begin|ours|end|acquire|release|verify --lane L --pid P …
+ *                                       publication (S4): the lane's push lock, the push mutex and verify_landing;
+ *                                       verify --out F --token T --remote URL [--repo D --origin URL] writes F.pushed,
+ *                                       prints why and exits 0 all pushed, 1 some not, 2 nothing to push
  *   affinity --branch B [--ttl s]       the lander whose gate last refused B for its own reds (R5b), or nothing
  *   guard expire --main SHA             the guarded requeue (S3c): infra requeues or refuses; excuse exits 0 when the
  *                                       refusal is excused and 1 when it stands; `CMD <branch>` prints the line's files
@@ -188,6 +193,62 @@ const program = Effect.gen(function* () {
     const all = args.includes('--all')
     yield* Console.log(args.includes('--json') ? yield* status.json(all) : yield* status.text(all))
     return
+  }
+
+  if (command === 'push') {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+    const origin = flag(args, 'origin') ?? ''
+    const pusher = yield* makeLandingPush({
+      directory,
+      repo: flag(args, 'repo') ?? `${directory}/git`,
+      origin: origin === '' ? Option.none() : Option.some(origin),
+      lane: numberFlag(args, 'lane', 1),
+      consumerPid: flag(args, 'pid') ?? '',
+      alive: pid => provide(succeeds('kill', ['-0', pid])),
+      pushWaitSeconds: numberFlag(args, 'wait', 120),
+    }).pipe(provide)
+    const action = rest[0]
+    const token = flag(args, 'token') ?? ''
+    if (action === 'begin') {
+      const seq = Number(flag(args, 'seq'))
+      if (!Number.isInteger(seq))
+        return yield* new LedgerUsage({ message: 'usage: push begin --seq N --lander H --branches B --budget S --lane L --pid P', hint: usageHint })
+      yield* Console.log(yield* pusher.begin(seq, flag(args, 'lander') ?? 'none', flag(args, 'branches') ?? '', numberFlag(args, 'budget', 900)))
+      return
+    }
+    if (action === 'ours') {
+      if (yield* pusher.ours(token)) return
+      return yield* new LedgerRefused({ hint: 'The lane lock or the consumer lock no longer names this batch: its output is not pushed.' })
+    }
+    if (action === 'end') {
+      yield* pusher.end(token)
+      return
+    }
+    if (action === 'acquire') {
+      const busy = yield* pusher.acquire(flag(args, 'seqs') ?? '')
+      if (Option.isNone(busy)) return
+      yield* Console.log(busy.value)
+      return yield* new LedgerRefused({ hint: 'Another lane is pushing: the batch requeues and gates again on the new main.' })
+    }
+    if (action === 'release') {
+      yield* pusher.release()
+      return
+    }
+    if (action === 'verify') {
+      const out = flag(args, 'out')
+      const remote = flag(args, 'remote')
+      if (out === undefined || remote === undefined)
+        return yield* new LedgerUsage({ message: 'usage: push verify --out FILE --token T --remote URL --lane L --pid P', hint: usageHint })
+      const fs = yield* FileSystem.FileSystem
+      const result = yield* provide(pusher.verify(yield* fs.readFileString(out), token, remote))
+      yield* fs.writeFileString(`${out}.pushed`, result.output)
+      if (Option.isSome(result.why)) yield* Console.log(result.why.value)
+      if (result.code === 0) return
+      if (result.code === 2) return yield* new LedgerTimedOut({ hint: 'The lander printed no LANDED line: its verdicts say why.' })
+      return yield* new LedgerRefused({ hint: 'The verified commits that were not pushed stay READY and gate again.' })
+    }
+    return yield* new LedgerUsage({ message: 'usage: push begin|ours|end|acquire|release|verify …', hint: usageHint })
   }
 
   if (command === 'affinity') {
