@@ -1,20 +1,3 @@
-export {
-  defineSearchProvider,
-  FetchInput,
-  FetchResult,
-  ProviderSearchInput,
-  ProviderSearchOutput,
-  registerSearchProvider,
-  SearchHit,
-  SearchInput,
-  SearchProvider,
-  SearchResult,
-  WebFetchFailed,
-  webFetch,
-  webProviders,
-  webSearch,
-  WebSearchFailed,
-  WebSearchUnavailable,
-} from './contracts.ts'
-export { ProviderConfig, WebToolsConfig } from './config.ts'
-export { webToolsPlugin, type WebToolsOptions } from './plugin.ts'
+export { SearchHit, webFetch, webSearch, WebSearchFailed } from './contracts.ts'
+export { ProviderConfig } from './config.ts'
+export { webToolsPlugin } from './plugin.ts'

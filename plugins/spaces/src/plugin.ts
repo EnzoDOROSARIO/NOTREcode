@@ -8,10 +8,10 @@ import {
   DraftStorageFailure,
   DraftTooLarge,
   draftsUpdate,
-} from '@notrecode/drafts'
+} from '@notrecode/drafts/contracts'
 import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPut, artifactsRelease } from '@notrecode/artifacts/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { instructionsResolve } from '@notrecode/instructions'
+import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'

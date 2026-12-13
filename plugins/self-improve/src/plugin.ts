@@ -52,7 +52,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export { SelfImproveOptions } from './settings.ts'
 
-export const defaultReviewModel = 'deepseek/deepseek-chat'
+const defaultReviewModel = 'deepseek/deepseek-chat'
 
 const decodeOptions = Schema.decodeUnknownEffect(SelfImproveOptions)
 

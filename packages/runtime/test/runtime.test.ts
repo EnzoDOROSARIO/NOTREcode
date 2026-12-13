@@ -135,7 +135,7 @@ describe('local profile', () => {
               'server-clients',
               'docklayout',
               'webmcp',
-              'tui',
+              'tui-mcp',
               'web',
               'web-app',
               'web-auth',

@@ -12,7 +12,8 @@ import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode
 import { threadsList } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Schema, type Scope } from 'effect'
-import { workflowsPlugin, workflowsRun } from '../src/index.ts'
+import { workflowsRun } from '../src/contracts.ts'
+import { workflowsPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 

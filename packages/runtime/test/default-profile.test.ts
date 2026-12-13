@@ -42,7 +42,7 @@ describe('the shipped default profile', () => {
       'web-app',
       'web-auth',
       'server-clients',
-      'tui',
+      'tui-mcp',
       'themes',
       'docklayout',
       'timestamps',

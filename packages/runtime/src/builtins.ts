@@ -35,14 +35,10 @@ import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
 import { plansBuiltin } from './plans-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
-import { workflowsBuiltin } from './workflows-builtin.ts'
-import { webToolsBuiltin } from './web-tools-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
 import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
-import { secretStoresBuiltin } from './secret-stores-builtin.ts'
-import { secretVaultsBuiltin } from './secret-vaults-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
@@ -63,15 +59,11 @@ import { webAuthBuiltin } from './web-auth-builtin.ts'
 import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { resolveNotificationAudience } from './notification-audience.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
-import { spacesBuiltin } from './spaces-builtin.ts'
-import { tuiBuiltin } from './tui-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
-import { selfImproveBuiltin } from './self-improve-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
-import { sideChatBuiltin } from './side-chat-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -763,9 +755,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   backlogBuiltin(),
   // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
   cacheBuiltin(),
-  // On by default: a workflow runs only when someone asks for one, and nothing starts on its own.
-  workflowsBuiltin(),
-  webToolsBuiltin(),
   // After threads: it stores messages.send attachments in a prepare step.
   artifactsBuiltin(),
   // Off by default: publishing a thread through /share/<token> is an opt-in; the route itself is always mounted.
@@ -781,18 +770,10 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   backupBuiltin(),
   doctorBuiltin(),
   secretsBuiltin(),
-  // After secrets: the stores `secret:ALIAS` resolves from when the environment does not have it.
-  secretStoresBuiltin(),
-  // Off by default: each vault is another program that must already hold the value, and v1 only reads it.
-  secretVaultsBuiltin(),
   // Off by default: an installation opts in per kind and names the peers it searches (nothing is published by default).
   discoveryBuiltin(),
   // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
   draftsBuiltin(),
-  // Off by default (spaces plan, lead decision 2026-11-26): about fifteen operations, a page body in the drafts store and
-  // media in the artifacts store. After drafts, which every body operation calls, and before members, whose guards resolve
-  // a page's scope through `spaces.scopeOf`.
-  spacesBuiltin(),
   // After threads and runs: admit guards and stream wrappers on their operations. On by default, inert until the first
   // organization exists; also what keeps a guest (`guest:<inviteId>:<n>`) to its one granted thread.
   membersBuiltin(),
@@ -862,9 +843,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     load: async config => [(await loadPlugin('@notrecode/server-clients')).makeServerClientsPlugin(config)],
   }),
   layoutBuiltin(),
-  // The web UI's WebMCP tools are the `webmcp` package's own entry, declared at the end of this list. After them: the
-  // terminal channel pairs a running `notre tui` the way WebMCP pairs a page.
-  tuiBuiltin(),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
   // changing the UI's theme. How a browser signs in to it is `web-auth`, which a loopback server may switch off.
@@ -879,12 +857,8 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   dshCompatBuiltin(),
   // References (off by default): stays here until PluginControl is a runtime-contracts service.
   ...DshPortsRuntime.builtins(),
-  // After runs and threads: its collectors wrap runs.reject, runs.retry and messages.send when those load.
-  selfImproveBuiltin(),
   // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
   startersBuiltin(),
-  // After threads and agent-loop: its three operations create and read a child thread and run its turn.
-  sideChatBuiltin(),
   leftoversBuiltin(),
   // The packages that carry their own entry, generated in `builtin-entries.gen.ts` from the distribution: declaring them
   // keeps a build that ships one of them honest, and the profile above decides which of them boot.

@@ -18,6 +18,7 @@
     "./error-hints": "./src/error-hints.ts",
     "./installation-directories": "./src/installation-directories.ts",
     "./kebab": "./src/kebab.ts",
+    "./lazy-dns": "./src/lazy-dns.ts",
     "./markdown": "./src/markdown.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
     "./notifications": "./src/notifications.ts",

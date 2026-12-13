@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
     "./markdown": "./src/html-markdown.ts",
@@ -13,6 +14,7 @@
     "./pinned-lookup": "./src/pinned-lookup.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
@@ -20,7 +22,6 @@
     "parse5": "8.1.1"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:"
   },
   "notrecode": {

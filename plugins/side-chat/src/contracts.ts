@@ -89,3 +89,14 @@ export const threadsSidePromote = defineOperation({
 })
 
 export const operations = [threadsSideOpen, threadsSideAsk, threadsSidePromote] as const
+
+/** What `plugins.builtin.side-chat.config` holds. */
+export const SideChatConfig = Schema.Struct({
+  transcriptChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 200_000 }))).annotate({
+    description: 'How much of the parent transcript one question carries, in characters. Default 12000.',
+  }),
+  transcriptMessages: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
+    description: 'How many of the parent’s newest messages one question reads. Default 40.',
+  }),
+})
+export type SideChatConfig = typeof SideChatConfig.Type

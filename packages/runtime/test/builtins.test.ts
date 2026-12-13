@@ -150,7 +150,7 @@ describe('built-in plugins', () => {
               'server-clients',
               'docklayout',
               'webmcp',
-              'tui',
+              'tui-mcp',
               'web',
               'web-app',
               'web-auth',

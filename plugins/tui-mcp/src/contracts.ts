@@ -110,7 +110,7 @@ export const tuiCallOp = defineOperation({
   error: TuiUnavailable,
 })
 
-/** `plugins.builtin.tui.config`: the switch a person flips to keep this installation's terminals unpaired. */
+/** `plugins.builtin.tui-mcp.config`: the switch a person flips to keep this installation's terminals unpaired. */
 export const TuiMcpOptions = Schema.Struct({
   pairing: Schema.optionalKey(
     Schema.Boolean.annotate({

@@ -53,7 +53,7 @@ const exposures = exposeTools({
 
 export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
   definePlugin({
-    id: 'tui',
+    id: 'tui-mcp',
     version: '0.1.0',
     operations,
     setup: Effect.gen(function* () {
@@ -73,12 +73,10 @@ export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
               : Effect.fail(
                   new TuiUnavailable({
                     message: 'Pairing a terminal is off for this installation.',
-                    hint: 'Turn it on with `notre config set tui.pairing true`.',
+                    hint: 'Turn it on with `notre config set tui-mcp.pairing true`.',
                   }),
                 ),
         }),
       ]
     }),
   })
-
-export const tuiMcpPlugin = makeTuiMcpPlugin()

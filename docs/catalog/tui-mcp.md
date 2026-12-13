@@ -8,8 +8,8 @@ The terminal channel: a running `notre tui` pairs itself on its own authenticate
 
 1. **Let an agent look at your terminal**: read the id in the status line, then `notre tui tools --pairing <id>` lists the actions and `notre tui call --pairing <id> tui.frame.read` answers with the screen as text, so an agent can say what you are looking at without screenshots.
 2. **Read and arrange, not decide**: an agent opens the screen or thread you mean, types a draft into the composer and runs a palette row; sending the draft, approving a parked call and quitting stay with you, and a call that would decide is refused by name.
-3. **No setup for a terminal this installation runs**: `notre tui` pairs itself, one terminal per connection, and a new plugin generation or the connection ending ends the lease. `tui.pairing: false` keeps every terminal unpaired.
+3. **No setup for a terminal this installation runs**: `notre tui` pairs itself, one terminal per connection, and a new plugin generation or the connection ending ends the lease. `tui-mcp.pairing: false` keeps every terminal unpaired.
 
 ## Key settings
 
-1. `tui.pairing`: whether a running `notre tui` may pair itself. Default `true`; turn it off to keep every terminal unpaired.
+1. `tui-mcp.pairing`: whether a running `notre tui` may pair itself. Default `true`; turn it off to keep every terminal unpaired.

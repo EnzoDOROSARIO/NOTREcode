@@ -185,7 +185,7 @@ describe('tui.pair', () => {
       const kernel = yield* makeKernel({ pairing: false })
       const refused = yield* Effect.flip(pair(kernel, { _tag: 'Open' }, person()))
       assert.include(refused.message, 'off for this installation')
-      assert.include(refused.hint, 'tui.pairing')
+      assert.include(refused.hint, 'tui-mcp.pairing')
     }).pipe(Effect.scoped),
   )
 })

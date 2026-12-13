@@ -384,7 +384,7 @@
           "webmcp": {
             "source": "notrecode:standard"
           },
-          "tui": {
+          "tui-mcp": {
             "source": "notrecode:standard"
           },
           "web": {
