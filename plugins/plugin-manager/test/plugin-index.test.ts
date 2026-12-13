@@ -92,7 +92,7 @@ describe('plugins.catalog with the public catalog', () => {
         yield* fs.makeDirectory(dirs.home, { recursive: true })
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { url: `${host.url}/notrecode.catalog.json` } } } } } }),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { sources: [{ url: `${host.url}/notrecode.catalog.json` }] } } } } } }),
         )
         yield* session({
           home: dirs.home,
@@ -100,15 +100,15 @@ describe('plugins.catalog with the public catalog', () => {
             const kernel = yield* Kernel
 
             const down = yield* kernel.invoke(pluginsCatalog, {})
-            assert.strictEqual(down.catalog.state, 'unreachable')
-            assert.include(down.catalog.detail ?? '', 'catalog.url')
+            assert.strictEqual(down.sources[0]?.state, 'unreachable')
+            assert.include(down.sources[0]?.detail ?? '', 'notre plugins catalog sources')
             assert.isFalse(down.entries.some(entry => entry.kind === 'index'))
 
             yield* Ref.set(host.up, true)
             const fresh = yield* kernel.invoke(pluginsCatalog, { refresh: true })
-            assert.strictEqual(fresh.catalog.state, 'fresh')
-            assert.strictEqual(fresh.catalog.releases, 3)
-            assert.include(fresh.catalog.detail ?? '', '1 entry')
+            assert.strictEqual(fresh.sources[0]?.state, 'fresh')
+            assert.strictEqual(fresh.sources[0]?.releases, 3)
+            assert.include(fresh.sources[0]?.detail ?? '', '1 entry')
             const byId = new Map(fresh.entries.map(entry => [entry.id, entry] as const))
             const linear = byId.get('linear-sync')
             assert.deepInclude(linear, {
@@ -120,6 +120,7 @@ describe('plugins.catalog with the public catalog', () => {
               pitch: 'Your Linear board, in notrecode.',
               area: 'plugins',
               recommended: false,
+              listedBy: '127.0.0.1',
             })
             assert.deepStrictEqual(linear?.tags, ['integrations'])
             assert.deepStrictEqual(
@@ -145,8 +146,8 @@ describe('plugins.catalog with the public catalog', () => {
 
             yield* Ref.set(host.up, false)
             const stale = yield* kernel.invoke(pluginsCatalog, { refresh: true })
-            assert.strictEqual(stale.catalog.state, 'stale')
-            assert.strictEqual(stale.catalog.fetchedAt, fresh.catalog.fetchedAt)
+            assert.strictEqual(stale.sources[0]?.state, 'stale')
+            assert.strictEqual(stale.sources[0]?.fetchedAt, fresh.sources[0]?.fetchedAt)
             assert.isTrue(stale.entries.some(entry => entry.id === 'linear-sync'))
           }),
         })
@@ -183,7 +184,7 @@ describe('plugins.catalog with the public catalog', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const answer = yield* (yield* Kernel).invoke(pluginsCatalog, {})
-            assert.deepStrictEqual(answer.catalog, { url: null, state: 'off', fetchedAt: null, releases: 0, detail: null })
+            assert.deepStrictEqual(answer.sources, [])
           }),
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

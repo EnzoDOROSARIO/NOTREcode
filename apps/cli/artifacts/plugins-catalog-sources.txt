@@ -1,0 +1,19 @@
+$ notre plugins catalog sources (one session: add a source that is down, list, remove it, list)
+$ notre plugins catalog add-source <host>/down/notrecode.catalog.json --name mirror
+wrote <home>/config.json
+  <host>/team/notrecode.catalog.json (team)
+  <host>/down/notrecode.catalog.json (mirror)
+`notre plugins catalog sources` shows whether each one answers
+
+$ notre plugins catalog sources
+● team                 fresh        1 plugins  <host>/team/notrecode.catalog.json
+○ mirror               unreachable  0 plugins  <host>/down/notrecode.catalog.json
+    <host>/down/notrecode.catalog.json did not answer. Check the address with `notre plugins catalog sources`, remove it with `notre plugins catalog remove-source <name>`, or turn catalogs off with catalog.enabled: false.
+
+$ notre plugins catalog remove-source mirror
+wrote <home>/config.json
+  <host>/team/notrecode.catalog.json (team)
+`notre plugins catalog sources` shows whether each one answers
+
+$ notre plugins catalog sources
+● team                 fresh        1 plugins  <host>/team/notrecode.catalog.json

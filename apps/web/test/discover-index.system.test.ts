@@ -11,7 +11,7 @@ import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from
 
 /**
  * Discover with the public plugin catalog (marketplace-plan D7, D12), on the real app: the installation points
- * `plugin-manager`'s `index.url` at a static `notrecode.catalog.json` served on a local port, and Discover lists its releases next
+ * `plugin-manager`'s `catalog.sources` at a static `notrecode.catalog.json` served on a local port, and Discover lists its releases next
  * to the built-ins with the signature verdict on each card (Verified, Unsigned, Signature mismatch), the Not installed
  * segment, and a release page whose screenshot the server fetched. Desktop 1280 and phone 390; screenshots with
  * `NOTRECODE_SCREENSHOTS=1`.
@@ -130,7 +130,7 @@ describe('web: Discover with the public catalog', () => {
             const shoot = (name: string) => paths.shoot(page, `discover-index-${viewport.name}-${name}.png`)
             if (!configured) {
               const call = yield* door(page)
-              yield* call('plugins.configure', { id: 'plugin-manager', config: { catalog: { url: index.url } } })
+              yield* call('plugins.configure', { id: 'plugin-manager', config: { catalog: { sources: [{ url: index.url }] } } })
               configured = true
             }
             yield* openDiscover(page)
@@ -155,6 +155,94 @@ describe('web: Discover with the public catalog', () => {
             yield* seeVisible(page, '#discover-shots img', 10_000)
             yield* seeVisible(page, '#discover-toggle[data-install="linear-sync"]')
             yield* shoot('02-release')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      180_000,
+    )
+
+    it.effect(
+      'with two catalogs and one down, cards name their catalog and the Catalogs group adds and removes a source',
+      () =>
+        Effect.gen(function* () {
+          const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+          const base = HttpServer.formatAddress(server.address)
+          const release = (id: string, name: string, pitch: string) => ({
+            id,
+            name,
+            description: pitch,
+            pitch,
+            source: `npm:${id}@1.0.0`,
+            version: '1.0.0',
+            tags: ['integrations'],
+          })
+          const team = { version: 1, plugins: [release('linear-sync', 'Linear sync', 'Your Linear issues mirrored into the backlog.')] }
+          const community = {
+            version: 1,
+            plugins: [
+              release('linear-sync', 'Linear sync (fork)', 'A fork the team catalog shadows.'),
+              release('sentry-triage', 'Sentry triage', 'A new Sentry issue opens a thread with the stack trace attached.'),
+            ],
+          }
+          const bodies = new Map([
+            ['team', JSON.stringify(team)],
+            ['community', JSON.stringify(community)],
+          ])
+          yield* server.serve(
+            Effect.map(HttpServerRequest.HttpServerRequest, request => {
+              const body = bodies.get(request.url.split('/')[1] ?? '')
+              return body === undefined ? HttpServerResponse.text('down', { status: 503 }) : HttpServerResponse.text(body, { contentType: 'application/json' })
+            }),
+          )
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          let configured = false
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `discover-sources-${viewport.name}-${name}.png`)
+            if (!configured) {
+              const call = yield* door(page)
+              yield* call('plugins.configure', {
+                id: 'plugin-manager',
+                config: {
+                  catalog: {
+                    sources: [
+                      { url: `${base}/team/notrecode.catalog.json`, name: 'team' },
+                      { url: `${base}/community/notrecode.catalog.json`, name: 'community' },
+                    ],
+                  },
+                },
+              })
+              configured = true
+            }
+            yield* openDiscover(page)
+            yield* seeVisible(page, '#discover-plugins', 15_000)
+            yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"] [data-plugin-catalog="community"]')
+            yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"] [data-plugin-catalog="team"]')
+            const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
+            assert.isAtMost(overflow, 0, `Discover does not scroll sideways (${overflow} px over)`)
+            // Not installed: the releases only the catalogs list, each card naming the catalog it comes from.
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
+            yield* Effect.promise(() => page.locator('[data-filter-option="available"]:visible').first().click())
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
+            yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"]')
+            yield* shoot('01-cards')
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
+            const catalogs = page.locator('[data-filter-group="catalogs"]:visible').first()
+            if (viewport.touch !== true) {
+              // A third source that does not answer: one quiet row and one line above the grid, never a failed page.
+              yield* Effect.promise(() => catalogs.locator('#discover-catalog-url').fill(`${base}/mirror/notrecode.catalog.json`))
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add' }).click())
+              yield* seeVisible(page, '[data-catalog-source="127.0.0.1"][data-catalog-state="unreachable"]', 15_000)
+              yield* seeVisible(page, '#discover-index')
+            }
+            yield* seeVisible(page, '[data-catalog-source="team"]:visible')
+            yield* Effect.promise(() => catalogs.scrollIntoViewIfNeeded())
+            yield* shoot('02-catalogs')
+            if (viewport.touch !== true) {
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Remove catalog 127.0.0.1' }).click())
+              yield* Effect.promise(() => page.locator('[data-catalog-source="127.0.0.1"]').waitFor({ state: 'detached', timeout: 15_000 }))
+            }
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

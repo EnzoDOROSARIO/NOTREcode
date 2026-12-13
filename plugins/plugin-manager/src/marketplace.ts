@@ -61,6 +61,7 @@ const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: I
     install: null,
     signature: plugin.kind === 'installed' ? (indexed?.signature ?? 'unsigned') : null,
     signer: plugin.kind === 'installed' ? (indexed?.signer ?? null) : null,
+    listedBy: indexed?.listedBy ?? null,
     recommended: line?.recommended === true || indexed?.release.recommended === true,
     updatedAt,
   }
@@ -87,6 +88,7 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
   install: indexed.release.source,
   signature: indexed.signature,
   signer: indexed.signer,
+  listedBy: indexed.listedBy,
   recommended: indexed.release.recommended === true,
   // Only a checkout's own plugins have a source history: a release the catalog lists has no commit here.
   updatedAt: null,
@@ -99,8 +101,8 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
 const byName = new Intl.Collator(undefined, { sensitivity: 'base' }).compare
 
 /**
- * Every plugin the installation lists, joined with what the build's catalog and the public catalog say about it, by id;
- * then every release of the index the installation does not have.
+ * Every plugin the installation lists, joined with what the build's catalog and the catalog sources say about it, by id;
+ * then every release of the catalogs the installation does not have. `releases` are already merged: one per id.
  */
 const catalog = (options: {
   readonly plugins: ReadonlyArray<PluginSummary>

@@ -18,6 +18,7 @@ import {
   discoverUrl,
   ExpireToast,
   Toggle,
+  WriteSource,
 } from '../src/web/views/discover-component.ts'
 import { IslandEvents } from '../src/web/effect-ui/island.ts'
 
@@ -49,6 +50,7 @@ const entry = (id: string, extra: Partial<MarketEntry> = {}): MarketEntry => ({
   install: null,
   signature: null,
   signer: null,
+  listedBy: null,
   recommended: false,
   updatedAt: null,
   ...extra,
@@ -546,6 +548,49 @@ describe('Discover marketplace', () => {
     }),
   )
 
+  it.effect('with two catalogs a card names its catalog, and the Catalogs group removes and adds a source', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      const source = (name: string, releases: number) => ({
+        name,
+        url: `https://${name}.test/notrecode.catalog.json`,
+        state: 'fresh' as const,
+        fetchedAt: 1,
+        releases,
+        shadowed: [],
+        detail: null,
+      })
+      const jira = entry('jira-sync', { kind: 'index', status: 'available', install: 'npm:jira-sync@1.0.0', signature: 'unsigned', listedBy: 'team' })
+      const linear = entry('linear-sync', {
+        kind: 'index',
+        status: 'available',
+        install: 'npm:linear-sync@1.0.0',
+        signature: 'unsigned',
+        listedBy: 'notrecode',
+      })
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, jira, linear], sources: [source('notrecode', 1), source('team', 1)] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.inside(card('jira-sync'), Locator.attr('data-plugin-catalog', 'team')))
+        .toHaveText('team')
+        .expect(Locator.inside(Locator.attr('id', 'discover-catalogs'), Locator.attr('data-catalog-source', 'notrecode')))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Remove catalog team' }))
+        .expectHas(WriteSource.make({ remove: 'team' }))
+        .resolve(WriteSource, DiscoverMessage.SourcesWritten())
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, linear], sources: [source('notrecode', 1)] }))
+        // One catalog left: nothing to tell apart, so cards stop naming it.
+        .expect(Locator.inside(card('linear-sync'), Locator.attr('data-plugin-catalog', 'notrecode')))
+        .toBeAbsent()
+        .type(Locator.attr('id', 'discover-catalog-url'), 'github:someone/plugins')
+        .click(HtmlLocator.role('button', { name: 'Add' }))
+        .expectHas(WriteSource.make({ add: 'github:someone/plugins' }))
+        .resolve(WriteSource, DiscoverMessage.SourceFailed({ message: 'github:someone/plugins is already a catalog source' }))
+        .expect(Locator.inside(Locator.attr('id', 'discover-catalogs'), HtmlLocator.role('alert')))
+        .toHaveText('github:someone/plugins is already a catalog source')
+    }),
+  )
+
   it.effect('an index that did not answer says so above the grid and fetches again on Refresh', () =>
     Effect.gen(function* () {
       const s = yield* scene()
@@ -553,13 +598,17 @@ describe('Discover marketplace', () => {
         LoadCatalog,
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
-          catalog: {
-            url: 'https://example.test/notrecode.catalog.json',
-            state: 'stale',
-            fetchedAt: 1,
-            releases: 4,
-            detail: 'https://example.test/notrecode.catalog.json did not answer.',
-          },
+          sources: [
+            {
+              name: 'notrecode',
+              url: 'https://example.test/notrecode.catalog.json',
+              state: 'stale',
+              fetchedAt: 1,
+              releases: 4,
+              shadowed: [],
+              detail: 'https://example.test/notrecode.catalog.json did not answer.',
+            },
+          ],
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
@@ -583,18 +632,22 @@ describe('Discover marketplace', () => {
         LoadCatalog,
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
-          catalog: {
-            url: 'https://example.test/notrecode.catalog.json',
-            state: 'unreachable',
-            fetchedAt: null,
-            releases: 0,
-            detail: 'https://example.test/notrecode.catalog.json did not answer. Check the address in plugins.builtin.plugin-manager.config.catalog.url.',
-          },
+          sources: [
+            {
+              name: 'notrecode',
+              url: 'https://example.test/notrecode.catalog.json',
+              state: 'unreachable',
+              fetchedAt: null,
+              releases: 0,
+              shadowed: [],
+              detail: 'https://example.test/notrecode.catalog.json did not answer. Check the address with `notre plugins catalog sources`.',
+            },
+          ],
         }),
       )
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadShot, thumb)
-        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('More plugins could not load. Try again later.')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('notrecode could not load. Try again later.')))
         .toExist()
         .expect(Locator.text('https://example.test/notrecode.catalog.json did not answer.', { exact: false }))
         .toBeAbsent()

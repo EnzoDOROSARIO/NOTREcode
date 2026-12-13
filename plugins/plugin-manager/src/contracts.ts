@@ -1198,6 +1198,8 @@ export const MarketEntry = Schema.Struct({
   signature: Schema.NullOr(MarketSignature),
   /** The did:key that signed it, when the signature holds. */
   signer: Schema.NullOr(Schema.String),
+  /** The name of the catalog source that lists it (the first one, when several do); `null` when no catalog lists it. */
+  listedBy: Schema.NullOr(Schema.String),
   /** Offered by the first run's Recommended plugins step (marketplace-plan D11). */
   recommended: Schema.Boolean,
   /**
@@ -1209,31 +1211,79 @@ export const MarketEntry = Schema.Struct({
 })
 export type MarketEntry = typeof MarketEntry.Type
 
+/** One catalog source as the config lists it: an https URL or `github:owner/repo[#ref][:path]`, and the name cards show. */
+export const CatalogSource = Schema.Struct({
+  url: Schema.NonEmptyString.annotate({
+    description: 'An https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path] (default ref HEAD, default path notrecode.catalog.json).',
+  }),
+  name: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'What cards and the sources list call it. Default: owner/repo or the host.' })),
+})
+export type CatalogSource = typeof CatalogSource.Type
+
 /**
- * Where the public catalog stands for this answer: `fresh` (fetched or cached within its age), `stale` (the fetch failed,
- * the last copy answered), `unreachable` (the fetch failed and no copy exists), or `off` (no index configured).
+ * Where one catalog source stands for this answer: `fresh` (fetched or cached within its age), `stale` (the fetch failed,
+ * the last copy answered) or `unreachable` (the fetch failed and no copy exists). `shadowed` names the ids a source earlier
+ * in the list already listed, which this one's releases lose to.
  */
-export const MarketIndexStatus = Schema.Struct({
-  url: Schema.NullOr(Schema.String),
-  state: Schema.Literals(['fresh', 'stale', 'unreachable', 'off']),
-  /** Epoch milliseconds of the copy that answered; `null` without one. */
+export const MarketSourceStatus = Schema.Struct({
+  name: Schema.String,
+  /** As configured (`github:` stays `github:`). */
+  url: Schema.String,
+  state: Schema.Literals(['fresh', 'stale', 'unreachable']),
+  /** Epoch milliseconds of the copy that answered, the last good fetch; `null` without one. */
   fetchedAt: Schema.NullOr(Schema.Number),
   releases: Schema.Number,
+  shadowed: Schema.Array(Schema.String),
   /** Why it is stale or unreachable, or how many entries were not the shape it reads, with the fix. */
   detail: Schema.NullOr(Schema.String),
 })
-export type MarketIndexStatus = typeof MarketIndexStatus.Type
+export type MarketSourceStatus = typeof MarketSourceStatus.Type
 
 export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run and every plugin the public catalog (`notrecode.catalog.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable catalog is reported in `catalog`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin its catalog sources (`notrecode.catalog.json` files, each cached for hours) list, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from, the catalog that lists it and its signature verdict. Built-ins come from the build itself (no docs build needed). When two catalogs list one id the first source wins. An unreachable catalog is one row in `sources`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
-    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public catalog now instead of using a copy younger than its age.' })),
+    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch every catalog source now instead of using a copy younger than its age.' })),
   }),
-  output: Schema.Struct({ entries: Schema.Array(MarketEntry), catalog: MarketIndexStatus }),
+  output: Schema.Struct({ entries: Schema.Array(MarketEntry), sources: Schema.Array(MarketSourceStatus) }),
+  error: PluginManagerError,
+})
+
+export const pluginsCatalogSources = defineOperation({
+  id: 'plugins.catalog.sources',
+  kind: 'query',
+  description:
+    'The catalog sources Discover reads, in order (the first wins an id clash), each with its state, last good fetch, release count, shadowed ids and what went wrong. Changes nothing.',
+  input: Schema.Struct({
+    refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch every source now instead of using a copy younger than its age.' })),
+  }),
+  output: Schema.Struct({ sources: Schema.Array(MarketSourceStatus) }),
+  error: PluginManagerError,
+})
+
+export const pluginsCatalogAddSource = defineOperation({
+  id: 'plugins.catalog.addSource',
+  kind: 'mutation',
+  description:
+    'Adds a plugin catalog source after the ones Discover reads (an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path]) and reloads the plugin manager. Runs only when the user asked.',
+  input: Schema.Struct({
+    url: CatalogSource.fields.url,
+    name: CatalogSource.fields.name,
+  }),
+  output: Schema.Struct({ ...ChangeResult.fields, sources: Schema.Array(CatalogSource) }),
+  error: PluginManagerError,
+})
+
+export const pluginsCatalogRemoveSource = defineOperation({
+  id: 'plugins.catalog.removeSource',
+  kind: 'mutation',
+  description:
+    'Removes one plugin catalog source, by its name or URL as plugins.catalog.sources lists it, and reloads the plugin manager; its plugins leave Discover, installed ones stay. plugins.catalog.addSource puts it back. Runs only when the user asked.',
+  input: Schema.Struct({ source: Schema.NonEmptyString.annotate({ description: 'The name or URL of the source, as plugins.catalog.sources lists it.' }) }),
+  output: Schema.Struct({ ...ChangeResult.fields, sources: Schema.Array(CatalogSource) }),
   error: PluginManagerError,
 })
 
@@ -1355,6 +1405,9 @@ export const operations = [
   pluginsConformance,
   pluginsPublish,
   pluginsCatalog,
+  pluginsCatalogSources,
+  pluginsCatalogAddSource,
+  pluginsCatalogRemoveSource,
   pluginsRecommended,
   pluginsApplyRecommended,
 ] as const

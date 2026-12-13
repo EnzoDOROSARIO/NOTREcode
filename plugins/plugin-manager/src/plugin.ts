@@ -39,6 +39,10 @@ import {
   pluginsCreate,
   pluginsPublish,
   pluginsCatalog,
+  pluginsCatalogAddSource,
+  pluginsCatalogRemoveSource,
+  pluginsCatalogSources,
+  type CatalogSource,
   pluginsRecommended,
   pluginsApplyRecommended,
   pluginsWhatsNew,
@@ -68,6 +72,7 @@ import { Publish } from './publish.ts'
 import { FirstTask } from './first-task.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
+import { Store } from './store.ts'
 import { packsPanel, pluginPanel, pluginRowKind, updateChip, updatePanel, whatsNewPanel } from './ui-metadata.ts'
 import { makeWhatsNew } from './whats-new.ts'
 
@@ -273,6 +278,40 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool' as const,
+      operation: pluginsCatalogSources.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: 'sources',
+            empty: 'No catalog source: notre plugins catalog add-source <url>',
+            lines: [
+              '{state|map:fresh=●,stale=◐,*=○} {name|pad:20} {state|pad:12} {releases} plugins  {url}',
+              { when: '{shadowed|join:, }', lines: ['    shadowed by an earlier source: {shadowed|join:, }'] },
+              { when: '{detail|present:x}', lines: ['    {detail}'] },
+            ],
+          },
+        ],
+      },
+    },
+    ...[
+      { operation: pluginsCatalogAddSource, positional: 'url' },
+      { operation: pluginsCatalogRemoveSource, positional: 'source' },
+    ].map(each => ({
+      _tag: 'Tool' as const,
+      operation: each.operation.id,
+      cli: { positional: [each.positional] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { each: 'files', lines: ['wrote {file}'] },
+          { each: 'sources', empty: 'Discover reads no catalog now.', lines: ['  {url}[[ ({name})]]'] },
+          { status: '`notre plugins catalog sources` shows whether each one answers' },
+        ],
+      },
+    })),
+    {
+      _tag: 'Tool' as const,
       operation: pluginsRecommended.id,
       render: {
         _tag: 'Text' as const,
@@ -391,6 +430,9 @@ const exposures = exposeTools({
   ],
 })
 
+/** The config written back, as the JSON `plugins.configure` takes: undefined keys dropped. */
+const configJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
+
 /**
  * Plugin management as operations: list, info, install (local, git, npm) with a lockfile, update, sync, remove,
  * enable, disable, configure, packs and onboarding. Every change is written to the config files and applied as one
@@ -399,7 +441,11 @@ const exposures = exposeTools({
  */
 export const makePluginManagerPlugin = (options: {
   readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
-  readonly catalog: { readonly enabled?: boolean | undefined; readonly url?: string | undefined; readonly maxAgeHours?: number | undefined }
+  readonly catalog: {
+    readonly enabled?: boolean | undefined
+    readonly sources?: ReadonlyArray<CatalogSource> | undefined
+    readonly maxAgeHours?: number | undefined
+  }
   /** The ids the first run offers and Discover marks recommended; absent, the catalog pages decide. */
   readonly recommended?: ReadonlyArray<string> | undefined
 }) =>
@@ -435,7 +481,7 @@ export const makePluginManagerPlugin = (options: {
       )
       const index = yield* PluginIndex.make({
         home: control.home,
-        url: options.catalog.enabled === false ? null : (options.catalog.url ?? PluginIndex.defaultUrl),
+        sources: options.catalog.enabled === false ? [] : (options.catalog.sources ?? PluginIndex.defaultSources),
         maxAge: Duration.hours(options.catalog.maxAgeHours ?? 6),
         timeout: Duration.seconds(5),
         http,
@@ -470,8 +516,19 @@ export const makePluginManagerPlugin = (options: {
           const recommended = options.recommended
           return {
             entries: recommended === undefined ? entries : entries.map(entry => ({ ...entry, recommended: recommended.includes(entry.id) })),
-            catalog: indexed.status,
+            sources: indexed.sources,
           }
+        })
+      // Writing the sources writes this plugin's whole config, so the keys this generation runs with are written back too.
+      const configuredSources = options.catalog.sources ?? PluginIndex.defaultSources
+      const writeSources = (sources: ReadonlyArray<CatalogSource>) =>
+        Effect.gen(function* () {
+          const catalog = { ...options.catalog, sources }
+          // Undefined keys drop out of the JSON written.
+          const config = { updates: options.updates, catalog, recommended: options.recommended }
+          const result = yield* manager.configure({ id: managerId, config: configJson(JSON.stringify(config)) })
+
+          return { id: result.id, files: result.files, generation: result.generation, sources }
         })
       const recommended = Recommended.make({ catalog: catalogOf(false), manager })
       const contributions: ReadonlyArray<Contribution> = [
@@ -535,7 +592,48 @@ export const makePluginManagerPlugin = (options: {
               Effect.gen(function* () {
                 const whole = yield* catalogOf(input.refresh === true)
 
-                return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), catalog: whole.catalog }
+                return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), sources: whole.sources }
+              }),
+            ),
+        }),
+        contribute(pluginsCatalogSources).impl({
+          name: 'manager',
+          run: input => run(index.read({ refresh: input.refresh === true }).pipe(Effect.map(read => ({ sources: read.sources })))),
+        }),
+        contribute(pluginsCatalogAddSource).impl({
+          name: 'manager',
+          run: input =>
+            run(
+              Effect.gen(function* () {
+                if (PluginIndex.resolveSource(input.url) === null)
+                  return yield* Store.failed(
+                    `${input.url} is not a catalog source`,
+                    'Give an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path].',
+                  )
+                const added: CatalogSource = input.name === undefined ? { url: input.url } : { url: input.url, name: input.name }
+                const name = PluginIndex.nameOf(added)
+                const clash = configuredSources.find(each => each.url === input.url || PluginIndex.nameOf(each) === name)
+                if (clash !== undefined)
+                  return yield* Store.failed(
+                    `${clash.url === input.url ? input.url : `a source named ${name}`} is already a catalog source`,
+                    'See them with `notre plugins catalog sources`; pass another --name to add the same host twice.',
+                  )
+                return yield* writeSources([...configuredSources, added])
+              }),
+            ),
+        }),
+        contribute(pluginsCatalogRemoveSource).impl({
+          name: 'manager',
+          run: input =>
+            run(
+              Effect.gen(function* () {
+                const kept = configuredSources.filter(each => each.url !== input.source && PluginIndex.nameOf(each) !== input.source)
+                if (kept.length === configuredSources.length)
+                  return yield* Store.failed(
+                    `${input.source} is not a catalog source`,
+                    `Pick one of ${configuredSources.map(PluginIndex.nameOf).join(', ') || 'none'} (\`notre plugins catalog sources\`).`,
+                  )
+                return yield* writeSources(kept)
               }),
             ),
         }),

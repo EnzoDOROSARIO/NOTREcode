@@ -4,7 +4,7 @@ import { CatalogView } from '@notrecode/discover-ui/view'
 import {
   ChangeResult,
   MarketEntry,
-  MarketIndexStatus,
+  MarketSourceStatus,
   OnboardingStepStatus,
   PluginAnatomy,
   PluginImpact,
@@ -12,6 +12,8 @@ import {
   pluginsAnatomy,
   pluginsAsset,
   pluginsCatalog,
+  pluginsCatalogAddSource,
+  pluginsCatalogRemoveSource,
   pluginsDisable,
   pluginsEnable,
   pluginsImpact,
@@ -24,7 +26,7 @@ import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Array, Effect, Option, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents, IslandParams } from '../effect-ui/island.ts'
@@ -76,9 +78,13 @@ export const discoverUrl = PanelUrl.make({
 const shownPairs = 4
 
 export const DiscoverMessage = UiSchema.TaggedEnum({
-  /** `catalog`: where the public catalog stands; absent when the answer carries none. */
+  /** `sources`: where each catalog source stands; absent when the answer carries none. */
   /** `select`: the plugin the panel was opened on (`params.plugin`, the Agent toolkit's owner links), shown once loaded. */
-  CatalogLoaded: { entries: Schema.Array(MarketEntry), catalog: Schema.optionalKey(MarketIndexStatus), select: Schema.optionalKey(Schema.String) },
+  CatalogLoaded: {
+    entries: Schema.Array(MarketEntry),
+    sources: Schema.optionalKey(Schema.Array(MarketSourceStatus)),
+    select: Schema.optionalKey(Schema.String),
+  },
   CatalogFailed: { message: Schema.String },
   Retried: {},
   /** Fetch the public catalog again now, instead of the copy cached for hours. */
@@ -136,6 +142,15 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   /** The plugin asks for permissions: the person allows them, or cancels. */
   AskedGrant: { id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) },
   GrantCancelled: {},
+  /** The Catalogs group's address field: a draft, never in the URL. */
+  SourceDrafted: { url: Schema.String },
+  /** Add the drafted address as a catalog source (`plugins.catalog.addSource`). */
+  SourceAdded: {},
+  /** Remove one catalog source by name (`plugins.catalog.removeSource`). */
+  SourceRemoved: { source: Schema.String },
+  /** A source write landed: the catalog is read again. */
+  SourcesWritten: {},
+  SourceFailed: { message: Schema.String },
 })
 export type DiscoverMessage = typeof DiscoverMessage.Type
 
@@ -155,8 +170,8 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCa
           Effect.match({
             onSuccess: catalog =>
               asked === ''
-                ? DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog })
-                : DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog, select: asked }),
+                ? DiscoverMessage.CatalogLoaded({ entries: catalog.entries, sources: catalog.sources })
+                : DiscoverMessage.CatalogLoaded({ entries: catalog.entries, sources: catalog.sources, select: asked }),
             onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
           }),
         )
@@ -184,7 +199,7 @@ export class ConfirmCatalog extends Command.Service<ConfirmCatalog>()('discover/
         Effect.sleep('400 millis').pipe(
           Effect.andThen(client.invoke(pluginsCatalog, {})),
           Effect.match({
-            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, catalog: catalog.catalog }),
+            onSuccess: catalog => DiscoverMessage.CatalogLoaded({ entries: catalog.entries, sources: catalog.sources }),
             onFailure: error => DiscoverMessage.CatalogFailed({ message: describeError(error) }),
           }),
         )
@@ -330,6 +345,27 @@ export class InstallFromIndex extends Command.Service<InstallFromIndex>()('disco
   )
 }
 
+/** Adds or removes one catalog source: the plugin manager reloads, and the catalog is read again. */
+export class WriteSource extends Command.Service<WriteSource>()('discover/WriteSource', {
+  args: { add: Schema.optionalKey(Schema.String), remove: Schema.optionalKey(Schema.String) },
+  success: DiscoverMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return (args: { readonly add?: string; readonly remove?: string }) =>
+        (args.add !== undefined
+          ? client.invoke(pluginsCatalogAddSource, { url: args.add })
+          : client.invoke(pluginsCatalogRemoveSource, { source: args.remove ?? '' })
+        ).pipe(
+          Effect.as(DiscoverMessage.SourcesWritten()),
+          Effect.catch(error => Effect.succeed(DiscoverMessage.SourceFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 /** How long the toast stays: Linear's and the rail's six seconds. */
 const toastFor = '6 seconds'
 
@@ -371,8 +407,13 @@ const DiscoverModel = Schema.Struct({
   size: CardSize,
   /** Whether the Display menu is open: transient, so never in the URL. */
   display: Schema.Boolean,
-  /** Where the public catalog stands; `null` until the catalog answered. */
-  index: Schema.NullOr(MarketIndexStatus),
+  /** Where each catalog source stands; empty until the catalog answered. */
+  catalogs: Schema.Array(MarketSourceStatus),
+  /** The Catalogs group's address field and the last source write's refusal. */
+  sourceDraft: Schema.String,
+  sourceError: Schema.String,
+  /** A source write in flight. */
+  sourceBusy: Schema.Boolean,
   /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
   grant: Schema.NullOr(Schema.Struct({ id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) })),
   /** The plugin whose page is open; `null` shows the list. */
@@ -575,6 +616,8 @@ const styles = {
   }),
   filterName: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   filterCount: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  sourceForm: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, '& > input': { flex: '1 1 auto', minWidth: 0 } }),
+  sourceError: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs' }),
   // The Filters button: only where the column does not fit (a narrow pane, a phone).
   filtersButton: css.class({ display: 'none', paneNarrow: { display: 'inline-flex' }, phone: { display: 'inline-flex' } }),
   scrim: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
@@ -936,9 +979,11 @@ const dayOf = (ms: number) => new Intl.DateTimeFormat('en-GB', { day: 'numeric',
  * A card's foot (owner r75, the Steam search rows): the state and its badges, then the version and when the plugin's own
  * source last changed. A plugin whose date this build cannot know (a package, a release binary) shows only the version.
  */
-const cardMeta = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly full: boolean }) => [
+const cardMeta = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: { readonly full: boolean; readonly catalogs: number }) => [
   entry.core ? null : h.span.class(isOn(entry) ? panelClasses.chipSuccess : panelClasses.chip).children(stateWord(entry)),
   signatureBadge(h, entry),
+  // Which catalog lists it, once there is more than one to tell apart (VS Code's publisher line, Homebrew's tap prefix).
+  options.catalogs < 2 || entry.listedBy === null ? null : h.span.attr('data-plugin-catalog', entry.listedBy).children(entry.listedBy),
   !options.full || entry.features.length === 0 ? null : h.span.children(`${entry.features.length} ${entry.features.length === 1 ? 'feature' : 'features'}`),
   !options.full || entry.tags[0] === undefined ? null : h.span.children(pluginTagTitles[entry.tags[0]]),
   entry.version === null ? null : h.span.attr('data-plugin-version', '').children(`v${entry.version}`),
@@ -967,7 +1012,10 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discove
             pitch(false),
             h.div
               .class(styles.meta)
-              .children(...cardMeta(h, entry, { full: false }), h.span.class(styles.metaEnd).children(switchButton(h, entry, { pending, page: false }))),
+              .children(
+                ...cardMeta(h, entry, { full: false, catalogs: model.catalogs.length }),
+                h.span.class(styles.metaEnd).children(switchButton(h, entry, { pending, page: false })),
+              ),
           ),
       ]
     if (pictureless(entry, model.shots))
@@ -980,7 +1028,7 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discove
               .class(styles.cardHead)
               .children(glyphTile(h, entry, styles.glyphCompact), cardTitle(h, entry), switchButton(h, entry, { pending, page: false })),
             pitch(true),
-            h.div.class(`${styles.meta} ${styles.metaFoot}`).children(...cardMeta(h, entry, { full: true })),
+            h.div.class(`${styles.meta} ${styles.metaFoot}`).children(...cardMeta(h, entry, { full: true, catalogs: model.catalogs.length })),
           ),
       ]
     return [
@@ -990,7 +1038,7 @@ const cardView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discove
         .children(
           h.div.class(styles.cardHead).children(cardTitle(h, entry), switchButton(h, entry, { pending, page: false })),
           pitch(false),
-          h.div.class(styles.meta).children(...cardMeta(h, entry, { full: true })),
+          h.div.class(styles.meta).children(...cardMeta(h, entry, { full: true, catalogs: model.catalogs.length })),
         ),
     ]
   }
@@ -1021,7 +1069,7 @@ const rowView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Discover
           .children(h.span.class(styles.openText).children(entry.name)),
         h.p.class(styles.rowPitch).children(InlineMarkdown(h, entry.pitch ?? entry.description)),
       ),
-      h.div.class(`${styles.meta} ${styles.rowMeta}`).children(...cardMeta(h, entry, { full: true })),
+      h.div.class(`${styles.meta} ${styles.rowMeta}`).children(...cardMeta(h, entry, { full: true, catalogs: model.catalogs.length })),
       switchButton(h, entry, { pending: model.pending === entry.id, page: false }),
     )
 
@@ -1224,22 +1272,88 @@ const filterColumn = (h: Html.H<DiscoverMessage>, model: DiscoverModel, place: {
             ...facetOptions(model, facet).map(option => filterOption(h, model, facet, { ...option, count: optionCount(model, facet, option.key) })),
           ),
       ),
+      catalogsGroup(h, model),
+    )
+
+const sourceGlyphs = { fresh: '●', stale: '◐', unreachable: '○' } as const satisfies Record<MarketSourceStatus['state'], string>
+
+/**
+ * The catalogs Discover reads (JetBrains' Manage Plugin Repositories, Homebrew's taps): one row each with its state and
+ * count and a remove button, then an address field that adds one. The first row wins when two list the same plugin.
+ */
+const catalogsGroup = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
+  h.div
+    .key('catalogs')
+    .class(styles.filterGroup)
+    .attr('id', 'discover-catalogs')
+    .attr('data-filter-group', 'catalogs')
+    .children(
+      h.h3.class(styles.filterGroupTitle).children('Catalogs'),
+      ...model.catalogs.map(source =>
+        h.div
+          .key(source.url)
+          .class(styles.filterOption)
+          .attr('data-catalog-source', source.name)
+          .attr('data-catalog-state', source.state)
+          .attr('data-tip', source.detail ?? source.url)
+          .children(
+            h.span.attr('aria-hidden', 'true').class(styles.filterCount).children(sourceGlyphs[source.state]),
+            h.span.class(styles.filterName).children(source.name),
+            h.span.class(styles.filterCount).children(String(source.releases)),
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', `Remove catalog ${source.name}`)
+              .attr('disabled', model.sourceBusy ? '' : undefined)
+              .class(buttonClasses.ghostSm)
+              .on('click', DiscoverMessage.SourceRemoved({ source: source.name }))
+              .children('×'),
+          ),
+      ),
+      h.form
+        .class(styles.sourceForm)
+        .on('submit', DiscoverMessage.SourceAdded())
+        .children(
+          h.input
+            .class(panelClasses.input)
+            .attr('id', 'discover-catalog-url')
+            .attr('type', 'text')
+            .attr('autocomplete', 'off')
+            .attr('aria-label', 'Catalog address')
+            .attr('placeholder', 'https://… or github:owner/repo')
+            .value(model.sourceDraft)
+            .on('input', ({ value }) => DiscoverMessage.SourceDrafted({ url: value })),
+          h.button
+            .attr('type', 'submit')
+            .attr('disabled', model.sourceBusy || model.sourceDraft.trim() === '' ? '' : undefined)
+            .class(buttonClasses.ghostSm)
+            .children('Add'),
+        ),
+      model.sourceError !== '' && h.p.attr('role', 'alert').class(styles.sourceError).children(model.sourceError),
     )
 
 /**
- * The index's line above the grid: said only when it did not answer, with the fetch again. One that never answered is
- * a quiet line, since the built-in plugins below are all there is to lose; `notre plugins discover` still names its
- * address and setting.
+ * One line per catalog source that did not answer, above the grid, with the fetch again. One that never answered is a
+ * quiet line, since the plugins below are all there is to lose; `notre plugins catalog sources` names its address and
+ * what went wrong.
  */
-const indexNote = (h: Html.H<DiscoverMessage>, index: MarketIndexStatus | null) => {
-  if (index === null || (index.state !== 'stale' && index.state !== 'unreachable')) return null
-  const unreachable = index.state === 'unreachable'
+const indexNote = (h: Html.H<DiscoverMessage>, sources: ReadonlyArray<MarketSourceStatus>) => {
+  const failing = sources.filter(source => source.state !== 'fresh')
+  if (Array.isReadonlyArrayEmpty(failing)) return null
+  const unreachable = failing.every(source => source.state === 'unreachable')
   return h.div
     .attr('id', 'discover-index')
     .attr('role', 'status')
     .class(styles.indexNote)
     .children(
-      h.span.children(unreachable ? 'More plugins could not load. Try again later.' : (index.detail ?? 'Showing the plugins fetched earlier.')),
+      h.span.children(
+        failing
+          .map(source =>
+            source.state === 'unreachable'
+              ? `${source.name} could not load. Try again later.`
+              : (source.detail ?? `${source.name}: showing the plugins fetched earlier.`),
+          )
+          .join(' '),
+      ),
       h.button
         .attr('type', 'button')
         .class(buttonClasses.ghostSm)
@@ -1421,7 +1535,7 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
           model.display && displayMenu(h, model),
         ),
     ),
-    indexNote(h, model.index),
+    indexNote(h, model.catalogs),
     h.div.class(styles.split).children(
       h.div.class(styles.results).children(
         visible.length === 0
@@ -1837,7 +1951,10 @@ export const DiscoverNoDeps = DiscoverDef.make({
       group: PageUrl.read().discoverGroup,
       size: 'medium',
       display: false,
-      index: null,
+      catalogs: [],
+      sourceDraft: '',
+      sourceError: '',
+      sourceBusy: false,
       grant: null,
       selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
       anatomy: null,
@@ -1856,11 +1973,11 @@ export const DiscoverNoDeps = DiscoverDef.make({
       discoverUrl.load(values => DiscoverMessage.FiltersByUrl(values)),
     ),
   update: {
-    CatalogLoaded: ($, { entries, catalog, select }) => {
+    CatalogLoaded: ($, { entries, sources, select }) => {
       const first = !$.model.loaded
       // A link's own plugin wins; the plugin the panel was opened on is shown when the link names none.
       const selected = $.model.selected ?? (first && select !== undefined && entries.some(entry => entry.id === select) ? select : null)
-      const next = settled(withThumbs($.evolve({ entries, loaded: true, error: '', index: catalog ?? null, selected })))
+      const next = settled(withThumbs($.evolve({ entries, loaded: true, error: '', catalogs: sources ?? [], selected })))
       return first && selected !== null
         ? next.run(
             ...openReads(
@@ -1982,6 +2099,14 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Install: ($, args) => ($.model.pending === null ? $.evolve({ pending: args.id, grant: null, notice: null }).run(InstallFromIndex.make(args)) : $),
     AskedGrant: ($, grant) => $.evolve({ pending: null, grant }),
     GrantCancelled: $ => $.evolve({ grant: null }),
+    SourceDrafted: ($, { url }) => $.evolve({ sourceDraft: url, sourceError: '' }),
+    SourceAdded: $ =>
+      $.model.sourceBusy || $.model.sourceDraft.trim() === ''
+        ? $
+        : $.evolve({ sourceBusy: true, sourceError: '' }).run(WriteSource.make({ add: $.model.sourceDraft.trim() })),
+    SourceRemoved: ($, { source }) => ($.model.sourceBusy ? $ : $.evolve({ sourceBusy: true, sourceError: '' }).run(WriteSource.make({ remove: source }))),
+    SourcesWritten: $ => $.evolve({ sourceBusy: false, sourceDraft: '' }).run(LoadCatalog.make({ refresh: false })),
+    SourceFailed: ($, { message }) => $.evolve({ sourceBusy: false, sourceError: message }),
   },
   subscriptions: () => [
     // The open plugin's page is a place a link can name, so Back and Forward are that choice again. Read once more as it
@@ -2041,6 +2166,7 @@ export const component = DiscoverNoDeps.pipe(
       LoadShot.layer,
       Toggle.layer,
       InstallFromIndex.layer,
+      WriteSource.layer,
       ExpireToast.layer,
       ConfirmCatalog.layer,
     ],

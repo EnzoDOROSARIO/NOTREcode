@@ -425,6 +425,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "plugins catalog sources": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "plugins isolation": {
       "spawns": 0,
       "bytes": 0

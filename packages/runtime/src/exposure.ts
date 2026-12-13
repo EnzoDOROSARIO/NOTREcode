@@ -113,6 +113,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'plugins.list',
   // The marketplace Discover and the first-run card draw: pitches, features and on/off, no config or secret.
   'plugins.catalog',
+  // Which catalogs Discover reads and whether each answered: names, addresses and counts, nothing private.
+  'plugins.catalog.sources',
   // What the first run's Recommended plugins step offers: names and pitches of plugins that are off or not installed.
   'plugins.recommended',
   'plugins.info',
@@ -415,6 +417,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.enable',
   'plugins.disable',
   'plugins.configure',
+  // Which catalogs Discover reads is installation config, like plugins.configure.
+  'plugins.catalog.addSource',
+  'plugins.catalog.removeSource',
   // Answering the Recommended plugins step turns plugins on and installs them.
   'plugins.applyRecommended',
   'packs.install',

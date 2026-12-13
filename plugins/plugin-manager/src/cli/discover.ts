@@ -1,6 +1,6 @@
 import { Caller, cellWidth, defineCliCommand, Output, padToWidth, render, truncateToWidth } from '@notrecode/cli-plugin'
-import { Effect, Schema, Terminal } from 'effect'
-import { type MarketEntry, type MarketIndexStatus, MarketSignature, pluginsCatalog } from '../contracts.ts'
+import { Array, Effect, Schema, Terminal } from 'effect'
+import { type MarketEntry, MarketSignature, type MarketSourceStatus, pluginsCatalog } from '../contracts.ts'
 import { matchesMarketQuery } from '../market-match.ts'
 
 /**
@@ -29,13 +29,21 @@ const DiscoverRow = Schema.Struct({
 })
 type DiscoverRow = typeof DiscoverRow.Type
 
-/** The public catalog's answer, as `--json` prints it. */
-const IndexLine = Schema.Struct({ url: Schema.NullOr(Schema.String), state: Schema.String, releases: Schema.Number, detail: Schema.NullOr(Schema.String) })
+/** One catalog source's answer, as `--json` prints it. */
+const SourceLine = Schema.Struct({
+  name: Schema.String,
+  url: Schema.String,
+  state: Schema.String,
+  releases: Schema.Number,
+  detail: Schema.NullOr(Schema.String),
+})
 
 /** One plugin's page: its features, use cases, where it comes from and the one command that comes next. */
 const DiscoverDetail = Schema.Struct({
   ...DiscoverRow.fields,
   source: Schema.String,
+  /** The catalog source that lists it; `null` when none does. */
+  listedBy: Schema.NullOr(Schema.String),
   signer: Schema.NullOr(Schema.String),
   useCases: Schema.Array(Schema.String),
   declaredFeatures: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, summary: Schema.String })),
@@ -45,10 +53,10 @@ const DiscoverDetail = Schema.Struct({
 type DiscoverDetail = typeof DiscoverDetail.Type
 
 /** `--json`, list form: the query it answered, every row it kept, and where the public catalog stands. */
-export const DiscoverListing = Schema.Struct({ query: Schema.String, catalog: IndexLine, entries: Schema.Array(DiscoverRow) })
+export const DiscoverListing = Schema.Struct({ query: Schema.String, sources: Schema.Array(SourceLine), entries: Schema.Array(DiscoverRow) })
 
 /** `--json`, one-plugin form. */
-export const DiscoverAnswer = Schema.Struct({ catalog: IndexLine, entry: DiscoverDetail })
+export const DiscoverAnswer = Schema.Struct({ sources: Schema.Array(SourceLine), entry: DiscoverDetail })
 
 const stateOf = (entry: MarketEntry): State => (entry.status === 'available' ? 'available' : entry.status === 'enabled' ? 'on' : 'off')
 
@@ -66,7 +74,7 @@ const rowOf = (entry: MarketEntry): DiscoverRow => ({
 /** The command a reader runs next: install it, turn it on, or read what it holds. */
 const nextOf = (entry: MarketEntry) => {
   if (entry.install !== null)
-    return { command: `notre plugins add ${entry.install}`, why: 'the public catalog lists it and this installation does not have it' }
+    return { command: `notre plugins add ${entry.install}`, why: `the catalog ${entry.listedBy ?? ''} lists it and this installation does not have it` }
   if (stateOf(entry) === 'off') return { command: `notre plugins enable ${entry.id}`, why: 'this installation has it off' }
   return { command: `notre plugins info ${entry.id}`, why: 'it is on: its settings, requirements and onboarding steps' }
 }
@@ -74,6 +82,7 @@ const nextOf = (entry: MarketEntry) => {
 const detailOf = (entry: MarketEntry): DiscoverDetail => ({
   ...rowOf(entry),
   source: entry.source,
+  listedBy: entry.listedBy,
   signer: entry.signer,
   useCases: entry.useCases,
   declaredFeatures: entry.features.map(feature => ({ id: feature.id, title: feature.title, summary: feature.summary })),
@@ -81,7 +90,8 @@ const detailOf = (entry: MarketEntry): DiscoverDetail => ({
   next: nextOf(entry),
 })
 
-const indexLineOf = (index: MarketIndexStatus) => ({ url: index.url, state: index.state, releases: index.releases, detail: index.detail })
+const sourceLinesOf = (sources: ReadonlyArray<MarketSourceStatus>) =>
+  sources.map(source => ({ name: source.name, url: source.url, state: source.state, releases: source.releases, detail: source.detail }))
 
 const glyphs = { on: '●', off: '○', available: '+' } satisfies Record<State, string>
 const stateWords = { on: 'on', off: 'off', available: 'get' } satisfies Record<State, string>
@@ -106,43 +116,45 @@ const rowLines = (row: DiscoverRow, idWidth: number, width: number): ReadonlyArr
   return [head.trimEnd(), `    ${truncateToWidth(row.pitch, width - 4)}`]
 }
 
-/** The index's line under the list: said only when it is not the plain fresh case. */
-const indexNote = (index: MarketIndexStatus) => {
-  if (index.state === 'off') return 'the public catalog is off (plugins.builtin.plugin-manager.config.catalog.enabled)'
-  if (index.state === 'fresh') return index.detail
-  return index.detail ?? `the public catalog is ${index.state}`
+/** The sources' lines under the list: one per source that is not the plain fresh case, or one when none is configured. */
+const sourceNotes = (sources: ReadonlyArray<MarketSourceStatus>): ReadonlyArray<string> => {
+  if (Array.isReadonlyArrayEmpty(sources)) return ['no plugin catalog source is read (notre plugins catalog add-source <url>)']
+  return sources.flatMap(source => {
+    const said = source.detail ?? (source.state === 'fresh' ? null : `the catalog is ${source.state}`)
+    return said === null ? [] : [`${source.name}: ${said}`]
+  })
 }
 
-const listing = (options: { readonly query: string; readonly catalog: MarketIndexStatus; readonly entries: ReadonlyArray<DiscoverRow> }) =>
+const listing = (options: { readonly query: string; readonly sources: ReadonlyArray<MarketSourceStatus>; readonly entries: ReadonlyArray<DiscoverRow> }) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* render(
-      { query: options.query, catalog: indexLineOf(options.catalog), entries: options.entries },
+      { query: options.query, sources: sourceLinesOf(options.sources), entries: options.entries },
       Effect.gen(function* () {
-        const note = indexNote(options.catalog)
+        const notes = sourceNotes(options.sources)
         if (options.entries.length === 0) {
           yield* out.line(options.query.trim() === '' ? 'the catalog lists no plugin' : `no plugin matches ${JSON.stringify(options.query)}`)
-          if (note !== null) yield* out.line(note)
+          for (const note of notes) yield* out.line(note)
           return yield* out.status('every plugin: notre plugins discover; a plugin by its source: notre plugins add <source>')
         }
         const width = yield* frame
         const idWidth = Math.max(...options.entries.map(row => cellWidth(row.id))) + 2
         for (const row of options.entries) for (const line of rowLines(row, idWidth, width)) yield* out.line(line)
-        if (note !== null) yield* out.line(note)
+        for (const note of notes) yield* out.line(note)
         const on = options.entries.filter(row => row.state === 'on').length
         const available = options.entries.filter(row => row.state === 'available').length
         const local = options.entries.length - available
-        const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the public catalog`])].join(', ')
+        const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the catalogs`])].join(', ')
         yield* out.status(`${counts}; \`notre plugins discover <id>\` for its features and next command`)
       }),
     )
   })
 
-const detail = (options: { readonly catalog: MarketIndexStatus; readonly entry: DiscoverDetail }) =>
+const detail = (options: { readonly sources: ReadonlyArray<MarketSourceStatus>; readonly entry: DiscoverDetail }) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* render(
-      { catalog: indexLineOf(options.catalog), entry: options.entry },
+      { sources: sourceLinesOf(options.sources), entry: options.entry },
       Effect.gen(function* () {
         const entry = options.entry
         const width = yield* frame
@@ -150,6 +162,7 @@ const detail = (options: { readonly catalog: MarketIndexStatus; readonly entry: 
         yield* out.line(`${glyphs[entry.state]} ${title}${entry.version === null ? '' : ` ${entry.version}`} · ${stateWords[entry.state]}`)
         yield* out.line(entry.pitch)
         yield* out.line(`source    ${entry.kind === 'builtin' ? 'built in' : entry.source}`)
+        if (entry.listedBy !== null) yield* out.line(`catalog   ${entry.listedBy}`)
         if (entry.signature !== null) yield* out.line(`signature ${signatureWords[entry.signature]}${entry.signer === null ? '' : ` by ${entry.signer}`}`)
         if (entry.declaredFeatures.length > 0) {
           yield* out.line(`features (${entry.declaredFeatures.length})`)
@@ -190,8 +203,8 @@ export const discoverCommand = defineCliCommand({
       const refresh = flags.refresh === true ? { refresh: true } : {}
       const whole = yield* caller.invoke(pluginsCatalog, refresh)
       const entry = query === '' ? undefined : whole.entries.find(each => each.id === query)
-      if (entry !== undefined) return yield* detail({ catalog: whole.catalog, entry: detailOf(entry) })
+      if (entry !== undefined) return yield* detail({ sources: whole.sources, entry: detailOf(entry) })
       const matched = whole.entries.filter(each => matchesMarketQuery(each, query))
-      return yield* listing({ query, catalog: whole.catalog, entries: matched.map(rowOf) })
+      return yield* listing({ query, sources: whole.sources, entries: matched.map(rowOf) })
     }),
 })

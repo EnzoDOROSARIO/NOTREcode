@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { HttpServer, HttpServerResponse } from 'effect/http'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { DiscoverAnswer, DiscoverListing } from '@notrecode/plugin-manager/cli/discover'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
@@ -46,7 +46,7 @@ const installation = (dirs: Scratch) =>
         plugins: {
           builtin: {
             reviews: { enabled: false },
-            'plugin-manager': { config: { catalog: { url: `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json` } } },
+            'plugin-manager': { config: { catalog: { sources: [{ url: `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json` }] } } },
           },
         },
       })}\n`,
@@ -66,7 +66,7 @@ describe('notre plugins discover', () => {
       for (const line of every.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a row fits a pipe's 80 columns: ${line}`)
       assert.match(every.stdout, /^○ reviews +off /mu, `the installation turned reviews off: ${every.stdout.slice(0, 400)}`)
       assert.match(every.stdout, /^\+ linear-sync +get +Your Linear issues/mu)
-      assert.match(every.stderr, /\d+ of \d+ on, 1 in the public catalog/u)
+      assert.match(every.stderr, /\d+ of \d+ on, 1 in the catalogs/u)
 
       const matched = yield* run(dirs, ['plugins', 'discover', 'linear two-way'])
       assert.isTrue(matched.success, matched.output)
@@ -119,8 +119,8 @@ describe('notre plugins discover', () => {
       const listed = yield* run(dirs, ['plugins', 'discover', '--json'])
       assert.isTrue(listed.success, listed.output)
       const listing = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverListing))(listed.stdout)
-      assert.strictEqual(listing.catalog.state, 'fresh')
-      assert.strictEqual(listing.catalog.releases, 1)
+      assert.strictEqual(listing.sources[0]?.state, 'fresh')
+      assert.strictEqual(listing.sources[0]?.releases, 1)
       assert.deepInclude(
         listing.entries.find(row => row.id === 'linear-sync'),
         { state: 'available', kind: 'index', signature: 'unsigned' },
@@ -132,7 +132,56 @@ describe('notre plugins discover', () => {
       const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
       assert.deepStrictEqual(answer.entry.next, {
         command: 'notre plugins add npm:notrecode-linear-sync@1.2.0',
-        why: 'the public catalog lists it and this installation does not have it',
+        why: 'the catalog 127.0.0.1 lists it and this installation does not have it',
+      })
+    }),
+  )
+
+  live('`notre plugins catalog sources` lists every catalog source with its state, and add-source and remove-source change the list', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+      yield* server.serve(
+        Effect.map(HttpServerRequest.HttpServerRequest, request =>
+          request.url.startsWith('/down/')
+            ? HttpServerResponse.text('down', { status: 503 })
+            : HttpServerResponse.text(JSON.stringify(index), { contentType: 'application/json' }),
+        ),
+      )
+      const host = HttpServer.formatAddress(server.address)
+      yield* fs.writeFileString(
+        path.join(dirs.home, 'config.json'),
+        `${JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { sources: [{ url: `${host}/team/notrecode.catalog.json`, name: 'team' }] } } } } } })}\n`,
+      )
+
+      const added = yield* run(dirs, ['plugins', 'catalog', 'add-source', `${host}/down/notrecode.catalog.json`, '--name', 'mirror'])
+      assert.isTrue(added.success, added.output)
+      const listed = yield* run(dirs, ['plugins', 'catalog', 'sources'])
+      assert.isTrue(listed.success, listed.output)
+      assert.match(listed.stdout, /^● team +fresh +1 plugins/mu)
+      assert.match(listed.stdout, /^○ mirror +unreachable +0 plugins/mu)
+      const removed = yield* run(dirs, ['plugins', 'catalog', 'remove-source', 'mirror'])
+      assert.isTrue(removed.success, removed.output)
+      const after = yield* run(dirs, ['plugins', 'catalog', 'sources'])
+      assert.notInclude(after.stdout, 'mirror')
+
+      const line = (command: string, result: CliResult) => [`$ ${command}`, ...(result.output.trimEnd() === '' ? [] : [result.output.trimEnd()])].join('\n')
+      yield* recordOutput({
+        name: 'plugins-catalog-sources',
+        command: 'notre plugins catalog sources (one session: add a source that is down, list, remove it, list)',
+        text: [
+          line('notre plugins catalog add-source <host>/down/notrecode.catalog.json --name mirror', added),
+          line('notre plugins catalog sources', listed),
+          line('notre plugins catalog remove-source mirror', removed),
+          line('notre plugins catalog sources', after),
+        ].join('\n\n'),
+        replace: [
+          [dirs.home, '<home>'],
+          [dirs.project, '<project>'],
+          [host, '<host>'],
+        ],
       })
     }),
   )

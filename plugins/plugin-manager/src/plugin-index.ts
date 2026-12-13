@@ -1,19 +1,48 @@
 import { KeyIdentities } from '@notrecode/federation/identity'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { HttpClient } from 'effect/http'
-import { type MarketIndexStatus, type MarketSignature, MarketFeature } from './contracts.ts'
+import { type CatalogSource, type MarketSignature, type MarketSourceStatus, MarketFeature } from './contracts.ts'
 import { Store } from './store.ts'
 
 /**
- * The public plugin catalog (marketplace-plan D7): one static `notrecode.catalog.json` in the NOTREcode repository, fetched over HTTPS, cached
- * under the installation home and joined into `plugins.catalog`. A failed fetch answers with the last copy, or with no
- * index at all: Discover never stops on the network. Each release may carry a did:key signature over its id, version,
- * source and integrity (D12); the verdict is shown, never enforced.
+ * The plugin catalogs (marketplace-plan D7, D14): 1..N static `notrecode.catalog.json` files, the NOTREcode repository's
+ * by default, each fetched over HTTPS, cached on its own under the installation home and merged into `plugins.catalog`,
+ * the first source winning an id clash. A failed fetch answers with that source's last copy, or with none: Discover never
+ * stops on the network. Each release may carry a did:key signature over its id, version, source and integrity (D12); the
+ * verdict is shown, never enforced.
  */
 
-const defaultUrl = 'https://raw.githubusercontent.com/astahmer/notrecode/main/plugins/plugin-manager/registry/notrecode.catalog.json'
+const catalogFile = 'notrecode.catalog.json'
+const defaultUrl = `https://raw.githubusercontent.com/astahmer/notrecode/main/plugins/plugin-manager/registry/${catalogFile}`
+const defaultSources: ReadonlyArray<CatalogSource> = [{ url: defaultUrl, name: 'notrecode' }]
+
+const githubSource = /^github:([\w.-]+)\/([\w.-]+)(?:#([^:]+))?(?::(.+))?$/u
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * The URL a source is fetched from: an https URL as written, `github:owner/repo[#ref][:path]` as its raw file (ref HEAD and
+ * the catalog file at the root by default), plain http only on this machine; `null` for anything else.
+ */
+const resolveSource = (url: string): string | null => {
+  const github = githubSource.exec(url)
+  if (github !== null) return `https://raw.githubusercontent.com/${github[1]}/${github[2]}/${github[3] ?? 'HEAD'}/${github[4] ?? catalogFile}`
+  if (!URL.canParse(url)) return null
+  const parsed = new URL(url)
+  if (parsed.protocol === 'https:') return url
+  return parsed.protocol === 'http:' && loopbackHosts.has(parsed.hostname) ? url : null
+}
+
+/** What a card and the sources list call a source: its own name, owner/repo for GitHub, else the host. */
+const nameOf = (source: CatalogSource) => {
+  if (source.name !== undefined) return source.name
+  if (source.url === defaultUrl) return 'notrecode'
+  const github = githubSource.exec(source.url)
+  if (github !== null) return `${github[1]}/${github[2]}`
+  return URL.canParse(source.url) ? new URL(source.url).hostname : source.url
+}
 
 const IndexScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.optionalKey(Schema.String) })
 
@@ -58,10 +87,12 @@ export interface IndexedRelease {
   readonly tags: ReadonlyArray<PluginTag>
   readonly signature: MarketSignature
   readonly signer: string | null
+  /** The name of the source that listed it. */
+  readonly listedBy: string
 }
 
-interface IndexAnswer {
-  readonly status: MarketIndexStatus
+interface SourceAnswer {
+  readonly status: MarketSourceStatus
   readonly releases: ReadonlyArray<IndexedRelease>
 }
 
@@ -73,9 +104,10 @@ const signedPayload = (release: Pick<IndexRelease, 'id' | 'version' | 'source' |
   integrity: release.integrity ?? null,
 })
 
-const verified = Effect.fn('plugin index release verify')(function* (identities: KeyIdentities['Service'], release: IndexRelease) {
+const verified = Effect.fn('plugin index release verify')(function* (identities: KeyIdentities['Service'], release: IndexRelease, listedBy: string) {
   const narrowed = {
     release,
+    listedBy,
     area: release.area !== undefined && isCategory(release.area) ? release.area : null,
     tags: (release.tags ?? []).filter(isTag),
   }
@@ -92,12 +124,12 @@ const verified = Effect.fn('plugin index release verify')(function* (identities:
 })
 
 /** Releases of one index text; `null` when the text is not an index at all. */
-const parse = Effect.fn('plugin index parse')(function* (identities: KeyIdentities['Service'], text: string) {
+const parse = Effect.fn('plugin index parse')(function* (identities: KeyIdentities['Service'], text: string, listedBy: string) {
   const document = decodeDocument(text)
   if (Option.isNone(document)) return null
   const decoded = document.value.plugins.map(each => decodeRelease(each))
   const releases = decoded.flatMap(each => (Option.isSome(each) ? [each.value] : []))
-  const checked = yield* Effect.forEach(releases, release => verified(identities, release), { concurrency: 'unbounded' })
+  const checked = yield* Effect.forEach(releases, release => verified(identities, release, listedBy), { concurrency: 'unbounded' })
 
   return { releases: checked, skipped: decoded.length - releases.length }
 })
@@ -112,20 +144,27 @@ const bundled = Effect.promise(() => import('../registry/notrecode.catalog.json'
 
 /** The releases one catalog text lists, signatures checked; `null` when the text is not a catalog. */
 const releasesOf = Effect.fn('plugin catalog releases read')(function* (text: string) {
-  return yield* parse(yield* KeyIdentities, text)
+  return yield* parse(yield* KeyIdentities, text, 'notrecode')
 })
 
 /** A screenshot the index links by URL rather than a file inside a package. */
 const isRemote = (file: string) => /^https?:\/\//u.test(file)
 
-const indexHint = 'Check the address in plugins.builtin.plugin-manager.config.catalog.url, or turn the catalog off with catalog.enabled: false.'
+const indexHint =
+  'Check the address with `notre plugins catalog sources`, remove it with `notre plugins catalog remove-source <name>`, or turn catalogs off with catalog.enabled: false.'
 
 /** A failed fetch is not retried on every Discover keystroke: the next one waits this long, unless asked to refresh. */
 const retryAfter = Duration.minutes(1)
 
+/** How many sources are fetched at once. */
+const fetchConcurrency = 4
+
+/** A short, stable file name per source URL: the cache file also stores the URL, so a collision only misses. */
+const cacheKey = (url: string) => ContentHash.short(url)
+
 const make = Effect.fn('plugin index make')(function* (options: {
   readonly home: string
-  readonly url: string | null
+  readonly sources: ReadonlyArray<CatalogSource>
   readonly maxAge: Duration.Duration
   readonly timeout: Duration.Duration
   readonly http: HttpClient.HttpClient
@@ -133,14 +172,17 @@ const make = Effect.fn('plugin index make')(function* (options: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cachePath = path.join(options.home, 'cache', 'plugin-index.json')
-  const lastFailure = yield* Ref.make<number | null>(null)
+  const cacheDirectory = path.join(options.home, 'cache', 'plugin-index')
+  const lastFailure = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
   const client = HttpClient.filterStatusOk(options.http)
 
-  const cached = fs.readFileString(cachePath).pipe(
-    Effect.map(text => Option.getOrNull(decodeCache(text))),
-    Effect.orElseSucceed(() => null),
-  )
+  const cachePathOf = (url: string) => path.join(cacheDirectory, `${cacheKey(url)}.json`)
+  const cached = (url: string) =>
+    fs.readFileString(cachePathOf(url)).pipe(
+      Effect.map(text => Option.getOrNull(decodeCache(text))),
+      Effect.orElseSucceed(() => null),
+      Effect.map(copy => (copy !== null && copy.url === url ? copy : null)),
+    )
 
   const fetched = (url: string) =>
     client.get(url).pipe(
@@ -150,65 +192,74 @@ const make = Effect.fn('plugin index make')(function* (options: {
     )
 
   const answer = (
-    state: MarketIndexStatus['state'],
-    copy: { readonly url: string; readonly fetchedAt: number | null; readonly text: string },
+    source: { readonly name: string; readonly url: string },
+    state: MarketSourceStatus['state'],
+    copy: { readonly fetchedAt: number | null; readonly text: string },
     detail: string | null,
   ) =>
     Effect.gen(function* () {
-      const parsed = yield* parse(options.identities, copy.text)
-
+      const parsed = yield* parse(options.identities, copy.text, source.name)
+      const base = { name: source.name, url: source.url, fetchedAt: copy.fetchedAt, shadowed: [] }
       if (parsed === null)
         return {
-          status: {
-            url: copy.url,
-            state: 'unreachable' as const,
-            fetchedAt: copy.fetchedAt,
-            releases: 0,
-            detail: `${copy.url} is not a plugin catalog (version 1). ${indexHint}`,
-          },
+          status: { ...base, state: 'unreachable' as const, releases: 0, detail: `${source.url} is not a plugin catalog (version 1). ${indexHint}` },
           releases: [],
-        }
+        } satisfies SourceAnswer
       const skipped =
         parsed.skipped === 0
           ? null
           : `${parsed.skipped} entr${parsed.skipped === 1 ? 'y is' : 'ies are'} not the shape a catalog release has and are not listed.`
+
       return {
-        status: {
-          url: copy.url,
-          state,
-          fetchedAt: copy.fetchedAt,
-          releases: parsed.releases.length,
-          detail: [detail, skipped].filter(each => each !== null).join(' ') || null,
-        },
+        status: { ...base, state, releases: parsed.releases.length, detail: [detail, skipped].filter(each => each !== null).join(' ') || null },
         releases: parsed.releases,
-      } satisfies IndexAnswer
+      } satisfies SourceAnswer
     })
 
-  const read = Effect.fn('plugin index read')(function* (input: { readonly refresh: boolean }) {
-    const url = options.url
-    if (url === null) return { status: { url: null, state: 'off' as const, fetchedAt: null, releases: 0, detail: null }, releases: [] } satisfies IndexAnswer
+  const readSource = Effect.fn('plugin index source read')(function* (source: CatalogSource, refresh: boolean) {
+    const named = { name: nameOf(source), url: source.url }
+    const unreachable = (detail: string): SourceAnswer => ({
+      status: { ...named, state: 'unreachable', fetchedAt: null, releases: 0, shadowed: [], detail },
+      releases: [],
+    })
+    const url = resolveSource(source.url)
+    if (url === null)
+      return unreachable(
+        `${source.url} is not an https URL or github:owner/repo[#ref][:path]. Remove it with \`notre plugins catalog remove-source ${named.name}\`.`,
+      )
     const now = yield* Clock.currentTimeMillis
-    const copy = yield* cached
-    const usable = copy !== null && copy.url === url ? copy : null
-    if (!input.refresh && usable !== null && now - usable.fetchedAt < Duration.toMillis(options.maxAge)) return yield* answer('fresh', usable, null)
-    const failedAt = yield* Ref.get(lastFailure)
-    const backingOff = !input.refresh && failedAt !== null && now - failedAt < Duration.toMillis(retryAfter)
+    const usable = yield* cached(url)
+    if (!refresh && usable !== null && now - usable.fetchedAt < Duration.toMillis(options.maxAge)) return yield* answer(named, 'fresh', usable, null)
+    const failedAt = (yield* Ref.get(lastFailure)).get(url)
+    const backingOff = !refresh && failedAt !== undefined && now - failedAt < Duration.toMillis(retryAfter)
     const text = backingOff ? Option.none<string>() : yield* fetched(url).pipe(Effect.option)
     if (Option.isSome(text)) {
-      yield* Ref.set(lastFailure, null)
+      yield* Ref.update(lastFailure, failures => new Map([...failures].filter(([each]) => each !== url)))
       const fresh = { url, fetchedAt: now, text: text.value }
-      yield* fs
-        .makeDirectory(path.dirname(cachePath), { recursive: true })
-        .pipe(Effect.andThen(fs.writeFileString(cachePath, encodeCache(fresh))), Effect.ignore)
-      return yield* answer('fresh', fresh, null)
+      yield* fs.makeDirectory(cacheDirectory, { recursive: true }).pipe(Effect.andThen(fs.writeFileString(cachePathOf(url), encodeCache(fresh))), Effect.ignore)
+      return yield* answer(named, 'fresh', fresh, null)
     }
-    if (!backingOff) yield* Ref.set(lastFailure, now)
-    const why = `${url} did not answer.`
-    if (usable !== null) return yield* answer('stale', usable, `${why} Showing the copy fetched earlier; Refresh fetches it again.`)
+    if (!backingOff) yield* Ref.update(lastFailure, failures => new Map([...failures, [url, now]]))
+    const why = `${source.url} did not answer.`
+    if (usable !== null) return yield* answer(named, 'stale', usable, `${why} Showing the copy fetched earlier; Refresh fetches it again.`)
     if (url === defaultUrl)
-      return yield* answer('stale', { url, fetchedAt: null, text: yield* bundled }, 'Showing the catalog this build carries; Refresh fetches it again.')
+      return yield* answer(named, 'stale', { fetchedAt: null, text: yield* bundled }, 'Showing the catalog this build carries; Refresh fetches it again.')
 
-    return { status: { url, state: 'unreachable' as const, fetchedAt: null, releases: 0, detail: `${why} ${indexHint}` }, releases: [] } satisfies IndexAnswer
+    return unreachable(`${why} ${indexHint}`)
+  })
+
+  /** Every source, fetched concurrently and merged in list order: an id a source earlier in the list has is shadowed. */
+  const read = Effect.fn('plugin index read')(function* (input: { readonly refresh: boolean }) {
+    const answers = yield* Effect.forEach(options.sources, source => readSource(source, input.refresh), { concurrency: fetchConcurrency })
+    const seen = new Set<string>()
+    const merged = answers.map(each => {
+      const kept = each.releases.filter(release => !seen.has(release.release.id))
+      const shadowed = each.releases.filter(release => seen.has(release.release.id)).map(release => release.release.id)
+      for (const release of kept) seen.add(release.release.id)
+      return { status: { ...each.status, shadowed }, releases: kept }
+    })
+
+    return { sources: merged.map(each => each.status), releases: merged.flatMap(each => each.releases) }
   })
 
   /** The largest screenshot served from the index: the same 2 MB a built-in's may weigh. */
@@ -243,6 +294,9 @@ const make = Effect.fn('plugin index make')(function* (options: {
 
 export class PluginIndex {
   static readonly defaultUrl = defaultUrl
+  static readonly defaultSources = defaultSources
+  static readonly resolveSource = resolveSource
+  static readonly nameOf = nameOf
   static readonly signedPayload = signedPayload
   static readonly isRemote = isRemote
   static readonly make = make

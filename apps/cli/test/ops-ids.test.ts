@@ -280,6 +280,9 @@ plugins.anatomy
 plugins.applyRecommended
 plugins.asset
 plugins.catalog
+plugins.catalog.addSource
+plugins.catalog.removeSource
+plugins.catalog.sources
 plugins.configure
 plugins.conformance
 plugins.create

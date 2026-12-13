@@ -1,5 +1,6 @@
 import { builtin, type BuiltinPlugin } from '@notrecode/runtime'
 import { Schema } from 'effect'
+import { CatalogSource } from './contracts.ts'
 
 /**
  * The `plugin-manager` built-in. It lives here, not in the runtime's list, because the manager boots runtimes itself
@@ -25,15 +26,15 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         enabled: Schema.optionalKey(Schema.Boolean).annotate({
           description: 'Read the public plugin catalog. Default on; off lists only what this installation has.',
         }),
-        url: Schema.optionalKey(Schema.NonEmptyString).annotate({
+        sources: Schema.optionalKey(Schema.Array(CatalogSource)).annotate({
           description:
-            'The notrecode.catalog.json to read (a static file). Default: the one in the NOTREcode repository, with the copy this build carries when it cannot be fetched.',
+            'The notrecode.catalog.json files to read, in order: the first wins when two list the same plugin. Default: the one in the NOTREcode repository, with the copy this build carries when it cannot be fetched.',
         }),
         maxAgeHours: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
           description: 'How long a fetched copy answers before the next fetch. Default 6.',
         }),
       }),
-    ).annotate({ description: 'Discover: the public plugin catalog listed next to the plugins this installation has.' }),
+    ).annotate({ description: 'Discover: the plugin catalogs listed next to the plugins this installation has.' }),
     recommended: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
       description:
         'The plugins the first run offers to turn on and Discover marks recommended, by id. Default: the ones their catalog pages and the public catalog mark recommended.',
