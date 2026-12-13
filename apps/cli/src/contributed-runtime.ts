@@ -14,8 +14,8 @@ import {
   Server,
   type ServerShape,
   type ServerTarget,
-  TuiReplayHost,
 } from '@notrecode/cli-plugin'
+import { TuiLoopHost } from '@notrecode/cli-plugin/tui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
@@ -219,7 +219,7 @@ export const runContribution = (options: {
           Effect.provideService(Caller, services.caller),
           Effect.provideService(Server, services.server),
           Effect.provideService(CliKernel, services.kernel),
-          Effect.provideService(TuiReplayHost, tuiReplayHost),
+          Effect.provideService(TuiLoopHost, tuiReplayHost),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
         )
         return services.installation === undefined ? command : command.pipe(Effect.provideService(CliInstallation, services.installation))

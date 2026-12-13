@@ -1,5 +1,5 @@
+import type { TuiLoopMessage } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
-import type { Msg } from '../app/model.ts'
 
 /**
  * The messages a recording may inject: what the user did — a key, a paste, a click, a resize, the input closing — and
@@ -33,4 +33,4 @@ export const InjectedMessage = Schema.Union([
 export type InjectedMessage = typeof InjectedMessage.Type
 
 /** Whether the loop queued this message because of what the user did: recorded as `ui-input`, injected on replay. */
-export const isInjected = (msg: Msg): msg is Msg & InjectedMessage => msg._tag === 'Input' || msg._tag === 'Resized' || msg._tag === 'InputEnded'
+export const isInjected = (msg: TuiLoopMessage): msg is InjectedMessage => msg._tag === 'Input' || msg._tag === 'Resized' || msg._tag === 'InputEnded'

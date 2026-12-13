@@ -2,13 +2,13 @@ import type { Participant } from '@notrecode/kernel/invocation'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
 import { ApprovalRequired, InvalidInput, OperationDenied, PlanDrift, ResolutionError } from '@notrecode/kernel/errors'
 import { Drift, type ReplayRecord } from '@notrecode/replay'
-import type { Connection, EncodedCallError } from '@notrecode/sdk/client'
 import { ProtocolError } from '@notrecode/transport/client'
 import { Effect, Option, Ref, Result, Schema, Stream } from 'effect'
 import { diverged, replayHint, TuiReplayDivergence } from './divergence.ts'
+import type { EncodedCallError, TuiConnection } from './tui-connection.ts'
 
 /**
- * An archive, as the `Connection` a running TUI calls (plan 3.1.2: the recorded answers are what drives the real loop).
+ * An archive, as the `TuiConnection` a running TUI calls (plan 3.1.2: the recorded answers are what drives the real loop).
  *
  * Each call this run makes is claimed against the recording by **what was asked**, never by arrival order: the operation
  * and its projected input must match a recorded call that nothing has claimed yet, and its recorded answer (or failure,
@@ -65,7 +65,7 @@ export interface EndedCall {
 }
 
 export interface ArchiveConnection {
-  readonly connection: Connection
+  readonly connection: TuiConnection
   /** The calls this run asked for: a recorded call nobody asked for is a divergence, not a silently ignored record. */
   readonly claimed: Effect.Effect<ReadonlySet<string>>
   /**
@@ -236,7 +236,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
     participant: 'owner',
   }
 
-  const connection: Connection = {
+  const connection: TuiConnection = {
     channel: 'remote',
     participant: Effect.succeed(options.participant),
     invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) =>

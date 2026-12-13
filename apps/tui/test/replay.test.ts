@@ -8,12 +8,13 @@ import { Archive, Codec, type ReplayRecord } from '@notrecode/replay'
 import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { TuiReplayDivergence } from '../src/replay/divergence.ts'
-import { tuiReplay, type TuiReplayRun } from '../src/replay/player.ts'
-import { startTuiRecording } from '../src/replay/recorder.ts'
+import { TuiReplayDivergence } from '@notrecode/replay-plugin/tui/divergence'
+import { tuiReplay, type TuiReplayRun } from '@notrecode/replay-plugin/tui/player'
+import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
 import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
 import { runTui } from '../src/runtime.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import { loopFrame, tuiLoop } from '../src/loop-host.ts'
 
 /**
  * A session recorded through the real loop (`runTui`, a real kernel, a real SQLite home) and replayed through the TUI's
@@ -107,7 +108,7 @@ const recordSession = Effect.gen(function* () {
     color: '256',
     input: Stream.fromQueue(term.rawInput),
     onMessage: recording.onMessage,
-    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(frame, model, bytes), frames.onFrame(frame, model)),
+    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(loopFrame(frame, bytes)), frames.onFrame(frame, model)),
   }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
 
   yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('no threads yet'))
@@ -199,7 +200,7 @@ const recordInterruption = Effect.gen(function* () {
     color: '256',
     input: Stream.fromQueue(term.rawInput),
     onMessage: recording.onMessage,
-    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(frame, model, bytes), frames.onFrame(frame, model)),
+    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(loopFrame(frame, bytes)), frames.onFrame(frame, model)),
   }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
 
   yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('no threads yet'))
@@ -237,7 +238,7 @@ describe('replay', () => {
           )
           if (regenerate) yield* writeFixture(archiveFixture, recorded.bytes)
 
-          const replay = yield* tuiReplay({ archive: recorded.bytes, operations: tuiOperations })
+          const replay = yield* tuiReplay({ loop: tuiLoop, archive: recorded.bytes, operations: tuiOperations })
           const first = yield* replay.run()
           const second = yield* replay.run()
 
@@ -263,7 +264,7 @@ describe('replay', () => {
         Effect.gen(function* () {
           const archive = yield* readFixture(archiveFixture)
           const declared = yield* readFixture(framesFixture)
-          const replay = yield* tuiReplay({ archive, operations: tuiOperations })
+          const replay = yield* tuiReplay({ loop: tuiLoop, archive, operations: tuiOperations })
           const run = yield* replay.run()
           assert.strictEqual(framesText(run), declared, 'the replay reached every declared cell frame')
           // 80x24 first, 120x40 after the resize, and the click landed on the thread the frame drew: opening the thread
@@ -302,7 +303,7 @@ describe('replay', () => {
       () =>
         Effect.gen(function* () {
           const archive = yield* readFixture(archiveFixture)
-          const replay = yield* tuiReplay({ archive, operations: tuiOperations })
+          const replay = yield* tuiReplay({ loop: tuiLoop, archive, operations: tuiOperations })
           const full = yield* replay.run()
           // A user-visible boundary is a recorded input: folding up to just before one ends on the frame the full run
           // drew there, which is the equality a seek has to keep.
@@ -351,7 +352,7 @@ describe('replay', () => {
           assert.isBelow(boundary.seq, answer.seq, 'and precedes the interrupt answer')
           assert.isBelow(answer.seq, witness.seq, 'the answer precedes the notice it produces')
 
-          const replay = yield* tuiReplay({ archive: recorded.bytes, operations: tuiOperations })
+          const replay = yield* tuiReplay({ loop: tuiLoop, archive: recorded.bytes, operations: tuiOperations })
           const full = yield* replay.run()
           // The fold draws one frame per recorded input: this is the one it drew before the boundary input.
           const beforeBoundary = full.frames[replay.records.filter(record => record.kind === 'ui-input' && record.seq < boundary.seq).length]
@@ -390,7 +391,7 @@ describe('replay', () => {
           if (typed === undefined) return yield* Effect.die(new Error('no typed character in the fixture'))
           const mutated: Schema.Json = { _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text: 'X' } } }
           const changed = Codec.encodeArchive(lines.map(line => (line.kind === 'ui-input' && line.seq === typed.seq ? { ...line, input: mutated } : line)))
-          const replay = yield* tuiReplay({ archive: changed, operations: tuiOperations })
+          const replay = yield* tuiReplay({ loop: tuiLoop, archive: changed, operations: tuiOperations })
           const outcome = yield* replay.run().pipe(Effect.result)
           assert.strictEqual(outcome._tag, 'Failure', 'the replay stopped instead of replaying over a changed action')
           if (outcome._tag === 'Failure') {

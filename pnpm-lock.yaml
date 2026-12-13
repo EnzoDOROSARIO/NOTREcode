@@ -7310,6 +7310,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/tui-mcp':
         specifier: workspace:*
         version: link:../tui-mcp

@@ -1,10 +1,8 @@
+import type { TuiColorDepth, LentTuiLoop } from '@notrecode/cli-plugin/tui'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { ReplayMalformed, type ReplayUnsupported } from '@notrecode/replay'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { makeInputDecoder } from '../input/keys.ts'
-import { Paint } from '../render/paint.ts'
-import type { ColorDepth } from '../render/style.ts'
 import type { TuiReplayDivergence } from './divergence.ts'
 import { tuiReplay, type TuiReplayRun } from './player.ts'
 
@@ -32,7 +30,9 @@ export interface TuiReplayViewerOptions {
   readonly archive: string
   /** What the session is called in the terminal title and the exit line: the path a person opened. */
   readonly name: string
-  readonly color: ColorDepth
+  /** The TUI loop the recording folds through, and whose input decoder and screen bytes the player uses. */
+  readonly loop: LentTuiLoop
+  readonly color: TuiColorDepth
   /** The operation contracts the recorded calls decode through: the replay plugin's list of what a TUI session calls. */
   readonly operations: ReadonlyArray<AnyOperation>
   /** How long one frame stays on screen while playing. */
@@ -88,7 +88,7 @@ const nothingToPlay = (name: string) =>
 export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<TuiReplayViewer, TuiReplayFailure, Terminal.Terminal> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const replay = yield* tuiReplay({ archive: options.archive, operations: options.operations, color: options.color })
+      const replay = yield* tuiReplay({ archive: options.archive, loop: options.loop, operations: options.operations, color: options.color })
       // A fold of any record draws at least one frame, so the empty case belongs to the archive: nothing to play is a
       // malformed export, never a defect a caller cannot catch.
       if (replay.records.length === 0) return yield* Effect.fail(nothingToPlay(options.name))
@@ -117,20 +117,20 @@ export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<Tu
           yield* title(target)
         })
 
-      yield* Effect.acquireRelease(terminal.display(Paint.enter({ mouse: false })).pipe(Effect.ignore), () =>
-        terminal.display(Paint.exit({ mouse: false })).pipe(Effect.ignore),
+      yield* Effect.acquireRelease(terminal.display(options.loop.enterScreen({ mouse: false })).pipe(Effect.ignore), () =>
+        terminal.display(options.loop.exitScreen({ mouse: false })).pipe(Effect.ignore),
       )
       yield* paint(0)
 
       const signals = yield* Queue.unbounded<Signal>()
       const input = yield* terminal.readInput
-      const decode = makeInputDecoder()
+      const decode = options.loop.inputDecoder()
       yield* Stream.fromQueue(input).pipe(
         Stream.runForEach(entry =>
           Effect.forEach(
             decode(entry),
             event => {
-              if (event._tag !== 'Key') return Effect.void
+              if (event._tag !== 'Key' || event.key === undefined) return Effect.void
               const signal = signalOf(event.key)
               return signal === undefined ? Effect.void : Queue.offer(signals, signal).pipe(Effect.asVoid)
             },

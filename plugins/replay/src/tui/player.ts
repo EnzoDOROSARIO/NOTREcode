@@ -1,26 +1,21 @@
+import type { TuiColorDepth, LentTuiLoop, TuiLoopMessage } from '@notrecode/cli-plugin/tui'
 import type { Participant } from '@notrecode/kernel/invocation'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Archive, Codec, type ReplayMalformed, type ReplayManifest, type ReplayRecord, type ReplayUnsupported, VirtualTime } from '@notrecode/replay'
-import { Cause, Effect, Match, Option, Ref, Schema, type Scope, Stream } from 'effect'
-import { runCommand, subscriptionStream } from '../app/commands.ts'
-import { step } from '../app/loop.ts'
-import { type Command, type Model, type Msg, type Subscription, TuiModel } from '../app/model.ts'
-import { darkTheme, type Theme } from '../app/theme.ts'
-import { view } from '../app/view.ts'
-import type { ColorDepth } from '../render/style.ts'
+import { Cause, Effect, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { archiveConnection, type EndedCall } from './archive-connection.ts'
 import { diverged, ReplayDefect, TuiReplayDivergence } from './divergence.ts'
 import { makeFramePainter, type TuiFrame } from './frames.ts'
 import { InjectedMessage } from './messages.ts'
 
 /**
- * Plays a `.notrereplay` through the TUI's real loop: `step` (the update, with the mouse resolved against the frame the
- * user saw), `view`, `Paint.frame`, `runCommand` and `subscriptionStream` — the loop's own code, folded over the
- * archive's records. Every answer comes from the recording (`archive-connection.ts`), so nothing here can reach a
+ * Plays a `.notrereplay` through the TUI's real loop, lent as data (`LentTuiLoop`, `@notrecode/cli-plugin/tui`): `step` (the
+ * update, with the mouse resolved against the frame the user saw), `view`, the painter, the commands and the
+ * subscriptions — the loop's own code, folded over the archive's records. Every answer comes from the recording (`archive-connection.ts`), so nothing here can reach a
  * kernel, a socket, a process, the clipboard or a file, and a missing, extra, reordered or different value stops the
  * fold with the seq and the field path instead of falling back to a live read (plan 3.1.2).
  *
- * Why a fold rather than the queue (`runtime.ts`): the runtime drains whatever arrived per frame, so two live runs batch
+ * Why a fold rather than the TUI runtime's queue: the runtime drains whatever arrived per frame, so two live runs batch
  * differently under load. The archive already holds the only order that matters — the recorder's — so folding its
  * records makes the frames and the command transcript reproducible, which is what a fixture can assert. The recorder
  * (`recorder.ts`) wraps the real runtime with the same seams, and its frames are what this fold has to reach.
@@ -31,22 +26,17 @@ import { InjectedMessage } from './messages.ts'
  * subscriptions a thread opens.
  */
 
-/** The operation behind a subscription, so a recorded call can be matched to the view that wanted it. */
-const operationOf = (subscription: Subscription): string | undefined =>
-  Match.valueTags(subscription, {
-    Threads: (): string | undefined => 'threads.watch',
-    Messages: () => 'messages.watch',
-    AgentEvents: () => 'agent.events',
-    Run: () => 'runs.watch',
-    // A poll ticks on a timer, and a replay's clock only moves with the recording's records: a timer tick is not a
-    // recorded input, so a view that reads on an interval is outside the pilot (stated in `runtime`'s doc comment too).
-    Poll: () => undefined,
-    // A generation is live state a recording does not carry: the archive connection has no generation stream.
-    Generations: () => undefined,
-  })
-
-/** A command as the transcript names it: its tag, and the operation when it names one. */
-const nameOf = (command: Command): string => ('operation' in command ? `${command._tag} ${command.operation}` : command._tag)
+/**
+ * The operation behind a subscription the loop opens, so a recorded call can be matched to the view that wanted it. A
+ * `Poll` ticks on a timer and a replay's clock only moves with the recording's records, and a `Generations` stream is
+ * live state a recording does not carry: neither is part of a replay.
+ */
+const operationOfTag = new Map([
+  ['Threads', 'threads.watch'],
+  ['Messages', 'messages.watch'],
+  ['AgentEvents', 'agent.events'],
+  ['Run', 'runs.watch'],
+])
 
 /**
  * One subscription the fold has open: its puller, and whether the model stopped wanting it — a dropped subscription
@@ -54,7 +44,7 @@ const nameOf = (command: Command): string => ('operation' in command ? `${comman
  */
 interface OpenSubscription {
   readonly key: string
-  readonly pull: Effect.Effect<ReadonlyArray<Msg>, Cause.Done<void>, Scope.Scope>
+  readonly pull: Effect.Effect<ReadonlyArray<TuiLoopMessage>, Cause.Done<void>, Scope.Scope>
   dropped: boolean
 }
 
@@ -63,16 +53,16 @@ interface OpenSubscription {
  * answers that call after the frame the user saw. It runs where its answer sits, never at the input that asked.
  */
 interface StagedCommand {
-  readonly command: Command
-  readonly emitted: Array<Msg>
+  readonly command: unknown
+  readonly emitted: Array<TuiLoopMessage>
 }
 
 type ReplayError = TuiReplayDivergence | ReplayMalformed | ReplayUnsupported
 
 export interface TuiReplayRun {
   readonly manifest: ReplayManifest
-  /** The model after the last record the run read. */
-  readonly model: Model
+  /** The model after the last record the run read: the loop's own value, opaque here. */
+  readonly model: unknown
   /** One frame per user-visible boundary: before each recorded input, and once after the last record. */
   readonly frames: ReadonlyArray<TuiFrame>
   /** Every command the model produced, in order: the transcript two runs — and a seek — must share. */
@@ -93,12 +83,13 @@ export interface TuiReplayRun {
 export interface TuiReplayOptions {
   /** The exported NDJSON of a `.notrereplay` v1 archive. */
   readonly archive: string
+  /** The TUI loop the archive folds through. */
+  readonly loop: LentTuiLoop
   /** The operation contracts this build has, for the recorded calls to be decoded through. */
   readonly operations: ReadonlyArray<AnyOperation>
   readonly participant?: Participant
   /** The frame painter's color depth: a recording declares cells and bytes, and bytes are compared per depth. */
-  readonly color?: ColorDepth
-  readonly theme?: Theme
+  readonly color?: TuiColorDepth
 }
 
 export interface TuiReplay {
@@ -114,7 +105,7 @@ export interface TuiReplay {
 /** The archive's participant: a capture carries no identity, so a replay is a viewer. */
 const replayViewer: Participant = { id: 'replay', kind: 'human' }
 
-const play = Effect.fn('tui play')(function* (input: {
+const play = Effect.fn('replay play')(function* (input: {
   /** The records this run folds: a seek hands it the prefix, and a whole run every record. */
   readonly records: ReadonlyArray<ReplayRecord>
   /** The whole archive, cut or not: which record declared a delivery does not depend on where the user seeked. */
@@ -122,8 +113,8 @@ const play = Effect.fn('tui play')(function* (input: {
   readonly manifest: ReplayManifest
   readonly operations: ReadonlyArray<AnyOperation>
   readonly participant: Participant
-  readonly color: ColorDepth
-  readonly theme: Theme
+  readonly loop: LentTuiLoop
+  readonly color: TuiColorDepth
   readonly until: number
 }): Effect.fn.Return<TuiReplayRun, ReplayError, Scope.Scope> {
   const found = yield* Ref.make<Option.Option<TuiReplayDivergence>>(Option.none())
@@ -141,18 +132,19 @@ const play = Effect.fn('tui play')(function* (input: {
     wallOriginMillis: input.manifest.wallOriginMillis,
     monotonicOriginNanos: input.manifest.monotonicOriginNanos,
   })
-  const painter = makeFramePainter({ depth: input.color })
+  const loop = input.loop
+  const painter = makeFramePainter({ loop, depth: input.color })
   /** The answered messages the recording holds, by tag: a run must produce each of them exactly once, in any order. */
   const remainingWitnesses = input.records.filter(record => record.kind === 'witness')
-  let model: Model = TuiModel.initial({ width: 80, height: 24, channel: 'remote' })
-  let hits = view(model, input.theme).hits
+  let model = loop.initial({ width: 80, height: 24 })
+  let hits = loop.view(model).hits
   let boundaries = 0
   const frames: Array<TuiFrame> = []
   const produced: Array<string> = []
   const transcript: Array<string> = []
   const opened = new Map<string, OpenSubscription>()
   /** Messages a pull read before their record, by the seq of the record that declared them: dispatched where they sit. */
-  const parked = new Map<number, Array<Msg>>()
+  const parked = new Map<number, Array<TuiLoopMessage>>()
   /** The item records each call delivers, in tape order: a pull's answer belongs to the last one it read. */
   const deliveries = new Map<string, ReadonlyArray<number>>()
   /** How many of a call's deliveries the fold has read: the next pull reads on from there. */
@@ -160,7 +152,7 @@ const play = Effect.fn('tui play')(function* (input: {
   /** Commands the model asked for that the recording answers later, in the order the model asked for them. */
   const staged: Array<StagedCommand> = []
   /** Answers a staged command emitted, waiting for the witness record that declared them. */
-  const held: Array<Msg> = []
+  const held: Array<TuiLoopMessage> = []
   /** Subscriptions the recording ended by key: the runtime keeps their finished fiber, so the fold keeps the key too. */
   const finished = new Map<string, string>()
   /** Calls whose stream this fold stopped reading: their stop record is expected, not a surprise. */
@@ -190,7 +182,7 @@ const play = Effect.fn('tui play')(function* (input: {
       if (Option.isSome(divergence)) return yield* Effect.fail(divergence.value)
     })
 
-  const draw = (): Effect.Effect<void> => Effect.flatMap(painter.paint(view(model, input.theme)), capture => Effect.sync(() => void frames.push(capture)))
+  const draw = (): Effect.Effect<void> => Effect.flatMap(painter.paint(loop.view(model).drawn), capture => Effect.sync(() => void frames.push(capture)))
 
   /**
    * An answered message is checked against the recording once and folded in. Witnesses are matched by tag rather than
@@ -198,7 +190,7 @@ const play = Effect.fn('tui play')(function* (input: {
    * between two recordings of the same session. Every recorded answer still has to be produced exactly once, and an
    * answer the recording does not hold is the divergence the pilot must catch.
    */
-  const expectWitness = (msg: Msg): Effect.Effect<void, TuiReplayDivergence> =>
+  const expectWitness = (msg: TuiLoopMessage): Effect.Effect<void, TuiReplayDivergence> =>
     Effect.gen(function* () {
       // A lease is live state, like a generation: the replay answers one itself and the recording declares none.
       if (msg._tag === 'Paired' || msg._tag === 'PairEnded') return
@@ -211,19 +203,19 @@ const play = Effect.fn('tui play')(function* (input: {
       remainingWitnesses.splice(at, 1)
     })
 
-  const runCommandOf = (command: Command): Effect.Effect<void, ReplayError, Scope.Scope> =>
+  const runCommandOf = (command: Parameters<LentTuiLoop['commandName']>[0]): Effect.Effect<void, ReplayError, Scope.Scope> =>
     Effect.gen(function* () {
       if (yield* haltIfEnded()) return
-      transcript.push(nameOf(command))
+      transcript.push(loop.commandName(command))
       // The interrupt is the one command the recording answers after the frame the user saw: it runs where its
       // recorded answer sits, so the screen keeps the state the session had while it was in flight.
-      if (command._tag === 'Interrupt') {
+      if (loop.isInterrupt(command)) {
         staged.push({ command, emitted: [] })
         return
       }
-      const emitted: Array<Msg> = []
+      const emitted: Array<TuiLoopMessage> = []
       const pendingBefore = (yield* archive.pending).size
-      yield* runCommand(cli, command, msg => Effect.sync(() => void emitted.push(msg)))
+      yield* loop.runCommand(cli, command, msg => Effect.sync(() => void emitted.push(msg)))
       // The call had no recorded answer, so its `Failed` message is where the replay stops, not a witness it must match.
       if (yield* haltIfEnded()) return
       // Still in flight when the session ended: live, it emitted nothing the recording saw, and the session went on.
@@ -249,7 +241,7 @@ const play = Effect.fn('tui play')(function* (input: {
       if (operationOfCall(call) !== 'agent.interrupt') return
       if ((yield* archive.claimed).has(call)) return
       staged.shift()
-      yield* runCommand(cli, entry.command, msg => Effect.sync(() => void entry.emitted.push(msg)))
+      yield* loop.runCommand(cli, entry.command, msg => Effect.sync(() => void entry.emitted.push(msg)))
       if (yield* haltIfEnded()) return
       yield* failIfDiverged()
       held.push(...entry.emitted)
@@ -269,7 +261,7 @@ const play = Effect.fn('tui play')(function* (input: {
   }
 
   /** The messages parked at a record, taken once, as the fold reaches that record. */
-  const takeParked = (seq: number): ReadonlyArray<Msg> => {
+  const takeParked = (seq: number): ReadonlyArray<TuiLoopMessage> => {
     const found = parked.get(seq) ?? []
     parked.delete(seq)
     return found
@@ -281,7 +273,7 @@ const play = Effect.fn('tui play')(function* (input: {
    * one it read, and dispatching it anywhere else would show a state the tape had not reached yet. Returns the record
    * the answer belongs to, so the fold reads it back here when that record is the one it is on.
    */
-  const parkRead = (call: string, consumed: number, arrived: ReadonlyArray<Msg>): Effect.Effect<number | undefined> =>
+  const parkRead = (call: string, consumed: number, arrived: ReadonlyArray<TuiLoopMessage>): Effect.Effect<number | undefined> =>
     Effect.suspend(() => {
       const already = reads.get(call) ?? 0
       reads.set(call, already + consumed)
@@ -299,8 +291,8 @@ const play = Effect.fn('tui play')(function* (input: {
   const reconcile = (): Effect.Effect<void, ReplayError, Scope.Scope> =>
     Effect.gen(function* () {
       if (yield* haltIfEnded()) return
-      const wanted = TuiModel.subscriptions(model)
-      const keys = new Set(wanted.map(subscription => subscription.key))
+      const wanted = loop.subscriptions(model)
+      const keys = new Set(wanted.map(subscription => loop.subscriptionKey(subscription)))
       // The runtime interrupts a subscription when the model stops wanting it, but the recording keeps the deliveries
       // that were already queued: the fold reads them where they sit and drops the stream at its recorded `cancel`.
       // A subscription the recording ended is not reopened while the model still wants it, because the runtime keeps
@@ -309,13 +301,14 @@ const play = Effect.fn('tui play')(function* (input: {
       for (const entry of opened.values()) if (!keys.has(entry.key)) entry.dropped = true
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a subscription is opened against the recording in the loop own order
       for (const subscription of wanted) {
-        const operation = operationOf(subscription)
+        const operation = operationOfTag.get(loop.subscriptionTag(subscription))
         if (operation === undefined) continue
-        if (finished.has(subscription.key)) continue
-        if ([...opened.values()].some(entry => entry.key === subscription.key && !entry.dropped)) continue
+        const key = loop.subscriptionKey(subscription)
+        if (finished.has(key)) continue
+        if ([...opened.values()].some(entry => entry.key === key && !entry.dropped)) continue
         const before = yield* archive.claimed
         const unreadBefore = yield* unreadSeqs()
-        const pull = yield* Stream.toPull(subscriptionStream(cli, subscription)).pipe(Effect.result)
+        const pull = yield* Stream.toPull(loop.subscribe(cli, subscription)).pipe(Effect.result)
         if (pull._tag === 'Failure') {
           yield* failIfDiverged()
           return yield* Effect.fail(diverged({ kind: 'unexpected', operation, path: 'call', expected: `a recorded call for ${operation}`, actual: 'none' }))
@@ -333,19 +326,19 @@ const play = Effect.fn('tui play')(function* (input: {
           return yield* Effect.fail(diverged({ kind: 'unexpected', operation, path: 'call', expected: `a recorded call for ${operation}`, actual: 'none' }))
         const unreadAfter = yield* unreadSeqs()
         yield* parkRead(call, [...unreadBefore].filter(seq => !unreadAfter.has(seq)).length, first._tag === 'Success' ? [...first.success] : [])
-        opened.set(call, { key: subscription.key, pull: pull.success, dropped: false })
+        opened.set(call, { key, pull: pull.success, dropped: false })
       }
     })
 
   /**
    * One message through the loop, at the frame the user was looking at: a click's target comes from `hits`, the regions
-   * of the frame this fold last drew, never from a later model (the runtime's own rule, `app/loop.ts`).
+   * of the frame this fold last drew, never from a later model (the runtime's own rule).
    */
-  const dispatch = (msg: Msg, generated: boolean): Effect.Effect<void, ReplayError, Scope.Scope> =>
+  const dispatch = (msg: TuiLoopMessage, generated: boolean): Effect.Effect<void, ReplayError, Scope.Scope> =>
     Effect.gen(function* () {
       if (yield* haltIfEnded()) return
       if (generated) yield* expectWitness(msg)
-      const next = step(model, msg, hits)
+      const next = loop.step(model, msg, hits)
       model = next.model
       for (const command of next.commands) yield* runCommandOf(command)
       yield* failIfDiverged()
@@ -505,7 +498,6 @@ export const tuiReplay = Effect.fn('tui replay')(function* (options: TuiReplayOp
   const records = Archive.recordsOf(lines)
   const participant = options.participant ?? replayViewer
   const color = options.color ?? '256'
-  const theme = options.theme ?? darkTheme
   return {
     manifest,
     records,
@@ -517,8 +509,8 @@ export const tuiReplay = Effect.fn('tui replay')(function* (options: TuiReplayOp
           manifest,
           operations: options.operations,
           participant,
+          loop: options.loop,
           color,
-          theme,
           until: until ?? Number.POSITIVE_INFINITY,
         }),
       ),

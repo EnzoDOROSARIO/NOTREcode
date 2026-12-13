@@ -1,4 +1,7 @@
-import { Option, Record, Result, Schema } from 'effect'
+import { Context, Effect, Option, Record, Result, Schema, type Stream } from 'effect'
+import type * as Terminal from 'effect/Terminal'
+import { type CliFailure, failure } from './errors.ts'
+import type { CliKernelShape } from './kernel.ts'
 
 /**
  * A whole TUI screen, declared by the plugin that owns the operations it works on. `@notrecode/cli-plugin/tui` is the
@@ -312,3 +315,101 @@ export class TuiContributions {
   static readonly input = input
   static readonly slotOf = slotOf
 }
+
+/**
+ * The full-screen loop as data, for a plugin that drives it without importing the shell: replay folds an archive through
+ * the loop's own `step`, `view` and commands, and records a live session through the frames and messages it reports. The
+ * model, its hits, commands and subscriptions are the shell's own values and stay opaque here: a plugin hands them back
+ * to the loop, reads only what these members name, and decodes an injected message itself.
+ *
+ * The members are methods on purpose: the shell implements them on its own types (`Model`, `Msg`, a `Connection`), and
+ * a method parameter accepts the narrower type the shell declares.
+ */
+export interface TuiLoopMessage {
+  readonly _tag: string
+}
+
+/** One drawn frame: its size, the cells as plain text and the bytes the loop wrote to draw it. */
+export interface TuiLoopFrame {
+  readonly width: number
+  readonly height: number
+  readonly text: string
+  readonly bytes: string
+}
+
+/** A decoded terminal input: a key carries its id and text, every other event only its tag. */
+interface TuiLoopInput {
+  readonly _tag: string
+  readonly key?: { readonly id: string; readonly text: string }
+}
+
+export type TuiColorDepth = 'truecolor' | '256' | '16' | 'none'
+
+/** The TUI loop as data, over its own model, click regions, subscriptions, commands, connection and drawn frame. */
+export interface TuiLoop<Model, Hits, Subscription, Command, Connection, Drawn> {
+  /** A clean model at a size, on a remote channel: what a replay starts each fold from. */
+  initial(size: { readonly width: number; readonly height: number }): Model
+  /** One message through the update, with a click resolved against the hits of the frame the user saw. */
+  step(model: Model, message: TuiLoopMessage, hits: Hits): { readonly model: Model; readonly commands: ReadonlyArray<Command> }
+  /** The frame a model draws (handed to a painter) and the regions a click resolves against. */
+  view(model: Model): { readonly drawn: Drawn; readonly hits: Hits }
+  /** What the model wants open, in the order the runtime opens it. */
+  subscriptions(model: Model): ReadonlyArray<Subscription>
+  subscriptionKey(subscription: Subscription): string
+  /** What a subscription follows (`Threads`, `Messages`, `AgentEvents`, `Run`, `Generations`, `Poll`). */
+  subscriptionTag(subscription: Subscription): string
+  subscribe(connection: Connection, subscription: Subscription): Stream.Stream<TuiLoopMessage>
+  /** A command as a transcript names it: its tag, and the operation when it names one. */
+  commandName(command: Command): string
+  /** The interrupt: the one command a recording answers after the frame the user saw. */
+  isInterrupt(command: Command): boolean
+  runCommand(connection: Connection, command: Command, emit: (message: TuiLoopMessage) => Effect.Effect<void>): Effect.Effect<void>
+  /** Draws frames the way the runtime does, diffing each against the one before, so the bytes are a terminal's. */
+  painter(depth: TuiColorDepth): { paint(drawn: Drawn): TuiLoopFrame }
+  inputDecoder(): (input: Terminal.UserInput) => ReadonlyArray<TuiLoopInput>
+  /** The bytes that take the terminal into the full screen and back. */
+  enterScreen(options: { readonly mouse: boolean }): string
+  exitScreen(options: { readonly mouse: boolean }): string
+}
+
+/** A live session's taps: the connection wrapped once, every message with its origin, every frame drawn. */
+/**
+ * The loop as the CLI lends it to a plugin: each handle (model, regions, subscription, command, connection, frame) is the
+ * loop's own, passed back to it unread.
+ */
+export type LentTuiLoop = TuiLoop<unknown, unknown, unknown, unknown, unknown, unknown>
+
+interface TuiLoopTaps<Connection> {
+  connection(live: Connection): Connection
+  onMessage(message: TuiLoopMessage, origin: 'input' | 'generated'): Effect.Effect<void>
+  onFrame(frame: TuiLoopFrame): Effect.Effect<void>
+}
+
+/**
+ * What a plugin asks of the full-screen terminal UI it does not own: the loop as data, the live TUI on this kernel with a
+ * plugin's taps, the color depth a flag or the environment gives, and the raw terminal. The CLI provides it; the loop
+ * loads only when a plugin asks for it.
+ */
+export interface TuiLoopHostShape {
+  readonly loop: Effect.Effect<LentTuiLoop>
+  /** Runs the live TUI on this kernel with the taps, on the raw terminal, and returns once the person quits it. */
+  readonly run: (options: {
+    readonly kernel: CliKernelShape
+    readonly color: TuiColorDepth
+    readonly mouse: boolean
+    readonly taps: TuiLoopTaps<unknown>
+  }) => Effect.Effect<void>
+  /** The depth `--color` names, or the one `NO_COLOR`, `COLORTERM` and `TERM` give. */
+  readonly colorDepth: (flag: string | undefined) => Effect.Effect<TuiColorDepth>
+  /** Gives an effect the raw terminal: Esc, Ctrl+C and Ctrl+D are keys, never the end of input. */
+  readonly withTerminal: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, Terminal.Terminal>>
+}
+
+export const TuiLoopHost = Context.Reference<TuiLoopHostShape | undefined>('notrecode/cli/TuiLoopHost', { defaultValue: () => undefined })
+
+/** The host the CLI provides, or the refusal a process without a terminal UI gives. */
+export const tuiLoopHost: Effect.Effect<TuiLoopHostShape, CliFailure> = Effect.flatMap(TuiLoopHost, found =>
+  found === undefined
+    ? Effect.fail(failure('this process has no terminal UI to record or play in', 'Run it from the `notre` CLI in a terminal: `notre replay record`.'))
+    : Effect.succeed(found),
+)

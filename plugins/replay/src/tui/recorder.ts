@@ -10,15 +10,13 @@ import {
   Scrub,
   startCapture,
 } from '@notrecode/replay'
-import type { Connection } from '@notrecode/sdk/client'
+import type { TuiLoopFrame, TuiLoopMessage } from '@notrecode/cli-plugin/tui'
 import { Effect, Option, Ref, SubscriptionRef } from 'effect'
-import type { Model, Msg } from '../app/model.ts'
-import type { Frame } from '../app/view.ts'
-import { Canvas } from '../render/screen.ts'
 import { recordingConnection } from './connection.ts'
 import { ReplayUnsettled } from './divergence.ts'
 import { maskFrameText, type TuiFrame } from './frames.ts'
 import { isInjected } from './messages.ts'
+import type { TuiConnection } from './tui-connection.ts'
 import { makeRecordWriter } from './writer.ts'
 
 /**
@@ -48,9 +46,9 @@ export interface TuiRecordingOptions {
 
 export interface TuiRecording {
   /** The live connection, wrapped: every call and answer lands in the archive, unchanged for the caller. */
-  readonly connection: (live: Connection) => Connection
-  readonly onMessage: (msg: Msg, origin: TuiMessageOrigin) => Effect.Effect<void>
-  readonly onFrame: (frame: Frame, model: Model, bytes: string) => Effect.Effect<void>
+  readonly connection: (live: TuiConnection) => TuiConnection
+  readonly onMessage: (msg: TuiLoopMessage, origin: TuiMessageOrigin) => Effect.Effect<void>
+  readonly onFrame: (frame: TuiLoopFrame) => Effect.Effect<void>
   /** Every frame the session drew, in order: what a replay's own frames are compared against. */
   readonly frames: Effect.Effect<ReadonlyArray<TuiFrame>>
   /** The archive's bytes, its footer and the gaps that made it incomplete. */
@@ -121,14 +119,11 @@ export const startTuiRecording = Effect.fn('tui recording start')(function* (opt
         if (msg._tag === 'Generation' || msg._tag === 'Paired' || msg._tag === 'PairEnded') return
         yield* sink.writer.witness(msg._tag)
       }),
-    onFrame: (frame, _model, bytes) =>
+    onFrame: frame =>
       Effect.gen(function* () {
         yield* Ref.update(signal, beats => beats + 1)
         const index = (yield* Ref.get(frames)).length
-        yield* Ref.update(frames, drawn => [
-          ...drawn,
-          { index, width: frame.screen.width, height: frame.screen.height, text: maskFrameText(Canvas.toPlainText(frame.screen)), bytes },
-        ])
+        yield* Ref.update(frames, drawn => [...drawn, { index, width: frame.width, height: frame.height, text: maskFrameText(frame.text), bytes: frame.bytes }])
         yield* sink.writer.render(index)
       }),
     frames: Ref.get(frames),

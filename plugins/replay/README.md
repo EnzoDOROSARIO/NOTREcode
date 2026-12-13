@@ -16,10 +16,15 @@ Record a terminal session to a `.notrereplay` and play one back offline, with no
 1. `src/tui/scene.ts`: the operations a TUI session calls (what a recording decodes through) and the projectors a
    capture writes through. A new TUI call is added here, with its projector, or it records as a gap.
 2. `src/cli/replay.ts`: the two `cli` rows of the manifest, the file and the messages.
+3. `src/tui/`: the recorder (`recorder.ts`, `connection.ts`, `writer.ts`), the fold (`player.ts`, `archive-connection.ts`),
+   the full-screen player (`viewer.ts`) and the frames they draw (`frames.ts`).
 
 ## What the shells still hold
 
-The TUI loop, its frames and its raw terminal are `apps/tui` and `apps/cli` code, which a plugin may not import. The CLI
-provides them through `TuiReplayHost` (`@notrecode/cli-plugin`): `record` runs the TUI recorded, `play` opens the player.
-The recorder, player and viewer stay in `apps/tui/src/replay/`, and the offline web player (`?replay`) in
-`apps/web/src/web/replay/`, until the TUI and web contribution seams let them move here.
+The TUI loop and its raw terminal are `apps/tui` and `apps/cli` code, which a plugin may not import. The CLI lends them
+through `TuiLoopHost` (`@notrecode/cli-plugin/tui`): the loop as data (`step`, `view`, the commands, the subscriptions,
+the painter, the input decoder), the live TUI on a kernel with the recorder's taps, and the raw terminal. The tests that
+fold a real session stay in `apps/tui/test/replay*.test.ts`, because they drive the TUI's own loop.
+
+The offline web player (`?replay`) stays in `apps/web/src/web/replay/` until the thread view it folds through
+(`ThreadViewPart`, `Recording`, the timeline and the scrubber) is lent to plugins (composition plan, 4f-panel).

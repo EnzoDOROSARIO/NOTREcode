@@ -35,7 +35,7 @@
     {
       "id": "tui-record-play",
       "title": "Record a terminal session and play it back offline",
-      "summary": "notre replay record runs the real TUI with every call, answer, input and frame captured through the scene's projectors, and writes a scrubbed .notrereplay; notre replay play draws the recorded frames full screen with play/pause, step and jump, answering every call from the file. The TUI loop and its terminal are the shell's (TuiReplayHost).",
+      "summary": "notre replay record runs the real TUI with every call, answer, input and frame captured through the scene's projectors, and writes a scrubbed .notrereplay; notre replay play draws the recorded frames full screen with play/pause, step and jump, answering every call from the file. The TUI loop and its raw terminal are lent by the CLI (TuiLoopHost).",
       "tags": ["shell"],
       "surfaces": ["cli"],
       "evidence": {

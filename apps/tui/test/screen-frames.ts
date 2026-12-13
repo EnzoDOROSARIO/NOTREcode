@@ -1,7 +1,7 @@
 import { Effect, Ref, Schedule } from 'effect'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
-import { maskFrameText } from '../src/replay/frames.ts'
+import { maskFrameText } from '@notrecode/replay-plugin/tui/frames'
 import { Canvas } from '../src/render/screen.ts'
 import { foldMachine, type Seen } from './harness.ts'
 

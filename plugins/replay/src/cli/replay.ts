@@ -1,13 +1,18 @@
-import { cliKernel, CliVersion, defineCliCommand, failure, Output, tuiReplayHost } from '@notrecode/cli-plugin'
+import { cliKernel, CliVersion, defineCliCommand, failure, Output } from '@notrecode/cli-plugin'
+import { tuiLoopHost } from '@notrecode/cli-plugin/tui'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { startTuiRecording } from '../tui/recorder.ts'
 import { tuiReplayOperations, tuiReplayProjectors } from '../tui/scene.ts'
+import { openTuiReplay } from '../tui/viewer.ts'
 
 /**
  * `notre replay`: the two surfaces a person needs to keep and share what happened. `record` runs the real TUI with the
  * session captured — every call, answer, input and frame — so the file opens later without this machine, this home or a
  * kernel. `play` opens that file in the TUI player: the recorded frames drawn full screen, with play/pause, step and jump,
- * and no connection at all. The TUI itself is the CLI's (`TuiReplayHost`); this module owns the file and what it may hold.
+ * and no connection at all. The TUI loop and its raw terminal are the CLI's (`TuiLoopHost`, `@notrecode/cli-plugin/tui`);
+ * this plugin records through the loop's taps, folds the archive through the loop, and owns the file and what it may hold.
  *
  * A recording is scrubbed by the projectors in `../tui/scene.ts`: an operation's declared fields are written, everything
  * else is dropped and named as a gap, and a value that is not plain JSON is a gap rather than a redacted marker. A
@@ -50,24 +55,44 @@ export const replayRecordCommand = defineCliCommand({
       const out = yield* Output
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const host = yield* tuiReplayHost
+      const host = yield* tuiLoopHost
       const kernel = yield* cliKernel
       const target = flags.out ?? path.join(yield* homeOf, 'replays', `${new Date().toISOString().replace(/[:.]/gu, '-')}.notrereplay`)
       const file = path.resolve(target)
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
       yield* out.status(`recording this session to ${file}; quit with q or ctrl+c when the replay should end`)
-      const recorded = yield* host.record({
-        kernel,
-        color: flags.color,
-        mouse: flags.mouse ?? true,
+      const color = yield* host.colorDepth(flags.color)
+      const size = yield* host.withTerminal(
+        Effect.gen(function* () {
+          const terminal = yield* Terminal.Terminal
+          const columns = yield* terminal.columns
+          const rows = yield* terminal.rows
+
+          return { columns: columns > 0 ? columns : 80, rows: rows > 0 ? rows : 24 }
+        }),
+      )
+      const recording = yield* startTuiRecording({
+        size,
         projectors: tuiReplayProjectors,
         producer: { name: 'notre tui', revision: yield* CliVersion },
-      })
-      yield* fs.writeFileString(file, recorded.archive)
+      }).pipe(Effect.mapError(error => failure(`the recording could not start: ${error.message}`, error.hint)))
+      yield* host.run({ kernel, color, mouse: flags.mouse ?? true, taps: recording })
+      // A session that stopped between a message and the call it starts cannot be closed: the recorder reports it, and
+      // the archive it writes carries that gap instead of pretending the last call has an answer.
+      const settled = yield* recording.settled({ timeoutMs: 5_000 }).pipe(Effect.exit)
+      const outcome = yield* recording.finish({ durationMillis: 0 })
+      if (outcome.kind !== 'written')
+        return yield* failure(
+          `the recording could not be written: ${outcome.error.message}`,
+          'Nothing was written. Run `notre replay record --out <file>` again and quit the TUI with q or ctrl+c.',
+          'invalid_value',
+        )
+      const gaps = yield* recording.gaps
+      yield* fs.writeFileString(file, outcome.bytes)
       yield* out.line(file)
-      yield* out.status(recorded.gaps.length === 0 ? 'every call recorded' : `${TextKit.plural({ count: recorded.gaps.length, one: 'gap' })}: the bytes say so`)
-      yield* Effect.forEach(recorded.gaps, gap => out.line(gapLine(gap)), { discard: true })
-      if (!recorded.settled) yield* out.status('the session may have stopped mid-call: play it and check the last frame')
+      yield* out.status(gaps.length === 0 ? 'every call recorded' : `${TextKit.plural({ count: gaps.length, one: 'gap' })}: the bytes say so`)
+      yield* Effect.forEach(gaps, gap => out.line(gapLine(gap)), { discard: true })
+      if (settled._tag === 'Failure') yield* out.status('the session may have stopped mid-call: play it and check the last frame')
     }),
 })
 
@@ -102,9 +127,19 @@ export const replayPlayCommand = defineCliCommand({
           Effect.mapError(() => failure(`could not read ${args.file}`, 'Check the path and its permissions, then run `notre replay play` again.', 'not_found')),
         )
       const name = path.basename(file)
-      const host = yield* tuiReplayHost
+      const host = yield* tuiLoopHost
+      const loop = yield* host.loop
+      const color = yield* host.colorDepth(flags.color)
       yield* out.status(`${name}: space play/pause, ← → step, home/end first/last, q quit`)
-      const played = yield* host.play({ archive, name, color: flags.color, frameMillis: flags.frameMs, operations: tuiReplayOperations })
-      yield* out.line(`${name}: ${TextKit.plural({ count: played.frames, one: 'frame' })} replayed offline`)
+      const player = { archive, name, loop, color, operations: tuiReplayOperations }
+      const played = yield* host.withTerminal(openTuiReplay(flags.frameMs === undefined ? player : { ...player, frameMillis: flags.frameMs })).pipe(
+        Effect.catchTags({
+          TuiReplayDivergence: error =>
+            Effect.fail(failure(`${name} diverged at ${error.operation} ${error.path}: expected ${error.expected}, got ${error.actual}`, error.hint)),
+          ReplayMalformed: error => Effect.fail(failure(`${name} is not a readable recording: ${error.reason}`, error.hint)),
+          ReplayUnsupported: error => Effect.fail(failure(`${name} needs a build that reads ${error.field} ${error.value}`, error.hint)),
+        }),
+      )
+      yield* out.line(`${name}: ${TextKit.plural({ count: played.frames.length, one: 'frame' })} replayed offline`)
     }),
 })

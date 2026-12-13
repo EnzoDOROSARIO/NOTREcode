@@ -8,7 +8,12 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./cli/replay": "./src/cli/replay.ts",
-    "./tui-scene": "./src/tui/scene.ts"
+    "./tui-scene": "./src/tui/scene.ts",
+    "./tui/divergence": "./src/tui/divergence.ts",
+    "./tui/frames": "./src/tui/frames.ts",
+    "./tui/player": "./src/tui/player.ts",
+    "./tui/recorder": "./src/tui/recorder.ts",
+    "./tui/viewer": "./src/tui/viewer.ts"
   },
   "dependencies": {
     "@notrecode/agent-loop": "workspace:*",
@@ -20,6 +25,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/tui-mcp": "workspace:*",
     "effect": "catalog:"
   },

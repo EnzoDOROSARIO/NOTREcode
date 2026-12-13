@@ -1,5 +1,5 @@
 replay input end: the step queued before the input ended is drawn, then the reader ends and the player exits
-apps/tui/src/replay/viewer.ts offers quit on the signal queue when the input stream ends
+plugins/replay/src/tui/viewer.ts offers quit on the signal queue when the input stream ends
 
 -- tui-session.notrereplay at 80x24, colour 256: right, then the end of the input --
 the recording repeats the first screen at its second boundary, so the step writes an empty diff and its title

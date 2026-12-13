@@ -1,13 +1,13 @@
 import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
 import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel/errors'
 import type { CaptureGap, ReplayProjectors } from '@notrecode/replay'
-import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Exit, Option, Schema, Stream } from 'effect'
+import type { TuiConnection } from './tui-connection.ts'
 import type { TuiRecordWriter } from './writer.ts'
 
 /**
  * The live connection, wrapped so a session can be replayed: {@link recordingConnection} writes every call and answer
- * into an archive, and `archive-connection.ts` serves that archive back as the same `Connection` type, so the runtime,
+ * into an archive, and `archive-connection.ts` serves that archive back as the same `TuiConnection` type, so the runtime,
  * the Commands and the Subscriptions cannot tell a recording from a kernel.
  *
  * A call whose input a projector cannot record whole is not written at all: the capture names the gap and its footer
@@ -36,7 +36,7 @@ const encodedFailureOf = (error: unknown): Effect.Effect<Option.Option<Schema.Js
     : Effect.succeed(Option.none())
 
 export interface RecordingConnectionOptions {
-  readonly connection: Connection
+  readonly connection: TuiConnection
   readonly writer: TuiRecordWriter
   readonly projectors: ReplayProjectors
   /** Notes a loss that makes the capture incomplete: an operation no projector covers, or a value it cannot record. */
@@ -53,7 +53,7 @@ export interface RecordingConnectionOptions {
  * operation, the same input and the same answer (or failure) travel back, so a recorded session behaves exactly like a
  * live one.
  */
-export const recordingConnection = (options: RecordingConnectionOptions): Connection => {
+export const recordingConnection = (options: RecordingConnectionOptions): TuiConnection => {
   /** Writes a call whose input is already JSON (a typed call encodes first, a call by id is JSON already). */
   const recordEncodedCall = (operationId: string, input: Schema.Json): Effect.Effect<Option.Option<string>> =>
     Effect.gen(function* () {
@@ -92,7 +92,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
   /** Records why an answer could not be written: the footer then says the capture is incomplete for that call. */
   const gapOn = (operationId: string, field: string) => options.gap({ operation: operationId, field, reason: 'not-recordable' })
 
-  const recorded: Connection = {
+  const recorded: TuiConnection = {
     channel: options.connection.channel,
     participant: options.connection.participant,
     invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) =>
