@@ -41,6 +41,8 @@ import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
   type ExternalProtocol,
+  type ExternalCli,
+  agentExternalCli,
   agentExternalModels,
   claudeCodeProtocolId,
   codexProtocolId,
@@ -59,7 +61,7 @@ import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { cliQuestionApprovalView, cliToolViews } from './tool-views.ts'
-import { externalTurnBody } from './turn.ts'
+import { externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, intentStep, launchStep, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
@@ -256,8 +258,21 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           hint: `Set this runtime's protocol to one of the loaded ids (${registry.known().join(', ')}), or pass the protocol that speaks this CLI.`,
         })
       const protocol = resolved.value
-      const binary = definition.binary ?? protocol.binary
-      const args = definition.args ?? []
+      const ownCli: ExternalCli = { binary: definition.binary ?? protocol.binary, args: definition.args ?? [] }
+      /**
+       * The CLI this runtime runs, read at each use so a changed setting applies without a restart: its own `binary` when
+       * its definition names one, else the one the account plugin was configured with (`ai-accounts.cli.<kind>.binary`,
+       * through `agent.external.cli`), else its protocol's name on `PATH`. The availability check and every spawn read it,
+       * so the agents list and a turn never disagree on which CLI this machine has.
+       */
+      const currentCli = Effect.gen(function* () {
+        if (definition.binary !== undefined) return ownCli
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(agentExternalCli.id)))) return ownCli
+        const configured = yield* kernel.invoke(agentExternalCli, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
+
+        return configured === null ? ownCli : { binary: configured.binary, args: [...configured.args, ...ownCli.args] }
+      })
       /**
        * A steer on a warm session's running turn: posted to the thread, then written to the CLI's stdin named by the
        * message id (`next` joins the turn at its next tool boundary or becomes the next one; `now` interrupts first). The
@@ -522,8 +537,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : ` Pick a ${definition.id} model instead (notre models list shows the ones this installation can reach).`
           return Verdict.deny(`${definition.id} cannot run ${input.model}: it is another provider's model id, so no turn was started.${elsewhere}`)
         })
-      // Probed at most once a minute: a CLI installed while notrecode runs shows up without a restart.
-      const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
+      // Each binary is probed at most once a minute: a CLI installed while notrecode runs shows up without a restart, and
+      // a newly configured one at once.
+      const probes = new Map<string, Effect.Effect<boolean>>()
+      const installed = Effect.gen(function* () {
+        const { binary } = yield* currentCli
+        const probe = probes.get(binary) ?? (yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute'))
+        probes.set(binary, probe)
+
+        return yield* probe
+      })
       const kind = externalTurnKindOf(definition.id)
       const backgroundKind = `${kind}.background`
       const keeperHome = (yield* CliLedger).home
@@ -558,9 +581,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       )
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
-      const body = externalTurnBody({
-        binary,
-        args,
+      const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
         protocol,
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
@@ -606,7 +627,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           kills.delete(runId)
           cliProcesses.delete(runId)
         },
-      })
+      }
+      const body = (input: ExternalTurnInput) => Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input))
 
       /**
        * Once a turn of `threadId` settled, a person's message it never read starts the next one: a message that arrived
@@ -820,10 +842,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         whenLoaded(
           contribute(harnessVersionTargets).finalize({
             name: definition.id,
-            map: targets => {
-              const target = { agent: definition.id, protocol: definition.protocol, binary, args }
-              return Effect.succeed([...targets, protocol.testedVersions === undefined ? target : { ...target, tested: protocol.testedVersions }])
-            },
+            map: targets =>
+              Effect.map(currentCli, cli => {
+                const target = { agent: definition.id, protocol: definition.protocol, ...cli }
+                return [...targets, protocol.testedVersions === undefined ? target : { ...target, tested: protocol.testedVersions }]
+              }),
           }),
         ),
         ...runKind({

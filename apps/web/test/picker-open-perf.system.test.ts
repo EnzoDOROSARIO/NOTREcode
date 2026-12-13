@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
-import { notreCli, openSession, platform, seeAttached, seeGone, type Viewport } from './dev-session.ts'
+import { Effect } from 'effect'
+import { notreCli, openSession, platform, seeAttached, seeGone, stubCli, type Viewport } from './dev-session.ts'
 
 /**
  * Opening the composer's model picker never freezes the page (owner round 13, r13-img4). A Playwright trace of the
@@ -13,32 +13,19 @@ import { notreCli, openSession, platform, seeAttached, seeGone, type Viewport } 
 
 const desktop: Viewport = { name: 'desktop', width: 1440, height: 900 }
 
-/**
- * A `copilot` on PATH: the picker lists only the CLIs this machine has (`agents.list` marks the others unavailable), so a
- * host without Copilot installed would otherwise show none of the 300 rows. Opening the picker never runs it.
- */
-const copilotOnPath = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-picker-bin-' })
-  yield* fs.writeFileString(path.join(bin, 'copilot'), '#!/bin/sh\nexit 0\n')
-  yield* fs.chmod(path.join(bin, 'copilot'), 0o755)
-
-  return `${bin}:${globalThis.process.env.PATH ?? ''}`
-})
-
 describe('web: opening the model picker', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'opens 300 models, and a reopen lists the last catalog at once',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), { env: { PATH: yield* copilotOnPath } })
-          // A Copilot profile whose configured catalog lists 300 ids: no CLI runs, the rows come from the setting.
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          // A Copilot profile whose configured catalog lists 300 ids: no CLI runs, the rows come from the setting. The
+          // configured binary is a stub, so the picker lists Copilot as installed on a host that has none.
           const models = Array.from({ length: 300 }, (_, index) => `model-${String(index).padStart(3, '0')}`)
           yield* notreCli(home, ['config', 'set', 'ai-accounts.enabled', 'true'])
           yield* notreCli(home, ['config', 'set', 'agent-runtimes.enabled', 'true'])
-          yield* notreCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ copilot: { binary: '/nonexistent/copilot', models } })])
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.cli', JSON.stringify({ copilot: { binary: yield* stubCli('copilot'), models } })])
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-1', kind: 'copilot' })])
           const page = yield* open(desktop)
 

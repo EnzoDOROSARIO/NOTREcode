@@ -4,6 +4,7 @@ import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSe
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalCli,
   agentExternalSessionCarry,
   agentExternalModels,
   agentExternalRateLimits,
@@ -206,6 +207,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       ...provisionOperations,
       agentExternalAccount,
       agentExternalAccountFailed,
+      agentExternalCli,
       agentExternalSessionCarry,
       agentExternalModels,
       agentExternalRateLimits,
@@ -814,6 +816,15 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             ),
       )
       const agentIntegration = Object.entries(agents).flatMap(([agent, kind]) => [
+        // The runtime starts the CLI this plugin reads accounts with, so `cli.<kind>.binary` is one setting for both.
+        contribute(agentExternalCli).impl({
+          name: `cli-${agent}`,
+          match: { keys: [agent] },
+          run: () => {
+            const override = decoded.cli?.[kind]
+            return Effect.succeed(override === undefined ? null : { binary: override.binary, args: override.args ?? [] })
+          },
+        }),
         contribute(agentExternalAccount).impl({
           name: `account-${agent}`,
           match: { keys: [agent] },
@@ -987,6 +998,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               )
             : Effect.succeed({ account: null, environment: {} }),
       })
+      const unmappedCli = contribute(agentExternalCli).impl({ name: 'cli-unmapped', strength: 'default', run: () => Effect.succeed(null) })
 
       // The keys DSH saved, read at call time for a `secret:NAME` nothing else holds (an account imported from DSH).
       const dshCredentials = decoded.dshCredentials === false ? undefined : Option.getOrUndefined(yield* dshLocations)
@@ -996,6 +1008,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip, accountsPanel, accountsSettingsSection, harnessesSettingsSection] }),
         unmapped,
         unmappedModels,
+        unmappedCli,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
         contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.fromPubSub(store.changes) }),
         contribute(accountsThread).impl({

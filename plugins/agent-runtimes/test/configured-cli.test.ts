@@ -1,0 +1,59 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentsList } from '@notrecode/agent-loop'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
+import { agentExternalCli, harnessVersionTargets } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+/**
+ * A stand-in for `@notrecode/ai-accounts` behind the seam: the CLI it was told to run for copilot
+ * (`ai-accounts.cli.copilot.binary`), and the version-targets list it registers.
+ */
+const configuredCli = (binary: string | null) =>
+  definePlugin({
+    id: 'test-configured-cli',
+    version: '1',
+    operations: [agentExternalCli, harnessVersionTargets],
+    setup: Effect.succeed([
+      contribute(agentExternalCli).impl({ name: 'copilot-cli', run: () => Effect.succeed(binary === null ? null : { binary, args: [] }) }),
+      contribute(harnessVersionTargets).impl({ name: 'targets', run: () => Effect.succeed([]) }),
+    ]),
+  })
+
+/**
+ * A person who set `ai-accounts.cli.copilot.binary` to a Copilot outside `PATH` saw Copilot unavailable, and the picker
+ * hid its models: the runtime looked only for a bare `copilot` on `PATH`. The runtime now asks the account plugin which
+ * CLI it was configured with, for its availability and for the binary its turns spawn.
+ */
+describe('a CLI configured in the account plugin', () => {
+  it.effect('makes the runtime available and is the binary its turns run', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-configured-cli-' })
+      const emptyPath = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-empty-path-' })
+      const copilot = path.join(bin, 'copilot-standalone')
+      yield* fs.writeFileString(copilot, '#!/bin/sh\nexit 0\n')
+      yield* fs.chmod(copilot, 0o755)
+      const providers = [{ definition: { id: 'copilot', description: 'Copilot with no binary of its own.', protocol: 'copilot' }, protocols: [] }]
+      // A `PATH` holding only an empty directory: a Copilot this host has installed decides nothing.
+      const read = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const agents = yield* kernel.invoke(agentsList, {})
+        const targets = yield* kernel.invoke(harnessVersionTargets, {})
+
+        return { agent: agents.find(agent => agent.id === 'copilot'), target: targets.find(target => target.agent === 'copilot') }
+      }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ PATH: emptyPath }))))
+
+      const configured = yield* session({ ...dirs, mode: 'protocols', providers, plugins: [configuredCli(copilot)] }, read)
+      assert.strictEqual(configured.agent?.available, true)
+      assert.deepStrictEqual(configured.target, { agent: 'copilot', protocol: 'copilot', binary: copilot, args: [] })
+
+      // Nothing configured: the bare `copilot`, which an empty `PATH` does not have.
+      const unconfigured = yield* session({ ...dirs, mode: 'protocols', providers, plugins: [configuredCli(null)] }, read)
+      assert.strictEqual(unconfigured.agent?.available, false)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

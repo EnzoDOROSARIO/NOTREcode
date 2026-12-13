@@ -578,6 +578,26 @@ export const agentExternalModels = defineOperation({
   matchKey: input => input.agent,
 })
 
+/** The official CLI an installation configured for an agent: the executable and the arguments placed before its own. */
+export const ExternalCli = Schema.Struct({ binary: Schema.String, args: Schema.Array(Schema.String) })
+export type ExternalCli = typeof ExternalCli.Type
+
+/**
+ * The seam an account plugin fills: the CLI it was told to run for an agent (`ai-accounts.cli.<kind>.binary`), so the
+ * runtime's availability check and its spawn use the executable the account reads use. Null when nothing was configured:
+ * the runtime then runs its own `binary`, else its protocol's name on `PATH`.
+ */
+export const agentExternalCli = defineOperation({
+  id: 'agent.external.cli',
+  kind: 'query',
+  description:
+    "The official CLI configured for an external agent (the account plugin's cli.<kind>.binary and args), or null when none is: the executable its turns and availability check use. Reads configuration only; starts no process.",
+  seam: true,
+  input: Schema.Struct({ agent: Schema.String }),
+  output: Schema.NullOr(ExternalCli),
+  matchKey: input => input.agent,
+})
+
 /** No account can run this agent's turn; the message lists why each one was skipped. */
 export class ExternalAccountUnavailable extends Schema.TaggedError<ExternalAccountUnavailable>()('ExternalAccountUnavailable', {
   agent: Schema.String,

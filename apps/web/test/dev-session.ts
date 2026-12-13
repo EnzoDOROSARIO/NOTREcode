@@ -447,6 +447,22 @@ const isPhone = (viewport: Viewport) => viewport.width < 768
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /**
+ * An executable that only exits 0, in a scratch directory off `PATH`, removed with the test scope. A CLI setting pointed
+ * at it (`ai-accounts.cli.<kind>.binary`) makes the agents list count that CLI as installed on every host, whatever the
+ * host itself has installed.
+ */
+export const stubCli = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const binary = path.join(yield* fs.makeTempDirectoryScoped({ prefix: `notrecode-stub-${name}-` }), name)
+    yield* fs.writeFileString(binary, '#!/bin/sh\nexit 0\n')
+    yield* fs.chmod(binary, 0o755)
+
+    return binary
+  })
+
+/**
  * `notre` on a session's own home, as the CLI beside the running server: for the operations a page may not call (a
  * plugin's own writes, `threads.link`). Anything but exit 0 is the environment, not the behaviour under test.
  */
