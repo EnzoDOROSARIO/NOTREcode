@@ -287,6 +287,8 @@ export type KindReport = typeof KindReport.Type
 export const leftoversList = defineOperation({
   id: 'leftovers.list',
   kind: 'query',
+  // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
+  readsSeams: true,
   description:
     'What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone (a server, a daemon, a background job, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.',
   input: Schema.Struct({

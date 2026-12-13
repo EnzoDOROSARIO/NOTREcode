@@ -132,6 +132,8 @@ export const activityScan = defineOperation({
 export const activityList = defineOperation({
   id: 'activity.list',
   kind: 'query',
+  // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
+  readsSeams: true,
   description:
     'What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.',
   input: Schema.Struct({

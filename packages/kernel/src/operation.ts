@@ -18,6 +18,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly seam?: boolean
   /**
+   * A read that fans out over the seam implementations other plugins register (`leftovers.list` over `leftovers.scan`,
+   * `activity.list` over `activity.scan`). A narrowed boot loads the entry that serves this operation but not every entry
+   * that fills the seam, so such a read would report a contributor left out as unavailable instead of failing: it never
+   * narrows, and a caller's narrowing decision reads this flag instead of listing operation ids.
+   */
+  readonly readsSeams?: boolean
+  /**
    * Decides a parked gate: approving a run, accepting a review, an external hook, a composition, a plan or a capability.
    * A paired device needs the owner's approval grant (`devices.pair { approve: true }`) to call one, because deciding
    * would answer its own request. Declared here so a security check names the family, never one operation id.

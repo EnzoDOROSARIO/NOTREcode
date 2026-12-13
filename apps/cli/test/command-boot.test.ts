@@ -82,20 +82,26 @@ describe('the boot set a hand-written command derives', () => {
     }),
   )
 
-  it.effect('the workstream history command reads one plugin plan, and its boot set is small when the snapshot records one', () =>
+  it.effect('the workstream history command boots its own plan, and a read that fans out over seams still boots everything', () =>
     Effect.gen(function* () {
       // The 6.5 s `notre workstream history` of 2026-12-12 was its read, not its boot: the command's boot set is its plan,
-      // and a row that widens it (an unbounded entry, no recorded set) makes the boot pay for 66-80 plugins again.
+      // and a row that widens it (an unbounded entry, no recorded set) makes the boot pay for 66-80 plugins again. The
+      // tracker seam (`workstream.backend.apply`) is a `seam`, so it cannot widen a read: a query never reaches one.
       const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
       const row = builtinOperations.find(each => each.operation === 'workstream.history')
       assert.isDefined(row, 'workstream.history is exposed')
-      assert.isTrue(row.readOnly, 'workstream.history is a read')
-      assert.strictEqual(row.origin?.plugin, 'workstream', 'one plugin serves it')
-      // 2026-12-13: the recorded set is absent on this main because `workstream.backend.apply` (the tracker seam, an
-      // unfilled `MissingImpl` mutation) marks the `workstream` entry open, and every command of an open entry boots every
-      // built-in. When the snapshot records one again it must stay this small; until then `plans/…` and the command budget's
-      // `knownSlow` row hold the debt, and this test keeps a widened set from landing unnoticed.
-      if (row.builtins !== undefined) assert.isAtMost(row.builtins.length, 4, `the boot set grew: ${row.builtins.join(', ')}`)
+      assert.deepStrictEqual([...(row.builtins ?? [])].toSorted(), ['plugin-manager', 'runs', 'workstream'])
+      // A read that reports `kinds it could not read` fans out over the seam implementations other plugins register: a
+      // narrowed boot would report every contributor it left out as unavailable, so it never narrows.
+      for (const operation of ['leftovers.list', 'activity.list']) {
+        const fanned = builtinOperations.find(each => each.operation === operation)
+        assert.isDefined(fanned, `${operation} is exposed`)
+        assert.isUndefined(fanned.builtins, `${operation} fans out over seams and must not narrow`)
+      }
+      // A write into a keyed store still boots everything: only a read pays nothing for a seam.
+      const write = builtinOperations.find(each => each.operation === 'secrets.set')
+      assert.isDefined(write, 'secrets.set is exposed')
+      assert.isUndefined(write.builtins, 'a write through a seam backend keeps booting every entry')
     }),
   )
 

@@ -72,12 +72,15 @@ const runKinds = 'runs.kinds'
 
 /**
  * Each operation's built-in entries: the entry of every plugin in its plan (impl winner, shadowed, wrappers, guards,
- * observers, skipped), read from the runtime's entry → plugins map. An entry defining an operation `explain` cannot plan
- * without an input (`leftovers.scan`, `activity.scan`: keyed by kind) is open: who contributes to it is unknown, and a
- * fan-out over it reports a missing contributor as unavailable instead of failing. `bootOf` is `undefined` for an
- * operation that never narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
+ * observers, skipped), read from the runtime's entry → plugins map. Two kinds of operation `explain` cannot plan keep an
+ * entry open, and they narrow differently: an operation that is no seam (`leftovers.scan` is one, but a plugin's own
+ * unkeyed operation is not) leaves who serves it unknown for every call, while a **seam** (an internal operation another
+ * plugin fills, `workstream.backend.apply`, `secrets.backend.get`) can never be reached by a query — only a read that
+ * fans out over seams (`readsSeams`: `leftovers.list`, `activity.list`) would report a contributor left out as
+ * unavailable — and a write can route through one a config names. `bootOf` is `undefined` for an operation that never
+ * narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
  */
-const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned: ReadonlySet<string>) =>
+const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned: ReadonlySet<string>, seams: ReadonlySet<string>) =>
   Effect.gen(function* () {
     const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime'))
     const control = yield* Effect.serviceOption(PluginControl)
@@ -96,18 +99,34 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
       ]
       plans.set(id, new Set(contributions.flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? [])))
     }
+    // An entry with an operation nobody explains and that is no seam: who serves it is unknown for every call.
     const open = new Set(
       Object.entries(active.definitions())
-        .filter(([, operations]) => operations.some(id => unplanned.has(id)))
+        .filter(([, operations]) => operations.some(id => unplanned.has(id) && !seams.has(id)))
+        .map(([id]) => id),
+    )
+    // An entry declaring a seam: a write there can reach a backend only a config names, and a fan-out read can miss a
+    // contributor a narrowed boot leaves out.
+    const seamed = new Set(
+      Object.entries(active.definitions())
+        .filter(([, operations]) => operations.some(id => seams.has(id)))
         .map(([id]) => id),
     )
     const runDrivers = plans.get(runKinds) ?? new Set<string>()
     return {
-      bootOf: (options: { readonly operation: string; readonly kind: 'query' | 'mutation'; readonly formatter: string | undefined }) => {
+      bootOf: (options: {
+        readonly operation: string
+        readonly kind: 'query' | 'mutation'
+        readonly formatter: string | undefined
+        readonly readsSeams: boolean
+      }) => {
         const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter])].map(id => plans.get(id))
         const entries = new Set(own.flatMap(each => [...(each ?? [])]))
         if (own.includes(undefined) || entries.size === 0) return undefined
-        if ([...entries].some(entry => open.has(entry))) return undefined
+        // A query pays for a seam entry only when it fans out over the seam; every other query narrows past it. A write
+        // keeps paying: it can route through a backend the plan cannot name.
+        const blocked = options.kind === 'query' && !options.readsSeams ? open : new Set([...open, ...seamed])
+        if ([...entries].some(entry => blocked.has(entry))) return undefined
         const describing = options.kind === 'query' ? [...entries] : [servedBy.get(options.operation)]
         if (describing.some(entry => entry !== undefined && describesRuntime.includes(entry))) return undefined
         if (options.kind === 'mutation' && [...entries].some(entry => runDrivers.has(entry))) return undefined
@@ -138,10 +157,11 @@ const write = (kernel: KernelShape) =>
     const key = yield* signature(where)
     const generation = yield* kernel.generation
     const catalog = yield* kernel.invoke(toolsList, {})
+    const operations = yield* kernel.operations
     const explained = new Map<string, PlanExplanation>()
     const unplanned = new Set<string>()
     yield* Effect.forEach(
-      yield* kernel.operations,
+      operations,
       operation =>
         Effect.map(Effect.option(kernel.explain(operation)), plan => {
           if (Option.isSome(plan)) explained.set(operation.id, plan.value)
@@ -149,13 +169,18 @@ const write = (kernel: KernelShape) =>
         }),
       { discard: true },
     )
+    // Only a seam `explain` cannot plan opens its entry: a seam the plan resolves (`leftovers.scan` with a provider on)
+    // names who fills it, and blocking every read on it would refuse narrowing the plugins that serve one.
+    const seams = new Set(operations.filter(operation => operation.seam === true && unplanned.has(operation.id)).map(operation => operation.id))
+    const readsSeams = new Set(operations.filter(operation => operation.readsSeams === true).map(operation => operation.id))
     const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation), explained })
-    const plans = yield* bootPlansOf(explained, unplanned)
+    const plans = yield* bootPlansOf(explained, unplanned, seams)
     const builtinsOf = (tool: (typeof catalog.tools)[number]) => {
       const builtins = plans?.bootOf({
         operation: tool.operation,
         kind: tool.kind,
         formatter: tool.render?._tag === 'Formatter' ? tool.render.operation : undefined,
+        readsSeams: readsSeams.has(tool.operation),
       })
       return builtins === undefined ? {} : { builtins }
     }
