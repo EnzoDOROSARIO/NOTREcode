@@ -72,7 +72,7 @@ Docker, databases or native modules — the page offers the install path (`notre
    host bundle pulled `node:http` — fixed by the `./server` subpath (§4). (b) `tools-core/src/plugin.ts` always built
    `shellContributions`, which needs `ChildProcessSpawner` — fixed by the fs-only plugin (§4). (c) `DeviceStore` is a
    `SqlClient` store; a tab has no SQLite, hence W4's in-memory store (not built). (d) There is no vitest browser mode;
-   Playwright plus `apps/web/test/dev-session.ts` is the browser harness.
+   Playwright plus `packages/web-testing` is the browser harness.
 
 ## 4. What already landed
 

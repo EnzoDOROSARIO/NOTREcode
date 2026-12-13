@@ -73,7 +73,7 @@ const program = Effect.gen(function* () {
   // The tracked files, as jj lists them: an ignored copy or a node_modules tree is never rewritten.
   const listed = yield* Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make('jj', ['file', 'list', '--no-pager'], { cwd: root, stdin: 'ignore' }))
+      const handle = yield* spawner.spawn(ChildProcess.make('jj', ['file', 'list', '--no-pager', '--color=never'], { cwd: root, stdin: 'ignore' }))
       const [code, output] = yield* Effect.all([handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
       if (Number(code) !== 0) return yield* new CodemodFailed({ message: `jj file list exited ${code}`, hint: 'Run this from a notrecode jj workspace.' })
 

@@ -58,7 +58,7 @@ const announced = Effect.fn('served child announce')(function* (child: ChildProc
   return yield* Effect.raceFirst(Deferred.await(line).pipe(Effect.map(Option.some)), child.exitCode.pipe(Effect.map(() => Option.none<string>())))
 })
 
-class BundleStillBuilding extends Schema.TaggedError<BundleStillBuilding>()('BundleStillBuilding', { directory: Schema.String }) {}
+class BundleStillBuilding extends Schema.TaggedError<BundleStillBuilding>()('BundleStillBuilding', { directory: Schema.String, hint: Schema.String }) {}
 
 /** The build itself; a failure, a defect or an interruption leaves `failed` so the files waiting on it stop at once. */
 const buildInto = (run: string) =>
@@ -117,7 +117,11 @@ export const servedBundle = Effect.gen(function* () {
   const settled = Effect.gen(function* () {
     if (yield* fs.exists(path.join(run, 'failed')))
       return yield* Effect.die(new Error(`the run's CLI bundle build failed in another test file: ${yield* fs.readFileString(path.join(run, 'failed'))}`))
-    if (!(yield* fs.exists(path.join(run, 'ready')))) return yield* new BundleStillBuilding({ directory: run })
+    if (!(yield* fs.exists(path.join(run, 'ready'))))
+      return yield* new BundleStillBuilding({
+        directory: run,
+        hint: 'Wait for the test file building the CLI bundle to finish, or remove the run folder it left.',
+      })
   })
   // Five minutes bounds a build queued behind other web builds on a loaded machine, inside the proofs' seven-minute budget.
   yield* settled.pipe(

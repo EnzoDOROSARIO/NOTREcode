@@ -319,7 +319,10 @@ const operationsThePageInvokes = Effect.gen(function* () {
         continue
       }
       const named = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u.exec(argument)
-      const names = named === null ? (argument.match(/[A-Za-z_$][\w$]*/gu) ?? []) : [argument.split('.').at(-1) ?? '']
+      // `invokeById(webPublicOrigin.id, …)` names the contract before its `.id`.
+      const segments = argument.split('.')
+      const contract = segments.length > 1 && segments.at(-1) === 'id' ? segments.at(-2) : segments.at(-1)
+      const names = named === null ? (argument.match(/[A-Za-z_$][\w$]*/gu) ?? []) : [contract ?? '']
       const resolved = names.flatMap(name => {
         const original = aliases.get(name) ?? name
         const id = contractOf.get(original)

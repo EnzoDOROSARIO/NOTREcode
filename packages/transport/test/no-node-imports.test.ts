@@ -294,8 +294,8 @@ const platformNodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)
 const entryModule = /(?:^|\/)(?:[^/]+-main|platform|node)\.tsx?$/u
 // A plugin's library code: `plugins/<plugin>/src/**`, minus those entry modules and the tests beside them.
 const pluginLibrarySource = (file: string) => /^plugins\/[^/]+\/src\//u.test(file) && sourceFile.test(file) && !testFile.test(file) && !entryModule.test(file)
-// Test files, test helpers and the fixture scripts tests spawn.
-const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
+// Test files, test helpers (the browser test kit `packages/web-testing` among them) and the fixture scripts tests spawn.
+const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|^packages\/web-testing\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
