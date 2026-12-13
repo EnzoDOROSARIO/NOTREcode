@@ -61,6 +61,7 @@ export const agentDelegate = defineOperation({
 export const agentChildren = defineOperation({
   id: 'agent.children',
   kind: 'query',
+  exposure: ['ui'],
   description: 'The subagents a thread delegated to: their run state, whether they reported back, and their latest result.',
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(ChildStatus),
@@ -91,6 +92,7 @@ export type ChildActivity = typeof ChildActivity.Type
 export const delegationActivity = defineOperation({
   id: 'delegation.activity',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What each subagent a thread delegated to and that still works is doing now: its title, model, when its run started, how many tool calls it made so far and its latest message. Settled children are left out (agent.children lists every child). Read-only.',
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }) }),
@@ -161,6 +163,7 @@ export type TurnChild = typeof TurnChild.Type
 export const delegationTurnChildren = defineOperation({
   id: 'delegation.turnChildren',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The subagents one agent turn started, running and settled: notrecode delegations it made and the external CLI's own Agent calls, each with its task, state and one-line outcome. Read-only.",
   input: Schema.Struct({

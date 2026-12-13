@@ -61,6 +61,7 @@ const ThreadInput = {
 export const turnsTiming = defineOperation({
   id: 'turns.timing',
   kind: 'query',
+  exposure: ['ui'],
   description: "When each tool call of a thread's agent turns started and how long it took (from the run journal), by call id. Read-only.",
   input: Schema.Struct(ThreadInput),
   output: Schema.Struct({ calls: Schema.Array(ToolTiming) }),
@@ -70,6 +71,7 @@ export const turnsTiming = defineOperation({
 export const turnsSummary = defineOperation({
   id: 'turns.summary',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "One line per agent turn of a thread, newest first: commands run (and failed), files edited and read, searches, other tool calls, and how long the turn took. Read-only (a configured summary model's line is cached).",
   input: Schema.Struct(ThreadInput),

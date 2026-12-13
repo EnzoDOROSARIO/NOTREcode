@@ -194,6 +194,7 @@ export const QuestionStored = Context.Reference<(question: Question) => Effect.E
 export const questionsAnswer = defineOperation({
   id: 'questions.answer',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Answer an open question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
   input: Schema.Struct({
@@ -289,6 +290,7 @@ export const questionsUnlink = defineOperation({
 export const questionsGet = defineOperation({
   id: 'questions.get',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'One question with its choices, preview and answer: by `id`, or the question a `questions.ask` tool call of a thread asked (`threadId` + `callId`, as the timeline card asks). Read-only.',
   input: Schema.Struct({
@@ -305,6 +307,7 @@ export const questionsGet = defineOperation({
 export const questionsList = defineOperation({
   id: 'questions.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Questions asked of the caller, newest first; `status: "open"` (default) lists what still waits for an answer, and `status: "all"` every status including answered, withdrawn and expired. Read-only.',
   input: Schema.Struct({

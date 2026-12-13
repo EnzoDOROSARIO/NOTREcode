@@ -8,6 +8,7 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const agentMode = defineOperation({
   id: 'agent.mode',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. `toggle` switches to the other mode. Without `mode` it reports the current one. Runs only when the user asked.",
   input: Schema.Struct({ threadId: Schema.String, mode: Schema.optionalKey(Schema.Union([AgentMode, Schema.Literal('toggle')])) }),
@@ -22,6 +23,7 @@ export class TurnActive extends Schema.TaggedError<TurnActive>()('TurnActive', {
 export const agentPlanApprove = defineOperation({
   id: 'agent.plan.approve',
   kind: 'mutation',
+  exposure: ['ui'],
   approval: true,
   description:
     "Approves the agent's latest plan on a thread: switches the thread back to `build` mode, posts the plan as the user's instruction and (unless `run: false`) starts a turn that implements it. Runs only when the user asked.",

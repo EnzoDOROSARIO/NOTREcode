@@ -1,7 +1,7 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write exposure-ids",
   "offenders": {
-    "packages/runtime/src/exposure.ts": 605,
+    "packages/runtime/src/exposure.ts": 523,
     "plugins/mcp/src/harness-exposures.ts": 356
   }
 }

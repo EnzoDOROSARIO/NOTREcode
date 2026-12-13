@@ -35,38 +35,7 @@ const listedDefault: ReadonlyArray<string> = [
   'artifacts.media',
   // The composer stores each attachment in its own request before `messages.send` references it (one 20 MiB frame each).
   'artifacts.put',
-  'runs.start',
-  'runs.resume',
-  'runs.retry',
-  // A waiting run's "Retry now": the event its wait reason names, delivered to that run only.
-  'runs.signal',
-  'runs.pause',
-  'runs.cancel',
-  'runs.approve',
-  'runs.reject',
-  'runs.get',
-  'runs.list',
-  'runs.watch',
-  'runs.kinds',
-  // The run inspector: timeline and child tree, skipping a failed activity, undoing a run (confirm required).
-  'runs.timeline',
-  'runs.children',
-  'runs.skip',
-  'runs.compensate',
-  // Run records and deterministic replay (read-only).
-  'runs.record',
-  'runs.diffRecords',
-  'runs.replay',
-  // A "what if" branch of a run and deleting settled runs (confirm required).
-  'runs.fork',
-  'runs.prune',
-  'runs.storage',
-  // What runs elsewhere: names, counts and cached titles only — the places a caller's own installation already names,
-  // so a client reads them without the network and without @admin.
-  'runs.elsewhere',
   // The rows notre status prints for what runs here and elsewhere: names, states and commands, never a payload.
-  'runs.statusLines',
-  'runs.elsewhereLines',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
@@ -472,13 +441,9 @@ const listedAdmin: ReadonlyArray<string> = [
   'vcs.abandon',
   // Opens the server's file manager: only the installation's own user, and only when the page asks for it.
   'artifacts.reveal',
-  'fs.reveal',
-  // The Files panel's Save writes the thread's workspace as the person: the same machine access as a terminal.
-  'fs.write',
   // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one
   // everyone with repository access sees, so it stays with the owner like integrating.
   'thread.pullRequest.open',
-  'checkpoints.rewind',
   // Provisioning starts a machine that bills by the hour with the owner's provider credentials, and releasing it destroys
   // that machine and everything on it. Forking copies a ready machine into up to 16 more billed ones. All are money and
   // machine time: owner only, like the local process controls below.
@@ -755,27 +720,6 @@ const listedUi: ReadonlyArray<string> = [
   'fleet.hosts',
   // Add a machine lists the tailnet's computers that could join (a read).
   'fleet.candidates',
-  'agent.run',
-  'agent.steer',
-  'agent.interrupt',
-  'agent.events',
-  // The thread header's context meter and the composer's plan mode.
-  'agent.context',
-  'agent.mode',
-  // The composer's "Queue for <agent>": the thread's agent by name, for a reader who may not list the agents.
-  'agents.ofThread',
-  'agent.plan.approve',
-  // The Subagents panel lists a thread's children; the composer stack's subagent rows read what each still does (reads).
-  'agent.children',
-  'delegation.activity',
-  // A finished turn's footer lists the subagents that turn started (read).
-  'delegation.turnChildren',
-  // The thread's message queue: the dock lists it, the composer queues, a row moves, sends now or is removed.
-  'agent.queue.list',
-  'agent.queue.add',
-  'agent.queue.remove',
-  'agent.queue.move',
-  'agent.queue.send',
   // Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state. Adding one, signing one in and
   // adopting a detected login touch the user's subscriptions and profile directories: those stay with `@admin`.
   'accounts.list',
@@ -800,7 +744,6 @@ const listedUi: ReadonlyArray<string> = [
   // Switching is `profiles.use`, an installation write that stays @admin.
   'profiles.list',
   'profiles.get',
-  'agents.list',
   'models.list',
   // The Agents panel's "Likely next": what an agent's routes try now and which accounts they skip (account state only).
   'models.routes',
@@ -817,9 +760,6 @@ const listedUi: ReadonlyArray<string> = [
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
   'tools.surface',
-  // The thread header's branch tree, the branch compare view and its handoff action.
-  'threads.handoff',
-  'handoff.list',
   // The Workspaces and Checkpoints panels (`effect-ui/islands.ts`): a thread workspace's patch, and one thread's rewind
   // points with what changed since one. The rows themselves are @default (`workspaces.list`, `workspaces.status`); these
   // read the tree and the conversation's past, like `threads.diff`, so a full client gets them and a `@default` token does
@@ -831,10 +771,6 @@ const listedUi: ReadonlyArray<string> = [
   'vcs.log',
   'vcs.show',
   'vcs.diff',
-  // The graph's picker offers the server's own project (`--project`): the folder `vcs.log` already reads without a root.
-  'workspace.root',
-  'checkpoints.list',
-  'checkpoints.diff',
   // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same
   // tree `workspaces.diff` returns, so a full client gets it and a `@default` token does not).
   'reviews.threadDiff',
@@ -870,31 +806,12 @@ const listedUi: ReadonlyArray<string> = [
   'ui.statusItems',
   'ui.contextCards',
   'ui.module',
-  // The thread composer's `@` completion: the workspace paths a mention offers, ranked. Not a tool (`fs.glob` is the
-  // agent's read, and this one skips the ledger and the pattern), and nothing it returns is outside the workspace root.
-  'fs.mentions',
-  // The timeline's image preview and gallery: an image a message names, read in the thread's workspace or a read root
-  // (`workspace.readRoots`, only if configured, never its hidden top folders or a .env file).
-  'fs.readImage',
-  // The Files panel's tree and viewer: one folder of the thread's workspace, and one whole text file (or a read root's).
-  'fs.list',
-  'fs.readText',
-  // Open any file on the machine (owner round 108): the owner's own read by absolute or ~ path, and the roots Browse…
-  // starts from. Owner-only operations, and never in `guestOperations`, so a guest or a share link cannot reach them.
-  'fs.open',
-  'fs.browseRoots',
-  // Its live refresh: one file or folder of the thread's workspace it shows, followed while it is open.
-  'fs.watch',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
   // The thread header: the plan chip reads the thread's plan (`todos.get`; writing one stays an agent tool), the preset
   // picker lists, resolves and sets a thread's preset, and the turn footer reads each turn's summary and tool timings.
-  'todos.get',
   'agentPresets.list',
-  'agentPresets.resolve',
   'agentPresets.set',
-  'turns.summary',
-  'turns.timing',
   // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
   'checks.get',
   // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.
@@ -904,10 +821,6 @@ const listedUi: ReadonlyArray<string> = [
   'integrations.watch',
   'checks.list',
   'checks.runs',
-  'questions.get',
-  // A run card waiting on a question reads that thread's open questions to show the one it waits on.
-  'questions.list',
-  'questions.answer',
   // Settings › Notifications: this browser's own push subscription (no endpoint or key ever leaves the server).
   'push.publicKey',
   'push.list',
@@ -929,9 +842,6 @@ const listedUi: ReadonlyArray<string> = [
   'usage.threadTiming',
   // The thread header's model list: every account, model and effort the thread ran on, with its span and turns.
   'usage.threadRoutes',
-  // The Agent toolkit panel: the tools, skills, MCP servers, memory and instruction files a thread's agent can use. It
-  // names instruction file paths and memory counts, so a full client reads it and a `@default` token does not.
-  'toolkit.describe',
 ]
 
 export const uiExposure = '@ui'
@@ -951,28 +861,6 @@ const listedGuest: ReadonlyArray<string> = [
   'threads.access',
   // The live watching chip (owner round 40): who joins, leaves or moves in the invited thread, as it happens.
   'artifacts.get',
-  // The runs on that thread: reading one, following it, and the human review the invitation's rights allow.
-  'runs.get',
-  'runs.list',
-  'runs.watch',
-  'runs.timeline',
-  'runs.approve',
-  'runs.reject',
-  // Starting and steering an agent turn (lead decision: a member guest may start one; approvals stay the owner's).
-  'agent.events',
-  'agent.run',
-  'agent.steer',
-  'agent.interrupt',
-  'agent.context',
-  // Who the seat queues for: the thread's agent by name and glyph, never its prompt or tools (multiplayer M10).
-  'agents.ofThread',
-  // The thread's message queue (multiplayer M9): a member's Enter queues while anyone's turn runs; the members guard
-  // decides each call on the invitation's grant (read to list, queue to change, steer to send now).
-  'agent.queue.list',
-  'agent.queue.add',
-  'agent.queue.remove',
-  'agent.queue.move',
-  'agent.queue.send',
   // A thread's portals: the panel lists them, and a ticket opens one in the guest's browser through the gateway (the
   // portal's own read check decides). Opening, closing, extending, auditing and link minting stay with a full client.
   'portals.list',

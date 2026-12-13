@@ -38,6 +38,7 @@ export class QueueFailure extends Schema.TaggedError<QueueFailure>()('QueueFailu
 export const agentQueueList = defineOperation({
   id: 'agent.queue.list',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description: "The thread's queued messages, oldest first: what is sent, one per turn, after the turn that runs now completes. Read-only.",
   input: Schema.Struct({ threadId: Schema.String }),
   output: Schema.Struct({ messages: Schema.Array(QueuedMessage) }),
@@ -47,6 +48,7 @@ export const agentQueueList = defineOperation({
 export const agentQueueAdd = defineOperation({
   id: 'agent.queue.add',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. A thread with no turn running sends it at once (`sent` names the turn). Runs only when the user asked.',
   input: Schema.Struct({
@@ -68,6 +70,7 @@ export const agentQueueAdd = defineOperation({
 export const agentQueueRemove = defineOperation({
   id: 'agent.queue.remove',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     'Removes one queued message before it is sent and answers it (`removed`), so an edit can put its text back in the composer; `removed: null` when it was already sent or removed. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, id: Schema.String }),
@@ -78,6 +81,7 @@ export const agentQueueRemove = defineOperation({
 export const agentQueueMove = defineOperation({
   id: 'agent.queue.move',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     "Moves one queued message to `index` in its thread's queue (0 runs first; past the end means last) and answers the new order. `moved: false` when it was already sent or removed. Nothing is sent. Runs only when the user asked.",
   input: Schema.Struct({ threadId: Schema.String, id: Schema.String, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
@@ -88,6 +92,7 @@ export const agentQueueMove = defineOperation({
 export const agentQueueSend = defineOperation({
   id: 'agent.queue.send',
   kind: 'mutation',
+  exposure: ['ui', 'guest'],
   description:
     'Sends one queued message now instead of waiting: as a steer the running turn reads at its next step, or as a new turn when none runs. `sent: null` when it was already sent or removed. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, id: Schema.String }),

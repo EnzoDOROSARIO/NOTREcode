@@ -131,6 +131,7 @@ export class ToolkitUnavailable extends Schema.TaggedError<ToolkitUnavailable>()
 export const toolkitDescribe = defineOperation({
   id: 'toolkit.describe',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "Everything an agent can use in a thread: each tool as the model sees it (its name, the operation it runs, whether it is native, a plugin's, an MCP server's or memory's, the owning plugin, read-only or may write, always offered or found through tools_search), the skills, the MCP servers, the memory and the instruction files its next turn loads. Without threadId: the agent's tools outside any thread. Read-only.",
   input: Schema.Struct({
