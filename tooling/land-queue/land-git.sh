@@ -229,6 +229,38 @@ cached() { # cached <task>: the signed cache first; a checkout whose cache has n
   "$@"  # no such task, or the cache itself failed: never a verdict from an optimisation
 }
 
+# The scoped re-gate (land-10x R5, owner 2026-12-13: "a refused line must never pay for a full re-gate"). LAND_REGATE=1
+# (off by default) records a refused batch of one: its tip and the steps it has to see again (red, ended early, untested).
+# The next gate of that branch on this host asks plugins/integration-queue's planner what the fix is (the refused tip
+# merged onto today's main, against the tree staged now) and runs the red steps plus the steps the fix can reach; the
+# others are reused, lint and fmt run on the changed files when they were green, and the unit selection reads the fix
+# instead of the whole stack. A requeue that only rebased reruns the red steps alone. The records live beside the gate
+# folder, never in it (`gates` empties $G). Anything the planner cannot read answers a full gate.
+REGATE_CLI=plugins/integration-queue/src/landing-regate-main.ts
+REGATE_DIR=${LAND_REGATE_DIR:-${LANDER_GATES%/}-regate}
+regate_on() { [ "${LAND_REGATE:-0}" = 1 ] && [ -f "$W/$REGATE_CLI" ]; }
+regate() { local c=$1; shift; node "$W/$REGATE_CLI" "$c" --dir "$REGATE_DIR" "$@"; }
+regate_runs() { [ "${REGATE_MODE:-full}" = full ] && return 0; case " $REGATE_RUN " in *" $1 "*) return 0 ;; esac; return 1; }
+regate_scoped() { [ "${REGATE_MODE:-full}" != full ] && case " $REGATE_SCOPED " in *" $1 "*) true ;; *) false ;; esac; }
+regate_reuse() { # regate_reuse <step>: green on the refused tree and out of the fix's reach
+  echo "regate: reused ($REGATE_WHY)" >"$G/$1.log"; echo 0 >"$G/$1.rc"; echo 0 >"$G/$1.secs"; : >"$G/$1.reused"
+}
+regate_lint() { # the lint a green lint step owes a fix: oxlint on its files, knip, and the plans index when it moved
+  local rc=0
+  [ -n "$REGATE_LINT_FILES" ] && { pnpm exec oxlint $REGATE_LINT_FILES || rc=1; }
+  node --run lint:unused || rc=1
+  printf '%s\n' $REGATE_FIX | grep -q '^plans/' && { node --run plans:check || rc=1; }
+  return $rc
+}
+regate_fmt() { [ -z "$REGATE_FMT_FILES" ] && { echo "regate: the fix changed no formatted file"; return 0; }; pnpm exec oxfmt --check --config .oxfmtrc.json $REGATE_FMT_FILES; }
+regate_rerun_steps() { # the steps a refusal has to see again, comma-separated
+  local n out=""
+  for n in typecheck lint fmt regen map features tests system; do
+    if [ -f "$G/$n.killed" ] || [ -f "$G/$n.untested" ] || [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then out="${out:+$out,}$n"; fi
+  done
+  echo "$out"
+}
+
 # What still needs a run, before the gate sizes its work (2026-12-08): the per-file cache keys each test file by its
 # recorded imports and traced reads, so an unchanged file is served even when the rest of the tree moved. A cache that
 # cannot plan (no env on this host, an older tooling in the gated tree) prints the filters back: never less than before.
@@ -382,7 +414,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # answers a bounded selection (touched files and tree guards first) instead of `Full`; the rest is deferred, named.
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--hosts'" tooling/test-select/main.ts 2>/dev/null && [ -f "${LANDER_SHARD_HOSTS:-}" ] \
     && budget+=(--hosts "$LANDER_SHARD_HOSTS" --wall "${LAND_TEST_WALL:-600}")
-  sel=$(node tooling/test-select/main.ts --base "$BASE" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
+  local selbase=$BASE; [ "${REGATE_MODE:-full}" != full ] && [ -n "${REGATE_BASE:-}" ] && selbase=$REGATE_BASE
+  sel=$(node tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"
   if node -e 'process.exit(JSON.parse(process.argv[1])._tag==="Selected"?0:1)' "$sel"; then
@@ -390,6 +423,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     # A tree without checks.select's tree guards (main before they landed): add the copy main-check keeps beside the map.
     node -e 'process.exit((JSON.parse(process.argv[1]).added??[]).includes("tree-guards")?0:1)' "$sel" \
       || files="$files $(while read -r f; do [ -f "$f" ] && echo "$f"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null | tr '\n' ' ')"
+    # A re-gate reruns the unit files its refusal saw fail, whatever the fix selects.
+    [ "${REGATE_MODE:-full}" != full ] && for t in ${REGATE_TEST_FILES:-}; do case $t in *.system.test.ts) ;; *) [ -f "$t" ] && files="$files $t" ;; esac; done
     files=$(echo $files | tr ' ' '\n' | sort -u | tr '\n' ' ')
     SELECTNOTE="selected $(echo $files | wc -w | tr -d ' ') ($(node -e 'const s=JSON.parse(process.argv[1]);console.log((s.bounded?[`bounded ${s.bounded.reason} ${s.bounded.paths.slice(0,2).join(",")}`]:[]).concat(s.added??[]).join("+")||"record")' "$sel"))"
     local deferred; deferred=$(node -e '
@@ -975,15 +1010,28 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     wait
   }
   TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
-  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested
+  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused
+  REGATE_MODE=full; REGATENOTE=""
+  if regate_on && [ ${#MEMBERS[@]} = 1 ]; then
+    eval "$(regate plan --branch "${MEMBERS[0]}" --main origin/main 2>"$G/regate.err")"
+    if [ "${REGATE_MODE:-full}" != full ]; then
+      REGATENOTE="; regate $REGATE_MODE: ran ${REGATE_RUN// /,}${REGATE_SCOPED:+ (${REGATE_SCOPED// /,} on the changed files)}, reused ${REGATE_REUSE// /,}: $REGATE_WHY"
+      for t in ${REGATE_TEST_FILES:-}; do [ -f "$t" ] && TESTS="$TESTS $t"; done
+    fi
+  fi
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
   set -m  # each step is its own process group: fail_fast ends the slow ones as a group
-  gs typecheck cached typecheck node --run typecheck; gs lint cached lint node --run lint; gs fmt cached fmt-check node --run fmt:check
-  gs regen cached regen-check node --run regen -- --check
-  gs map node verification/src/scratch/main.ts map --check; gs features node --run features:check
-  gm tests unit_tests
-  gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  if regate_runs typecheck; then gs typecheck cached typecheck node --run typecheck; else regate_reuse typecheck; fi
+  if ! regate_runs lint; then regate_reuse lint; elif regate_scoped lint; then gs lint regate_lint; else gs lint cached lint node --run lint; fi
+  if ! regate_runs fmt; then regate_reuse fmt; elif regate_scoped fmt; then gs fmt regate_fmt; else gs fmt cached fmt-check node --run fmt:check; fi
+  if regate_runs regen; then gs regen cached regen-check node --run regen -- --check; else regate_reuse regen; fi
+  if regate_runs map; then gs map node verification/src/scratch/main.ts map --check; else regate_reuse map; fi
+  if regate_runs features; then gs features node --run features:check; else regate_reuse features; fi
+  if regate_runs tests; then gm tests unit_tests; else regate_reuse tests; fi
+  if regate_runs system; then
+    gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+  else regate_reuse system; fi
   fast_wait
   set +m
   # A step the host killed is retried once here, before a red test run is triaged (a killed shard's "failures" are the
@@ -1022,7 +1070,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE)"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
@@ -1042,7 +1090,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # A gate whose unit step ran (or the cache served) no file proved nothing: never READY. It is the host's failure, not the
   # line's, so the queue requeues it (2026-12-13: a batch landed with `tests  system  s` empty and main went red).
   local ran; ran=$(tr -dc '0-9' <"$G/tests.ran" 2>/dev/null)
-  if [ "${ran:-0}" -le 0 ]; then
+  if [ "${ran:-0}" -le 0 ] && [ ! -f "$G/tests.reused" ]; then
     FAILGATE=host; FAILLINE="tests did not run (unit $(echo "$SELECTNOTE" | cut -c1-120)): the queue requeues the batch"
     return 1
   fi
@@ -1076,6 +1124,7 @@ land() { # land <branch>...
     gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}" >"$G/gate.out" 2>&1
     local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
     cat "$G/gate.out"
+    regate_on && for b in "${MEMBERS[@]}"; do regate clear --branch "$b" >/dev/null 2>&1; done
     for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}$PRECHECKNOTE${slow:+; $slow}"; done
     return
   fi
@@ -1085,6 +1134,8 @@ land() { # land <branch>...
     return
   fi
   if [ ${#MEMBERS[@]} = 1 ]; then
+    regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
+      --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
     A=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]}; mkdir -p "$A" && cp "$G"/*.log "$A"/ 2>/dev/null; find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
     local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
     # The kept output and the runnable repro: written before the verdict names the commit, and kept beside the gate logs.
