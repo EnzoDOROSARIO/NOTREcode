@@ -81,7 +81,8 @@ while [ -e "$OUT/.pending" ]; do
   fi
   # Known reds rebuilt from this run alone, installed after every complete run even when main moved on (2026-12-07: a
   # carried-forward list grew to 107 rows on a green main). On a newer main the lander rechecks a failing file there.
-  { printf 'main %s %s\nchecked *\n' "$sha" "$(date '+%F %T')"; sed 's/^/red /' "$OUT/reds-$sha.txt"; } >"$OUT/known-reds.next"
+  # The last nightly system run's reds ride along (main-system.sh): this run checks the unit project only.
+  { printf 'main %s %s\nchecked *\n' "$sha" "$(date '+%F %T')"; cat "$OUT/reds-$sha.txt" main-system/reds.txt 2>/dev/null | awk '!seen[$0]++' | sed 's/^/red /'; } >"$OUT/known-reds.next"
   if on_lander '[ -n "${LANDER_KNOWN_REDS:-}" ] && cat >"$LANDER_KNOWN_REDS"' <"$OUT/known-reds.next"; then cp "$OUT/known-reds.next" known-reds.txt
   else echo "main-check: no LANDER_KNOWN_REDS in $LANDER:$LANDER_CONF (tooling/land-queue/setup-lander.sh); known reds not installed"; fi
   prev=$(cat "$OUT/last-sha" 2>/dev/null); green=$(cat "$OUT/last-green" 2>/dev/null)
