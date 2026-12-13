@@ -32,7 +32,7 @@ describe('web boot preload', () => {
           for (const imported of chunks.find(chunk => chunk.fileName === fileName)?.imports ?? []) load(imported)
         }
         for (const entry of chunks.filter(chunk => chunk.isEntry)) load(entry.fileName)
-        for (const module of ['/web/views/composer-component.ts', '/web/shell-actions.ts', '/web/login/session.ts', '/web/shell/tips-host.ts']) {
+        for (const module of ['/web/views/composer-component.ts', '/web/shell-actions.ts', '/web-auth/src/web/session.ts', '/web/shell/tips-host.ts']) {
           const chunk = chunkOf(chunks, module)
           assert.isDefined(chunk, `${module} is in a chunk`)
           assert.isFalse(initial.has(chunk?.fileName ?? ''), `${module} still loads lazily, not with the page`)
