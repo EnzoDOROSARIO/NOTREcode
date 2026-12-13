@@ -64,7 +64,7 @@ chunks and 2 483 modules. Rerun `node tooling/composition/inventory.ts` rather t
 | 1. Inventory and guard | `DECIDED`, landed | `tooling/composition/imports.ts`, `test/boundary.test.ts` |
 | 2. Manifest and resolver | `DECIDED`, landed as the distribution file | `packages/runtime/distribution.json`, `tooling/composition/distribution.ts` |
 | 3. Composition migration | partly landed | distribution layering and loader tables; 19 static CLI edges remain (`allow.json`) |
-| 4. Forge/F5 | partly landed | F5 boot sets earlier ([bench/forge](../../bench/forge/README.md)); `dist/forge.json` (`tooling/composition/forge.ts`, change `suttqqzm`); graph measured above |
+| 4. Forge/F5 | partly landed | F5 boot sets earlier ([verification/bench/forge](../../verification/bench/forge/README.md)); `dist/forge.json` (`tooling/composition/forge.ts`, change `suttqqzm`); graph measured above |
 | 5. Pilot adapter | `PREFERRED`, landed as a pilot (libSQL storage driver, not shipped) | `plugins/storage-libsql`, `test/libsql.test.ts`; numbers below. Which provider ships first is still acceptance 4 |
 
 Chunk 4, what landed: the distribution manifest already rides in the bundle (`packages/runtime/src/config.ts` imports
@@ -75,7 +75,7 @@ list), and a fingerprint over all of it. Tests: `tooling/composition/test/forge.
 `apps/cli/test/forge-manifest.test.ts` (a real build). Chunk 4, what is left:
 
 1. `OPEN` check F5 against the forge. The per-command boot sets landed before this chunk: the runtime boots the built-ins
-   a command's generated manifest names (`config get` 4 of 53, [bench/forge/README.md](../../bench/forge/README.md)).
+   a command's generated manifest names (`config get` 4 of 53, [verification/bench/forge/README.md](../../verification/bench/forge/README.md)).
    They are chosen from the CLI manifest, not from `forge.json`. Left: a check that every boot set is covered by its
    command's forge closure plus the runtime loader table, and that help, `plugins`, a custom profile, dynamic discovery
    and an `unknown` closure (full profile) keep their behaviour.

@@ -54,7 +54,7 @@ Floor from [composability §3](composability.md#3-performance-gates-todays-numbe
 1. Web entry stays ≤ 71 023 B gz and initial ≤ 340 062 B gz (measured 2026-12-06, Apple M4): role resolution is a
    pure function over the decoded theme, in the theme chunk, not the entry.
 2. Switching theme repaints with one `data-theme` change and one custom-property block; no layout of the panels changes
-   unless density or type changed. Bench: `bench/web-frame` gets a "switch theme" step; floor recorded by T1's slice.
+   unless density or type changed. Bench: `verification/bench/web-frame` gets a "switch theme" step; floor recorded by T1's slice.
 3. An animated decoration keeps its declared fps and stops off screen (already enforced by `qxqszpun`).
 4. The live preview paints inside one scoped container: it adds no chunk to the entry and never repaints the shell.
 

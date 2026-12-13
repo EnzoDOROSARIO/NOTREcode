@@ -12,7 +12,7 @@ than its cap in [caps.json](caps.json).
    diagnostics and [gate.ts](gate.ts) hands them to `LintRatchet.judge`, `lowered` and `findingsOf`
    ([tooling/lint-ratchet/ratchet.ts](../lint-ratchet/ratchet.ts)), so both ratchets behave the same.
 3. **Entry points are declared, not ignored.** [knip.jsonc](../../knip.jsonc) lists, per workspace glob, the files something
-   launches by path: `bench/*.ts`, plugin `ui/*.js` modules registered as `{ _tag: 'Module', path }`, processes tests spawn
+   launches by path: `verification/bench/*.ts`, plugin `ui/*.js` modules registered as `{ _tag: 'Module', path }`, processes tests spawn
    (`test/fixtures/*`), opt-in `smoke.ts` checks, `apps/cli/build.ts`, the Alchemy deploy configs and the docs site. The only
    ignores are lint-rule fixtures (data fed to oxlint), the per-operation types `pnpm run sdk:gen` emits, and the
    declarations of the globbed entries under 6.

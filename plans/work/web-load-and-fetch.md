@@ -19,7 +19,7 @@
 
 The probe is a throwaway Playwright script against one scripted scratch instance (`verify-maocode`): it records every
 request, every `Invoke`/`Stream` frame with its input and the time of its first answer. It is not committed; slice L9
-turns it into `bench/web-boot`.
+turns it into `verification/bench/web-boot`.
 
 ## Findings
 
@@ -213,9 +213,9 @@ Files: `apps/web/src/vite-config.ts` only.
    count and bytes; keep a value only when the initial budget holds and the 5 s request count drops.
 2. Proof: bundle-size table plus the probe's request count.
 
-### L9 — Keep the probe: `bench/web-boot`
+### L9 — Keep the probe: `verification/bench/web-boot`
 
-Files: new `bench/web-boot/` (README, script).
+Files: new `verification/bench/web-boot/` (README, script).
 
 1. The Playwright probe used for this plan, against a scratch instance's built page: requests, calls per operation,
    duplicates, time to first `threads.list` answer. Numbers go in the README, never in a test assertion.
@@ -250,6 +250,6 @@ The owner asked not to file these upstream; they stay here as notes.
 ## Resume here
 
 L1–L4 implemented, one revision each, and integrated on main (boot calls 55 → 40–41 measured before the no-replay
-default; `threads.watch` late followers now open their own stream, so remeasure with `bench/web-boot`). Next: the
+default; `threads.watch` late followers now open their own stream, so remeasure with `verification/bench/web-boot`). Next: the
 handshake sending operation kinds (decision above), L5 (one thread feed), then same-tick batching for the reads asked
 twice one after the other, then L6.

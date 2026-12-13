@@ -14,8 +14,8 @@ const Comparison = Schema.Struct({
 type Comparison = typeof Comparison.Type
 
 /**
- * `bench/memory` measures the shipped CLI's `phys_footprint` per scenario (one-shot commands, the REPL idle and mid-turn, a
- * server with 1/3/10 concurrent turns) against a local mock LLM, and records it in `bench/memory/results/ledger.jsonl`
+ * `verification/bench/memory` measures the shipped CLI's `phys_footprint` per scenario (one-shot commands, the REPL idle and mid-turn, a
+ * server with 1/3/10 concurrent turns) against a local mock LLM, and records it in `verification/bench/memory/results/ledger.jsonl`
  * keyed by commit and machine. This check measures the current working copy the same way and compares against the last
  * recorded commit on this machine, so a change that costs 20 MB anywhere fails a periodic run instead of going unnoticed
  * (`plans/17-verification-debt.md` MEM1).
@@ -57,7 +57,7 @@ export const memoryLedger: Check = {
           const measured = yield* Commands.run({
             command: node,
             args: [
-              path.join(context.repoRoot, 'bench', 'memory', 'run.ts'),
+              path.join(context.repoRoot, 'verification', 'bench', 'memory', 'run.ts'),
               '--dist',
               dist,
               '--runs',
@@ -72,7 +72,7 @@ export const memoryLedger: Check = {
           yield* Checks.requireThat(measured.exitCode === 0, `the memory bench exited ${measured.exitCode}`, Checks.tail(measured.stdout, measured.stderr))
           const compared = yield* Commands.run({
             command: node,
-            args: [path.join(context.repoRoot, 'bench', 'memory', 'compare.ts'), '--candidate', candidate, '--json'],
+            args: [path.join(context.repoRoot, 'verification', 'bench', 'memory', 'compare.ts'), '--candidate', candidate, '--json'],
             cwd: context.repoRoot,
             timeoutMs: 120_000,
           })
@@ -89,12 +89,12 @@ export const memoryLedger: Check = {
       if (first.rows.length === 0)
         return yield* new CheckFailure({
           message: 'the memory bench produced no comparable row',
-          hint: 'Run `node bench/memory/run.ts --runs 1 --out /tmp/m.jsonl && node bench/memory/compare.ts --candidate /tmp/m.jsonl` and fix what it names.',
+          hint: 'Run `node verification/bench/memory/run.ts --runs 1 --out /tmp/m.jsonl && node verification/bench/memory/compare.ts --candidate /tmp/m.jsonl` and fix what it names.',
           evidence: first.evidence,
         })
       // No row has a baseline on this machine: the ledger can prove neither a pass nor a regression, which is a skip.
       if (first.rows.length > 0 && first.rows.every(row => row.baseline === undefined))
-        return Checks.skipped('the ledger has no entry for this machine yet; run `node bench/memory/run.ts --runs 5 --record` here')
+        return Checks.skipped('the ledger has no entry for this machine yet; run `node verification/bench/memory/run.ts --runs 5 --record` here')
       if (first.exitCode === 0)
         return Checks.passed(`${first.rows.length} scenario(s) within 10 % / 5 MB of the last recorded commit on this machine`, tailOf(first.evidence))
 
@@ -111,7 +111,7 @@ export const memoryLedger: Check = {
       if (confirmed.length > 0)
         return yield* new CheckFailure({
           message: `the memory ledger regressed against the last recorded commit on this machine: ${confirmed.map(row => row.key).join(', ')}`,
-          hint: 'If the regression is deliberate, run `node bench/memory/run.ts --runs 5 --record` and say why in the change description; otherwise find what allocates more.',
+          hint: 'If the regression is deliberate, run `node verification/bench/memory/run.ts --runs 5 --record` and say why in the change description; otherwise find what allocates more.',
           evidence: `first pass:\n${first.evidence}\nsecond pass:\n${second.evidence}`,
         })
 

@@ -1,4 +1,4 @@
-/* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: the record shape, the comparison and the table are the three things one report is reproduced from, and the test mutates the first two by name. */
+/* oxlint-disable antislop/no-export-bag -- verification/bench/ is evidence, not product code: the record shape, the comparison and the table are the three things one report is reproduced from, and the test mutates the first two by name. */
 /**
  * How far `agent.context`'s estimate is from what the provider billed for the very request that estimate described.
  *

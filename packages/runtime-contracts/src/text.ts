@@ -10,7 +10,7 @@ const twoDigits = (value: number): string => String(value).padStart(2, '0')
 
 /**
  * One locale formatter per shape, built on first use: `Date#toLocaleTimeString(undefined, options)` builds an ICU
- * formatter on every call, which a timeline drawing 80 stamps paid 80 times (`bench/web-frame`).
+ * formatter on every call, which a timeline drawing 80 stamps paid 80 times (`verification/bench/web-frame`).
  */
 const formatter = (options: Intl.DateTimeFormatOptions) => {
   let made: Intl.DateTimeFormat | undefined

@@ -118,7 +118,7 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
           ).pipe(Effect.catchTag('HotSourceFailed', failure => Console.error(`${failure.message}\n${failure.hint}`)))
         : draw(undefined)
     if (!options.measure) return yield* tui.pipe(Effect.ensuring(connection.close))
-    // `--measure`: start, draw until connected, leave, and report how long each took (bench/startup.ts reads it).
+    // `--measure`: start, draw until connected, leave, and report how long each took (verification/bench/startup.ts reads it).
     yield* Effect.raceFirst(tui, Deferred.await(ready)).pipe(Effect.ensuring(connection.close))
     yield* Console.error(JSON.stringify(timings))
   })

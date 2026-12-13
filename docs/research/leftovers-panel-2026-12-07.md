@@ -433,7 +433,7 @@ receipt's primary names only what will happen: `Remove 10 copies` when 2 of 12 a
    triage, at 1280 and 390 with realistic data (47 rows, a blocked row, a group with 39, one failed kind).
 
 Budgets to prove: `leftovers.list` from the snapshot under 50 ms for 200 rows; first paint under 200 ms; a background
-scan of 152 workspaces measured once on this Mac and recorded in `bench/` (the disk panel's walk is the reference).
+scan of 152 workspaces measured once on this Mac and recorded in `verification/bench/` (the disk panel's walk is the reference).
 
 ## 6. Leftovers and Storage: one concern each, one system together
 

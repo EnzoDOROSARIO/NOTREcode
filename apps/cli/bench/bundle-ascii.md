@@ -45,7 +45,7 @@ becoming UTF-8 (1 B), and the 2 076 B the escapes add is why the loaded text is 
 **Prompt and answer times are unchanged** in the sense that matters here: the two bundles differ only in escaped bytes of
 the text they load. Measured, the prompt took 2 261–3 225 ms before and 2 239–4 420 ms after, the first
 `/status` answer 2 274–3 241 against 2 254–4 439 ms — the spread across two bundles of the same code is larger than any difference between
-them, so these runs say nothing about milliseconds. `bench/tti/cli.ts` is the place a wall-clock claim is made.
+them, so these runs say nothing about milliseconds. `verification/bench/tti/cli.ts` is the place a wall-clock claim is made.
 
 ## What it does not measure, and the one observable it moves
 

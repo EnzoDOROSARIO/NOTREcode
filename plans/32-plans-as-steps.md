@@ -50,7 +50,7 @@ Rows that stay open or candidate:
 1. Chunk B **landed** (§3.1): the step runner (`checks.run` + `checks.done`, `awaitEvent` with one trigger per wait,
    `decide.ask` for `Judge`, `awaitApproval` with `mode: 'return'` so a rejection parks instead of failing), the stall
    fingerprint, the round cap with its `plan.extend` wait, `onFail` repair rounds and `step.rollback` as the round's
-   saga step. `acceptance/test/14-plan-steps.test.ts` is live (five cases, scratch home, scripted model). The step
+   saga step. `verification/acceptance/test/14-plan-steps.test.ts` is live (five cases, scratch home, scripted model). The step
    budget is the one row left (`◐`, B8).
 2. Chunk C already landed the records around it: the three example plans under `plugins/plans/examples/`, the catalog page, the
    `VISION.md` §7.12 and §8.7 lines, and one adopt row in [15-inspiration.md](15-inspiration.md).
@@ -71,7 +71,7 @@ What chunk B promised (§3.1 above), what chunk A/C left behind, and what this c
 | B6  | Stall fingerprint, round cap, `plan.extend`     | `loop` (rounds, stall, timeout, cost) is stored and never read; `plans.extend` has a wait to signal and no waiter                              | rounds counted per step, the stall fingerprint stopping a step that repeats, the cap parking on `plan.extend`            | `✓`    |
 | B7  | `onFail` repair rounds                          | stored, never read                                                                                                                             | a failed condition's next round uses `onFail.repair` instead of `do`                                                     | `✓`    |
 | B8  | The step budget                                 | `plan.budgetMicros` and `loop.maxCostMicros` are stored and never enforced                                                                     | `budgets.set` for the plan's run at `plans.start`; the step's own spend counted per round                                | `◐`    |
-| B9  | Acceptance 14                                   | `acceptance/test/14-plan-steps.test.ts` was `describe.skip`                                                                                    | its five cases prove the engine end to end on a scratch home, no tokens                                                  | `✓`    |
+| B9  | Acceptance 14                                   | `verification/acceptance/test/14-plan-steps.test.ts` was `describe.skip`                                                                       | its five cases prove the engine end to end on a scratch home, no tokens                                                  | `✓`    |
 | B10 | A step says what it changes, and what undoes it | `Step` has `do`, `run`, `condition`, `after`; no rollback, though the runs engine already has sagas (`activity({ compensate })`)               | `step.rollback`: `Undo` actions registered as the round's compensation, or `None` with the reason it has none            | `✓`    |
 
 Resume here: B8 is the only row left (`◐`). `budgetMicros` sets one `budgets.set` row scoped to the plan's run, so a
@@ -92,7 +92,7 @@ with the budget work in [plans/17 §BU](17-verification-debt.md#bu--budgets), no
 | A `Checks` step completes on the receipt it ran, and names it        | `plugins/plans/test/step-runner.test.ts` — "a Checks step runs the declared checks…"                                  |
 | A condition this installation cannot run parks, never fails          | `plugins/plans/test/step-runner.test.ts` — "a condition this installation cannot run parks…"                          |
 | A cancelled plan undoes a step that declared `rollback: Undo`        | `plugins/plans/test/step-runner.test.ts` — "a cancelled plan undoes the steps that declared a rollback…"              |
-| The engine end to end on a real installation, no tokens              | `acceptance/test/14-plan-steps.test.ts` — five cases on scratch homes with the scripted model                         |
+| The engine end to end on a real installation, no tokens              | `verification/acceptance/test/14-plan-steps.test.ts` — five cases on scratch homes with the scripted model            |
 | A rambling judge is never a pass                                     | `plugins/decide/test/decide.test.ts` — "refuses prose instead of a verdict…"                                          |
 | A plugin can replace the judge by contribution                       | `plugins/decide/test/decide.test.ts` — "a plugin replaces the judge by overriding decide/judge-turn…"                 |
 | A probe that already holds spends zero agent rounds                  | `plugins/plans/test/probe.test.ts` — "a step whose checks already pass is done on its receipt, with zero agent turns" |

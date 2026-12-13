@@ -60,5 +60,5 @@ Every operation is exposed on every channel through the exposure entries: `notre
 - `plugins/disk/test/disk.test.ts` — attribution and roles through a real kernel, the two seams (bytes by path with
   `null` for an unmeasured folder, liveness naming the process that holds one), the store-prune refusal changing
   nothing, the warning crossing, the headroom pre-flight.
-- `bench/disk-walk` — the full walk measured on this Mac's 152 real thread workspaces (numbers in its README).
+- `verification/bench/disk-walk` — the full walk measured on this Mac's 152 real thread workspaces (numbers in its README).
 - The Storage panel's scenes and captures: `plugins/disk/ui/scenes.ts` (see the plugin's `features.json`).

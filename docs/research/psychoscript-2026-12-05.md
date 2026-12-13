@@ -55,7 +55,7 @@ needs no network setting at all.
 
 ## Measured
 
-`node bench/psychoscript-codemode/main.ts --runs 10` (`bench/psychoscript-codemode/main.ts`, this change): Apple M4,
+`node verification/bench/psychoscript-codemode/main.ts --runs 10` (`verification/bench/psychoscript-codemode/main.ts`, this change): Apple M4,
 macOS, Node 24.11.1, psychoscript 0.12.0 from `.tmp/psychoscript-npm`, load average **26–27** (the owner's machine
 busy), so read the spread. Two runs back to back; median (min) in ms.
 
@@ -103,7 +103,7 @@ busy), so read the spread. Two runs back to back; median (min) in ms.
 
 Each slice is one revision with a failing-first test; nothing changes for a user who does not set the option.
 
-1. **Bench** (this change): `bench/psychoscript-codemode/main.ts`, psychoscript passed by path, not a dependency.
+1. **Bench** (this change): `verification/bench/psychoscript-codemode/main.ts`, psychoscript passed by path, not a dependency.
 2. **Backend seam.** `CodemodeSettings.backend: 'process' | 'psychoscript'` (default `process`). Both backends
    implement the existing `ProgramRequest → ProgramOutcome` of `src/sandbox.ts`; `code.run`, the allowlist, call cap,
    journal and guards stay single. `psychoscript` pinned exact in `plugins/codemode/package.json` and imported lazily
@@ -116,12 +116,12 @@ Each slice is one revision with a failing-first test; nothing changes for a user
    one pre-started `node --permission --max-old-space-size` process running psychoscript programs one at a time (the
    decided r19 pre-started sandbox). Bench both against today; record idle memory.
 5. **workerd.** The same backend inside a Durable Object closes plans/15 PI1 / row 18 without QuickJS.
-6. **Default flip** only after `evals/` and a week of opt-in use show no regressions.
+6. **Default flip** only after `verification/evals/` and a week of opt-in use show no regressions.
 
 Landed 2026-12-05 (slices 2–4, owner-decided): `codemode.backend: 'process' | 'psychoscript'`, psychoscript only inside
 the sandbox child (never the server process), plain JavaScript programs, behind the one `ProgramRequest → ProgramOutcome`
 contract; `test/backends.system.test.ts` runs the same cases on both. The warm child is `codemode.prestart`, one
-single-use child at a time; numbers in `bench/codemode-prestart/README.md`. Open decisions 1 and 2 are answered by that
+single-use child at a time; numbers in `verification/bench/codemode-prestart/README.md`. Open decisions 1 and 2 are answered by that
 change: plain JavaScript, child placement only.
 
 ## Open decisions

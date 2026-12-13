@@ -1,4 +1,4 @@
-// Enables Effect Schema's JIT compiler for this process (bench/schema-compilers/README.md). It is the first import so it
+// Enables Effect Schema's JIT compiler for this process (verification/bench/schema-compilers/README.md). It is the first import so it
 // wins the race against every schema this process constructs; it must stay a static import of `start.ts` and must not
 // move into a shared runtime, where it would land in the browser and workerd bundles, which forbid `new Function`.
 import 'effect/schema/SchemaJITCompiler/enable'

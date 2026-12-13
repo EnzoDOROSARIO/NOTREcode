@@ -46,7 +46,7 @@ export type BuiltFile = BuiltAsset | BuiltChunk
 export const buildWeb = Effect.fn('web build')(function* (options: {
   readonly write: boolean
   readonly outDir?: string | undefined
-  /** `false` keeps names, for a CPU profile of the built page (`bench/web-frame`); the shipped build is minified. */
+  /** `false` keeps names, for a CPU profile of the built page (`verification/bench/web-frame`); the shipped build is minified. */
   readonly minify?: boolean
 }) {
   const config = webViteConfig({ root: packageDirectory })

@@ -12,7 +12,7 @@
     "./first-paint": "./src/first-paint.ts"
   },
   "scripts": {
-    "bench:startup": "node bench/startup.ts"
+    "bench:startup": "node verification/bench/startup.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

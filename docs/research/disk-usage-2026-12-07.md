@@ -425,7 +425,7 @@ an agent tool:
    latter is safer and slower); whether the dependency tree belongs in the workspace recipe at all (a shared store per
    project would make most of the problem disappear — Vibe's compaction idea, a plan row of its own); directory-level
    incremental reuse, now measured: a full walk of the 152 real workspaces reads 9 559 806 files and 842 216 folders in
-   293 s (32 584 files/s, `bench/disk-walk`), which is why v1 keeps the snapshot cached and the walk in a background fiber
+   293 s (32 584 files/s, `verification/bench/disk-walk`), which is why v1 keeps the snapshot cached and the walk in a background fiber
    and defers per-directory reuse to a second pass with these numbers as its baseline.
 
 ## 7. Adopt / adapt / reject log (adopt-from-reference)
@@ -499,7 +499,7 @@ per-item owner markers and execution-time revalidation, the full-disk path, `dis
 
 ## 8b. What phase 2 measured (2026-12-07)
 
-1. **The walk**, `bench/disk-walk`, one process, the real 152 thread workspaces of this Mac: 9 559 806 files, 842 216
+1. **The walk**, `verification/bench/disk-walk`, one process, the real 152 thread workspaces of this Mac: 9 559 806 files, 842 216
    folders, 194 047 254 528 on-disk bytes, **293 s** wall time (32 584 files/s), 0 errors, not truncated. With the default
    2 M-file budget it stops at 2 000 000 files and 39.7 GB in 50 s and says it is partial. So a full walk is a five-minute
    background job, not a request-path read, and `disk.usage` answers from the snapshot with its age.
@@ -563,7 +563,7 @@ measured in the scene DOM (`activeSort 97x44, inactiveSort 52x44, rescan 67x44, 
 
 Recorded as `CANDIDATE` in [plans/work/README.md](../../plans/work/README.md) row 27 and as VISION line 30 in section 5.
 Go received 2026-12-07 22:1x: declared roots only, the existing human-only approval path, Linux/btrfs labelled, the walk
-measured on the real 152 workspaces into `bench/disk-walk`, and the panel held to a visual council median ≥ 8.
+measured on the real 152 workspaces into `verification/bench/disk-walk`, and the panel held to a visual council median ≥ 8.
 
 Phase 2 scope, in build order (each with the test that fails first):
 

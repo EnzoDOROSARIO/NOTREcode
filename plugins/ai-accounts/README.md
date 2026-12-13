@@ -222,7 +222,7 @@ A subscription is not a model route: its turns run through the official CLI as a
    kind configured the CLI keeps its own default login, as before; so does an external agent the `agents` option does
    not map (a custom `externalAgentPlugin` such as `claude-hang`), through a `default`-strength unkeyed impl the keyed
    ones override (`test/accounts.test.ts`; without it the turn failed with `no implementation of agent.external.account
-   applies`, `acceptance/test/08`).
+   applies`, `verification/acceptance/test/08`).
 5. Model calls: `aiAccountsModelsPlugin` pins `request.account`; a `quota`/`auth` `ModelError` before the first part
    records the refusal and tries the next key, inside the models fallback chain (every key of a model before another
    model).

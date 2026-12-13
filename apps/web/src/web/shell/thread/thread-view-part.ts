@@ -2905,7 +2905,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
 
 /**
  * The window of the rows last drawn, by the rows' identity: `windowItems` slices a new array, and a channel that saw new
- * `items` on every draw would redraw the whole timeline for each composer keystroke (`bench/web-frame`).
+ * `items` on every draw would redraw the whole timeline for each composer keystroke (`verification/bench/web-frame`).
  */
 const windows = new WeakMap<ReadonlyArray<Item>, { readonly shown: number; readonly visible: ReturnType<typeof windowItems> }>()
 

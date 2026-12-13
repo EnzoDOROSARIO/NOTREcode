@@ -3,7 +3,7 @@
 Which packages and source lines a `notre` command's CPU time goes to — by **self** time, not the inclusive stack a
 profile also carries.
 
-`bench/tti/README.md` could only quote frames that appeared in a sampled stack, which says a function was on the stack,
+`verification/bench/tti/README.md` could only quote frames that appeared in a sampled stack, which says a function was on the stack,
 not that it cost the time. `node --cpu-prof` writes the numbers that answer it; this tool decodes one `.cpuprofile` once
 with a Schema and turns it into three tables: sampled total, self time per owner, and the top source frames.
 
@@ -68,7 +68,7 @@ larger than an idle one's and the shares are the stable column.
 What the two rows say: `--help` and `threads list` are dominated by `node` (module loading, `compileSourceTextModule`
 and `package_json_reader` lead its frames) and `other` (native `read` and `wasm://` frames), not by application code —
 `apps/cli` is 43.7 ms of `--help`'s 1601.5. Source mode pays Node's per-run TypeScript stripping and module compilation
-on every invocation, which is the cost [bench/tti](../../bench/tti/README.md#cli-and-tui-startup-measured-end-to-end-2026-11-30-before-the-o3-orders) measured from the outside; the profile names
+on every invocation, which is the cost [verification/bench/tti](../../verification/bench/tti/README.md#cli-and-tui-startup-measured-end-to-end-2026-11-30-before-the-o3-orders) measured from the outside; the profile names
 the frames. `threads list` adds `effect` (820.4 ms) and `@effect/sql-sqlite-node` once a kernel opens SQLite. Idle is a
 tenth of `threads list` and 2.7 % of `--help`, so neither number is a wait disguised as work.
 

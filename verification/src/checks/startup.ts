@@ -5,7 +5,7 @@ import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
 /**
- * The startup budgets of `plans/03-harness.md` "Performance budgets", measured the way `bench/perf-budgets-2026-11-25`
+ * The startup budgets of `plans/03-harness.md` "Performance budgets", measured the way `verification/bench/perf-budgets-2026-11-25`
  * measures them, on every run: the same artifact, the same commands, the same metrics, recorded as one JSONL row in
  * `results/startup.jsonl`. This is the repeatable warm-start and memory proof VISION 16.7 and 16.20 ask for across the
  * two runtimes notrecode ships (the Node bundle and, when Bun is on PATH, the compiled binary — the default install
@@ -14,7 +14,7 @@ import { Commands } from '../command.ts'
  * Three scenarios per artifact, 20 runs each: `notre --version`, `notre threads list` (a full boot of the plugin host) and
  * the idle REPL (`notre repl` waiting on stdin). Wall time is measured on a plain spawn; peak memory of a one-shot command
  * comes from `/usr/bin/time` (`peak memory footprint` on macOS, `Maximum resident set size` on Linux), and the idle REPL
- * is sampled at prompt + 3 s — boot work keeps running after the prompt (`bench/perf-budgets-2026-11-25/rss.ts`).
+ * is sampled at prompt + 3 s — boot work keeps running after the prompt (`verification/bench/perf-budgets-2026-11-25/rss.ts`).
  *
  * `plans/17` T7's three commands are measured the same way, per artifact, and gated on nothing: `--help`, `ops` and a nested
  * completion (`__complete -- ops describe th`) are what a generated-command change could slow, and `plans/03` states no
@@ -426,7 +426,7 @@ export const startupBudgetCheck: Check = {
 
       // One row per run, in the bench's own results directory: the history is what makes a budget claim repeatable, and
       // a later run reads the previous number without a database.
-      const results = path.join(context.repoRoot, 'bench', 'perf-budgets-2026-11-25', 'results', 'startup.jsonl')
+      const results = path.join(context.repoRoot, 'verification', 'bench', 'perf-budgets-2026-11-25', 'results', 'startup.jsonl')
       const row = {
         at: new Date(yield* Clock.currentTimeMillis).toISOString(),
         machine: {

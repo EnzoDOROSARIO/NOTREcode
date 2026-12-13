@@ -1,8 +1,8 @@
-/* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: the modes, the transcript reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the frames it asserts. */
+/* oxlint-disable antislop/no-export-bag -- verification/bench/ is evidence, not product code: the modes, the transcript reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the frames it asserts. */
 /**
  * How long a person waits from `notre` to an answer they can use — on a *shipped* bundle, not on the sources.
  *
- * `bench/perf-2026-11-27.py` times `repl` until it prints `/help`, and every startup number since times the painted
+ * `verification/bench/perf-2026-11-27.py` times `repl` until it prints `/help`, and every startup number since times the painted
  * prompt. Neither is the moment the terminal becomes usable: the prompt is drawn before the boot (plans/03, "the REPL
  * prompt"), so a key typed at it is queued behind the runtime, and the answer to that key is what a person waits for.
  * This bench keeps the three moments apart, on one stopwatch started before the spawn:
@@ -548,7 +548,7 @@ export const measure = (options: {
     return samples
   })
 
-/** The p50 and p90 of a column, on the convention `bench/generated-table.ts` uses: a sorted index, never an average. */
+/** The p50 and p90 of a column, on the convention `verification/bench/generated-table.ts` uses: a sorted index, never an average. */
 const percentile = (samples: ReadonlyArray<number>, q: number): number => {
   const sorted = [...samples].toSorted((left, right) => left - right)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN

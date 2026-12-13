@@ -171,7 +171,7 @@ const toolDescription = (tool: PaletteTool): string => {
 
 /**
  * The operation rows of one `tools.list` answer, by its identity: a row's description and keywords take three regular
- * expressions, and rebuilding every operation's row on each keystroke was the palette's top cost (`bench/web-frame`).
+ * expressions, and rebuilding every operation's row on each keystroke was the palette's top cost (`verification/bench/web-frame`).
  */
 const toolRowsOf = new WeakMap<ReadonlyArray<PaletteTool>, ReadonlyArray<PaletteRow>>()
 

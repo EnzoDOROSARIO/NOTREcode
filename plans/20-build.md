@@ -2,7 +2,7 @@
 
 The question (user, 2026-11-25): would bundling with rolldown make modules load faster and smaller, so that a build
 step, and then turbo, pays for itself? This plan holds the measurements, the recommendation and what shipped. Scripts
-and raw numbers: [bench/build-experiment/](../bench/build-experiment/README.md).
+and raw numbers: [verification/bench/build-experiment/](../verification/bench/build-experiment/README.md).
 
 ## Status
 
@@ -25,8 +25,8 @@ time (user + system) and retired instructions per run, which barely move with lo
 **instructions** (millions, median of 10 runs), with CPU-time medians and wall minimums as a sanity check. Servers that
 never exit (`mao serve`, the web dev server) only have spawn → ready-line wall time, 10 runs after one warmup.
 
-`node bench/build-experiment/build.ts && node bench/build-experiment/measure.ts --runs 10 --hyperfine "$(command -v hyperfine)"`
-reproduces every row; the raw rows are in `bench/build-experiment/results-2026-11-25.jsonl`.
+`node verification/bench/build-experiment/build.ts && node verification/bench/build-experiment/measure.ts --runs 10 --hyperfine "$(command -v hyperfine)"`
+reproduces every row; the raw rows are in `verification/bench/build-experiment/results-2026-11-25.jsonl`.
 
 ## Numbers
 
@@ -127,7 +127,7 @@ sources).
    programs keep importing `@maocode/sdk`. `packages/sdk/test/bundle.system.test.ts` builds it, asserts no chunk
    imports `effect`, `@effect/*` or `@maocode/*`, and runs a script from a temp directory with no `node_modules` that
    creates and lists a thread. Leaving `effect` external makes it fail (365 `effect` imports).
-3. `bench/build-experiment/`: the build and measurement scripts and the raw results (build outputs deleted; rerun
+3. `verification/bench/build-experiment/`: the build and measurement scripts and the raw results (build outputs deleted; rerun
    `build.ts` to measure again).
 4. `apps/cli/dist` rebuilt with the fix (`serve` prints its URL from the bundle and the binary).
 5. The LKG health gate gained a `serve` check (`apps/cli/src/lkg/gate.ts`): `serve --port 0` on its own home, with a

@@ -57,7 +57,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
 
 Measured on 2026-12-07 (the lander m1-perso M1 Pro, emi-fixe Ryzen 7 3800X under WSL, cachyos Ryzen 5 2600). These rows
-are the static split; the numbers of the queue are in [bench/unit-speed](../../bench/unit-speed/README.md):
+are the static split; the numbers of the queue are in [verification/bench/unit-speed](../../verification/bench/unit-speed/README.md):
 
 | Run                          | Total  | m1 (lander)          | emi                      | cachyos                      |
 | ---------------------------- | ------ | -------------------- | ------------------------ | ---------------------------- |

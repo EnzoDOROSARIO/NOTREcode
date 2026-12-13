@@ -9,7 +9,7 @@ Model: DeepSeek V4.1 Flash (`opencode-go/deepseek-v4.1-flash`) on the OpenCode G
 (`notre accounts add --kind api --provider opencode-go --secret secret:OPENCODE_GO_MATHIAS` in each run's home).
 Harness: `notre evals run` (plugins/evals): one scratch home and workspace per run, one run at a time, 600 s per turn, on
 emi (Linux test host, load < 10 at each plan's start). Eval set, plans, runner and raw results:
-[evals/delegation-limits](../../evals/delegation-limits). 51 runs, about $1.35 in all.
+[verification/evals/delegation-limits](../../verification/evals/delegation-limits). 51 runs, about $1.35 in all.
 
 ## Recommendation
 

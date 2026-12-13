@@ -94,11 +94,15 @@ const isOwnedSource = perFile(context => {
 
 /**
  * Effect source where a named unit should carry a span: product source, plus the tooling and verification scripts whose
- * long runs (land, gates, checks) a trace has to attribute.
+ * long runs (land, gates, checks) a trace has to attribute. The proof directories are not long runs a trace attributes:
+ * `acceptance`, `eval` benchmarks and benches were their own top-level roots and outside this rule before they moved under
+ * `verification/` (2026-12-13, plans/work/repo-layout.md), so the move must not widen the rule's scope.
  */
+const proofScriptPattern = /\/(?:verification\/)?(?:acceptance|evals)\//u
 const isNamedUnitSource = perFile(context => {
   const filename = normalizePath(context.getFilename())
   if (filename.includes(fixturesPath)) return importsEffect(context)
+  if (proofScriptPattern.test(filename)) return false
   const owned = /\/(?:packages|plugins|apps)\/[^/]+\/src\//u.test(filename) || /\/(?:tooling|verification)\//u.test(filename)
   return owned && importsEffect(context) && !testFilePattern.test(filename) && !testDirectoryPattern.test(filename)
 })

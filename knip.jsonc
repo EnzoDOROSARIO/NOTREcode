@@ -9,19 +9,19 @@
   "includeEntryExports": true,
   "workspaces": {
     ".": {
-      // `node bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
+      // `node verification/bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
       // `vitest.config.ts` names the global teardown by path, so it is an entry, not dead code.
       // `node tooling/ui-scenes/main.ts` prints the scene index, and a plugin's `ui/scenes.ts` is imported by path by
       // that discovery: a declaration is data for the tooling, never a module the UI registers.
       // `node tooling/plugin-islands/main.ts` regenerates the island import table the web app ships.
       "entry": [
-        "bench/*/*.ts",
-        // `node bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
-        "bench/*/*/*.ts",
-        // `node bench/unit-speed/queue/imbalance.mjs <gates.jsonl> <results.json>` replays every recorded unit run's
-        // static shard plan (bench/unit-speed/README.md): a measurement someone runs by path, so no module imports it.
-        "bench/unit-speed/queue/imbalance.mjs",
-        "bench/*/entries/*.{ts,mjs}",
+        "verification/bench/*/*.ts",
+        // `node verification/bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
+        "verification/bench/*/*/*.ts",
+        // `node verification/bench/unit-speed/queue/imbalance.mjs <gates.jsonl> <results.json>` replays every recorded unit run's
+        // static shard plan (verification/bench/unit-speed/README.md): a measurement someone runs by path, so no module imports it.
+        "verification/bench/unit-speed/queue/imbalance.mjs",
+        "verification/bench/*/entries/*.{ts,mjs}",
         "tooling/test-leaks/global.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
@@ -68,16 +68,30 @@
         // tooling/cache/test/build-bundle-stores.test.ts).
         "tooling/cache/build-bundle.ts",
       ],
-      "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
+      "project": ["verification/bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
       // node_modules/tsrs/bin/tsrs by path.
-      // `bench/schema-compilers` measures Zod 4 against Effect Schema without depending on Zod: it resolves the copy
+      // `verification/bench/schema-compilers` measures Zod 4 against Effect Schema without depending on Zod: it resolves the copy
       // `apps/cli` already installs, so a second copy never enters the comparison. The dependency is absent on purpose.
       "ignoreDependencies": ["oxlint", "tsrs", "zod"],
-      // `bench/schema-compilers` generates `.generated/decoders.js` (gitignored) and imports it from the AOT variants.
-      // It exists only after `node bench/schema-compilers/run.ts` compiles it, so the specifier resolves on a run and
+      // `verification/bench/schema-compilers` generates `.generated/decoders.js` (gitignored) and imports it from the AOT variants.
+      // It exists only after `node verification/bench/schema-compilers/run.ts` compiles it, so the specifier resolves on a run and
       // never in a fresh checkout.
       "ignoreUnresolved": ["./.generated/decoders.js"],
+    },
+    "verification": {
+      // The repository-wide experiments live inside this package now: each script runs by path
+      // (`node verification/bench/<experiment>/<script>.ts`), and `.generated/decoders.js` only exists after a run.
+      "entry": [
+        "bench/*/*.ts",
+        "bench/*/*/*.ts",
+        "bench/*/entries/*.{ts,mjs}",
+        "bench/unit-speed/queue/imbalance.mjs",
+      ],
+      // The hard-task fixtures are data a verifier reads, not modules anything imports.
+      // The unit-speed boot config is loaded by `--config` and its default export is what vitest reads, not a module API.
+      "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts"],
+      "ignoreUnresolved": ["bench/schema-compilers/.generated/decoders.js"],
     },
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
@@ -88,7 +102,7 @@
       // so no module imports them.
       "entry": ["fixtures/*.mjs"],
     },
-    "packages/chat-bridge-worker": {
+    "apps/chat-bridge-worker": {
       // `alchemy deploy alchemy.run.ts` loads the stack by path.
       "entry": ["alchemy.run.ts"],
     },
@@ -192,7 +206,7 @@
     // imports its handler or its binding types (knip's `includeEntryExports` reports every entry's own exports).
     "deploy/src/cache-worker.ts": ["exports", "types"],
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
-    "packages/chat-bridge-worker/alchemy.run.ts": ["exports"],
+    "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
     // Vendored upstream source (koipond, dshfiles' scene and pond stage), kept as upstream wrote it so an update stays a
     // diff against upstream: its own exports the themes' adapters do not call are upstream's API, not dead code here.
@@ -201,7 +215,7 @@
   // Lint rule fixtures are data: check-fixtures.ts feeds each file to oxlint and nothing imports them.
   // `packages/runtime/src/plugin-api-child.ts` is build input: `apps/cli/build.ts` bundles it into
   // dist/isolation/plugin-api.mjs, which an isolated plugin child loads by path, so no module in the tree imports it.
-  // `bench/unit-speed/boot/vitest.config.ts` is a Vitest config loaded by `--config`, and `includeEntryExports` would
+  // `verification/bench/unit-speed/boot/vitest.config.ts` is a Vitest config loaded by `--config`, and `includeEntryExports` would
   // otherwise report its required `default` export as dead code.
-  "ignore": ["tooling/antislop/*/fixtures/**", "packages/runtime/src/plugin-api-child.ts", "bench/unit-speed/boot/vitest.config.ts"],
+  "ignore": ["tooling/antislop/*/fixtures/**", "packages/runtime/src/plugin-api-child.ts", "verification/bench/unit-speed/boot/vitest.config.ts"],
 }

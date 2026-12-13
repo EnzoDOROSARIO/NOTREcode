@@ -39,7 +39,7 @@ the rest. Ranked order: [composability §5](composability.md#5-ranked-build-orde
 
 Floor in [composability §3](composability.md#3-performance-gates-todays-numbers-are-the-floor). X1 and X2 add one slot
 resolution per frame region: the cached thread switch (25.9 ms floor, budget 50 ms) and the TUI frame
-(`bench/tui-frame`, 15.8 ms at 5 000 messages) must not move; resolution is memoised per generation. X3 must not add a
+(`verification/bench/tui-frame`, 15.8 ms at 5 000 messages) must not move; resolution is memoised per generation. X3 must not add a
 fetch for first-party code (bundled map first).
 
 ## 4. Slices (failing-first)
@@ -50,7 +50,7 @@ fetch for first-party code (bundled map first).
 | X3a | `Module` decorations | shared with composability P8 / themes-v2 T6 | — | open |
 | X5 | Third-party fixture plugin and its system test (panel and slot item first) | `verification/test/third-party-parity.system.test.ts` (cachyos) | — | open |
 | X1 | `shell.frame` declaration and replacement | `apps/web/test/shell-frame.test.ts`: a fixture frame adds a region; safe mode ignores it | r40 design (landed 2026-12-06) | open |
-| X2 | TUI region slots | `apps/tui/test/regions.test.ts`: a plugin item replaces the status bar's core item; `bench/tui-frame` unchanged | X4 | open |
+| X2 | TUI region slots | `apps/tui/test/regions.test.ts`: a plugin item replaces the status bar's core item; `verification/bench/tui-frame` unchanged | X4 | open |
 | X3b | `Module` TUI screens and CLI handlers | the X5 fixture's screen and command | X5, cli-core-split C3 | open |
 
 Resume here (checked on main `ruxnxxtu`, 2026-12-06): nothing built; X4, X3a and X5 are independent. X3a is the same

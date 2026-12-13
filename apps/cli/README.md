@@ -323,7 +323,7 @@ command's path). One function decides, when the generated table is built from th
 3. Two primaries on one path: neither gets it; both stay reachable with `notre tool <id>`.
 4. A third-party plugin (installed or hot, per `plugins.list`, recorded in the manifest as each operation's `origin`:
    the plugin whose implementation wins, unless any built-in plugin implements the operation, so a plugin file that
-   replaces `threads.list` keeps `notre threads list`; `acceptance/test/03`) generates commands, aliases included, only
+   replaces `threads.list` keeps `notre threads list`; `verification/acceptance/test/03`) generates commands, aliases included, only
    under its own group, the first segment of its operation id, and that
    group may not be a built-in name: every built-in group (hand-written or generated) and `chat`, `serve`, `setup`,
    `lkg`, `tui`, `repl`, `tool`, `ops`, `guide`, `completions`, `help`, `version`, `status`, `wake`, `pair`. Its refused
@@ -340,7 +340,7 @@ and reported while `processes.list` keeps it.
 exposed operations (id, kind, description, flags, input schema) are cached in
 `$NOTRECODE_HOME/cache/cli-commands/<project hash>.json`, keyed by a stat signature (path, mtime, size) of what decides
 exposure: `config.json`, `trust.json`, `plugins.lock.json`, the plugin directories of the home and the project, the
-project's `.notrecode/config.json` and the CLI build itself. Each `notre` reads it (about 1 ms, `bench/generated-table.ts`).
+project's `.notrecode/config.json` and the CLI build itself. Each `notre` reads it (about 1 ms, `verification/bench/generated-table.ts`).
 Help, completion and a path the hand-written tree does not know need it current: when the signature differs, the full
 runtime boots once, calls `tools.list` and rewrites it (about 0.4 s on this machine), then the command runs. Hand-written
 commands, `-p` and prompts use it as it is and never boot for it. `notre serve` and the REPL rewrite it on every kernel

@@ -11,7 +11,7 @@ import { alice, session } from './harness.ts'
 /**
  * A plan is steps with win conditions: the thread stops at a step until that step's own condition holds, and it never
  * starts the next step on work the previous one never proved. What a condition passes on is proved elsewhere
- * (`step-runner.test.ts` for the engine's decisions, `acceptance/test/14-plan-steps.test.ts` on a real installation);
+ * (`step-runner.test.ts` for the engine's decisions, `verification/acceptance/test/14-plan-steps.test.ts` on a real installation);
  * this file proves the one property a plan cannot do without — the order a condition enforces.
  */
 

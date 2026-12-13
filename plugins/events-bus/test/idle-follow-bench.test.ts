@@ -6,7 +6,7 @@ import { BusWatch, type Watch } from '../bench/idle-follow.ts'
 import { EventTopic } from '../src/index.ts'
 
 /**
- * The counter harness `bench/idle-follow.ts` measures with, proven before its numbers are believed: it names a
+ * The counter harness `verification/bench/idle-follow.ts` measures with, proven before its numbers are believed: it names a
  * newest-offset lookup apart from a full event read, it catches the same rows read twice, and it catches an observed
  * marker count that does not match what was committed. Then the workload those counters describe: a quiet follower
  * reads no row, and every marker another connection commits reaches the watcher once and in order.

@@ -6,7 +6,7 @@ import { buildTimeout, productionBuild } from './production-build.ts'
 /**
  * A cold load used to find the thread view's lazy chunks one `import()` wave at a time: the entry, then the session check,
  * then the shell's parts, then the composer, each wave a round trip after the last (eight to ten waves before the
- * composer, 150 ms each on a phone over 4G: `bench/tti/README.md`). The page now names them in `index.html` as
+ * composer, 150 ms each on a phone over 4G: `verification/bench/tti/README.md`). The page now names them in `index.html` as
  * `modulepreload`, so the browser fetches them beside the entry; they still run only when the shell draws them.
  */
 

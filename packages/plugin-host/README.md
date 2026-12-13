@@ -141,7 +141,7 @@ Median, range, and the ratio to the in-process floor of the same box:
    unchanged in kind from the M4's 532 ms, so the reason to avoid one child per plugin is the generation restart, not
    the per-call bridge.
 3. **The seven runs' transcript and the 100-generation reload measurement** are reproduced by
-   `bench/reload-rss.ts` (plans/17 LH4).
+   `verification/bench/reload-rss.ts` (plans/17 LH4).
 
 ### Isolation tests
 

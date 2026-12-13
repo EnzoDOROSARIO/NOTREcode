@@ -90,7 +90,7 @@ const stylesheetContentHash = (): Plugin => ({
  * the onboarding card and the header controls come after it and stay off the list: preloading them measured slower,
  * since a cold phone then downloads them before the composer instead of after. Each stays its own chunk and runs only when the shell draws it, but a
  * cold load used to discover them one `import()` wave at a time, a round trip each (eight to ten waves before the
- * composer; on a phone over 4G 150 ms apiece, `bench/tti/README.md`). Named here, `index.html` preloads them with the
+ * composer; on a phone over 4G 150 ms apiece, `verification/bench/tti/README.md`). Named here, `index.html` preloads them with the
  * entry. A path no chunk holds fails the build: a renamed view updates this list, it never silently drops off it.
  */
 const bootModules = [

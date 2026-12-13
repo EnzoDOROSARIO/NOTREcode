@@ -263,7 +263,7 @@ configuration, so nothing could be changed on evidence.
 | A repo at a base commit, FAIL_TO_PASS and PASS_TO_PASS test lists run in a container | [SWE-bench harness](https://www.swebench.com/SWE-bench/api/harness/) | adapt | A fixture directory is the repo state; `command` scorers run the failing test and a held-out check. Per-instance images rejected: the scratch workspace suffices until a task needs a toolchain. | `fixture`, `command` scorer |
 | `decide.ask` (maocode's judge seam) | `plugins/decide/src/contracts.ts` | reject for scores | It answers pass or fail; a rubric needs a graded score. A `score` field on `decide.ask` is a candidate. | `plugins/evals/src/judge.ts` |
 
-**Why a data file, not `evals/<name>.eval.ts`:** a task is listed, hashed and written by every channel (the CLI, an agent,
+**Why a data file, not `verification/evals/<name>.eval.ts`:** a task is listed, hashed and written by every channel (the CLI, an agent,
 the web panel, a remote worker) without running code, and a project versions its tasks with the roles and skills they test,
 like triggers and compositions under `.maocode/`. A task's scorers do run shell commands, so a project's tasks load only once
 it is trusted (`mao trust`).

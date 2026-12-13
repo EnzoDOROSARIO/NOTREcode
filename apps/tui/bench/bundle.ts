@@ -1,5 +1,5 @@
 /**
- * The TUI bundle `notre` ships and `bench/startup.ts --bundle` measures: one minified rolldown bundle for Node.
+ * The TUI bundle `notre` ships and `verification/bench/startup.ts --bundle` measures: one minified rolldown bundle for Node.
  *
  * The externals are the shared list (`tooling/build-externals.ts`): `@number0/iroh`'s `index.js` requires the
  * platform package whose `main` is a `.node` prebuild, and rolldown stops on those bytes with

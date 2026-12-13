@@ -127,8 +127,8 @@ Costs are extra spend against a perfectly warm return, in uncached-input-token e
 ## 3. Measured
 
 Data: every DSH session log of the last 21 days (2 224 sessions: 284 root, 1 940 subagent; 279 381 model requests),
-read-only, each log copied before decoding (`evals/cache-expiry/extract.py`). Results:
-[analyze](../../evals/cache-expiry/results/analyze-2026-12-08.txt), [simulate](../../evals/cache-expiry/results/simulate-2026-12-08-keep32.txt).
+read-only, each log copied before decoding (`verification/evals/cache-expiry/extract.py`). Results:
+[analyze](../../verification/evals/cache-expiry/results/analyze-2026-12-08.txt), [simulate](../../verification/evals/cache-expiry/results/simulate-2026-12-08-keep32.txt).
 
 1. Idle gaps are rare but huge: 4 956 root gaps ≥ 1 min; at ≥ 30 min the median prompt is 492k (p90 731k).
 2. P(return | idle ≥ t): **0.87 at 4.5 min, 0.42 at 27 min, 0.20 at 55 min** for root threads; **0.34 / 0.02 / 0.00** for
@@ -147,7 +147,7 @@ Subagent threads: warm costs more (+0.5% on either lifetime, +4.7% with a 60-min
 
 ### 3.1 Live provider cache hits (OpenCode Go, DeepSeek V4.1 Flash, `opencode-go_mathias`)
 
-`evals/cache-expiry/live-cache.py`: real transcripts from four root threads, sent to the real gateway in the request shape
+`verification/evals/cache-expiry/live-cache.py`: real transcripts from four root threads, sent to the real gateway in the request shape
 `models.invoke` builds (a byte-stable system prompt, then the transcript, then one instruction turn), 14 calls,
 ≈ $0.08. `hit` = the provider's own `cached_tokens / prompt_tokens`.
 
@@ -166,13 +166,13 @@ read 0% from cache and cost the full prompt. The prefix-reusing summary therefor
 wrote (4 of 4 here, 8 of 9 across both runs), and a warm ping costs ≈0.02× the miss it prevents. One ping of four missed
 at two minutes while a heavy concurrent eval hammered the same account — which is exactly why the warmer stops after a
 ping that writes more than it reads, and why the default duration is short. A 25-minute ping is in
-[the late run](../../evals/cache-expiry/results/live-cache-late-2026-12-08.json): a clean write at t0, 25 minutes of
+[the late run](../../verification/evals/cache-expiry/results/live-cache-late-2026-12-08.json): a clean write at t0, 25 minutes of
 idle, then the identical 1-token request read **99.7%** of its 127 867-token prompt from cache and cost $0.00044 against
 the $0.0193 miss — the same ~30-minute lifetime the session logs show, measured on the wire at that age.
 
 ### 3.2 Quality after a compaction and after pruning, n = 22, two judges
 
-`evals/cache-expiry/quality2.py` on 22 real root threads (40k–190k prompts, one idle event per session, any provider, cut
+`verification/evals/cache-expiry/quality2.py` on 22 real root threads (40k–190k prompts, one idle event per session, any provider, cut
 where the user came back after 25–485 min, median 51 min) on DeepSeek V4.1 Flash, **$0.72** for the whole run. Each case
 answers the user's next message with the full transcript, with the summary + the last 2 user turns, and with old tool
 results pruned (4 096 head + 1 024 tail characters); two judges (Flash and `claude-haiku-5-5`, different model families)
@@ -309,19 +309,19 @@ tighten it.
 ## Reproduce
 
 ```sh
-python3 evals/cache-expiry/extract.py "$(command -v zstd)" "$DSH_SESSIONS" .tmp/gaps.csv 21
-python3 evals/cache-expiry/analyze.py .tmp/gaps.csv
-python3 evals/cache-expiry/simulate.py .tmp/gaps.csv 2700 0.32
+python3 verification/evals/cache-expiry/extract.py "$(command -v zstd)" "$DSH_SESSIONS" .tmp/gaps.csv 21
+python3 verification/evals/cache-expiry/analyze.py .tmp/gaps.csv
+python3 verification/evals/cache-expiry/simulate.py .tmp/gaps.csv 2700 0.32
 # live provider cache hits (≈ $0.08): prefix-reusing summary, 2-minute ping and both controls
-OPENCODE_GO_API_KEY=$(secret get opencode-go-mathias) python3 evals/cache-expiry/live-cache.py \
-  --sessions "$DSH_SESSIONS" --cases evals/cache-expiry/live-cases-2026-12-08.txt --zstd "$(command -v zstd)" \
-  --scratch .tmp/cache-expiry --out evals/cache-expiry/results/live-cache-2026-12-08.json
+OPENCODE_GO_API_KEY=$(secret get opencode-go-mathias) python3 verification/evals/cache-expiry/live-cache.py \
+  --sessions "$DSH_SESSIONS" --cases verification/evals/cache-expiry/live-cases-2026-12-08.txt --zstd "$(command -v zstd)" \
+  --scratch .tmp/cache-expiry --out verification/evals/cache-expiry/results/live-cache-2026-12-08.json
 # quality at n = 22 with two judges (≈ $0.72, --cap-usd stops it)
-OPENCODE_GO_API_KEY=$(secret get opencode-go-mathias) python3 evals/cache-expiry/quality2.py \
-  --sessions "$DSH_SESSIONS" --cases evals/cache-expiry/cases-2026-12-08b.txt --zstd "$(command -v zstd)" \
-  --scratch .tmp/cache-expiry --out evals/cache-expiry/results/quality2-2026-12-08.json \
+OPENCODE_GO_API_KEY=$(secret get opencode-go-mathias) python3 verification/evals/cache-expiry/quality2.py \
+  --sessions "$DSH_SESSIONS" --cases verification/evals/cache-expiry/cases-2026-12-08b.txt --zstd "$(command -v zstd)" \
+  --scratch .tmp/cache-expiry --out verification/evals/cache-expiry/results/quality2-2026-12-08.json \
   --judges deepseek-v4.1-flash,claude-haiku-5-5 --prune-cases 22
-python3 evals/cache-expiry/summarize.py evals/cache-expiry/results/quality2-2026-12-08.json
+python3 verification/evals/cache-expiry/summarize.py verification/evals/cache-expiry/results/quality2-2026-12-08.json
 # §3.3, the CLI route on the wire (four paid turns, ≈$0.11 of Claude R's quota): import the account onto its own CLI
 # profile, then one `-p` turn, a `--resume` 4.5 min later, a fresh thread and a `--resume` 6 min later; `usage requests`
 # has each turn's prompt and cache read (`notre accounts import-from dsh --apply --only <account>`).

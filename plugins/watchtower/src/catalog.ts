@@ -1364,11 +1364,11 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bevals?\b/i, /\bbenchmarks?\b/i],
     operations: ['evals.'],
     curated: {
-      notrecode: partial('evals/: agent evals comparing tool calls with code mode; no plugin evals with cost (plans/11)'),
+      notrecode: partial('verification/evals/: agent evals comparing tool calls with code mode; no plugin evals with cost (plans/11)'),
       dshfiles: partial('project-checks, test-runs'),
-      paperclip: yes('Skill Studio test runs, evals/'),
+      paperclip: yes('Skill Studio test runs, verification/evals/'),
       pi: partial('packages/evals'),
-      goose: partial('evals/'),
+      goose: partial('verification/evals/'),
     },
   },
   {

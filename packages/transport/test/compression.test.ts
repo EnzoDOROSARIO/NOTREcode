@@ -12,7 +12,7 @@ import { decodeServerFrame, encodeServerFrame } from '../src/protocol.ts'
 
 /**
  * The payload bench's first page, on the wire: what `messages.watch` sends when a long thread opens, before and after the
- * frame is compressed. The fixture below is `bench/payload/transcripts.ts` in miniature — the same generator, the same
+ * frame is compressed. The fixture below is `verification/bench/payload/transcripts.ts` in miniature — the same generator, the same
  * seed and the same mix of prompts, answers and tool results, at the 10 000 messages the bench measures — so the bytes
  * here are the bytes the bench weighs, built in-process instead of read from its gitignored cache.
  */

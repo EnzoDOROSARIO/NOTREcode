@@ -22,7 +22,7 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     return {
       _tag: 'Unconfigured',
       problem: 'chat-bridge.transport is relay but no relay address is set',
-      hint: 'Deploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then `notre config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `notre serve`.',
+      hint: 'Deploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), then `notre config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `notre serve`.',
     } as const
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)

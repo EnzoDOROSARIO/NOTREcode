@@ -94,7 +94,7 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
 
 /**
  * The catalog's order, built once: `localeCompare` with options builds a collator per comparison, which was the largest
- * self time of `onboarding.status` (bench/recompute/plugins-list.ts).
+ * self time of `onboarding.status` (verification/bench/recompute/plugins-list.ts).
  */
 const byName = new Intl.Collator(undefined, { sensitivity: 'base' }).compare
 

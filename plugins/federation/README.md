@@ -357,7 +357,7 @@ installations with separate temp sqlite files and loopback ports (no mocks).
   `agent.steer` posts as the peer and `agent.interrupt` cancels there, a run of another thread is refused, and the host's
   members plugin refuses a peer that is no member; `agent.events` on the resource id is answered by the host rather than
   served locally.
-- `acceptance/test/10-two-installations-share-thread.test.ts` — two `notre serve` processes share a thread, an agent and a
+- `verification/acceptance/test/10-two-installations-share-thread.test.ts` — two `notre serve` processes share a thread, an agent and a
   worker through the real CLI (`notre agents share`, `notre workers share`, `notre peers discover --accept`,
   `notre agents remote run`, `workers.remote.run`), planted key redacted, revocation holds; records the CLI samples with
   `NOTRECODE_SCREENSHOTS=1`.

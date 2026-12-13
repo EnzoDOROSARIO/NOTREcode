@@ -1,4 +1,4 @@
-/* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: these are the cells, the argv reader, the priming step and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
+/* oxlint-disable antislop/no-export-bag -- verification/bench/ is evidence, not product code: these are the cells, the argv reader, the priming step and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
 /**
  * What a *cold installation* costs a shipped `notre`: a fresh `NOTRECODE_HOME` and a cold V8 compile cache are two causes, so
  * the matrix varies them independently and adds an inert control. The 200 ms budget in `plans/03-harness.md` is a claim
@@ -456,7 +456,7 @@ export const measure = (options: {
     return measurements
   })
 
-/** A sorted index, never an average: the convention `bench/generated-table.ts` uses. */
+/** A sorted index, never an average: the convention `verification/bench/generated-table.ts` uses. */
 const percentile = (samples: ReadonlyArray<number>, q: number): number => {
   const sorted = [...samples].toSorted((left, right) => left - right)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN

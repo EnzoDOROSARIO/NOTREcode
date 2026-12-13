@@ -91,7 +91,7 @@ new build. The default `file` reloads the plugin file alone. A plugin kept in it
 
 ## Measuring
 
-`bench/perf-budgets-2026-11-25/hmr.ts` measures a plugin save until the kernel serves the new generation;
+`verification/bench/perf-budgets-2026-11-25/hmr.ts` measures a plugin save until the kernel serves the new generation;
 `hmr-surfaces.ts` measures from the file write until an MCP client's `tools/list` and a TUI frame show the new tool,
 waiting on the notification or the next frame, never on a sleep. Results sit beside them in `results/`, and the budgets
 in [plans/03](../../plans/03-harness.md#performance-budgets).

@@ -15,7 +15,7 @@ promoted and the measurements stay as the record of why.
 
 Host cachyos (12 cores, load average 30–35, shared), Node 24.11.1, bundle `node apps/cli/build.ts --no-binaries
 --no-web`, fresh scratch `MAOCODE_HOME` and empty project, manifest warmed first, `MAOCODE_BOOT_TRACE=1`, medians of 3–5
-runs. Script: [`bench/lazy-builtins/measure.sh`](../../bench/lazy-builtins/measure.sh). New trace row: `plugin resolve
+runs. Script: [`verification/bench/lazy-builtins/measure.sh`](../../verification/bench/lazy-builtins/measure.sh). New trace row: `plugin resolve
 <entry>` (one per built-in entry: config decode + the entry's dynamic import; resolution is serial, so a row is that
 entry's own time, but an entry that first pulls a shared chunk pays it).
 
@@ -159,7 +159,7 @@ A built-in entry declares `activation: 'lazy'` (data, default `'eager'`). With t
 | --- | --- | --- |
 | 1 | Kernel: `DeferredPlugin` in `makeKernel`/`reload`, load-on-miss, once, guards both ways, fail-closed, identity from declarations. No runtime use. | `packages/kernel/test/deferred-plugin.test.ts`: first call runs setup once (also two concurrent first calls); a lazy plugin's `admit` on an eager op refuses the first call; an eager `contributeEach` guard applies to a lazy op's first call; reload keeps it deferred and drains; a failing setup fails the call typed; an invariant-cache hit never loads. |
 | 2 | Runtime: `boot.lazyBuiltins` setting (off), `activation: 'lazy'` on entries, `builtin-surface.gen.ts` generator + `regen --check`, `resolveBuiltins` hands lazy entries to the kernel as deferred. First entries: the top resolve rows that only register (decide, reviews, agent-toolkit, artifacts, web-tools, docklayout, host-open, doctor, self-improve, goals — each read first). | runtime test: with the setting on, a full boot imports none of them, `reviews.*` loads `reviews` once and its guards apply; bench before/after (§1 commands) in the commit body. |
-| 3 | More entries, one family at a time, each with its setup read and the no-fork test. | `bench/lazy-builtins/measure.sh` per family. |
+| 3 | More entries, one family at a time, each with its setup read and the no-fork test. | `verification/bench/lazy-builtins/measure.sh` per family. |
 | 4 | Listings from the table's JSON Schemas instead of loading everything. | MCP `tools/list` on a fresh server loads nothing. |
 | 5 | Default on; delete `narrow.ts`, the manifest's `builtins` field and `watched-kernel.ts`. | `narrow-boot.system.test.ts` rewritten against lazy boot; `node --run obvious:check`. |
 

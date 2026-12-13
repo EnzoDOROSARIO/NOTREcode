@@ -197,8 +197,8 @@ const prefixesOf = (repoRoot: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const groups: ReadonlyArray<readonly [string, string]> = [
-      [repoRoot, 'acceptance/test/**/*.ts'],
-      [repoRoot, 'evals/test/**/*.ts'],
+      [repoRoot, 'verification/acceptance/test/**/*.ts'],
+      [repoRoot, 'verification/evals/test/**/*.ts'],
       [repoRoot, 'deploy/test/**/*.ts'],
       [repoRoot, 'docs/test/**/*.ts'],
       [repoRoot, 'docs/guide/*/test/**/*.ts'],

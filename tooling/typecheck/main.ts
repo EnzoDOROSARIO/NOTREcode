@@ -15,7 +15,7 @@ import { MachineLock } from './machine-lock.ts'
  * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
  * nothing it reads has changed since its last green one.
  *
- * Measured on this Mac (bench/typecheck/README.md): the whole repository at tsrs' own ten checkers peaks at 2.18 GiB,
+ * Measured on this Mac (verification/bench/typecheck/README.md): the whole repository at tsrs' own ten checkers peaks at 2.18 GiB,
  * which is what several agents running this at once did to a 16 GiB Linux box. Four checkers peak at 1.51 GiB, and a
  * change in one plugin costs 0.35 GiB and 0.4 s instead of 2.18 GiB and 1.7 s, because the run covers that plugin, the
  * packages that depend on it and tsrs' persisted incremental state.

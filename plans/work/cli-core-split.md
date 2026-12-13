@@ -77,7 +77,7 @@ installer as the hint, since the pack installs with the binary. The distribution
 generation), so a range there would be a second record of the same fact.
 
 **Startup gate after C1 + C2 (2026-12-07, emi, load 10–19).** Node bundles of `main@origin` `9301c4c8` (before) and this
-stack (after), `node apps/cli/build.ts --no-binaries`, `bench/forge/f1-f5/measure-boot.ts --runs 30` alternating one run
+stack (after), `node apps/cli/build.ts --no-binaries`, `verification/bench/forge/f1-f5/measure-boot.ts --runs 30` alternating one run
 of each: paired median deltas `--help` +4.6 ms, `status` +0.3 ms, `threads list` +3.4 ms, `config get` −7.0 ms on
 380–1 980 ms walls, inside the noise; hyperfine `--version` 46.8 vs 46.2 ms. Not slower. Both bundles: 649 chunks.
 | C3 | `REJECTED` (owner S11 = NO, 2026-12-07). Pack build: `tooling/composition/pack.ts` builds one built-in into a pack against the plugin-API registry; the registry grows a contract-module table generated from the `contracts` subpaths; packs carry `apiVersion` (S13) | two packs that share a real contract (one calls the other's operation) load in a runtime that bundles neither: one `effect` instance, Schema and service identity across them, an incompatible pack refused before activation, and the same locked pair through the Workers forge (S9) | rejected: the pack saves 14 % (C0b) and C1/C2 already give composability |

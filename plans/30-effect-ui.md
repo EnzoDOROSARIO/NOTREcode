@@ -77,7 +77,7 @@ Measured during planning (Apple M-series, machine under load; commands run in th
 | Usage Scene/Story tests                            | `pnpm exec vitest run <poc usage scene test>`  | 4/4 pass, 23 ms                                                          |
 | …can fail                                          | same, after `ClickedStartThread: $ => $.model` | 1 failed / 3 passed                                                      |
 | TUI sidebar FFI-free tests (Node 24)               | `pnpm exec vitest run <poc tui sidebar test>`  | 2/2 pass                                                                 |
-| Bundle: transport + one `usage.report` call, no UI | `node <poc bench/bundle-size.ts>`              | 172 581 B / 56 772 B gz                                                  |
+| Bundle: transport + one `usage.report` call, no UI | `node <poc verification/bench/bundle-size.ts>` | 172 581 B / 56 772 B gz                                                  |
 | Bundle: Usage on Foldkit + Foldkit Plus            | same                                           | 518 010 B / 174 332 B gz                                                 |
 | Bundle: Usage on Effect UI                         | same                                           | 302 098 B / 102 248 B gz                                                 |
 | ⇒ framework cost over baseline                     |                                                | Foldkit+Plus **+117.6 kB gz**, Effect UI **+45.5 kB gz** (−72 kB, −61 %) |

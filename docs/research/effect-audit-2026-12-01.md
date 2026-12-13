@@ -68,7 +68,7 @@ The codebase is clean on the cheap tells: 0 `as any`, 0 `as unknown as`, and 0 u
 7. **Q7. Web silent catch-alls narrowed to `OperationNotFound | OperationDenied`.** Sites: usage-component.ts:90, portals-component.ts:124, shared-composer.ts:46, theme-part.ts:121. Needs E4's typed `E`.
 8. **Q8. `pageRegistry`/toast singletons and the shared `lastRows` memo.** Sites: page-registry.ts:9, toast.ts:8, thread-view-part.ts:815. Blocked: E7 owns entry.ts (where the services would be provided) and E9 owns thread-view-part.ts. Also covers `SlotItemGone extends Error` (slot-items.ts:14) and the unbounded child caches (slot-items.ts:19, children.ts:33).
 9. **Q9. Optional plugin-dependency `invokeEncoded('<literal>')` remainder (~60 sites) plus an ast-grep ratchet rule.** Do this after E11 proves the contract-subpath pattern.
-10. **Q10. Tooling: services passed as plain arguments.** Sites: land/main.ts:77,102, land/queue.ts:60, measure-scratch-memory.ts:219-273, evals/tool-search/run.ts:56. Style only; batch it with Q9.
+10. **Q10. Tooling: services passed as plain arguments.** Sites: land/main.ts:77,102, land/queue.ts:60, measure-scratch-memory.ts:219-273, verification/evals/tool-search/run.ts:56. Style only; batch it with Q9.
 11. **Q11. Members/team `hashCode` through `crypto.subtle`.** Sites: members/src/plugin.ts:99, team/src/plugin.ts:78. Fold into Q1. E2 owns members/plugin.ts and E26 owns team/plugin.ts.
 
 Not ordered:
@@ -368,7 +368,7 @@ Scope: `plugins/[a-l]*/src`, tests and generated files excluded. The documented 
 
 #### Effect audit — plugins m–z (mcp … workspace-jj)
 
-Baseline counts (non-test, non-bench `src`): `as unknown as` 0, `as any` 0, `: any` 0, `from "node:` 0, `JSON.parse` 0 (1 comment), `runPromise/runSync/runFork` 6 in src (rest in bench/scripts), `Effect.promise` 14, `Data.TaggedError` 9 (relay), `Effect<_, unknown>` 18 signatures, `orDie` 50, `Effect.die` 15, `catchCause` 64, `Effect.ignore` 66, string-literal `invokeEncoded('…')` ~70 (89 total).
+Baseline counts (non-test, non-bench `src`): `as unknown as` 0, `as any` 0, `: any` 0, `from "node:` 0, `JSON.parse` 0 (1 comment), `runPromise/runSync/runFork` 6 in src (rest in verification/bench/scripts), `Effect.promise` 14, `Data.TaggedError` 9 (relay), `Effect<_, unknown>` 18 signatures, `orDie` 50, `Effect.die` 15, `catchCause` 64, `Effect.ignore` 66, string-literal `invokeEncoded('…')` ~70 (89 total).
 
 ##### PMZ-1. Child-run and config domain errors turned into defects (impact: high; category: Error)
 
@@ -482,7 +482,7 @@ Baseline counts (non-test, non-bench `src`): `as unknown as` 0, `as any` 0, `: a
 
 Counts: Error 5 (PMZ-1,3,4,7 + part of 8), TypeHole 3 (PMZ-2,8,10), R 3 (PMZ-5,6, part 9), Layer 1 (PMZ-9), Rule 1 (PMZ-11). High 2, medium 5, low 4.
 
-Clean: no `as any`/`as unknown as`/explicit `any`; the 4 real `as` casts (portals/src/wire.ts:34, plugin-manager/src/pack-engine.ts:1252, members/src/share-until.ts:217, webmcp/src/devtools.ts:188) carry SAFETY notes and are sound; no `node:*` imports; no `JSON.parse`; no `ManagedRuntime`, `Layer.fresh`, `Context.Tag`/`Effect.Service` (only `Context.Reference` + `Context.Service`); `runPromise/runFork` in src only at documented callback boundaries (webmcp bridge/devtools WebMCP+Playwright adapters, relay `RelayWebSocket` constructor adapter) — rest in bench/scripts entry points; `Effect.provide(NodeServices.layer|FetchHttpClient.layer)` only in scripts/CLI entries; `Effect.promise(() => import(...))` lazy-loads of bundled modules (acceptable); store constructors `makeStore(sql)` capture services once in setup (fine); `Effect.die(string)` in runs replay/run-kind/threads store are true invariants; `throw new Error` (~55) confined to TUI key handlers (TUI action contract) and webmcp driver/web-tools DNS callback adapters. Not checked: test-layer vs production divergence (time-boxed).
+Clean: no `as any`/`as unknown as`/explicit `any`; the 4 real `as` casts (portals/src/wire.ts:34, plugin-manager/src/pack-engine.ts:1252, members/src/share-until.ts:217, webmcp/src/devtools.ts:188) carry SAFETY notes and are sound; no `node:*` imports; no `JSON.parse`; no `ManagedRuntime`, `Layer.fresh`, `Context.Tag`/`Effect.Service` (only `Context.Reference` + `Context.Service`); `runPromise/runFork` in src only at documented callback boundaries (webmcp bridge/devtools WebMCP+Playwright adapters, relay `RelayWebSocket` constructor adapter) — rest in verification/bench/scripts entry points; `Effect.provide(NodeServices.layer|FetchHttpClient.layer)` only in scripts/CLI entries; `Effect.promise(() => import(...))` lazy-loads of bundled modules (acceptable); store constructors `makeStore(sql)` capture services once in setup (fine); `Effect.die(string)` in runs replay/run-kind/threads store are true invariants; `throw new Error` (~55) confined to TUI key handlers (TUI action contract) and webmcp driver/web-tools DNS callback adapters. Not checked: test-layer vs production divergence (time-boxed).
 
 ### Appendix — cli-tui
 
@@ -772,9 +772,9 @@ Clean: no `node:*` imports in slice; no `as any` / `as unknown as` / explicit `:
 
 ### Appendix — tooling
 
-#### Effect audit — tooling slice (tooling/, bench/, verification/, acceptance/, evals/, examples/; poc/ = PoC, out of scope)
+#### Effect audit — tooling slice (tooling/, verification/bench/, verification/, verification/acceptance/, verification/evals/, examples/; poc/ = PoC, out of scope)
 
-Scope: 397 .ts files. bench/* are measurement entry points (runPromise/runMain, casts, `new Error` there = script-level, low).
+Scope: 397 .ts files. verification/bench/* are measurement entry points (runPromise/runMain, casts, `new Error` there = script-level, low).
 
 ##### tooling-1. `Effect.promise` around APIs that reject (defect instead of typed failure) (impact: medium; category: Error)
 
@@ -802,11 +802,11 @@ Scope: 397 .ts files. bench/* are measurement entry points (runPromise/runMain, 
 
 - Evidence: verification/src/checks/machine-handoff.ts:31-50 — `JSON.parse(text)` then `isRecord`/`typeof` checks and `throw new Error` (throws inside effect code = defect)
 - Evidence: tooling/ci-circleci/throttle.ts:483 — `JSON.parse(trimmed)` + `'message' in parsed` narrowing in try/catch
-- Evidence: bench/payload/measure.ts:25, node.ts:82, browser.ts:79, wire.ts:202,219,251 — `JSON.parse(...) as {...}` / `as Schema.Json` (6 sites)
-- Evidence: bench/schema-compilers/run.ts:135 `as WorkerResult`; bench/web-open/open.ts:155, bench/perf-budgets-2026-11-25/thread-switch.ts:112 `as { url: string }`
+- Evidence: verification/bench/payload/measure.ts:25, node.ts:82, browser.ts:79, wire.ts:202,219,251 — `JSON.parse(...) as {...}` / `as Schema.Json` (6 sites)
+- Evidence: verification/bench/schema-compilers/run.ts:135 `as WorkerResult`; verification/bench/web-open/open.ts:155, verification/bench/perf-budgets-2026-11-25/thread-switch.ts:112 `as { url: string }`
 - Why it matters: machine-handoff is a periodic verification check — a schema drift in the journey evidence surfaces as a thrown defect, not a CheckFailure with evidence; bench casts silently accept stale fixtures.
-- Fix: `Schema.decodeUnknownEffect(Schema.fromJsonString(HandoffEvidence))` with a Struct for directions/gates, mapError → CheckFailure; throttle: `Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ message: Schema.String })))`; bench: one `Schema.fromJsonString(Struct)` per fixture/READY line (bench/memory/compare.ts:27 already does it).
-- Own: verification/src/checks/machine-handoff.ts, tooling/ci-circleci/throttle.ts, bench/payload/{measure,node,browser,wire}.ts, bench/schema-compilers/run.ts
+- Fix: `Schema.decodeUnknownEffect(Schema.fromJsonString(HandoffEvidence))` with a Struct for directions/gates, mapError → CheckFailure; throttle: `Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ message: Schema.String })))`; bench: one `Schema.fromJsonString(Struct)` per fixture/READY line (verification/bench/memory/compare.ts:27 already does it).
+- Own: verification/src/checks/machine-handoff.ts, tooling/ci-circleci/throttle.ts, verification/bench/payload/{measure,node,browser,wire}.ts, verification/bench/schema-compilers/run.ts
 - Failing-first: verification test: evidence `{ "directions": [{"direction":"forward","verdict":"moved","bytes":"x"}] }` → expect `Exit.fail(CheckFailure)` (today: Die from thrown Error).
 
 ##### tooling-4. Effectful functions without `Effect.fn`/spans (impact: low; category: Rule)
@@ -831,11 +831,11 @@ Scope: 397 .ts files. bench/* are measurement entry points (runPromise/runMain, 
 ##### tooling-6. Services threaded as plain function args instead of R (impact: low; category: R)
 
 - Evidence: tooling/fleet-lead/measure-scratch-memory.ts:219,229,249,273 — `(fs: FileSystem.FileSystem, …)`
-- Evidence: tooling/land/main.ts:77,102 — `(fs, path, cwd, name)`; tooling/land/queue.ts:60 `(path: Path.Path, …)`; evals/tool-search/run.ts:56 `(kernel: KernelShape, …)`
+- Evidence: tooling/land/main.ts:77,102 — `(fs, path, cwd, name)`; tooling/land/queue.ts:60 `(path: Path.Path, …)`; verification/evals/tool-search/run.ts:56 `(kernel: KernelShape, …)`
 - 11 sites total.
 - Why it matters: positional multi-arg APIs (style rule 7) and dependency hidden from the type; harder to swap per test.
 - Fix: `yield* FileSystem.FileSystem` / `Path.Path` inside each `Effect.fn`; single object arg for the rest.
-- Own: tooling/fleet-lead/measure-scratch-memory.ts, tooling/land/main.ts, tooling/land/queue.ts, evals/tool-search/run.ts
+- Own: tooling/fleet-lead/measure-scratch-memory.ts, tooling/land/main.ts, tooling/land/queue.ts, verification/evals/tool-search/run.ts
 - Failing-first: type-level: signatures show `FileSystem.FileSystem` in R (`Effect.Effect<_, _, FileSystem.FileSystem>`).
 
 ##### tooling-7. Nested runtime / casts at Playwright & scene boundaries (impact: low; category: R|TypeHole)
@@ -850,4 +850,4 @@ Scope: 397 .ts files. bench/* are measurement entry points (runPromise/runMain, 
 
 Counts: R 2 (tooling-6, tooling-7 part) · Layer 0 · Error 3 (tooling-1, -2, -5) · TypeHole 2 (tooling-3, tooling-7 part) · Rule 1 (tooling-4)
 
-Clean: no `node:*` imports in slice (0); no `as unknown as`, no `as any`/`: any` (only in comments); no ManagedRuntime, no runFork; no `Layer.fresh`; layers built once at entry points (`Layer.mergeAll(NodeServices.layer, …)` in each main.ts/run.ts, evals/src/runner.ts:205-265 per-case layer is per eval run = intentional isolation); runPromise/runSync only in entry points / vitest globalSetup (tooling/test-leaks/global.ts, acceptance/support/bundle-teardown.ts) and benches; resources use `Effect.acquireRelease`/`addFinalizer` (drive.ts:263, startup.ts:331, web-plugins.ts:135, measure-scratch-memory.ts:303); 80 `Schema.TaggedError` classes, no `Data.TaggedError`/`extends Error`; most `orElseSucceed` sites are documented best-effort reads (exists/readFile/realPath); antislop fixtures/bad intentionally violate rules (ignored); poc/ not audited (PoC).
+Clean: no `node:*` imports in slice (0); no `as unknown as`, no `as any`/`: any` (only in comments); no ManagedRuntime, no runFork; no `Layer.fresh`; layers built once at entry points (`Layer.mergeAll(NodeServices.layer, …)` in each main.ts/run.ts, verification/evals/src/runner.ts:205-265 per-case layer is per eval run = intentional isolation); runPromise/runSync only in entry points / vitest globalSetup (tooling/test-leaks/global.ts, verification/acceptance/support/bundle-teardown.ts) and benches; resources use `Effect.acquireRelease`/`addFinalizer` (drive.ts:263, startup.ts:331, web-plugins.ts:135, measure-scratch-memory.ts:303); 80 `Schema.TaggedError` classes, no `Data.TaggedError`/`extends Error`; most `orElseSucceed` sites are documented best-effort reads (exists/readFile/realPath); antislop fixtures/bad intentionally violate rules (ignored); poc/ not audited (PoC).

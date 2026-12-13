@@ -1,4 +1,4 @@
-/* oxlint-disable antislop/no-export-bag -- bench/ is evidence, not product code: these are the cells, the argv reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
+/* oxlint-disable antislop/no-export-bag -- verification/bench/ is evidence, not product code: these are the cells, the argv reader and the runner one report is reproduced from, and a namespace class would only add a level between the test and the matrix it asserts. */
 /**
  * What the generated command table costs a *shipped* `notre`: two prebuilt artifacts per runtime, one normal and one with
  * the generated rows removed for this measurement only, run alternately so the machine's load lands on both sides.
@@ -246,7 +246,7 @@ export const measure = (options: {
     return { cell: options.cell, samples }
   })
 
-/** The p50 and p90 of a column, on the convention `bench/generated-table.ts` uses: a sorted index, never an average. */
+/** The p50 and p90 of a column, on the convention `verification/bench/generated-table.ts` uses: a sorted index, never an average. */
 export const percentile = (samples: ReadonlyArray<number>, q: number): number => {
   const sorted = [...samples].toSorted((left, right) => left - right)
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN

@@ -1,10 +1,10 @@
 {
   "extends": "./tsconfig.base.json",
   "include": [
-    "acceptance/test",
-    "evals/src",
-    "evals/test",
-    "evals/tool-search",
+    "verification/acceptance/test",
+    "verification/evals/src",
+    "verification/evals/test",
+    "verification/evals/tool-search",
     "deploy/src",
     "deploy/test",
     "deploy/*.ts",
@@ -19,7 +19,7 @@
     "apps/web/sandbox",
     "packages/*/src",
     "packages/*/test",
-    "packages/chat-bridge-worker/alchemy.run.ts",
+    "apps/chat-bridge-worker/alchemy.run.ts",
     "poc/*/src",
     "poc/*/test",
     "poc/*/*.ts",

@@ -278,7 +278,7 @@ Peers: `plugins/relay/test/peers.system.test.ts` (two `startInstallation`s, one 
 URL, A pairs with `relay.pair`, then posts to, lists and watches B's thread through the relay; the relay's frames hold no
 message text, operation name, route, participant did or signature; five more calls open no relay channel; a signed call
 accepted through the relay is refused as a replay on B's loopback route, because both peer apps of one installation
-share one nonce cache; a revoked peer is refused at the next exchange); `acceptance/test/13-installations-federate-through-relay.test.ts`
+share one nonce cache; a revoked peer is refused at the next exchange); `verification/acceptance/test/13-installations-federate-through-relay.test.ts`
 (TR1: a standalone relay process, B on `notre serve` publishing its `relay://` URL, A — which never serves — pairs with
 `notre relay pair`, accepts B's invitation, then sends to and lists B's thread) and
 `apps/cli/test/relay-peers.system.test.ts` (`notre relay status` peer url, `notre devices pair --peer`, `notre relay pair`,

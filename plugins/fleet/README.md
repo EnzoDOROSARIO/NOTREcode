@@ -151,7 +151,7 @@ closes it (`test/hosted-shared-coordinator.test.ts`).
    every worker is lost the leftovers run here, unless the run opts into the recovery lane below.
 8. **Placement goes through operations.** `tests.run` invokes `tests.plan` through the kernel, so the cost model is
    replaceable by a contribution and placement is observable/guardable without touching the runner.
-9. **No timing assertions in tests.** The tests assert decisions and results; wall-clock claims live in `bench/wall-clock.ts`.
+9. **No timing assertions in tests.** The tests assert decisions and results; wall-clock claims live in `verification/bench/wall-clock.ts`.
 10. **Streamed programs are opt-in per worker.** `RunStream`/`Output`/`StreamDone`/`Cancel` are new frames, so a worker running an older notrecode would silently drop them and hang. Workers advertise `streams: true` in their `Hello`; the coordinator refuses a worker without it with `WorkerUnavailable` and the recovery path (`notre upgrade` on that machine, then `notre worker join` again). A streamed request is its own request id (never in the pending map), so it is counted as work in flight (a streamed command keeps its worker from being reported idle, and `fleet.drain` waits for it, which is what keeps a maintenance restart out of a running program): `Output` frames queue until `StreamDone`/`Failed` ends the stream, an interrupted consumer sends `Cancel` (the worker interrupts the request fiber, whose scope kills the process group), and a lost worker fails the stream instead of hanging it. `Release` is the one frame a worker may miss: an older worker cannot decode it and falls back to the cache bounding its run directories.
 
 ## Draining a worker

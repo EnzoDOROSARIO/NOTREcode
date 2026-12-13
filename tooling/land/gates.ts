@@ -50,8 +50,8 @@ export interface Gate {
 
 /** What `tsrs --noEmit` and the three lint passes read: a docs-only move cannot invalidate either. */
 const codeTrees = [
-  'acceptance',
-  'evals',
+  'verification/acceptance',
+  'verification/evals',
   'deploy',
   'docs/src',
   'docs/test',
@@ -68,7 +68,7 @@ const codeTrees = [
 ] as const
 
 /** What `oxfmt --check` formats. */
-const formattedTrees = ['packages', 'plugins', 'apps', 'evals', 'verification', 'poc', 'tooling', 'plans', 'deploy', 'README.md', 'AGENTS.md'] as const
+const formattedTrees = ['packages', 'plugins', 'apps', 'verification', 'poc', 'tooling', 'plans', 'deploy', 'README.md', 'AGENTS.md'] as const
 
 /**
  * The repository configuration every gate reads: the dependency set and the workspace catalogs, the workspace layout and

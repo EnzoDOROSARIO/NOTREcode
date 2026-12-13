@@ -296,7 +296,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const hashes = new Map<string, ReadonlyMap<string, HashedFile>>()
 
   /**
-   * A file's hash, reused while its change stamp holds (bench/recompute/trust-status.ts: every `config.get` hashed all of
+   * A file's hash, reused while its change stamp holds (verification/bench/recompute/trust-status.ts: every `config.get` hashed all of
    * `.notrecode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
    * timestamp tick would leave it unchanged. A host without stamps hashes every time.
    */
@@ -583,7 +583,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     })
 
   // Opening the web page asks `config.get` and `profiles.list` about two dozen times at once, each walking and hashing
-  // `.notrecode/` again (bench/recompute/trust-status.ts).
+  // `.notrecode/` again (verification/bench/recompute/trust-status.ts).
   const inspectShared = singleFlight(inspect)
 
   const statusOf = (project: string) =>

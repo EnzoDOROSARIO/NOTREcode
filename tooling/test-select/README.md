@@ -8,7 +8,7 @@ different answers, printed differently.
 
 ## Why the record, and not a graph
 
-[bench/test-select](../../bench/test-select/README.md) planted one regression in each of ten real commits and scored five
+[verification/bench/test-select](../../verification/bench/test-select/README.md) planted one regression in each of ten real commits and scored five
 selectors against single-file-verified ground truth. Vitest 5.1.1's `experimental.recordDependencies` caught **8 of 8**
 catchable bugs with **0 false-safe**, picked a **median of 116 files** against the static walk's 296, and answered in
 **0.9 s** (5.1 s for `vitest related`). `@astahmer/module-graph` and land's recorder, run as-is, added nothing over it,

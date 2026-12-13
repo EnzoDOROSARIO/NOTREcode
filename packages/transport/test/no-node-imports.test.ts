@@ -10,26 +10,6 @@ const adapters = [
   // The rollback proof's preload: a CJS file the test writes and every `notre serve` of the scratch home loads, which kills
   // the successor once the lock or the record names it. `require('fs')` is that child's import, not this file's.
   "apps/cli/test/serve-takeover.system.test.ts: require('fs",
-  // The hard bench task set's starting programs: each `fixtures/<task>/test/*.test.js` is the workspace content the eval
-  // hands to the agent under test, which edits it, and the task's `node --test` scorer runs it in a child process. The
-  // imports are that child's, not this repository's — task data, the same escape as the codemode fixtures below. The
-  // files are listed one by one so a new bench task adds its own line instead of widening the rule.
-  ...[
-    'bench/evals/hard-tasks/fixtures/hard-cache/test/cache.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-csv/test/csv.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-delegate-review/test/money.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-delegate-review/test/parse.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-delegate-review/test/queue.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/a.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/b.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/c.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/d.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-multi-bug/test/shared.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-plan-then-build/test/piece.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-plan-then-build/test/window.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-rank-ties/test/rank.test.js',
-    'bench/evals/hard-tasks/fixtures/hard-tz-dst/test/day.test.js',
-  ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
   // The conformance test's `bare.ts` fixture: this string *is* the plugin source the rule has to reject, so the bare
   // specifier is the subject of the test, not an import this process makes.
   "packages/conformance/test/plugin-checks.test.ts: import('child_process",
@@ -102,6 +82,26 @@ const adapters = [
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",
   "tooling/vitest/trace-reads.ts: from 'node:module",
+  // The hard bench task set's starting programs: each `fixtures/<task>/test/*.test.js` is the workspace content the eval
+  // hands to the agent under test, which edits it, and the task's `node --test` scorer runs it in a child process. The
+  // imports are that child's, not this repository's — task data, the same escape as the codemode fixtures below. The
+  // files are listed one by one so a new bench task adds its own line instead of widening the rule.
+  ...[
+    'verification/bench/evals/hard-tasks/fixtures/hard-cache/test/cache.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-csv/test/csv.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-delegate-review/test/money.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-delegate-review/test/parse.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-delegate-review/test/queue.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-multi-bug/test/a.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-multi-bug/test/b.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-multi-bug/test/c.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-multi-bug/test/d.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-multi-bug/test/shared.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-plan-then-build/test/piece.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-plan-then-build/test/window.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-rank-ties/test/rank.test.js',
+    'verification/bench/evals/hard-tasks/fixtures/hard-tz-dst/test/day.test.js',
+  ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
 ]
 
 /**
@@ -159,59 +159,59 @@ const processReaders = [
   // The memory-growth bench reads its own heap after a forced GC: the runtime under test lives in this process.
   // The psychoscript bench hands its child a script string that reads the module path and program from argv and
   // writes the result to stdout; that child runs plain Node before any Effect runtime, by design of the comparison.
-  'bench/psychoscript-codemode/main.ts',
-  'bench/memory/growth.ts',
+  'verification/bench/psychoscript-codemode/main.ts',
+  'verification/bench/memory/growth.ts',
   // Spawns its own `--once` child with the running node (execPath), reads PATH for jj/git and names the host platform.
-  'bench/workspace-create/run.ts',
+  'verification/bench/workspace-create/run.ts',
   // Hand-run bench scripts spawn the dev server with the interpreter that runs them; no Effect runtime owns that path.
-  'bench/perf-budgets-2026-11-25/thread-switch.ts',
-  'bench/perf-budgets-2026-11-25/hmr-surfaces.ts',
-  'bench/perf-budgets-2026-11-25/hmr.ts',
-  'bench/perf-budgets-2026-11-25/rss.ts',
+  'verification/bench/perf-budgets-2026-11-25/thread-switch.ts',
+  'verification/bench/perf-budgets-2026-11-25/hmr-surfaces.ts',
+  'verification/bench/perf-budgets-2026-11-25/hmr.ts',
+  'verification/bench/perf-budgets-2026-11-25/rss.ts',
   // The --hot bench: its arguments and the Node binary it starts `notre serve` with.
-  'bench/hmr/serve-hot.ts',
+  'verification/bench/hmr/serve-hot.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
-  'bench/thread-open/open.ts',
+  'verification/bench/thread-open/open.ts',
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only
   // drives Playwright and reads a Chromium trace.
-  'bench/theme-frames/frames.ts',
+  'verification/bench/theme-frames/frames.ts',
   // The payload bench reads its own `argv`, spawns one child per candidate with the interpreter that runs it, and samples
   // its own peak RSS: the process it measures is the one it lives in, which Effect does not model.
-  'bench/payload/node.ts',
-  'bench/payload/measure.ts',
+  'verification/bench/payload/node.ts',
+  'verification/bench/payload/measure.ts',
   // Hand-run bench scripts read their own `argv`, and the two that measure bookkeeping also read the heap the runtime
   // under test lives in, after a forced GC (`node --expose-gc`).
-  'bench/perf-hunt/attention-ledger.ts',
-  'bench/perf-hunt/code-declarations.ts',
-  'bench/perf-hunt/decisions-write.ts',
-  'bench/perf-hunt/preset-catalog.ts',
-  'bench/perf-hunt/reload-defect-map.ts',
-  'bench/perf-hunt/prompt-estimate.ts',
-  'bench/perf-hunt/surface-estimate.ts',
-  'bench/perf-hunt/tool-schemas.ts',
-  'bench/recompute/accounts-refresh.ts',
-  'bench/recompute/catalog-sort.ts',
-  'bench/recompute/config-get.ts',
-  'bench/recompute/config-resolve.ts',
-  'bench/recompute/editors-detect.ts',
-  'bench/recompute/markdown-parse.ts',
-  'bench/recompute/plugins-list.ts',
-  'bench/recompute/trust-status.ts',
-  'bench/recompute/workspace-changes.ts',
+  'verification/bench/perf-hunt/attention-ledger.ts',
+  'verification/bench/perf-hunt/code-declarations.ts',
+  'verification/bench/perf-hunt/decisions-write.ts',
+  'verification/bench/perf-hunt/preset-catalog.ts',
+  'verification/bench/perf-hunt/reload-defect-map.ts',
+  'verification/bench/perf-hunt/prompt-estimate.ts',
+  'verification/bench/perf-hunt/surface-estimate.ts',
+  'verification/bench/perf-hunt/tool-schemas.ts',
+  'verification/bench/recompute/accounts-refresh.ts',
+  'verification/bench/recompute/catalog-sort.ts',
+  'verification/bench/recompute/config-get.ts',
+  'verification/bench/recompute/config-resolve.ts',
+  'verification/bench/recompute/editors-detect.ts',
+  'verification/bench/recompute/markdown-parse.ts',
+  'verification/bench/recompute/plugins-list.ts',
+  'verification/bench/recompute/trust-status.ts',
+  'verification/bench/recompute/workspace-changes.ts',
   // The frame bench reads its own heap after a forced GC (`node --expose-gc`), because the heap a frame keeps is what it
   // measures: the runtime under test lives in this process.
-  'bench/tui-frame/frame.ts',
+  'verification/bench/tui-frame/frame.ts',
   // The page bench spawns the web dev entry with the interpreter that runs it and sets the exit code for a failing run;
   // the page and the timeline it drives run through Effect services and Playwright.
-  'bench/web-open/open.ts',
+  'verification/bench/web-open/open.ts',
   // The TUI timeline bench takes its message count from `argv`; the timeline it measures is the TUI's own plain function.
-  'bench/perf-hunt/tui-timeline.ts',
+  'verification/bench/perf-hunt/tui-timeline.ts',
   // The test-select replay reads its `--from`/`--to` flags from `argv` and sets the exit code when a planted bug slips
   // through; the selector it replays runs through Effect services.
-  'bench/test-select/replay.ts',
+  'verification/bench/test-select/replay.ts',
   // The one-shot bench takes its bundle and run count from `argv` and records its own pid as the starting server's in
   // `served.json`: this process is the "server" whose write lock the commands it times must not wait on.
-  'bench/one-shot-behind-writer/main.ts',
+  'verification/bench/one-shot-behind-writer/main.ts',
   // The Claude live-capture harness reads its scenario from argv and hands its environment to the CLI it records.
   'poc/claude-live-capture/capture.mjs',
   // The forge benchmark: a hand-run harness that reads its spec path. The process is the thing it measures.
@@ -219,18 +219,18 @@ const processReaders = [
   'poc/forge-bench/profile-summary.mjs',
   // The schema-compiler comparison: each worker reads its own `argv` (which variant to measure) and its own heap after a
   // forced GC. It measures this process, so the process global is its subject, not a service it forgot to use.
-  'bench/schema-compilers/async-path.ts',
-  'bench/schema-compilers/csp.ts',
-  'bench/schema-compilers/measure.ts',
-  'bench/schema-compilers/run.ts',
-  'bench/schema-compilers/worker.ts',
-  'bench/schema-compilers/zod-worker.ts',
+  'verification/bench/schema-compilers/async-path.ts',
+  'verification/bench/schema-compilers/csp.ts',
+  'verification/bench/schema-compilers/measure.ts',
+  'verification/bench/schema-compilers/run.ts',
+  'verification/bench/schema-compilers/worker.ts',
+  'verification/bench/schema-compilers/zod-worker.ts',
   // The web frame bench spawns `notre` with this Node's own `execPath` and sets the exit code for a failed run: the
   // process it runs in is what it starts from, not a service it forgot to use.
-  'bench/web-frame/frame.ts',
+  'verification/bench/web-frame/frame.ts',
   // The disk walk runs over real roots in its own process, outside any Effect runtime: it takes its roots and file ceiling
   // from the environment and sets the exit code for a failed measurement.
-  'bench/disk-walk/measure.ts',
+  'verification/bench/disk-walk/measure.ts',
 ]
 
 /**

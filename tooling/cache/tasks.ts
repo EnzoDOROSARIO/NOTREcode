@@ -15,21 +15,7 @@ export interface Task {
 }
 
 /** What the lint passes read (the land tool's `codeTrees`, plus the configs under `tooling`). */
-const codeTrees = [
-  'acceptance',
-  'evals',
-  'deploy',
-  'docs/src',
-  'docs/test',
-  'docs/guide',
-  'plugins',
-  'apps',
-  'packages',
-  'poc',
-  'verification',
-  'tooling',
-  'patches',
-]
+const codeTrees = ['deploy', 'docs/src', 'docs/test', 'docs/guide', 'plugins', 'apps', 'packages', 'poc', 'verification', 'tooling', 'patches']
 
 /** Environment every Node task sees: a different value can change a check's verdict. */
 const nodeEnv = ['NODE_OPTIONS', 'NODE_ENV', 'TZ']
@@ -42,7 +28,7 @@ export const tasks: ReadonlyArray<Task> = [
     // What `oxfmt --check` formats; the top-level files (README.md, AGENTS.md, .oxfmtrc.json) are inputs of every task.
     name: 'fmt-check',
     command: ['node', '--run', 'fmt:check'],
-    roots: ['packages', 'plugins', 'apps', 'evals', 'verification', 'poc', 'tooling', 'plans', 'deploy'],
+    roots: ['packages', 'plugins', 'apps', 'verification', 'poc', 'tooling', 'plans', 'deploy'],
     env: nodeEnv,
   },
   {

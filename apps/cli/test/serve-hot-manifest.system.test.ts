@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Schedule, Schema } from 'effect'
-import { run, spawnLongRunning, succeeded } from '../../../acceptance/test/support/processes.ts'
+import { run, spawnLongRunning, succeeded } from '../../../verification/acceptance/test/support/processes.ts'
 
 /**
  * plans/17 T8: `notre serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload

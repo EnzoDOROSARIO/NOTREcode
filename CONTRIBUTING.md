@@ -28,10 +28,10 @@ node apps/cli/build.ts                    # bundle (dist/notre.mjs) and Bun bina
 | `plugins/*`            | Every capability, from storage and threads to the agent loop and the web shell    |
 | `apps/cli`, `apps/web` | The `notre` CLI, the web UI (Effect UI) and `apps/tui`                            |
 | `deploy/`              | Cloudflare Durable Object and VPS entries, the installer, the CI runner installer |
-| `acceptance/`          | One end-to-end test per first-milestone criterion                                 |
+| `verification/acceptance/`          | One end-to-end test per first-milestone criterion                                 |
 | `verification/`        | Periodic checks, scratch instances and the evidence they record                   |
-| `bench/`               | Benchmarks behind every speed or memory claim                                     |
-| `evals/`               | Model and agent evaluations                                                       |
+| `verification/bench/`               | Benchmarks behind every speed or memory claim                                     |
+| `verification/evals/`               | Model and agent evaluations                                                       |
 | `poc/`                 | Proofs of concept that are still evidence                                         |
 | `tooling/`             | Repository checks: lint ratchet, unused code, landing, test selection             |
 
@@ -46,7 +46,7 @@ test's temporary home fails it with the pid and a recovery hint ([tooling/test-l
 
 [CI](.github/workflows/ci.yml) runs checks and affected unit tests on pushes to `main` and on pull requests. Docs-only
 diffs (`docs/**`, `plans/**`, Markdown anywhere, or `.agents/**`) run formatting and documentation checks only. System
-tests run when their test files or fixtures change, acceptance when `acceptance/` changes, and Secret Service when
+tests run when their test files or fixtures change, acceptance when `verification/acceptance/` changes, and Secret Service when
 `plugins/secret-stores/` changes. A lockfile, dependency or test configuration change runs the full unit suite. All
 suites run nightly at 02:37 UTC; **Actions → ci → Run workflow** or `[full-ci]` in the tip commit message runs them
 sooner. A full run used about 30 Linux runner minutes (system 15.6, acceptance 5.5, unit 6.3, checks 1.5, Secret

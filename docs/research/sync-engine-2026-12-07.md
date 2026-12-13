@@ -349,7 +349,7 @@ memory/config/fleet/tunnel as engines (single-authority state, no remote copy ye
 2. Vibe's round-1 answer was truncated by its headless mode after step 8; the missing tail is not invented here.
 3. The starboard README's "offline mutation outbox" is not in the source; treat it as an absent feature, per §1.
 4. No latency or memory number for the proposed engine was measured; the 1–2 k line estimate is the council's and the
-   slices have to prove the footprint with `bench/` numbers before any budget claim.
+   slices have to prove the footprint with `verification/bench/` numbers before any budget claim.
 5. Linear's actual `updatedAt` precision and cursor semantics were not exercised against the API in this pass (the
    backlog adapter's tests use recorded fixtures); B5's loopback fixture records the real pages.
 

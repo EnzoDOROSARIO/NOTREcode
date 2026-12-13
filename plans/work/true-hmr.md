@@ -70,7 +70,7 @@ default, no cost when off (rule 7, golden rule 10).
    the existing make-before-break takeover (`serve.restart`, rollback when the successor dies), reusing the path the
    queued `l-r83-serve` line adds for a plain `mao serve` meeting an older build (no second path), and the page survives
    it (`served-takeover.system.test.ts`).
-6. **S6 `perf(serve)`: `--hot` makes nothing worse.** `bench/hmr/`: boot time and RSS with `--hot` off equal to main; with it on, RSS after 50 reloads within a stated bound (old generations collected) and reload latency. Numbers in the commit bodies. A server whose heap leaks past its bound takes over (default +64 MB of heap held for 3 reloads, RSS ceiling 2048 MB, § Memory under `--hot`).
+6. **S6 `perf(serve)`: `--hot` makes nothing worse.** `verification/bench/hmr/`: boot time and RSS with `--hot` off equal to main; with it on, RSS after 50 reloads within a stated bound (old generations collected) and reload latency. Numbers in the commit bodies. A server whose heap leaks past its bound takes over (default +64 MB of heap held for 3 reloads, RSS ceiling 2048 MB, § Memory under `--hot`).
 7. **S7 `feat(serve)`: `--hot` is the default on a source checkout**, once a breaker round finds nothing new.
 
 ## Owner directions (2026-12-08, via the lead)
@@ -196,7 +196,7 @@ S7 waits: B7 is new, so `--hot` stays opt-in until it is fixed and a round finds
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
-`bench/hmr/serve-hot.ts` did not complete on m1-perso (it hung after the first `--hot` boot awaiting an address, then a landing gate started; the lander never gave a window longer than ~6 s, so the host was abandoned and its trees deleted). The numbers below come from a synchronous runner with the same steps (spawn `mao serve --port 0` from source on a scratch home, time to the printed address, RSS 3 s later, 50 saves of `plugins/launcher/src/ui-metadata.ts` with the `hot: reloaded` line timed), run on cachyos with the tip (`l-r102-hmrp3`, `--hot` work) and `main@origin` (`ff54186e`) **interleaved pair by pair**, 10 pairs per round, two rounds back to back (20 boots each side). Load range 16.0–48.4 on 12 cores — a noisy host, deliberately spread over both builds.
+`verification/bench/hmr/serve-hot.ts` did not complete on m1-perso (it hung after the first `--hot` boot awaiting an address, then a landing gate started; the lander never gave a window longer than ~6 s, so the host was abandoned and its trees deleted). The numbers below come from a synchronous runner with the same steps (spawn `mao serve --port 0` from source on a scratch home, time to the printed address, RSS 3 s later, 50 saves of `plugins/launcher/src/ui-metadata.ts` with the `hot: reloaded` line timed), run on cachyos with the tip (`l-r102-hmrp3`, `--hot` work) and `main@origin` (`ff54186e`) **interleaved pair by pair**, 10 pairs per round, two rounds back to back (20 boots each side). Load range 16.0–48.4 on 12 cores — a noisy host, deliberately spread over both builds.
 
 | `--hot` off | median | IQR | min–max |
 | --- | --- | --- | --- |

@@ -14,7 +14,7 @@ copy Glyph Reef to start, Koi Mosaic for a scene that asks per tile what covers 
 
 Prefer Canvas 2D for a tile, glyph or sprite scene and keep a frame to a few hundred draws: Chrome on Linux often
 rasterises 2D canvases in software while WebGL runs on the GPU, so a full-window composite per frame costs a core
-there (`bench/theme-frames` measures both).
+there (`verification/bench/theme-frames` measures both).
 
 A theme made for one scheme (only `dark`, say) paints that scheme whatever the person's light/dark mode, as a dark-only
 VS Code theme makes the window dark.
@@ -88,7 +88,7 @@ no context at all ends the worker and the page shows the still picture.
 
 1. `pnpm exec vitest run plugins/themes/test`: the catalog decodes and every text role keeps WCAG AA over its colours.
 2. Pick the theme in Settings › Appearance and record a browser trace (DevTools › Performance): the worker's
-   `OffscreenCanvas::PushFrame` count over the trace is the frame rate. `node bench/theme-frames/frames.ts --url <web
+   `OffscreenCanvas::PushFrame` count over the trace is the frame rate. `node verification/bench/theme-frames/frames.ts --url <web
    url> [--gpu] [--cpu 4]` records one on a scratch instance (`verification/src/scratch/main.ts up`): without `--gpu`
    Playwright's Chromium draws on SwiftShader, the CPU path a Linux Chrome on a blocklisted driver takes. Koi Pond
    draws 60 fps on an M4 GPU; a hidden tab and reduced motion draw none.

@@ -61,7 +61,7 @@ access, retry/new-attempt, and model/cost metadata. Skip prompt-as-primary-task;
 **Devin:** Copy the plan/steps/artifact timeline and "what changed, what was checked" summary. Skip chat transcript as
 the main record and autonomy claims.
 
-**Data model to adapt:** `WorkItem` has status, owner, comments, links, acceptance/proof contract. `AgentRun` has id,
+**Data model to adapt:** `WorkItem` has status, owner, comments, links, verification/acceptance/proof contract. `AgentRun` has id,
 state, model, branch/snapshot, assigned paths, artifacts, checks, cost. `RunItemLink` is explicit many-to-many.
 `Attempt` belongs to a run. Never use a thread id as the attachment; attach by item id plus declared file scope.
 

@@ -20,7 +20,7 @@ const reloads = 100
  */
 const boundKib = 256
 
-/** One line of `bench/reload-rss.ts`'s report, read back: what the run measured. */
+/** One line of `verification/bench/reload-rss.ts`'s report, read back: what the run measured. */
 export interface Reading {
   readonly kind: string
   readonly reloads: number

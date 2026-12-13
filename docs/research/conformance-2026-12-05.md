@@ -483,7 +483,7 @@ proof; a hand probe names file:line.
 | 16.2  | ✓      | DRIFT                         | `node --run features:check`: 356 “surface evidence is missing” warnings (web/cli/tui surfaces with no screenshot or recording) |
 | 16.3  | ✓      | UNVERIFIED                    | no evidence located in this pass                                                                                               |
 | 16.4  | ✓      | UNVERIFIED                    | no evidence located in this pass                                                                                               |
-| 16.5  | ✓      | CONFORMS                      | `evals/` harness (`evals/results/*scripted_dry-run*`); real-model numbers are plans/17 row M5                                  |
+| 16.5  | ✓      | CONFORMS                      | `verification/evals/` harness (`verification/evals/results/*scripted_dry-run*`); real-model numbers are plans/17 row M5                                  |
 | 16.7  | ◐      | CONFORMS (partial, as stated) | missing: clause names the gap; not re-proven here                                                                              |
 | 16.8  | ✓      | UNVERIFIED                    | no evidence located in this pass                                                                                               |
 | 16.9  | ◐      | CONFORMS (partial, as stated) | missing: clause names the gap; not re-proven here                                                                              |
@@ -584,7 +584,7 @@ fixture (`tooling/antislop/notrecode/fixtures/bad/no-effect-unstable-import.ts`)
 | Sec 3 Observable by default                                 | CONFORMS   | `plugins/observability`, `notre traces`, `plugins/activity`                                  |
 | Sec 4 Explicit over implicit                                | UNVERIFIED | —                                                                                            |
 | Sec 5 Credentials are references                            | CONFORMS   | `secret:ALIAS` schemas (`plugins/cache/src/settings.ts:5`); VISION 13.3 ✓                    |
-| Perf 1 Performance is a feature                             | CONFORMS   | `bench/`, budgets in plans/03                                                                |
+| Perf 1 Performance is a feature                             | CONFORMS   | `verification/bench/`, budgets in plans/03                                                                |
 | Perf 2 Pay only for what you use                            | CONFORMS   | lazy built-in loads (`apps/cli/test/exposed-lazy.test.ts`)                                   |
 | Perf 3 Lazy by default                                      | CONFORMS   | same                                                                                         |
 | Perf 4 Incremental over exhaustive                          | CONFORMS   | VISION 16.31/16.41 paged thread reads, TUI tail rebuild                                      |
@@ -592,7 +592,7 @@ fixture (`tooling/antislop/notrecode/fixtures/bad/no-effect-unstable-import.ts`)
 | Perf 6 Parallelize independent work                         | CONFORMS   | VISION 3.28 batched read-only tool calls                                                     |
 | Perf 7 Bound everything                                     | UNVERIFIED | —                                                                                            |
 | Perf 8 Optimize the common path                             | CONFORMS   | `packages/kernel/test/operations.test.ts:34`                                                 |
-| Perf 9 Measure, don't assume                                | CONFORMS   | `bench/*` with recorded results                                                              |
+| Perf 9 Measure, don't assume                                | CONFORMS   | `verification/bench/*` with recorded results                                                              |
 | Eng 1 Long term, not hypothetical                           | UNVERIFIED | judgement                                                                                    |
 | Eng 2 Reuse before reinventing                              | CONFORMS   | `plans/15-inspiration.md`                                                                    |
 | Eng 3 Invalid states unrepresentable                        | UNVERIFIED | —                                                                                            |

@@ -97,7 +97,7 @@ describe('TextKit', () => {
       full: new Date(at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'medium' }),
     }
     // `Date#toLocale*String` with options builds an ICU formatter on every call: a timeline drawing 80 stamps paid for 80
-    // (`bench/web-frame`). Counting the calls, forwarded unchanged, proves the clock reuses its formatters.
+    // (`verification/bench/web-frame`). Counting the calls, forwarded unchanged, proves the clock reuses its formatters.
     const methods = ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'] as const
     const originals = methods.map(method => Date.prototype[method])
     let calls = 0

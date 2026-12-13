@@ -152,6 +152,6 @@
     "tooling/antislop/**",
     "plugins/*/src/vendor/**",
     ".notrecode/evals/fixtures/**",
-    "bench/**/fixtures/**"
+    "verification/bench/**/fixtures/**"
   ]
 }

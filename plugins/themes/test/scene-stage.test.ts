@@ -5,7 +5,7 @@ import { SceneView } from '../src/vendor/dshfiles-stage/view.ts'
 /**
  * The gallery scenes' moving canvas (owner round 40): drawn at the full device ratio, a 1280×800 window at 2× was a
  * 2560×1600 canvas whose layers the worker composited every frame, on the CPU wherever Chrome rasterises 2D canvases in
- * software (Snow Pines 11 frames a second, Dither Dunes 7, `bench/theme-frames`). And a phone showed the middle of a
+ * software (Snow Pines 11 frames a second, Dither Dunes 7, `verification/bench/theme-frames`). And a phone showed the middle of a
  * 1600-wide board, where the scenes draw nothing: their art lives in the right gutter.
  */
 describe('a gallery scene on its canvas', () => {

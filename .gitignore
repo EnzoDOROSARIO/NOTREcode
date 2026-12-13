@@ -22,7 +22,7 @@ docs/reference/operations.md
 # Burst precheck receipts prove one executor's commit and are read by the integrator, never landed.
 .notrecode/burst/
 # The payload bench builds its fixture once and caches it: 9 MB of a generated thread, never checked in.
-bench/payload/.cache/
+verification/bench/payload/.cache/
 # Alchemy writes its bundle, logs and version check next to the stack it deploys (state lives in the account).
 .alchemy/
 

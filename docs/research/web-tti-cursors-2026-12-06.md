@@ -25,7 +25,7 @@ arrive later belong here verbatim, under their round.
 
 ## Measurements
 
-`node bench/tti/web.ts <built notre.mjs> [runs] [profiles]` (`bench/tti/README.md`): a built `notre serve --port 0` on a
+`node verification/bench/tti/web.ts <built notre.mjs> [runs] [profiles]` (`verification/bench/tti/README.md`): a built `notre serve --port 0` on a
 scratch home, cold = a fresh browser profile, warm = its next visit (HTTP cache and service worker in place), the clock
 stops at the first frame where the composer is laid out and enabled, and a Playwright fill proves it took the text.
 
@@ -60,7 +60,7 @@ At load 12–14 (one run of three before any change): desktop 224 / 213 ms, phon
    and ~1.3 s cold under this load; on 4G the cold load is bandwidth-bound (~410–480 kB gz before the composer) and the
    warm one is the socket's payloads. Not met there; the next costs, in measured order:
    1. `Welcome` (30 kB of contract fingerprints) and `ui.contributions` (74 kB, now read twice on one socket: the check
-      and the shell) go as JSON text; frame compression exists but is off with a 1 MB floor (`bench/payload`).
+      and the shell) go as JSON text; frame compression exists but is off with a 1 MB floor (`verification/bench/payload`).
    2. The first call of each operation hashes its schema for the drift check (~20 ms on a desktop for
       `ui.contributions`, ×4 on a phone); precomputing the page's fingerprints at build time removes it.
    3. Paint the shell from the last `ui.contributions` and layout kept in the browser (Slack's approach), then

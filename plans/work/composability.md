@@ -71,9 +71,9 @@ of slice P0.
 | CLI release bundle | 607 chunks, 12.3 MiB emitted (cachyos, 2026-12-06) | forge-graph.md | slim distribution smaller |
 | Release binary without web | 124 856 946 B (darwin-arm64, Bun 1.4.2) | [cli-core-split](cli-core-split.md) S12 | slim smaller |
 | Web entry / initial chunks, gzip | 71 023 / 340 062 B gz, all chunks 4 699 147 B gz (Apple M4, this checkout, 2026-12-06, morning); budgets since raised by four landings (kit, context column, r38-perf, r38-audit) to 72 100 / 346 100 B (`apps/web/src/bundle-size.ts:906`, review 2026-12-06): the measured floor is stale, P0 re-measures it | `node apps/web/src/bundle-size.ts` | must not grow |
-| Web first render / thread open painted | 7.3–10.8 s dev entry first render; open painted 266–624 ms at 5 000 messages (`bench/web-open`) | [bench/web-open](../../bench/web-open/README.md) | must not grow |
-| Cached thread switch, click → painted | 25.9 ms (200 messages, 2026-11-25); 55.4 ms task on the built page (`bench/web-frame`, M4, 2026-12-06) | plans/03, [bench/web-frame](../../bench/web-frame/README.md) | budget < 50 ms |
-| Web time to first interaction | served page, navigation → composer accepts input: desktop 288 / 302 ms cold / warm; 4× phone on Wi-Fi 1 277 / 1 047 ms; Lighthouse 4G 4 906 / 1 961 ms (M-series Mac, load 24–34, 2026-12-06); owner target < 1 s, phone over | [plans/03](../03-harness.md#performance-budgets), [bench/tti](../../bench/tti/README.md) | must not grow |
+| Web first render / thread open painted | 7.3–10.8 s dev entry first render; open painted 266–624 ms at 5 000 messages (`verification/bench/web-open`) | [verification/bench/web-open](../../verification/bench/web-open/README.md) | must not grow |
+| Cached thread switch, click → painted | 25.9 ms (200 messages, 2026-11-25); 55.4 ms task on the built page (`verification/bench/web-frame`, M4, 2026-12-06) | plans/03, [verification/bench/web-frame](../../verification/bench/web-frame/README.md) | budget < 50 ms |
+| Web time to first interaction | served page, navigation → composer accepts input: desktop 288 / 302 ms cold / warm; 4× phone on Wi-Fi 1 277 / 1 047 ms; Lighthouse 4G 4 906 / 1 961 ms (M-series Mac, load 24–34, 2026-12-06); owner target < 1 s, phone over | [plans/03](../03-harness.md#performance-budgets), [verification/bench/tti](../../verification/bench/tti/README.md) | must not grow |
 
 ## 4. Slices (failing-first)
 
@@ -81,7 +81,7 @@ Each slice names the test that fails before it and passes after, and the gates i
 
 | Slice | What | Fails first | Gates | Depends | State |
 | ----- | ---- | ----------- | ----- | ------- | ----- |
-| P0 | Record the floor: one script `bench/composability/floor.ts` runs the table above on one named host and writes `results/floor-<date>.json`; the web TTI row comes from r38-perf's measurement | none (a measurement) | all | — | open |
+| P0 | Record the floor: one script `verification/bench/composability/floor.ts` runs the table above on one named host and writes `results/floor-<date>.json`; the web TTI row comes from r38-perf's measurement | none (a measurement) | all | — | open |
 | P1 | Manifest schema v2: per-package `builtin`, `commands`, `screens`, `islands`, `decorations`, `settings` (D1); `tooling/composition/distribution.ts` decodes it; generators read only it | `tooling/composition/test/boundary.test.ts`: a forged manifest without `@maocode/backlog` produces tables with no backlog row (today the islands map still has one) | build graph identical for `full` | — | open |
 | P2 | Generated deps (D3): regen target `distribution-deps` writes the plugin entries of `apps/cli`, `apps/web`, `packages/runtime`; `--check` fails on a hand edit | a new boundary case: a hand-added `@maocode/x` dep in `apps/cli/package.json` fails `node --run regen -- --check` | install time, lockfile size | P1 | open |
 | P3 | Built-ins into their plugins (D2), in batches of ~10 by owner directory; `uiPackages` into the manifest | `packages/runtime/test/builtins.test.ts` pins `ls packages/runtime/src/*-builtin.ts` to the shrinking list (52 → 0 kept files besides registry) | cold start, `--help`, entry chunk unchanged | P1 | open |

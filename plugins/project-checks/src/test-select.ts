@@ -11,7 +11,7 @@ export { type Selection, TestSelectFailed, type TestSelection }
  * Which `unit` test files a change has to run, answered from Vitest's own record of the modules every test file loaded
  * (`experimental.recordDependencies`, on in `vitest.config.ts`) and refused when the record cannot carry the answer.
  *
- * Why the record: [bench/test-select](../../bench/test-select/README.md) planted a regression in ten real commits and
+ * Why the record: [verification/bench/test-select](../../../verification/bench/test-select/README.md) planted a regression in ten real commits and
  * scored five selectors against single-file-verified ground truth. Vitest's record caught all 8 catchable bugs with no
  * false-safe, picked a median of 116 files against the static walk's 296, and answered in under a second. The static walk
  * and `@astahmer/module-graph` added nothing over it, so this tool adds only the cases Vitest cannot see: a toolchain file
@@ -1179,7 +1179,7 @@ export const select = (input: {
     Effect.withSpan('test-select select'),
   )
 
-/** The selector's pure core and its readers, for a caller that brings its own change and record (bench/test-select). */
+/** The selector's pure core and its readers, for a caller that brings its own change and record (verification/bench/test-select). */
 export class TestSelectCore {
   static readonly answer = answer
   static readonly foldRecords = foldRecords

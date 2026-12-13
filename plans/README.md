@@ -1,6 +1,6 @@
 # maocode plans
 
-Working source of truth for architecture exploration. Product intent, requirements, accepted directions, constraints and acceptance scenarios — **not** an implementation design. The package layout is the one in the repository (`packages/`, `plugins/`, `apps/`, `deploy/`, `acceptance/`), reviewed in [16-stack-review.md](16-stack-review.md) and [18-kernel-scope.md](18-kernel-scope.md).
+Working source of truth for architecture exploration. Product intent, requirements, accepted directions, constraints and acceptance scenarios — **not** an implementation design. The package layout is the one in the repository (`packages/`, `plugins/`, `apps/`, `deploy/`, `verification/acceptance/`), reviewed in [16-stack-review.md](16-stack-review.md) and [18-kernel-scope.md](18-kernel-scope.md).
 
 ## Status legend
 

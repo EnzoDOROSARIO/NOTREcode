@@ -27,7 +27,7 @@ type Receipt = {
 const RESET = '2026-12-01T00:00:00Z'
 
 /** What the owner records after the documented procedure, before anything is broken: a Vibe-only move, everything else
- * held. Percentages and steps are the shape of the live endpoint (`bench/vibe-billing/README.md`). */
+ * held. Percentages and steps are the shape of the live endpoint (`verification/bench/vibe-billing/README.md`). */
 const complete = (): Receipt => ({
   cli: { version: '3.1.5' },
   alias: 'deepseek-v4-1-flash-1017',

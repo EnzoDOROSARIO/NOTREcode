@@ -151,7 +151,7 @@ const servedConnection = async () => {
   viewer.participant = Option.some(session.value.participant.id)
   const token = session.value.token
   // The normal load: the shell mounts on its own connection and the kept session is checked on it, so the composer never
-  // waits for a throwaway socket (one round of handshake, Welcome and `ui.contributions` less: `bench/tti`). A refusal
+  // waits for a throwaway socket (one round of handshake, Welcome and `ui.contributions` less: `verification/bench/tti`). A refusal
   // reloads this tab onto the strict path below, which probes before anything mounts and names the reason.
   if (!LoginSession.takeStrict()) {
     const strictReload = () => {

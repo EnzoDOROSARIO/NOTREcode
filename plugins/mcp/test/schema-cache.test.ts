@@ -9,7 +9,7 @@ import { services } from './harness.ts'
 
 /**
  * The schema documents of a generation's operations are fixed, and one `tools.list` builds one per exposed operation:
- * a fully enabled installation exposed 533 of them, which cost 18.7 ms per call to rebuild (`bench/perf-hunt/tool-schemas.ts`).
+ * a fully enabled installation exposed 533 of them, which cost 18.7 ms per call to rebuild (`verification/bench/perf-hunt/tool-schemas.ts`).
  * A cached document must stay the document the raw path gives, so this asserts identity and value together.
  */
 /** What a JSON Schema document says, as the text a caller compares: a `Schema.Json` value, whichever shape it has. */
