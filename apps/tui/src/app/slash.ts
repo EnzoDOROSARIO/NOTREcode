@@ -19,7 +19,6 @@ type SlashCommand =
   | 'interrupt'
   | 'steer'
   | 'now'
-  | 'goal'
   | 'inbox'
   | 'palette'
   | 'help'
@@ -68,13 +67,6 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
   { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
   { name: 'now', argument: 'required', summary: 'Interrupt the step in flight and continue with this message', when: model => model.run !== null },
-  {
-    name: 'goal',
-    argument: 'required',
-    usage: ' <verb>',
-    summary: 'Pause, resume or complete the goal of the open thread',
-    when: model => model.selected !== null && !model.unavailable.includes('goals'),
-  },
   { name: 'inbox', argument: 'none', summary: 'What needs you', when: model => !model.unavailable.includes('inbox') },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },

@@ -1,63 +1,43 @@
-import { Result, Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { HistoryEntry } from '@notrecode/plugin-host/contracts'
+import { ChangeResult, PluginStatus, PluginSummary as FullSummary } from '@notrecode/runtime/plugin-switch-contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { Result, Schema, Struct } from 'effect'
+import { PluginDetail as FullDetail } from '../contracts.ts'
 
-const Requirement = Schema.Struct({
-  kind: Schema.String,
-  id: Schema.String,
-  wanted: Schema.optionalKey(Schema.String),
-  found: Schema.optionalKey(Schema.String),
-  fix: Schema.String,
-})
-
+/** As much of `PluginSummary` as a row reads; `core` and `hosts` may be left out by a host that predates them. */
 const PluginSummary = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  kind: Schema.Literals(['builtin', 'installed', 'hot']),
-  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
-  version: Schema.NullOr(Schema.String),
-  source: Schema.String,
-  exposes: Schema.Array(Schema.String),
-  missing: Schema.Array(Requirement),
-  diagnostics: Schema.Array(Schema.String),
-  core: Schema.optionalKey(Schema.Boolean),
-  hosts: Schema.optionalKey(Schema.Array(Schema.String)),
+  ...Struct.pick(FullSummary.fields, ['id', 'name', 'kind', 'status', 'version', 'source', 'exposes', 'missing', 'diagnostics']),
+  core: Schema.optionalKey(FullSummary.fields.core),
+  hosts: Schema.optionalKey(FullSummary.fields.hosts),
 })
 
 /** What a disable leaves for the person to do, from the plugin that knows (`ChangeResult.followUps`). */
-const Disabled = Schema.Struct({
-  followUps: Schema.optionalKey(Schema.Array(Schema.Struct({ plugin: Schema.String, message: Schema.String, next: Schema.String }))),
-})
+const Disabled = Schema.Struct(Struct.pick(ChangeResult.fields, ['followUps']))
 
 /** The follow-ups of a disable as one line, like the CLI's `… Next: …`; empty when nothing was left behind. */
 const followUpsText = (output: Schema.Json): string =>
   (ScreenSpecs.decode(Disabled, output).followUps ?? []).map(followUp => `${followUp.message} · next: ${followUp.next}`).join(' · ')
 
 const PluginDetail = Schema.Struct({
-  description: Schema.String,
-  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
-  kind: Schema.Literals(['builtin', 'installed', 'hot']),
-  version: Schema.NullOr(Schema.String),
-  source: Schema.String,
-  exposes: Schema.Array(Schema.String),
-  config: Schema.NullOr(Schema.Json),
-  requires: Schema.Array(Schema.String),
-  missing: Schema.Array(Requirement),
-  settings: Schema.Struct({
-    installation: Schema.Struct({ enabled: Schema.NullOr(Schema.Boolean), config: Schema.NullOr(Schema.Json) }),
-    project: Schema.NullOr(Schema.Struct({ enabled: Schema.NullOr(Schema.Boolean), config: Schema.NullOr(Schema.Json) })),
-  }),
+  ...Struct.pick(FullDetail.fields, [
+    'description',
+    'status',
+    'kind',
+    'version',
+    'source',
+    'exposes',
+    'config',
+    'requires',
+    'missing',
+    'settings',
+    'diagnostics',
+  ]),
   steps: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String, hint: Schema.String })),
-  diagnostics: Schema.Array(Schema.String),
 })
 
 /** One `plugins.history` entry: an attempt to serve a set of plugin files, and what it holds. */
-const Version = Schema.Struct({
-  id: Schema.Number,
-  status: Schema.Literals(['active', 'good', 'rejected', 'reverted']),
-  files: Schema.Record(Schema.String, Schema.String),
-  reason: Schema.optionalKey(Schema.String),
-})
+const Version = Schema.Struct(Struct.pick(HistoryEntry.fields, ['id', 'status', 'files', 'reason']))
 
 const PluginRow = Schema.Struct({ id: Schema.String, locked: Schema.optionalKey(Schema.Boolean) })
 const VersionRow = Schema.Struct({ to: Schema.Number })
@@ -76,7 +56,7 @@ const glyphs = {
   disabled: '○',
   failed: '✗',
   pending: '◌',
-} satisfies Record<Schema.Schema.Type<typeof PluginSummary>['status'], string>
+} satisfies Record<PluginStatus, string>
 
 /** A version as the history records it: the one serving, one that served before it, one that never loaded, one reverted away from. */
 const versionGlyphs = {
@@ -121,7 +101,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
 }
 
 /** A status as a person reads it: `settings-only` is a neutral state, not a hyphenated identifier. */
-const statusText = (status: Schema.Schema.Type<typeof PluginSummary>['status']) => (status === 'settings-only' ? 'settings only' : status)
+const statusText = (status: PluginStatus) => (status === 'settings-only' ? 'settings only' : status)
 
 /** What a scope's settings say: unset (the plugin's defaults), on, or off, with its own config. */
 const scopeText = (scope: { readonly enabled: boolean | null; readonly config: Schema.Json }) => {
@@ -156,7 +136,7 @@ const infoText = (output: Schema.Json): string => {
  * Every plugin grouped by whether it serves, then the plugin file versions the history holds (Tab moves between the
  * groups): `i` its detail, `e` / `x` to switch it on or off, `c` its config form, `r` to serve a version again.
  */
-export const pluginsScreen: ScreenSpec = {
+const pluginsScreen: ScreenSpec = {
   id: 'plugins',
   title: 'Plugins',
   slash: 'plugins',
@@ -221,3 +201,5 @@ export const pluginsScreen: ScreenSpec = {
     },
   ],
 }
+
+export default pluginsScreen

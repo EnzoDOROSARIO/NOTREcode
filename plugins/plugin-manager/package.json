@@ -13,6 +13,7 @@
     "./cli/setup-walk": "./src/cli/setup-walk.ts",
     "./contracts": "./src/contracts.ts",
     "./discover/builder": "./src/ui/discover/builder.ts",
+    "./tui/plugins": "./src/tui/plugins.ts",
     "./tui/setup": "./src/tui/setup.ts",
     "./plugin-versions": "./src/plugin-versions.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -277,6 +278,19 @@
       }
     ],
     "tui": [
+      {
+        "screen": "plugins",
+        "title": "Plugins",
+        "slash": "plugins",
+        "module": "./tui/plugins",
+        "operations": [
+          "plugins.list",
+          "plugins.info",
+          "plugins.enable",
+          "plugins.disable",
+          "plugins.configure"
+        ]
+      },
       {
         "screen": "setup",
         "title": "Setup",

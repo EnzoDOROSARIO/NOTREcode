@@ -45,9 +45,8 @@ const decisions = Effect.gen(function* () {
   ])
 })
 
-/** Every registered screen's spec: the shell's own, and each plugin's module loaded as its first `/slash` would. */
-const everyScreen = (): Effect.Effect<ReadonlyArray<ScreenSpec>> =>
-  Effect.promise(async () => [...ScreenRegistry.core, ...(await Promise.all(contributedScreens.map(screen => screen.load())))])
+/** Every registered screen's spec: each plugin's module loaded as its first `/slash` would. */
+const everyScreen = (): Effect.Effect<ReadonlyArray<ScreenSpec>> => Effect.promise(() => Promise.all(contributedScreens.map(screen => screen.load())))
 
 const human: UiCaller = { _tag: 'human' }
 const paired: UiCaller = { _tag: 'agent', name: 'tui-mcp' }

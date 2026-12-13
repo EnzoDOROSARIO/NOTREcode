@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/budgets": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/goals": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",

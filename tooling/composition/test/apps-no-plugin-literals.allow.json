@@ -22,7 +22,6 @@
     "apps/cli/src/shared-server/server-plugin.ts": 4,
     "apps/cli/src/turn.ts": 1,
     "apps/tui/src/app/commands.ts": 3,
-    "apps/tui/src/app/screens/plugins.ts": 2,
     "apps/tui/src/app/update.ts": 15,
     "apps/tui/src/replay/archive-connection.ts": 2,
     "apps/tui/src/replay/connection.ts": 1,

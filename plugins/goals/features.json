@@ -93,7 +93,7 @@
     {
       "id": "completion",
       "title": "Complete only with evidence, block only when it repeats",
-      "summary": "goals.complete requires evidence of 12 to 4000 characters and stops the goal's trigger; approving without it fails with a hint. From the terminal, `/goal complete <evidence>` and the palette row `goal.complete` run it for the open thread with the words the person types — the row only names the command and leaves the evidence to them — and a paired agent may run neither. goals.block records a person's block at once, while an agent's report blocks only after the same condition is reported in three consecutive rounds and the answer says how many reports it has. goals.progress is the seam that reads what a round produced, so another plugin can add a diff or a test run.",
+      "summary": "goals.complete requires evidence of 12 to 4000 characters and stops the goal's trigger; approving without it fails with a hint. From any composer, `/goal-complete` (declared by the goals plugin) runs it for the open thread and asks the person for the evidence. goals.block records a person's block at once, while an agent's report blocks only after the same condition is reported in three consecutive rounds and the answer says how many reports it has. goals.progress is the seam that reads what a round produced, so another plugin can add a diff or a test run.",
       "surfaces": ["agent", "tui"],
       "operations": ["goals.complete", "goals.block", "goals.progress"],
       "settings": ["goals.blockedAfterRounds"],
@@ -120,8 +120,8 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/goal-actions.test.ts",
-          "test": "against a real kernel, `/goal complete <evidence>` completes the open thread’s goal with the words typed and the chip follows"
+          "file": "plugins/goals/test/tui-contributions.test.ts",
+          "test": "never writes the evidence for the person: /goal-complete declares none, so its form asks for it"
         }
       ]
     },
@@ -152,7 +152,7 @@
     {
       "id": "pause-and-resume",
       "title": "Pause a stuck goal, resume it tomorrow",
-      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and only a person may resume. From the web thread header and from the terminal (`/goal pause`, `/goal resume`, the palette rows `goal.pause` and `goal.resume`) the same two operations run for the open thread, and each surface's chip draws the phase the operation answered with.",
+      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and only a person may resume. From the web thread header and from any composer (`/goal-pause`, `/goal-resume`, declared by the goals plugin) the same two operations run for the open thread, and the status item the plugin declares draws the goal's rounds and phase.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["goals.pause", "goals.resume"],
       "settings": ["goals.stallRounds"],
@@ -174,8 +174,13 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/goal-actions.test.ts",
-          "test": "against a real kernel, `/goal pause` and `/goal resume` call the goal operations for the open thread and the chip follows"
+          "file": "plugins/goals/test/tui-contributions.test.ts",
+          "test": "a terminal reads one slash command per goal operation, on the open thread only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/tui-contributions.test.ts",
+          "test": "the chip draws the rounds and the phase of the thread goal, and nothing while the thread has none"
         },
         {
           "kind": "screenshot",

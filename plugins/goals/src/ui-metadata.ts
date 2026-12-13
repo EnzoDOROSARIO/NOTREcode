@@ -31,3 +31,40 @@ export const goalRowItem = {
   title: 'Goal',
   source: { _tag: 'Island', module: '@notrecode/goals/ui/goal-row' },
 } satisfies UiContribution
+
+/**
+ * The open thread's goal on the status line: rounds spent of its budget and its phase, drawn by every client's generic
+ * status-item reader. A thread with no goal fills no label, so the chip draws nothing.
+ */
+export const goalStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'goals',
+  id: 'goal',
+  title: 'Goal',
+  query: { operation: 'goals.get', input: { threadId: '{threadId}' } },
+  label: ['goal {goal.rounds}/{goal.maxRounds} {goal.phase}'],
+} satisfies UiContribution
+
+const goalCommand = (options: { readonly verb: string; readonly title: string; readonly description: string }) =>
+  ({
+    _tag: 'ComposerCommand',
+    plugin: 'goals',
+    id: `goal-${options.verb}`,
+    slash: `goal-${options.verb}`,
+    title: options.title,
+    description: options.description,
+    section: 'thread',
+    run: { _tag: 'Operation', operation: `goals.${options.verb}`, input: { threadId: '{threadId}' } },
+    needsThread: true,
+  }) satisfies UiContribution
+
+/**
+ * Pause, resume and complete the open thread's goal from any composer. The operation decides which applies to the goal's
+ * phase, and `goals.complete` takes the person's own evidence (its form opens on the bare command, or
+ * `/goal-complete --evidence "…"`).
+ */
+export const goalCommands = [
+  goalCommand({ verb: 'pause', title: 'Pause the goal', description: 'No more rounds until it is resumed; its rounds and budget are kept.' }),
+  goalCommand({ verb: 'resume', title: 'Resume the goal', description: 'Continue a paused or blocked goal.' }),
+  goalCommand({ verb: 'complete', title: 'Complete the goal', description: 'Mark it done, with the evidence that proves it.' }),
+]

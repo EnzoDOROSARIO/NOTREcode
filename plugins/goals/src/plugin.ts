@@ -43,7 +43,7 @@ import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
 import { makeStore, migrations, type StoredGoal } from './store.ts'
-import { goalRowItem, goalsPanel } from './ui-metadata.ts'
+import { goalCommands, goalRowItem, goalsPanel, goalStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The plugin configuration (`plugins.builtin.goals.config`). Every field is optional; the defaults follow DSH. */
@@ -66,10 +66,10 @@ export type GoalsOptions = typeof GoalsOptions.Type
 
 /**
  * The plugin's UI (`plans/work/plugin-ui.md` §7, row `goals`): one panel kind, drawn by its own Effect UI island, which
- * the shell loads when the panel is first opened. Guarded by `whenLoaded`, so a kernel without the layout plugin still
- * loads this one.
+ * the shell loads when the panel is first opened, the open thread's goal chip and its `/goal-*` commands, which the web
+ * and the TUI both read. Guarded by `whenLoaded`, so a kernel without the layout plugin still loads this one.
  */
-const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowItem] })
+const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowItem, goalStatusItem, ...goalCommands] })
 
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'

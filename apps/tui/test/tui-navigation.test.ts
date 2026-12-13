@@ -12,6 +12,11 @@ import { makeInputDecoder } from '../src/input/keys.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 import { charInput, keyInput } from './harness.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
+import pluginsSpec from '@notrecode/plugin-manager/tui/plugins'
+
+/** The Plugins screen is plugin-manager's: registered as its first `/plugins` would load it. */
+ScreenRegistry.remember(pluginsSpec)
 
 /**
  * Moving around one thread without losing the place: the reading position is an anchor that appends and a resize leave

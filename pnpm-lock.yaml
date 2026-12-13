@@ -5372,6 +5372,9 @@ importers:
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../budgets
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/goals':
         specifier: workspace:*
         version: link:..

@@ -11,8 +11,7 @@ import { ScreenRegistry } from '../src/app/screens/index.ts'
  * owning plugin — or records why the shell itself must keep it.
  */
 const coreScreens = {
-  'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
-  'plugins.ts': 'keep: plugin management is core, symmetric with `notre plugins *`',
+  'index.ts': 'keep: the screen registry of every plugin’s declared screen',
   'spec.ts': 'keep: re-exports the `@notrecode/cli-plugin/tui` contract that core and plugin screens implement',
 } satisfies Record<string, string>
 
@@ -26,6 +25,7 @@ const pluginScreens = {
   checkpoints: { plugin: 'checkpoints', module: './tui/checkpoints', file: './src/tui/checkpoints.ts' },
   elsewhere: { plugin: 'runs', module: './tui/elsewhere', file: './src/tui/elsewhere.ts' },
   health: { plugin: 'observability', module: './tui/health', file: './src/tui/health.ts' },
+  plugins: { plugin: 'plugin-manager', module: './tui/plugins', file: './src/tui/plugins.ts' },
   portals: { plugin: 'portals', module: './tui/portals', file: './src/tui/portals.ts' },
   processes: { plugin: 'processes', module: './tui/processes', file: './src/tui/processes.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
@@ -82,11 +82,6 @@ describe('core TUI screens', () => {
       const path = yield* Path.Path
       const root = path.resolve(import.meta.dirname, '..', '..', '..')
       for (const [screen, declared] of Object.entries(pluginScreens)) {
-        assert.notInclude(
-          ScreenRegistry.core.map(spec => spec.id),
-          screen,
-          `${screen} is a plugin screen now: plugins/${declared.plugin} declares /${screen}, so core must not load it`,
-        )
         const manifestPath = path.join(root, 'plugins', declared.plugin, 'package.json')
         const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(yield* fs.readFileString(manifestPath))
         const row = manifest.notrecode.tui.find(entry => entry.screen === screen)

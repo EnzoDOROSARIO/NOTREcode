@@ -378,15 +378,6 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
       style: bar(theme[statusTones[item.tone ?? 'muted']]),
       action: null,
     })),
-    ...(model.goal === null
-      ? []
-      : [
-          {
-            text: ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
-            style: bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
-            action: null,
-          },
-        ]),
   ]
   for (const chip of metrics) {
     if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break

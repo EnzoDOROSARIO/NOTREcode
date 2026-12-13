@@ -14,7 +14,6 @@ import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { FieldEditor } from './field.ts'
-import { type GoalAction, GoalActions, minEvidenceLength } from './goals.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
@@ -185,7 +184,6 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     pointerDrag: null,
     overlay: { _tag: 'None' },
     focus,
-    goal: null,
     context: null,
     cards: null,
   }
@@ -198,7 +196,6 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     { _tag: 'LoadCards', thread: id },
     ...(model.unavailable.includes('questions') ? [] : [{ _tag: 'LoadQuestions', thread: id, attempts: 1 } as const]),
     ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
-    ...(model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread: id } as const]),
     ...(model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread: id } as const]),
   )
 }
@@ -322,41 +319,6 @@ const interrupt = (model: Model): Next =>
 /** The person's own switch: the chip, the palette row and nothing else revoke a lease, and the kernel forgets it at once. */
 const revokePairing = (model: Model): Next =>
   model.pairing === null ? run(model, { _tag: 'PairOpen' }) : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id })
-
-/**
- * `/goal pause|resume`, the palette row and the chip ask the same question: which action the open thread's goal takes.
- * A phase that cannot take it answers with the verb that does, so the person is never left without a next step.
- */
-const setGoal = (model: Model, action: GoalAction): Next => {
-  if (model.selected === null) return stay({ ...model, notice: 'open a thread first: /goal acts on its goal' })
-  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `notre goals create --objective "…"`' })
-  const applies = GoalActions.of(model.goal)
-  if (applies !== action)
-    return stay({ ...model, notice: `the goal is ${model.goal.phase}: ${applies === null ? 'nothing pauses or resumes it' : `type /goal ${applies}`}` })
-  return run(
-    { ...model, notice: action === 'pause' ? 'pausing the goal' : 'resuming the goal' },
-    action === 'pause' ? { _tag: 'PauseGoal', thread: model.selected } : { _tag: 'ResumeGoal', thread: model.selected },
-  )
-}
-
-/**
- * `/goal complete <evidence>` and the `goal.complete` row: the person says what proved the goal done, and the operation
- * takes their words. Nothing here fills the evidence in, and a phase with nothing left to complete answers with why.
- */
-const completeGoal = (model: Model, evidence: string): Next => {
-  if (model.selected === null) return stay({ ...model, notice: 'open a thread first: /goal acts on its goal' })
-  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `notre goals create --objective "…"`' })
-  if (!GoalActions.canComplete(model.goal))
-    return stay({ ...model, notice: 'the goal is already complete: create a new one with `notre goals create --objective "…"`' })
-  if (evidence.length < minEvidenceLength) return stay({ ...model, notice: 'say what proved the goal complete, in a sentence: /goal complete <evidence>' })
-  return run({ ...model, notice: 'completing the goal' }, { _tag: 'CompleteGoal', thread: model.selected, evidence })
-}
-
-/** The palette's row for the verb that takes an argument: the command and the caret, so the person writes the evidence. */
-const askEvidence = (model: Model): Next => {
-  const text = '/goal complete '
-  return stay({ ...model, focus: 'composer', composer: { text, caret: text.length }, notice: 'type the evidence that proved it, then press Enter' })
-}
 
 const openPalette = (model: Model): Next => {
   const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
@@ -600,12 +562,6 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return interrupt(closed)
     case 'SteerNow':
       return submit(closed, 'now')
-    case 'PauseGoal':
-      return setGoal(closed, 'pause')
-    case 'ResumeGoal':
-      return setGoal(closed, 'resume')
-    case 'CompleteGoal':
-      return askEvidence(closed)
     case 'Help':
       return openHelp(closed)
     case 'Screen':
@@ -708,15 +664,6 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'steer':
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
-    case 'goal': {
-      const [verb = '', ...rest] = argument.split(/\s+/u)
-      const words = rest.join(' ').trim()
-      if (verb.toLowerCase() === 'complete') return completeGoal(model, words)
-      const action = verb.toLowerCase()
-      return action === 'pause' || action === 'resume'
-        ? setGoal(model, action)
-        : stay({ ...model, notice: 'type /goal pause, /goal resume or /goal complete <evidence>' })
-    }
     case 'inbox':
       return openInbox(model)
     case 'palette':
@@ -1860,7 +1807,6 @@ const update = (model: Model, msg: Msg): Next => {
       const thread = model.selected
       if (thread !== null) {
         if (model.context !== null) commands.push({ _tag: 'LoadContext', thread })
-        if (model.goal !== null) commands.push({ _tag: 'LoadGoal', thread })
         if (model.review !== null) commands.push({ _tag: 'LoadReview', thread })
         commands.push({ _tag: 'LoadCards', thread })
       }
@@ -1943,7 +1889,6 @@ const update = (model: Model, msg: Msg): Next => {
           ended,
           { _tag: 'LoadStatusItems', thread },
           ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
-          ...(thread === null || model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread } as const]),
           ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
         )
       }
@@ -2068,11 +2013,6 @@ const update = (model: Model, msg: Msg): Next => {
       return stay(
         msg.thread === model.selected && (model.context === null || msg.context.through >= model.context.through) ? { ...model, context: msg.context } : model,
       )
-    case 'GoalLoaded':
-      return msg.thread === model.selected ? stay({ ...model, goal: msg.goal }) : stay(model)
-    case 'GoalSet':
-      // The operation's answer is the whole truth about the goal, so the chip redraws without a second read.
-      return msg.thread === model.selected ? stay({ ...model, goal: msg.goal, notice: `goal ${msg.goal.phase}` }) : stay(model)
     case 'ReviewLoaded':
       if (msg.thread !== model.selected) return stay(model)
       return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })

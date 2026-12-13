@@ -41,7 +41,7 @@
     "plugins/federation": 5,
     "plugins/fleet": 1,
     "plugins/fork-sync": 4,
-    "plugins/goals": 11,
+    "plugins/goals": 9,
     "plugins/handoff": 6,
     "plugins/host-monitor": 2,
     "plugins/host-open": 4,

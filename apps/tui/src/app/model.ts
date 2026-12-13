@@ -5,7 +5,6 @@ import type { RenderSpec } from '@notrecode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
-import type { Goal } from '@notrecode/goals/contracts'
 import type { InboxCounts, InboxItem } from '@notrecode/inbox/contracts'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import type { ModelInfo } from '@notrecode/models/contracts'
@@ -176,7 +175,7 @@ export interface StarterTask {
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'inbox' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
+export type Feature = 'inbox' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
 
 /** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
 export interface ThreadChoice {
@@ -305,8 +304,6 @@ export interface Model {
   readonly statusItems: ReadonlyArray<StatusItemText>
   /** The selected thread's mode (`agent.context`) and the message it was read through, for the status line's mode chip. */
   readonly context: { readonly through: number; readonly mode: 'build' | 'plan' } | null
-  /** The open thread's goal (`goals.get`), shown in the status bar while it has one. */
-  readonly goal: Goal | null
   readonly overlay: Overlay
   /**
    * The overlay a dialog covered when it opened: answering a confirmation puts the inbox (or the screen) back rather than
@@ -374,7 +371,6 @@ const initialModel = (options: {
   inboxItems: [],
   statusItems: [],
   context: null,
-  goal: null,
   overlay: { _tag: 'None' },
   dialogUnder: null,
   unavailable: [],
@@ -442,9 +438,6 @@ export type Msg =
   | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
-  | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
-  /** A pause or a resume answered: the goal the operation returned, drawn by the status line's chip. */
-  | { readonly _tag: 'GoalSet'; readonly thread: string; readonly goal: Goal }
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
@@ -547,12 +540,6 @@ export type Command =
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
   | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }
-  | { readonly _tag: 'LoadGoal'; readonly thread: string }
-  /** `goals.pause` / `goals.resume` for the open thread (`/goal pause`, `/goal resume`); the chip redraws from its answer. */
-  | { readonly _tag: 'PauseGoal'; readonly thread: string }
-  | { readonly _tag: 'ResumeGoal'; readonly thread: string }
-  /** `goals.complete` for the open thread with the evidence the person typed (`/goal complete <evidence>`). */
-  | { readonly _tag: 'CompleteGoal'; readonly thread: string; readonly evidence: string }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }

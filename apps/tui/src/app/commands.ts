@@ -5,7 +5,6 @@ import { TuiContributions } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
-import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
 import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@notrecode/inbox/contracts'
 import { toolsList } from '@notrecode/mcp/contracts'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
@@ -146,11 +145,6 @@ const featureOf = (command: Command): Feature | undefined => {
       return 'inbox'
     case 'LoadContext':
       return 'context'
-    case 'LoadGoal':
-    case 'PauseGoal':
-    case 'ResumeGoal':
-    case 'CompleteGoal':
-      return 'goals'
     case 'LoadReview':
     case 'DecideReview':
       return 'reviews'
@@ -335,20 +329,6 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.andThen(
         connection.invokeEncoded(command.operation, command.input),
         Effect.andThen(emit({ _tag: 'Notice', text: command.title }), command.thread === null ? Effect.void : readCards(connection, emit, command.thread)),
-      )
-    case 'LoadGoal':
-      return Effect.flatMap(connection.invoke(goalsGet, { threadId: command.thread }), result =>
-        emit({ _tag: 'GoalLoaded', thread: command.thread, goal: result.goal }),
-      )
-    // The open thread's goal is the newest one it has, so the command names the thread, not a goal id.
-    case 'PauseGoal':
-      return Effect.flatMap(connection.invoke(goalsPause, { threadId: command.thread }), goal => emit({ _tag: 'GoalSet', thread: command.thread, goal }))
-    case 'ResumeGoal':
-      return Effect.flatMap(connection.invoke(goalsResume, { threadId: command.thread }), goal => emit({ _tag: 'GoalSet', thread: command.thread, goal }))
-    // The evidence is the person's own words, typed into the slash command; nothing here writes them for them.
-    case 'CompleteGoal':
-      return Effect.flatMap(connection.invoke(goalsComplete, { threadId: command.thread, evidence: command.evidence }), goal =>
-        emit({ _tag: 'GoalSet', thread: command.thread, goal }),
       )
     case 'LoadOlder':
       // The page before the loaded messages: `messages.list` reads backwards from the snapshot's `earlier` cursor.

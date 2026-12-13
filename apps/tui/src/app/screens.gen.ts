@@ -37,6 +37,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "usage", title: "Usage", slash: "usage", operations: ["usage.report"], load: () => import('@notrecode/observability/tui/usage').then(module => module.default) },
   { screen: "pairing", title: "Pairing", slash: "pairing", operations: ["pairing.requests","pairing.methods","pairing.decide"], load: () => import('@notrecode/pairing/tui/pairing').then(module => module.default) },
   { screen: "people", title: "People", slash: "people", operations: ["participants.list","participants.get","participants.nickname"], load: () => import('@notrecode/participants/tui/people').then(module => module.default) },
+  { screen: "plugins", title: "Plugins", slash: "plugins", operations: ["plugins.list","plugins.info","plugins.enable","plugins.disable","plugins.configure"], load: () => import('@notrecode/plugin-manager/tui/plugins').then(module => module.default) },
   { screen: "setup", title: "Setup", slash: "setup", operations: ["onboarding.status","onboarding.skip"], load: () => import('@notrecode/plugin-manager/tui/setup').then(module => module.default) },
   { screen: "policies", title: "Policies", slash: "policies", operations: ["policies.list","policies.check","policies.remove"], load: () => import('@notrecode/policies/tui/policies').then(module => module.default) },
   { screen: "portals", title: "Portals", slash: "portals", operations: ["portals.list"], needsThread: true, load: () => import('@notrecode/portals/tui/portals').then(module => module.default) },

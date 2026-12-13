@@ -1,6 +1,5 @@
 import type { ScreenAvailability, ScreenSpec } from '@notrecode/cli-plugin/tui'
 import { contributedScreens } from '../screens.gen.ts'
-import { pluginsScreen } from './plugins.ts'
 
 /**
  * What a screen's `when` reads: the contract's availability plus the model's `place`. `channel` is the transport — a thin
@@ -33,20 +32,16 @@ const availableOn =
     placeOf(model) === 'local' || operations.every(operation => (model.tools ?? []).some(tool => tool.operation === operation))
 
 /**
- * The screens the TUI offers: the ones core still hand-writes, and every plugin's `notrecode.tui` row. A plugin's
- * declaration lists its screen in the palette and under its `/slash` name, and its module loads the first time the screen
- * opens, so a plugin nobody opens costs no screen code. Each core file is listed with its reason in
- * `apps/tui/test/core-screens.test.ts`.
+ * The screens the TUI offers: every plugin's `notrecode.tui` row. A plugin's declaration lists its screen in the palette
+ * and under its `/slash` name, and its module loads the first time the screen opens, so a plugin nobody opens costs no
+ * screen code. The shell writes no screen of its own (`apps/tui/test/core-screens.test.ts`).
  */
 export class ScreenRegistry {
-  /** The screens TUI core still offers, in palette order before the plugins' ones. */
-  static readonly core: ReadonlyArray<ScreenSpec> = [pluginsScreen]
-
   /** The specs whose modules already loaded, so the palette's actions, the view and a reload share one spec per screen. */
   private static readonly loaded = new Map<string, ScreenSpec>()
 
-  /** A screen by id: a core one, or a plugin's once its module loaded. */
-  static readonly of = (id: string): ScreenSpec | undefined => ScreenRegistry.loaded.get(id) ?? ScreenRegistry.core.find(screen => screen.id === id)
+  /** A screen by id, once its plugin's module loaded. */
+  static readonly of = (id: string): ScreenSpec | undefined => ScreenRegistry.loaded.get(id)
 
   /** Keeps a plugin screen's loaded module for the rest of the run. */
   static readonly remember = (spec: ScreenSpec): ScreenSpec => {
@@ -57,22 +52,15 @@ export class ScreenRegistry {
   /** The module a plugin declares for its screen, when that module has not loaded yet. */
   static readonly loader = (id: string): (() => Promise<ScreenSpec>) | undefined => contributedScreens.find(screen => screen.screen === id)?.load
 
-  /** Every screen row, core first then each plugin's declared screens, filtered to what the connection offers. */
+  /** Every plugin's declared screen row, filtered to what the connection offers. */
   static readonly entries = (model: ScreenPlace): ReadonlyArray<ScreenEntry> =>
-    [
-      ...ScreenRegistry.core.map(screen => ({
-        id: screen.id,
-        title: screen.title,
-        slash: screen.slash,
-        operation: screen.load.operation,
-        when: screen.when,
-      })),
-      ...contributedScreens.map(screen => ({
+    contributedScreens
+      .map(screen => ({
         id: screen.screen,
         title: screen.title,
         slash: screen.slash,
         operation: screen.operations[0] ?? '',
         when: (model: ScreenPlace) => (screen.needsThread !== true || model.selected !== null) && availableOn(screen.operations)(model),
-      })),
-    ].filter(entry => entry.when === undefined || entry.when(model))
+      }))
+      .filter(entry => entry.when(model))
 }
