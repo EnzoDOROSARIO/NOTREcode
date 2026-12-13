@@ -56,9 +56,11 @@ import {
  * Live co-editing through drafts is still out of this chunk.
  */
 
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
+
 /** The tag of an operation error, without decoding the whole union: a conflict is the one failure the panel names. */
 const tagOf = (error: unknown): string => {
-  const decoded = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))(error)
+  const decoded = decodeTagged(error)
   return decoded._tag === 'Some' ? decoded.value._tag : ''
 }
 

@@ -12,6 +12,7 @@ const GitHubPullRequest = Schema.Struct({
   base: Schema.Struct({ ref: Schema.String }),
 })
 type GitHubPullRequest = typeof GitHubPullRequest.Type
+const decodePullRequests = Schema.decodeUnknownEffect(Schema.Array(GitHubPullRequest))
 
 const refused = (message: string, hint: string) => new PullRequestRefused({ message, hint })
 
@@ -109,7 +110,7 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
       Effect.gen(function* () {
         const head = input.head === undefined ? '' : `&head=${encodeURIComponent(`${options.owner}:${input.head}`)}`
         const json = yield* request({ method: 'GET', query: `?state=${input.state ?? 'all'}&per_page=50${head}` })
-        const rows = yield* Schema.decodeUnknownEffect(Schema.Array(GitHubPullRequest))(json).pipe(
+        const rows = yield* decodePullRequests(json).pipe(
           Effect.mapError(() =>
             refused('GitHub answered a pull request this operation does not recognize.', 'Retry once; if it keeps happening the GitHub API changed.'),
           ),

@@ -84,9 +84,11 @@ const run = <A>(effect: Effect.Effect<A, SqlError>): Effect.Effect<A, Federation
     ),
   )
 
-const decodeThreads = (rows: ReadonlyArray<unknown>) => Schema.decodeUnknownEffect(Schema.Array(ThreadRow))(rows).pipe(Effect.mapError(rowFailure))
+const decodeThreadRows = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
+const decodeThreads = (rows: ReadonlyArray<unknown>) => decodeThreadRows(rows).pipe(Effect.mapError(rowFailure))
 
-const decodeMessages = (rows: ReadonlyArray<unknown>) => Schema.decodeUnknownEffect(Schema.Array(MessageRow))(rows).pipe(Effect.mapError(rowFailure))
+const decodeMessageRows = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
+const decodeMessages = (rows: ReadonlyArray<unknown>) => decodeMessageRows(rows).pipe(Effect.mapError(rowFailure))
 
 export class ThreadsMirror {
   static readonly readThread = (options: {

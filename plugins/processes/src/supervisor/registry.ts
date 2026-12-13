@@ -67,6 +67,7 @@ const Rows = Schema.Array(Row)
 const Env = Schema.Record(Schema.String, Schema.String)
 const Ports = Schema.Record(Schema.String, Schema.Number)
 const CountRow = Schema.Struct({ total: Schema.Number })
+const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new ProcessStorageFailure({
@@ -134,7 +135,7 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
   const count = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     Effect.map(
       Effect.mapError(
-        Effect.flatMap(query, rows => Schema.decodeUnknownEffect(Schema.Array(CountRow))(rows)),
+        Effect.flatMap(query, rows => decodeCountRows(rows)),
         storageFailure,
       ),
       rows => rows[0]?.total ?? 0,

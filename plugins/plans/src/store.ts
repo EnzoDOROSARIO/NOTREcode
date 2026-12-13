@@ -43,6 +43,7 @@ const Row = Schema.Struct({
 })
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeIdRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 /** Stored rows go through the contract, so a hand-edited row cannot enter a caller. */
 const decodePlan = Schema.decodeUnknownEffect(PlanRow)
 
@@ -85,7 +86,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
   /** The ids whose prefix a caller typed; `resolveIdPrefix` decides whether that names one plan. */
   const matching = (prefix: string) =>
     sql`SELECT id FROM plans WHERE id LIKE ${`${prefix}%`} ORDER BY created_at DESC LIMIT 50`.pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))),
+      Effect.flatMap(decodeIdRows),
       Effect.map(rows => rows.map(row => row.id)),
       Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
     )

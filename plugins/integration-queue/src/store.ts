@@ -140,12 +140,13 @@ const Row = Schema.Struct({
 type Row = typeof Row.Type
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+const decodeStrings = Schema.decodeUnknownEffect(Schema.Array(Schema.String))
 
 /** `requested_by`, `conflicts`, `failed_checks` and `phases` are JSON text so a row stays readable; all decode through their Schemas. */
 const toEntry = Effect.fn('to entry')(function* (row: Row) {
   const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
-  const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
-  const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
+  const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(decodeStrings))
+  const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(decodeStrings))
   const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
 
   return {

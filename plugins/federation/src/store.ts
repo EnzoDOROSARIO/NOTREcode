@@ -145,6 +145,12 @@ const decodeCapabilityRow = Effect.fn('capability row decode')(function* (row: u
 
 const encodeHostRecord = Schema.encodeSync(Schema.fromJsonString(SignedHostRecord))
 const encodeCapability = Schema.encodeSync(Schema.fromJsonString(SignedCapability))
+const decodeNameRows = Schema.decodeUnknownEffect(Schema.Array(NameRow))
+const decodeIdRows = Schema.decodeUnknownEffect(Schema.Array(IdRow))
+const decodeResourceIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+const decodeAuditRows = Schema.decodeUnknownEffect(Schema.Array(AuditRow))
+const decodeSharedRunRows = Schema.decodeUnknownEffect(Schema.Array(SharedRunRow))
+const decodeRemoteThreadRows = Schema.decodeUnknownEffect(Schema.Array(RemoteThreadRow))
 
 /** Federation state on one installation's own sqlite file: its keys, capability grants it holds, host records, revocations. */
 export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient; readonly identities: KeyIdentities['Service'] }) => {
@@ -173,7 +179,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
     /** The key name a did was created under here (`participant:agent:default`), if any. */
     nameByDid: (did: string) =>
       failStorage(sql`SELECT name FROM identities WHERE did = ${did}`).pipe(
-        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(NameRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.flatMap(rows => decodeNameRows(rows).pipe(Effect.mapError(rowFailure))),
         Effect.map(rows => rows[0]?.name),
       ),
     identityByDid: (did: string) =>
@@ -198,7 +204,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
       failStorage(sql`SELECT 1 FROM revocations WHERE capability_id = ${capabilityId}`).pipe(Effect.map(rows => rows.length > 0)),
     revokedFor: (resource: string) =>
       failStorage(sql`SELECT capability_id FROM revocations WHERE resource = ${resource}`).pipe(
-        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(IdRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.flatMap(rows => decodeIdRows(rows).pipe(Effect.mapError(rowFailure))),
         Effect.map(rows => rows.map(row => row.capability_id)),
       ),
     holdCapability: (signed: SignedCapability) =>
@@ -220,7 +226,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
         sql<{ readonly id: string }>`SELECT id FROM issued_capabilities WHERE id >= ${prefix} AND id < ${`${prefix}\uffff`}
           ORDER BY granted_at DESC, id LIMIT 10`,
       ).pipe(
-        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.flatMap(rows => decodeResourceIds(rows).pipe(Effect.mapError(rowFailure))),
         Effect.map(rows => rows.map(row => row.id)),
       ),
     /** Grants this installation issued, newest first, with whether each was revoked. */
@@ -251,20 +257,20 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
     }): Effect.Effect<ReadonlyArray<AuditRecord>, FederationStorageFailure> =>
       failStorage(
         sql`SELECT at, resource, participant, operation, outcome, detail FROM share_audit WHERE (${filter.resource ?? null} IS NULL OR resource = ${filter.resource ?? null}) ORDER BY seq DESC LIMIT ${filter.limit}`,
-      ).pipe(Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(AuditRow))(rows).pipe(Effect.mapError(rowFailure)))),
+      ).pipe(Effect.flatMap(rows => decodeAuditRows(rows).pipe(Effect.mapError(rowFailure)))),
     recordSharedRun: (options: { readonly runId: string; readonly resource: string; readonly capabilityId: string }) =>
       failStorage(
         sql`INSERT OR IGNORE INTO shared_runs (run_id, resource, capability_id) VALUES (${options.runId}, ${options.resource}, ${options.capabilityId})`,
       ).pipe(Effect.asVoid),
     sharedRun: (runId: string) =>
       failStorage(sql`SELECT resource, capability_id FROM shared_runs WHERE run_id = ${runId}`).pipe(
-        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SharedRunRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.flatMap(rows => decodeSharedRunRows(rows).pipe(Effect.mapError(rowFailure))),
         Effect.map(rows => rows[0]),
       ),
     /** Cached remote threads for one grantee did, in resource order; a stale row stays until a refresh replaces it. */
     remoteThreads: (grantee: string): Effect.Effect<ReadonlyArray<CachedRemoteThread>, FederationStorageFailure> =>
       failStorage(sql`SELECT resource, thread, fetched_at, run, team FROM federation_remote_threads WHERE grantee = ${grantee} ORDER BY resource`).pipe(
-        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(RemoteThreadRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.flatMap(rows => decodeRemoteThreadRows(rows).pipe(Effect.mapError(rowFailure))),
         Effect.flatMap(rows =>
           Effect.forEach(rows, row =>
             Effect.gen(function* () {

@@ -133,6 +133,8 @@ const decodeHeads = Schema.decodeUnknownEffect(Schema.Array(HeadRow))
 const decodePins = Schema.decodeUnknownEffect(Schema.Array(PinRow))
 const decodeInsertedRevisions = Schema.decodeUnknownEffect(Schema.Array(InsertedRevision))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
+const decodeSlugs = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ slug: Schema.String })))
+const decodeLinks = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String, message: Schema.NullOr(Schema.String), at: Millis })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new SpacesStorageFailure({
@@ -245,7 +247,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     /** The slugs in use, so a new space can be given a unique one. */
     slugs: (): Effect.Effect<ReadonlyArray<string>, SpacesStorageFailure> =>
       sql`SELECT slug FROM spaces`.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ slug: Schema.String })))),
+        Effect.flatMap(decodeSlugs),
         Effect.map(rows => rows.map(row => row.slug)),
         Effect.mapError(storageFailure),
       ),
@@ -292,7 +294,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           ? sql`SELECT slug FROM space_pages WHERE space_id = ${input.spaceId} AND parent_id IS NULL`
           : sql`SELECT slug FROM space_pages WHERE space_id = ${input.spaceId} AND parent_id = ${input.parentId}`
       return branch.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ slug: Schema.String })))),
+        Effect.flatMap(decodeSlugs),
         Effect.map(rows => rows.map(row => row.slug)),
         Effect.mapError(storageFailure),
       )
@@ -485,7 +487,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     /** A page's backlinks, oldest first. */
     links: (pageId: string): Effect.Effect<ReadonlyArray<SpaceLink>, SpacesStorageFailure> =>
       sql`SELECT thread, message, at FROM space_links WHERE page_id = ${pageId} ORDER BY at, thread`.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String, message: Schema.NullOr(Schema.String), at: Millis })))),
+        Effect.flatMap(decodeLinks),
         Effect.mapError(storageFailure),
       ),
     /** The newest revision's position and author: what a checkpoint decision needs, read at most once per page per boot. */

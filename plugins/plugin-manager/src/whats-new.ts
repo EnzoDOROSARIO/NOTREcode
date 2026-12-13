@@ -54,6 +54,8 @@ const noteFileHint =
 
 const invalid = (file: string, message: string) => new PluginOperationFailed({ message: `${file}: ${message}`, hint: noteFileHint })
 
+const decodeChangeNotes = Schema.decodeUnknownEffect(Schema.Array(ChangeNote))
+
 /**
  * One authored note file, decoded: the front matter names the plugin the file is for, and every `## <version> — <date>`
  * section holds at least one `- ` line. Anything else in the file is an error naming the line, so a typo fails here
@@ -83,7 +85,7 @@ export const parseChangeNotes = Effect.fn('change notes parse')(function* (optio
     return yield* invalid(options.file, `“${line}” is neither a “## <version> — <date>” heading nor a “- ” line`)
   }
   if (sections.length === 0) return yield* invalid(options.file, 'holds no release section')
-  return yield* Schema.decodeUnknownEffect(Schema.Array(ChangeNote))(sections).pipe(Effect.mapError(issue => invalid(options.file, issue.message)))
+  return yield* decodeChangeNotes(sections).pipe(Effect.mapError(issue => invalid(options.file, issue.message)))
 })
 
 /** Whether `version` is a released version: the only case in which comparing a note against an install means anything. */

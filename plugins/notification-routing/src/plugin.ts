@@ -88,6 +88,7 @@ const adviceCacheMillis = 5 * 60_000
 /** Only a readable verdict, reason and author count: an answer in any other shape is an abstention, never an urgent. */
 const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String, decidedBy: Schema.String })
 const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
+const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device: Schema.String })))
 
 /**
  * The advice permission is a column on the window row it narrows, so re-saving quiet hours keeps the person's answer
@@ -161,7 +162,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
       const adviceDevices = (principal: Principal) =>
         sql`SELECT device FROM notification_routing_quiet_hours
           WHERE participant = ${principal.participant} AND installation = ${principal.installation ?? ''} AND breakthrough_by_advice = 1`.pipe(
-          Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device: Schema.String })))(rows)),
+          Effect.flatMap(rows => decodeDeviceRows(rows)),
           Effect.map(rows => new Set(rows.map(row => row.device))),
           Effect.mapError(storageFailure('quiet hours could not be read')),
           Effect.withSpan('notification routing read advice permission'),

@@ -17,6 +17,8 @@ import { threadTrailerKey } from './settings.ts'
 const failure = (reason: TeamFailure['reason'], message: string, hint: string) => new TeamFailure({ reason, message, hint })
 
 const httpLink = /^https?:\/\//u
+
+const decodeRuntimeProject = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
 const trailerLine = /^Notrecode-Thread:[ \t]*(.*)$/iu
 /** One Git trailer: a token, a colon, then a space or a tab. Anything else in the block means it is prose. */
 const trailerToken = /^[A-Za-z0-9][A-Za-z0-9-]*:[ \t]/u
@@ -113,7 +115,7 @@ export class Resolve {
       const info = yield* Effect.option(kernel.invokeEncoded('runtime.info', {}))
 
       if (Option.isNone(info)) return Option.none<string>()
-      const decoded = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))(info.value)
+      const decoded = decodeRuntimeProject(info.value)
       return Option.flatMap(decoded, each => (each.project === null ? Option.none<string>() : Option.some(each.project)))
     })
 
@@ -173,7 +175,7 @@ export class Resolve {
             ref: options.input.ref,
             thread: resource,
             access,
-            title: Option.match(found, { onNone: () => null, onSome: thread => thread.title }),
+            title: Option.getOrNull(Option.map(found, thread => thread.title)),
             hint:
               access === 'none'
                 ? foreign && !fed

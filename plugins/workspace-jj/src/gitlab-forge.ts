@@ -16,6 +16,7 @@ const GitLabMergeRequest = Schema.Struct({
   target_branch: Schema.String,
 })
 type GitLabMergeRequest = typeof GitLabMergeRequest.Type
+const decodeMergeRequests = Schema.decodeUnknownEffect(Schema.Array(GitLabMergeRequest))
 
 /** What v4 calls the two states a thread shows: a merged or locked merge request is closed to us. */
 const stateOf = (state: GitLabMergeRequest['state']): PullRequestSummary['state'] => (state === 'opened' ? 'open' : 'closed')
@@ -121,7 +122,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
         const state = input.state === 'open' ? 'opened' : (input.state ?? 'all')
         const head = input.head === undefined ? '' : `&source_branch=${encodeURIComponent(input.head)}`
         const json = yield* request({ method: 'GET', query: `?state=${state}&per_page=50${head}` })
-        const rows = yield* Schema.decodeUnknownEffect(Schema.Array(GitLabMergeRequest))(json).pipe(
+        const rows = yield* decodeMergeRequests(json).pipe(
           Effect.mapError(() =>
             refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
           ),

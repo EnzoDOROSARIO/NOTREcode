@@ -168,6 +168,26 @@ const RequestRow = Schema.Struct({
   door_expires_at: Schema.Number,
 })
 const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow))
+const decodeStatusCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ status: Schema.String, count: Schema.Number })))
+const decodeDeviceIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device_id: Schema.String })))
+const decodePendingApprovals = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      door: Schema.String,
+      did: Schema.String,
+      name: Schema.String,
+      code: Schema.String,
+      status: Schema.Literals(['pending', 'allowed', 'refused', 'expired']),
+      device_id: Schema.NullOr(Schema.String),
+      created_at: Schema.Number,
+      door_expires_at: Schema.Number,
+      expose: Schema.fromJsonString(Schema.Array(Schema.String)),
+      device_ttl_ms: Schema.NullOr(Schema.Number),
+      approve: Schema.Number,
+    }),
+  ),
+)
 
 /** One parked request as a caller reads it: a pending one whose door expired reads `expired`, not `pending`. */
 const requestOf = (row: typeof RequestRow.Type, now: number): PairingRequestRow => ({
@@ -413,7 +433,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         if (doors[0] === undefined) return undefined
         const counts =
           yield* sql`SELECT status, COUNT(*) AS count FROM relay_requests WHERE door = ${options.door} AND status IN ('pending', 'refused') GROUP BY status`.pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ status: Schema.String, count: Schema.Number })))),
+            Effect.flatMap(decodeStatusCounts),
           )
         const of = (status: string) => counts.find(row => row.status === status)?.count ?? 0
         if (of('refused') >= maxRefusedRequests) return undefined
@@ -473,26 +493,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
       Effect.gen(function* () {
         const rows =
           yield* sql`SELECT r.id, r.door, r.did, r.name, r.code, r.status, r.device_id, r.created_at, p.expires_at AS door_expires_at, p.expose, p.device_ttl_ms, p.approve FROM relay_requests r JOIN relay_pairings p ON p.id = r.door WHERE r.id = ${id} AND r.status = 'pending'`.pipe(
-            Effect.flatMap(
-              Schema.decodeUnknownEffect(
-                Schema.Array(
-                  Schema.Struct({
-                    id: Schema.String,
-                    door: Schema.String,
-                    did: Schema.String,
-                    name: Schema.String,
-                    code: Schema.String,
-                    status: Schema.Literals(['pending', 'allowed', 'refused', 'expired']),
-                    device_id: Schema.NullOr(Schema.String),
-                    created_at: Schema.Number,
-                    door_expires_at: Schema.Number,
-                    expose: Schema.fromJsonString(Schema.Array(Schema.String)),
-                    device_ttl_ms: Schema.NullOr(Schema.Number),
-                    approve: Schema.Number,
-                  }),
-                ),
-              ),
-            ),
+            Effect.flatMap(decodePendingApprovals),
           )
         const row = rows[0]
         if (row === undefined || row.door_expires_at <= now) return undefined
@@ -531,7 +532,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const handed = yield* transaction(
       Effect.gen(function* () {
         const rows = yield* sql`SELECT device_id FROM relay_requests WHERE id = ${id} AND status = 'allowed' AND device_id IS NOT NULL`.pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device_id: Schema.String })))),
+          Effect.flatMap(decodeDeviceIds),
         )
         const deviceId = rows[0]?.device_id
         if (deviceId === undefined) return undefined

@@ -100,6 +100,7 @@ const commentsPart = (deliveries: ReadonlyArray<{ readonly reviewId: string; rea
 
 const Deliveries = Schema.Struct({ deliveries: Schema.Array(Schema.Struct({ reviewId: Schema.String, ids: Schema.Array(Schema.String) })) })
 const decodeDeliveries = Schema.decodeUnknownOption(Deliveries)
+const decodeStartedRun = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
 
 const reviewerPrompt = (review: Review, guidelines: string) =>
   [
@@ -341,7 +342,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           })
           const started = yield* kernel.invokeEncoded('agent.run', { threadId: thread.id, agent: reviewer })
 
-          const runId = Option.getOrNull(Option.map(Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))(started), value => value.runId))
+          const runId = Option.getOrNull(Option.map(decodeStartedRun(started), value => value.runId))
           return { agent: reviewer, threadId: thread.id, runId }
         }).pipe(
           Effect.catch(error =>
