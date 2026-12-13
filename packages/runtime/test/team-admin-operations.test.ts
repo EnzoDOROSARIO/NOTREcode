@@ -5,7 +5,7 @@ import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposu
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { teamPlugin } from '@notrecode/team'
 import { Effect, FileSystem, Layer, type Scope } from 'effect'
-import { adminOperations } from '../src/index.ts'
+import { expand } from './distributed-operations.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie))
@@ -58,7 +58,11 @@ describe('team tools are owner operations', () => {
         assert.include(tools, operation, `${operation} is a team tool, so it is part of what this test reads`)
       for (const operation of tools) {
         if (operation.startsWith('team.peer.')) continue
-        assert.include(adminOperations, operation, `${operation} changes or reveals a team, so a paired device must not reach it: add it to adminOperations`)
+        assert.include(
+          expand(['@admin']),
+          operation,
+          `${operation} changes or reveals a team, so a paired device must not reach it: add it to the admin audience (exposure on its contract)`,
+        )
       }
     }),
   )

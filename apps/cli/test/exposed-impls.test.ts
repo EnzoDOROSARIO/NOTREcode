@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { exposureOf } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 const Listing = Schema.fromJsonString(
   Schema.Struct({
@@ -22,7 +22,7 @@ const Listing = Schema.fromJsonString(
  * help, the exposure table and the docs all list must answer, not fail with `MissingImpl` (QA remote #1: `notre web
  * servers`/`notre web open` were generated from the exposure and had no implementation to reach).
  */
-const exposedIds = exposureOf(['@default', '@admin', '@ui', '@guest'])
+const exposedIds = expand(['@default', '@admin', '@ui', '@guest'])
 
 describe('every exposed operation has an implementation in the full profile', () => {
   it.live(

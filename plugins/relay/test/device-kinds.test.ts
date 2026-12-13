@@ -41,8 +41,8 @@ const gatedKindPlugin = definePlugin({
 })
 
 /** `@default` is the runtime's real client set; `agent.run` is what `@ui` adds, and what starting a turn needs. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry =>
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry =>
     entry === '@default'
       ? ['runs.start', 'runs.get', 'runs.list', 'devices.self', 'threads.list']
       : entry === '@ui'

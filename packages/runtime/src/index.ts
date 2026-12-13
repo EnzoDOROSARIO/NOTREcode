@@ -68,17 +68,7 @@ export {
   ProfileVersionUnsupported,
 } from './user-profiles.ts'
 export { type DeclaredAccount, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
-export {
-  adminExposure,
-  adminOperations,
-  clientOperations,
-  exposureOf,
-  guestExposure,
-  guestOperations,
-  toolsExposure,
-  uiExposure,
-  uiOperations,
-} from './exposure.ts'
+export { adminExposure, exposureOf, guestExposure, toolsExposure, uiExposure } from './exposure.ts'
 export { ConfigStores, type FileConfigStoreOptions } from './config-store.ts'
 export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
@@ -87,7 +77,16 @@ export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.t
 export type { ServerControl, ServerHandoff } from './server.ts'
 export { httpStreamsRoute } from './http-streams-mount.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
-export { operationsContracts, operationsExplain, operationsList, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
+export {
+  operationsContracts,
+  operationsExplain,
+  operationsList,
+  PlanExplanationSchema,
+  Profile,
+  RuntimeInfo,
+  runtimeInfo,
+  runtimeOperations,
+} from './runtime-plugin.ts'
 export { makeProjectTrust, TrustGrantInput, trustGrant, trustRevoke, TrustRevokeInput, trustStatus, TrustStatusInput } from './trust.ts'
 export { HomeSecrets, layerEnvSecrets, type LocatedSecret, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'

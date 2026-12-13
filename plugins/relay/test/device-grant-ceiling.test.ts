@@ -76,20 +76,17 @@ const catalogPlugin = definePlugin({
 
 /**
  * `@default` is the real client set's shape (a read of threads and of the device's own row); `@admin` is the group that
- * pairs and lists devices and mints offers. The admin write ids are the runtime's own `adminOperations` members the
+ * pairs and lists devices and mints offers. The admin write ids are the runtime's `admin` audience members the
  * catalog above offers, so the relay's set and this expansion agree on what is admin.
  */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry =>
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry =>
     entry === '@default'
       ? ['devices.self']
       : entry === '@admin'
         ? [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webLogin.id]
         : [entry],
   )
-
-/** The ids the runtime treats as `@admin`, as the relay plugin is handed them. */
-const adminExposure = [devicesPair.id, 'devices.list', 'devices.revoke', pairingOffer.id, secretsSet.id, webLogin.id]
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -110,7 +107,7 @@ const installation = Effect.gen(function* () {
     threadsPlugin,
     pairingPlugin(),
     catalogPlugin,
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, adminExposure }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure }),
   ])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(

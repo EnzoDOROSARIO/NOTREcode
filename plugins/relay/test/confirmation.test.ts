@@ -19,8 +19,8 @@ import { relayPlugin } from '../src/plugin.ts'
 const crockford = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/
 
 /** `@default` reads threads. The runtime passes its real `exposureOf`. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

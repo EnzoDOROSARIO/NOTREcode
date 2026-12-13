@@ -9,8 +9,9 @@ import { decisionsRecent } from '@notrecode/observability/decisions'
 import { runsKinds, runsStart } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
-import { clientOperations, local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -327,7 +328,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
           assert.deepInclude(encoded, { operationId: 'runtime.info', direct: true })
           const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.explain', { operation: 'nope.nothing' }))
           assert.strictEqual(unknown._tag, 'ResolutionError')
-          assert.include(clientOperations, 'operations.explain')
+          assert.include(expand(['@default']), 'operations.explain')
         }),
       })
     }).pipe(Effect.provide(platform)),
@@ -428,7 +429,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
             assert.strictEqual(step?.input.$schema, 'https://json-schema.org/draft/2020-12/schema')
             const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.contracts', { ids: ['nope.nothing'] }))
             assert.strictEqual(unknown._tag, 'ResolutionError')
-            assert.include(clientOperations, 'operations.contracts')
+            assert.include(expand(['@default']), 'operations.contracts')
           }),
         })
       }).pipe(Effect.provide(platform)),

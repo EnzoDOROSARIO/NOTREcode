@@ -2,8 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Layer, Option } from 'effect'
-import { exposureOf, InvalidConfig, loadConfig, local, mergeConfig, runtimeInfo, distributionBuiltins } from '../src/index.ts'
+import { InvalidConfig, loadConfig, local, mergeConfig, runtimeInfo, distributionBuiltins } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -181,36 +182,36 @@ describe('config merge', () => {
 
 describe('exposure groups', () => {
   it('a client token gets plugin installs and reverts only through @admin', () => {
-    const plain = exposureOf(['@default'])
+    const plain = expand(['@default'])
     assert.include(plain, 'plugins.list')
     assert.notInclude(plain, 'plugins.install')
     assert.notInclude(plain, 'plugins.revert')
-    const admin = exposureOf(['@default', '@admin'])
+    const admin = expand(['@default', '@admin'])
     assert.includeMembers(admin, ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
   })
 
   it('@ui adds what a full client needs; @tools is resolved by the server, never an operation id', () => {
-    const ui = exposureOf(['@default', '@ui', '@tools'])
+    const ui = expand(['@default', '@ui', '@tools'])
     assert.includeMembers(ui, ['agent.run', 'agent.steer', 'agent.interrupt', 'agent.events', 'agents.list', 'models.list', 'tools.list', 'threads.search'])
     assert.notInclude(ui, '@ui')
     assert.notInclude(ui, '@tools')
-    assert.notInclude(exposureOf(['@default']), 'agent.run')
-    assert.deepStrictEqual(exposureOf(['@ui', 'agents.list']), exposureOf(['@ui']))
+    assert.notInclude(expand(['@default']), 'agent.run')
+    assert.deepStrictEqual(expand(['@ui', 'agents.list']), expand(['@ui']))
   })
 
   it('@tools alone expands to nothing here: its ids are the generation’s, so the server and the relay resolve them', () => {
     // Static expansion cannot know what `tools.list` offers: the server profile resolves it through `tools.ids` and the
     // relay does the same for a device that asked for `@tools` (`plugins/relay/src/plugin.ts`). Elsewhere, nothing.
-    assert.deepStrictEqual(exposureOf(['@tools']), [])
-    assert.deepStrictEqual(exposureOf(['@tools', 'tools.list']), ['tools.list'])
+    assert.deepStrictEqual(expand(['@tools']), [])
+    assert.deepStrictEqual(expand(['@tools', 'tools.list']), ['tools.list'])
   })
 
   it('models.catalog.refresh is admin-only: a @default or @ui client reads the catalog but never refreshes it', () => {
     // It fetches over the network and writes the rows every client then reads: the local owner (in-process CLI) and an
     // @admin token may run it; a @default token or a paired device asking for @default/@ui is refused.
-    assert.notInclude(exposureOf(['@default']), 'models.catalog.refresh')
-    assert.notInclude(exposureOf(['@default', '@ui']), 'models.catalog.refresh')
-    assert.include(exposureOf(['@admin']), 'models.catalog.refresh')
-    assert.include(exposureOf(['@default', '@ui']), 'models.limits')
+    assert.notInclude(expand(['@default']), 'models.catalog.refresh')
+    assert.notInclude(expand(['@default', '@ui']), 'models.catalog.refresh')
+    assert.include(expand(['@admin']), 'models.catalog.refresh')
+    assert.include(expand(['@default', '@ui']), 'models.limits')
   })
 })

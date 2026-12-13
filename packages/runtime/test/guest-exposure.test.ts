@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { adminOperations, exposureOf, guestExposure, guestOperations, uiOperations } from '../src/index.ts'
+import { guestExposure } from '../src/index.ts'
+import { expand } from './distributed-operations.ts'
 
 /**
  * Exactly what a guest browser may call (invite-collab C1). The door refuses anything else whatever the server
@@ -71,19 +72,19 @@ const guest = [
 
 describe('@guest exposure', () => {
   it('expands to exactly the operations a guest needs to read, chat and co-edit one thread', () => {
-    assert.deepStrictEqual(guestOperations, guest)
-    assert.deepStrictEqual(exposureOf([guestExposure]), [...guest])
+    assert.deepStrictEqual(expand(['@guest']), guest)
+    assert.deepStrictEqual(expand([guestExposure]), [...guest])
   })
 
   it('serves nothing beyond what a full client already serves, so a guest is never the only route to an operation', () => {
-    const full = exposureOf(['@default', '@ui'])
+    const full = expand(['@default', '@ui'])
     assert.includeMembers([...full], [...guest])
   })
 
   // Opening any file on the machine is the owner's own read (owner round 108): a full client reaches it, a guest or a
   // share link never does, and `ownerOnly` refuses it to a paired device even where a server exposes it.
   it('never lets a guest or a share link open a file on the machine', () => {
-    const full = exposureOf(['@ui'])
+    const full = expand(['@ui'])
     const guests: ReadonlySet<string> = new Set(guest)
     assert.include(full, 'fs.open')
     assert.include(full, 'fs.browseRoots')
@@ -92,7 +93,7 @@ describe('@guest exposure', () => {
   })
 
   it('shares no operation with @admin, and names no configuration, invite, credential or thread start', () => {
-    const admin = new Set(exposureOf(['@admin']))
+    const admin = new Set(expand(['@admin']))
     assert.deepStrictEqual(
       guest.filter(operation => admin.has(operation)),
       [],
@@ -107,9 +108,9 @@ describe('@guest exposure', () => {
 
   it('files the invites and shared-draft operations the invitation flow adds where their callers can reach them', () => {
     // A guest is never an inviter and never audits; only an owner token and a UI client reach these.
-    assert.includeMembers([...uiOperations], ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept'])
-    assert.includeMembers([...adminOperations], ['invites.audit'])
+    assert.includeMembers([...expand(['@ui'])], ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept'])
+    assert.includeMembers([...expand(['@admin'])], ['invites.audit'])
     for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept', 'invites.audit']) assert.notInclude(guest, operation)
-    assert.includeMembers(exposureOf(['@default']), ['drafts.open', 'drafts.cursor'])
+    assert.includeMembers(expand(['@default']), ['drafts.open', 'drafts.cursor'])
   })
 })

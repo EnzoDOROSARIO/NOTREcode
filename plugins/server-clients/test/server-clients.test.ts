@@ -442,15 +442,16 @@ describe('server clients', () => {
     Effect.gen(function* () {
       const registry = yield* makeConnectionRegistry()
       const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+      const operations = yield* kernel.operations
 
-      const refused = yield* servePair({ exposure: exposureOf(['@default', '@ui']), kernel })
+      const refused = yield* servePair({ exposure: exposureOf({ expose: ['@default', '@ui'], operations }), kernel })
       for (const [index, operation] of ['server.clients', 'server.history', 'server.activity'].entries()) {
         const answer = yield* call(refused, `r${index}`, operation)
         assert.strictEqual(answer._tag, 'Failure', `${operation} must not answer a @default token`)
         if (answer._tag === 'Failure') assert.strictEqual(answer.error._tag, 'OperationDenied', `${operation} is admin-only`)
       }
 
-      const served = yield* servePair({ exposure: exposureOf(['@admin']), kernel })
+      const served = yield* servePair({ exposure: exposureOf({ expose: ['@admin'], operations }), kernel })
       const answer = yield* call(served, 'ok', 'server.clients')
       assert.strictEqual(answer._tag, 'Result')
       if (answer._tag === 'Result') assert.deepInclude(answer.output, { serving: true, hint: null, remote: 0, activeTurns: 0 })

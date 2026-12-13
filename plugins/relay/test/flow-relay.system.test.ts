@@ -56,8 +56,8 @@ const burst = defineOperation({ id: 'test.burst', kind: 'stream', input: Schema.
 const seqs = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
 
 /** `@default` reads threads; the fixture operations are granted by id. The runtime passes its real `exposureOf`. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

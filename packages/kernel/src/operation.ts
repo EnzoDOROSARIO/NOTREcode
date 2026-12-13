@@ -3,6 +3,7 @@ import type { Effect, Schema, Stream } from 'effect'
 export type UnaryKind = 'query' | 'mutation'
 export type StreamKind = 'stream' | 'subscription'
 export type Kind = UnaryKind | StreamKind
+export type Audience = 'default' | 'ui' | 'admin' | 'guest'
 
 export interface OperationDef<I, O, E, K extends Kind> {
   readonly id: string
@@ -36,6 +37,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * and the page guard reads the flag instead of a list of ids, so a plugin marks its own operation owner-only.
    */
   readonly ownerOnly?: boolean
+  /**
+   * The client audiences a server serves this operation to when `server.expose` names their group: `default` (any
+   * client token, `@default`), `ui` (a full interactive client, `@ui`), `admin` (changes which code runs or reveals the
+   * installation, `@admin`) and `guest` (a guest invited into one thread, `@guest`). Absent: no group serves it, so it
+   * stays in-process unless `server.expose` names its id.
+   */
+  readonly exposure?: ReadonlyArray<Audience>
   readonly input: Schema.Codec<I, unknown>
   readonly output: Schema.Codec<O, unknown>
   readonly error?: Schema.Codec<E, unknown>

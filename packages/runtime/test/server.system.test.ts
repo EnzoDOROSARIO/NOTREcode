@@ -12,8 +12,9 @@ import { threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { adminOperations, InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
+import { InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 const token = 'alice-token-7c1e'
 
@@ -281,7 +282,7 @@ describe('server profile over loopback', () => {
             ]
             const verdicts = new Map(
               yield* Effect.forEach(
-                [...new Set([...offered, ...adminOperations])].sort(),
+                [...new Set([...offered, ...expand(['@admin'])])].sort(),
                 operation => Effect.map(post({ url: running.url, operation, token, body: 'null' }), status => [operation, status] as const),
                 { concurrency: 8 },
               ),
@@ -300,7 +301,7 @@ describe('server profile over loopback', () => {
             )
             // No @admin leak anywhere in the family, offered as a tool or not.
             assert.deepStrictEqual(
-              adminOperations.filter(operation => verdicts.get(operation) !== 403),
+              expand(['@admin']).filter(operation => verdicts.get(operation) !== 403),
               [],
               '@tools never widens to @admin',
             )

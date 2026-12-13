@@ -30,7 +30,8 @@ import { carrierLanPlugin } from '../src/plugin.ts'
 /** Only a reach that works can win: the relay would win past this test's budget, not the race. */
 const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.seconds(30) }
 
-const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

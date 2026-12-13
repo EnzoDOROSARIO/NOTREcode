@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { exposureOf } from '@notrecode/runtime'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { commandTable } from '../src/command-table.ts'
 import { runCliIn, scratch, startCli } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -157,10 +157,10 @@ describe('remote coverage', () => {
   )
 
   it('a @default token reads what the later batches need and reaches none of those writes', () => {
-    const plain = exposureOf(['@default'])
-    const admin = exposureOf(['@default', '@admin'])
+    const plain = expand(['@default'])
+    const admin = expand(['@default', '@admin'])
     assert.includeMembers([...plain], [...defaultReads])
-    const ui = exposureOf(['@default', '@ui'])
+    const ui = expand(['@default', '@ui'])
     for (const read of uiReads) {
       assert.notInclude(plain, read, `${read} is @ui: a @default token must not reach it`)
       assert.include(ui, read, `@ui serves ${read}`)
@@ -182,8 +182,8 @@ describe('remote coverage', () => {
    * refused rather than served a shortened list.
    */
   it('the server-clients reads reveal who is connected from where, so only @admin serves them', () => {
-    const admin = exposureOf(['@default', '@admin'])
-    const refused = [exposureOf(['@default']), exposureOf(['@default', '@ui'])]
+    const admin = expand(['@default', '@admin'])
+    const refused = [expand(['@default']), expand(['@default', '@ui'])]
     for (const operation of ['server.clients', 'server.activity', 'server.history']) {
       assert.include(admin, operation, `@admin serves ${operation}`)
       for (const expose of refused)
@@ -198,14 +198,14 @@ describe('remote coverage', () => {
    * the `/web/login` route calls it, as a service invocation.
    */
   it('the web login and session operations are @admin, and web.redeem is in no exposure group', () => {
-    const admin = exposureOf(['@default', '@admin'])
-    const refused = [exposureOf(['@default']), exposureOf(['@default', '@ui']), exposureOf(['@default', '@ui', '@tools'])]
+    const admin = expand(['@default', '@admin'])
+    const refused = [expand(['@default']), expand(['@default', '@ui']), expand(['@default', '@ui', '@tools'])]
     for (const operation of ['web.login', 'web.sessions', 'web.revoke', 'web.servers', 'web.open']) {
       assert.include(admin, operation, `@admin serves ${operation}`)
       for (const expose of refused)
         assert.notInclude(expose, operation, `${operation} mints or lists browser credentials, so a client or UI token must not reach it`)
     }
-    for (const expose of [...refused, exposureOf(['@default', '@admin', '@ui'])])
+    for (const expose of [...refused, expand(['@default', '@admin', '@ui'])])
       assert.notInclude(expose, 'web.redeem', `web.redeem is pre-auth: only the /web/login route calls it, never an exposed token`)
   })
 
@@ -216,9 +216,9 @@ describe('remote coverage', () => {
    * client token is refused it and only the federation allowlist reaches it.
    */
   it('participants reads and the caller’s own edits are @default, editing another identity or listing all is @admin', () => {
-    const plain = exposureOf(['@default'])
-    const ui = exposureOf(['@default', '@ui'])
-    const admin = exposureOf(['@default', '@admin'])
+    const plain = expand(['@default'])
+    const ui = expand(['@default', '@ui'])
+    const admin = expand(['@default', '@admin'])
     for (const operation of ['participants.get', 'participants.resolve', 'participants.set', 'participants.nickname', 'participants.avatar']) {
       assert.include(plain, operation, `${operation} renders a client’s authors and edits only the caller`)
       assert.include(admin, operation, `@admin serves ${operation}`)
@@ -233,8 +233,8 @@ describe('remote coverage', () => {
   })
 
   it('config.export and the capability grants are @admin, the family a client token never reaches', () => {
-    const plain = exposureOf(['@default'])
-    const admin = exposureOf(['@default', '@admin'])
+    const plain = expand(['@default'])
+    const admin = expand(['@default', '@admin'])
     for (const operation of ['config.export', 'capabilities.grant', 'capabilities.accept']) {
       assert.notInclude(plain, operation, `${operation} hands out this installation's settings or acts for it, so a client token must not reach it`)
       assert.include(admin, operation, `@admin serves ${operation}`)
@@ -290,7 +290,7 @@ describe('remote coverage', () => {
   )
 
   it('device management is one @admin family, so a new member cannot land in the default group by omission', () => {
-    const admin = exposureOf(['@admin'])
+    const admin = expand(['@admin'])
     const deviceManagement = admin.filter(operation => operation.startsWith('devices.') || operation.startsWith('relay.') || operation.startsWith('pairing.'))
     assert.includeMembers(deviceManagement, [
       'devices.pair',
@@ -307,7 +307,7 @@ describe('remote coverage', () => {
       'pairing.accept',
     ])
     for (const operation of deviceManagement)
-      assert.notInclude(exposureOf(['@default']), operation, `${operation} manages who reaches this installation, so @default must not serve it`)
+      assert.notInclude(expand(['@default']), operation, `${operation} manages who reaches this installation, so @default must not serve it`)
   })
 
   liveHttp(

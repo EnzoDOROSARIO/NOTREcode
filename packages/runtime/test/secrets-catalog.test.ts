@@ -9,8 +9,9 @@ import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Clock, Effect, Layer, Redacted, Schema } from 'effect'
-import { exposureOf, local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
+import { local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { expand } from './distributed-operations.ts'
 
 /** The one value this installation has: it must never appear in `secrets.list`, in any form (not even its length). */
 const value = 'tok-3f9a-very-secret'
@@ -424,6 +425,6 @@ describe('secrets.reveal', () => {
 
   it('is owner-only: no exposure group carries it, so no token, peer or guest reaches it', () => {
     assert.isTrue(secretsReveal.ownerOnly)
-    assert.notInclude(exposureOf(['@default', '@ui', '@admin', '@guest']), 'secrets.reveal')
+    assert.notInclude(expand(['@default', '@ui', '@admin', '@guest']), 'secrets.reveal')
   })
 })

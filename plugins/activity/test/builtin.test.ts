@@ -6,7 +6,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { type HistoryEntry, pluginsHistory } from '@notrecode/plugin-host/contracts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { adminOperations, clientOperations, exposureOf, guestOperations, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
+import { exposureOf, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 /** A fresh installation home and project directory; `NOTRECODE_HOME` is the only environment the runtime sees. */
@@ -135,11 +135,10 @@ describe('the activity built-in', () => {
  */
 describe('activity.list exposure', () => {
   it('is readable by @default clients, and the owner seam is in no group', () => {
-    assert.include(clientOperations, 'activity.list')
-    assert.include(exposureOf(['@default']), 'activity.list')
-    assert.notInclude(clientOperations, 'activity.scan')
-    assert.notInclude([...adminOperations, ...guestOperations], 'activity.scan')
+    const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations: [activityList, activityScan] })
+    assert.include(expand(['@default']), 'activity.list')
+    assert.notInclude(expand(['@default', '@ui', '@admin', '@guest']), 'activity.scan')
     // A guest is invited into one thread; the timeline spans the installation, so it is not part of a guest's reach.
-    assert.notInclude(guestOperations, 'activity.list')
+    assert.notInclude(expand(['@guest']), 'activity.list')
   })
 })

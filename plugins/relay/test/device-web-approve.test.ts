@@ -25,8 +25,8 @@ import { relayPlugin } from '../src/plugin.ts'
  */
 
 /** `@default` is the real client set the runtime expands; `@admin` may pair and list devices. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry =>
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry =>
     entry === '@default'
       ? ['runs.start', 'runs.approve', 'runs.reject', 'runs.get', 'reviews.accept', 'devices.self']
       : entry === '@admin'

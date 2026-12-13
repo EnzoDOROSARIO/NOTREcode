@@ -56,7 +56,8 @@ const observed = (bound: Array<Endpoint>): Iroh => {
 
 const unavailable = async () => undefined
 
-const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

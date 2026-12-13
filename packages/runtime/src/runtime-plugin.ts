@@ -128,6 +128,26 @@ const noServerHere = new ServeRestartFailed({
   hint: 'Run `notre serve --restart`: it asks the `notre serve` this home runs; start one with `notre serve` if none is running.',
 })
 
+/** The operations the runtime's own plugin defines in every process. */
+export const runtimeOperations = [
+  runtimeInfo,
+  operationsExplain,
+  operationsList,
+  operationsContracts,
+  trustStatus,
+  trustGrant,
+  trustRevoke,
+  configResolve,
+  serverOwnerToken,
+  serveRestart,
+  serveRestartFailure,
+  pluginsList,
+  pluginsEnable,
+  pluginsDisable,
+  notificationsAudience,
+  httpStreams,
+] as const
+
 /**
  * The runtime's own plugin; always loaded, like the plugin host's. `restart` is the `notre serve` process's own successor
  * start (`apps/cli/src/serve-handoff.ts`): `serve.restart` is defined here in every process, so a run's pinned plugin
@@ -141,24 +161,7 @@ export const runtimePlugin = (
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [
-      runtimeInfo,
-      operationsExplain,
-      operationsList,
-      operationsContracts,
-      trustStatus,
-      trustGrant,
-      trustRevoke,
-      configResolve,
-      serverOwnerToken,
-      serveRestart,
-      serveRestartFailure,
-      pluginsList,
-      pluginsEnable,
-      pluginsDisable,
-      notificationsAudience,
-      httpStreams,
-    ],
+    operations: [...runtimeOperations],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
       const live = yield* LiveConfig

@@ -1,6 +1,7 @@
 import type { WebAppMountShape } from '@notrecode/runtime-contracts/services'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import {
   Authenticate,
   type Authenticated,
@@ -17,7 +18,7 @@ import { invalidConfig, type NotrecodeConfig } from './config.ts'
 import { httpMounts } from './http-mounts.gen.ts'
 import { httpStreamsRoute } from './http-streams-mount.ts'
 import { type LocalCredential, type LocalMode, LocalSignIn } from './local-sign-in.ts'
-import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
+import { adminExposure, exposureOf, toolsExposure } from './exposure.ts'
 import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
 import { withLocalParticipant } from './participant.ts'
 import { loadPluginEffect } from './plugin-load.ts'
@@ -110,7 +111,11 @@ const tokenTable = Effect.fn('token table')(function* (config: NotrecodeConfig) 
 
 interface Live {
   tokens: ReadonlyMap<string, Authenticated>
+  /** `server.expose` as configured (plus `extraExpose`), re-expanded over the operations of each kernel generation. */
+  entries: ReadonlyArray<string>
   expose: ReadonlySet<string>
+  /** The `admin` audience of the current generation: what `@tools` never adds. */
+  admin: ReadonlySet<string>
   /** `server.expose` lists `@tools`: what `tools.list` offers is served too (admin operations still need `@admin`). */
   tools: boolean
   /** The operations `tools.list` answered in the current generation. */
@@ -175,12 +180,23 @@ const browserAddress = (config: NotrecodeConfig, bound: RunningServer): Option.O
 
 const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 
-const admin = new Set(adminOperations)
+const audiencesOf = (options: { readonly entries: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }) => ({
+  expose: new Set(exposureOf({ expose: options.entries, operations: options.operations })),
+  admin: new Set(exposureOf({ expose: [adminExposure], operations: options.operations })),
+})
 
-/** Everything this server serves a caller: the expanded `server.expose`, plus the current generation's tools under `@tools`. */
-export const grantOf = (options: { readonly expose: ReadonlySet<string>; readonly tools: boolean; readonly exposedTools: ReadonlySet<string> }) => {
+/**
+ * Everything this server serves a caller: the expanded `server.expose`, plus the current generation's tools under
+ * `@tools` minus the `admin` audience.
+ */
+export const grantOf = (options: {
+  readonly expose: ReadonlySet<string>
+  readonly tools: boolean
+  readonly exposedTools: ReadonlySet<string>
+  readonly admin: ReadonlySet<string>
+}) => {
   const granted = new Set(options.expose)
-  if (options.tools) for (const id of options.exposedTools) if (!admin.has(id)) granted.add(id)
+  if (options.tools) for (const id of options.exposedTools) if (!options.admin.has(id)) granted.add(id)
   return granted
 }
 
@@ -194,7 +210,9 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   const services = yield* Effect.context<Path.Path | Secrets>()
   const live: Live = {
     tokens: new Map(),
+    entries: [],
     expose: new Set(),
+    admin: new Set(),
     tools: false,
     exposedTools: new Set(),
     granted: new Set(),
@@ -342,13 +360,16 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const tokens = local === undefined ? configured : new Map([...configured, [local.token, LocalSignIn.authenticated(local)]])
       const declared = yield* pluginRoutes(settings.config)
 
-      const expose = new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])]))
+      const entries = [...settings.config.server.expose, ...(settings.extraExpose ?? [])]
       const tools = settings.config.server.expose.includes(toolsExposure)
-      const granted = grantOf({ expose, tools, exposedTools: live.exposedTools })
+      const audiences = audiencesOf({ entries, operations: yield* options.kernel.operations })
+      const granted = grantOf({ expose: audiences.expose, tools, exposedTools: live.exposedTools, admin: audiences.admin })
       const owner = ownerAuthorityOf(settings.config)
+
       return {
         tokens,
-        expose,
+        entries,
+        ...audiences,
         tools,
         granted,
         owner,
@@ -367,17 +388,23 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.tap(ids =>
       Effect.sync(() => {
         live.exposedTools = ids
-        live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids })
+        live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids, admin: live.admin })
       }),
     ),
     Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),
   )
 
+  // Each generation re-reads the audiences its operations declare: a plugin enabled, disabled or reloaded changes them.
+  const refreshAudiences = Effect.map(options.kernel.operations, operations => {
+    Object.assign(live, audiencesOf({ entries: live.entries, operations }))
+    live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: live.exposedTools, admin: live.admin })
+  })
+
   const first = yield* prepare(options)
   Object.assign(live, first)
   if (first.tools) yield* refreshTools
   yield* Effect.forkIn(
-    Stream.runForEach(options.kernel.generations, () => (live.tools ? refreshTools : Effect.void)),
+    Stream.runForEach(options.kernel.generations, () => Effect.andThen(refreshAudiences, live.tools ? refreshTools : Effect.void)),
     runtimeScope,
   )
   const handoff = options.handoff

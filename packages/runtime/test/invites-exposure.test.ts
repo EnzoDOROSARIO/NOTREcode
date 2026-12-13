@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { adminOperations, clientOperations, exposureOf, guestExposure, guestOperations, uiOperations } from '../src/index.ts'
+import { guestExposure } from '../src/index.ts'
+import { expand } from './distributed-operations.ts'
 
 /**
  * The invites family's exposure, pinned as data (invite-collab §2.7): creating, listing and revoking an invitation is a
@@ -15,25 +16,25 @@ const invitesIn = (operations: ReadonlyArray<string>) => operations.filter(opera
 
 describe('invites exposure', () => {
   it('serves creating, listing and revoking to a full client, and never to a @default token', () => {
-    assert.deepStrictEqual(invitesIn([...uiOperations]), [...manageFamily, accept])
+    assert.deepStrictEqual(invitesIn([...expand(['@ui'])]), [...manageFamily, accept])
     for (const operation of manageFamily) {
-      assert.notInclude([...clientOperations], operation, `${operation} manages access, so a @default token is refused`)
-      assert.include(exposureOf(['@default', '@ui']), operation, `a full client serves ${operation}`)
+      assert.notInclude([...expand(['@default'])], operation, `${operation} manages access, so a @default token is refused`)
+      assert.include(expand(['@default', '@ui']), operation, `a full client serves ${operation}`)
     }
   })
 
   it('keeps invites.audit on @admin: it names who acted, like every read of other people’s sessions', () => {
-    assert.deepStrictEqual(invitesIn([...adminOperations]), ['invites.audit'])
-    assert.notInclude(exposureOf(['@default']), 'invites.audit')
-    assert.notInclude(exposureOf(['@default', '@ui']), 'invites.audit')
-    assert.include(exposureOf(['@default', '@admin']), 'invites.audit')
+    assert.deepStrictEqual(invitesIn([...expand(['@admin'])]), ['invites.audit'])
+    assert.notInclude(expand(['@default']), 'invites.audit')
+    assert.notInclude(expand(['@default', '@ui']), 'invites.audit')
+    assert.include(expand(['@default', '@admin']), 'invites.audit')
   })
 
   it('gives a guest no invitation operation at all: an invitation is what made it a guest', () => {
     for (const operation of [...manageFamily, 'invites.audit', accept]) {
-      assert.notInclude([...guestOperations], operation, `a guest must be refused ${operation}`)
-      assert.notInclude(exposureOf([guestExposure]), operation, `${operation} is outside the @guest ceiling`)
+      assert.notInclude([...expand(['@guest'])], operation, `a guest must be refused ${operation}`)
+      assert.notInclude(expand([guestExposure]), operation, `${operation} is outside the @guest ceiling`)
     }
-    assert.deepStrictEqual(invitesIn([...guestOperations]), [])
+    assert.deepStrictEqual(invitesIn([...expand(['@guest'])]), [])
   })
 })

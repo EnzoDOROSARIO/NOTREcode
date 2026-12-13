@@ -30,8 +30,8 @@ import { makeDeviceStore } from '../src/store.ts'
 const longExpired = 0
 
 /** `@default` reads threads; the runtime passes its real `exposureOf`. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

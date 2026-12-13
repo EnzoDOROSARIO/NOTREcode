@@ -20,8 +20,8 @@ import { relayPlugin } from '../src/plugin.ts'
 const owner = human('owner', { correlationId: 'relay-test' })
 
 /** `@default` reads threads; `@admin` may also create them. The runtime passes its real `exposureOf`. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : entry === '@admin' ? ['threads.create'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : entry === '@admin' ? ['threads.create'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

@@ -32,7 +32,8 @@ import { carrierLanPlugin } from '../src/plugin.ts'
 /** Only a reach that works can win: the relay starts 30 s behind here, so a connection that comes back inside the test's budget came back over the LAN. */
 const lanFirst: HeadStarts = { lan: Duration.zero, iroh: Duration.zero, relay: Duration.seconds(30) }
 
-const expandExposure = (entries: ReadonlyArray<string>) => entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'devices.self'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

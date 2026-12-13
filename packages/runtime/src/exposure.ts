@@ -1,10 +1,11 @@
+import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
 import { defaultExposure } from './config.ts'
 
 /**
  * The operations a UI or CLI client needs. Internal (`runs.drive`, `runs.body`), boot-only (`runs.recover`) and
  * plugin-to-plugin (`usage.record`) operations stay local; add them to `server.expose` to serve them anyway.
  */
-export const clientOperations: ReadonlyArray<string> = [
+const listedDefault: ReadonlyArray<string> = [
   'runtime.info',
   'operations.explain',
   'operations.list',
@@ -396,7 +397,7 @@ export const clientOperations: ReadonlyArray<string> = [
  * Operations that change which code runs: installing, enabling, configuring or reverting plugins. A plugin runs
  * with the installation's authority, so a client token gets these only when `server.expose` lists `@admin`.
  */
-export const adminOperations: ReadonlyArray<string> = [
+const listedAdmin: ReadonlyArray<string> = [
   // Pairing reads the current browser tab and can dispatch actions. None of these belong to a default or guest token.
   'webmcp.tab',
   'webmcp.pairings',
@@ -830,7 +831,7 @@ export const adminExposure = '@admin'
  * What a full interactive client (the web app, the TUI) needs beyond `@default`: running and steering agent turns,
  * following their events, choosing an agent or model, searching threads and listing the exposed tools.
  */
-export const uiOperations: ReadonlyArray<string> = [
+const listedUi: ReadonlyArray<string> = [
   // The Fleet panel lists the machines and their state (a read).
   'fleet.hosts',
   // Add a machine lists the tailnet's computers that could join (a read).
@@ -1046,7 +1047,7 @@ export const uiExposure = '@ui'
  * invite family or credentials. Adding a read here is a permission change: name the caller, and add it to
  * `guest-exposure.test.ts` in its own commit.
  */
-export const guestOperations: ReadonlyArray<string> = [
+const listedGuest: ReadonlyArray<string> = [
   'runtime.info',
   'operations.contracts',
   // The one thread it was invited to, with its members and its message history. `threads.create` is deliberately absent:
@@ -1128,22 +1129,38 @@ export const guestExposure = '@guest'
 
 /**
  * Every operation `tools.list` offers in the current generation (agent tool, MCP tool, `notre` command), so a palette can
- * run each one. Resolved per generation by the server, not here; operations in `adminOperations` still need `@admin`.
+ * run each one. Resolved per generation by the server, not here; operations in the `admin` audience still need `@admin`.
  */
 export const toolsExposure = '@tools'
 
-const groups = new Map<string, ReadonlyArray<string>>([
-  [defaultExposure, clientOperations],
-  [adminExposure, adminOperations],
-  [uiExposure, uiOperations],
+interface Group {
+  readonly audience: Audience
+  readonly listed: ReadonlyArray<string>
+}
+
+const groups = new Map<string, Group>([
+  [defaultExposure, { audience: 'default', listed: listedDefault }],
+  [adminExposure, { audience: 'admin', listed: listedAdmin }],
+  [uiExposure, { audience: 'ui', listed: listedUi }],
   // A guest credential carries this set as its ceiling: the server's exposure and the credential's ceiling both have to
   // name an operation, which is why a widened `server.expose` never widens a guest.
-  [guestExposure, guestOperations],
+  [guestExposure, { audience: 'guest', listed: listedGuest }],
+])
+
+const expandEntry = (entry: string, operations: ReadonlyArray<AnyOperation>): ReadonlyArray<string> => {
   // `@tools` has no static ids: what it stands for depends on the kernel generation. The server profile resolves it
   // through `tools.ids` (`server.ts`); a paired device asking for it gets the same resolution through the relay plugin
   // (`plugins/relay/src/plugin.ts`). Expanding it to nothing here is the answer for every other caller.
-  [toolsExposure, []],
-])
+  if (entry === toolsExposure) return []
+  const group = groups.get(entry)
+  if (group === undefined) return [entry]
+  return [...group.listed, ...operations.filter(operation => operation.exposure?.includes(group.audience) === true).map(operation => operation.id)]
+}
 
-/** `server.expose` with its groups expanded, in list order, deduplicated. Entry points that bind the transport use this. */
-export const exposureOf = (expose: ReadonlyArray<string>) => [...new Set(expose.flatMap(id => groups.get(id) ?? [id]))]
+/**
+ * `server.expose` with its groups expanded over the loaded operations (each declares its audiences in `exposure`), in
+ * list order, deduplicated. Entry points that bind the transport use this, once per kernel generation.
+ */
+export const exposureOf = (options: { readonly expose: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }): ReadonlyArray<string> => [
+  ...new Set(options.expose.flatMap(entry => expandEntry(entry, options.operations))),
+]

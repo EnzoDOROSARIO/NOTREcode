@@ -43,8 +43,8 @@ const secretPlugin = definePlugin({
 })
 
 /** `@default` reads threads; the device under test is paired with that, never with `secrets.reveal`. */
-const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
+const expandExposure = (options: { readonly expose: ReadonlyArray<string> }) =>
+  options.expose.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
 
 const owner = human('owner', { correlationId: 'owner-device-test' })
 

@@ -28,7 +28,7 @@ import {
   threadsRename,
 } from '../../threads/src/contracts.ts'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
-import { adminOperations, clientOperations, exposureOf, guestExposure, guestOperations, uiOperations } from '../../../packages/runtime/src/exposure.ts'
+import { exposureOf, guestExposure } from '../../../packages/runtime/src/exposure.ts'
 import { WebSessions, webAuthPlugin, webGuestLogin, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
 
 /**
@@ -83,9 +83,12 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
         const sql = yield* SqlClient.SqlClient
         const capped = yield* WebSessions.fromSql({
           sql,
-          ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
+          ceilingOf: name =>
+            name === guestExposure
+              ? Effect.map(kernel.operations, operations => new Set(exposureOf({ expose: [guestExposure], operations })))
+              : Effect.succeed(undefined),
         })
-        const unknownCeiling = yield* WebSessions.fromSql({ sql, ceilingOf: () => undefined })
+        const unknownCeiling = yield* WebSessions.fromSql({ sql, ceilingOf: () => Effect.succeed(undefined) })
         const plain = yield* WebSessions.fromSql({ sql })
         yield* body({ kernel, sql, capped, unknownCeiling, plain })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
@@ -241,7 +244,7 @@ describe('web guest logins', () => {
 
       const authenticated = Option.getOrThrow(yield* capped(redeemed.token))
       assert.deepStrictEqual(authenticated.participant, { id: `${inviteA}:1`, kind: 'human' })
-      assert.deepStrictEqual(authenticated.ceiling, new Set(exposureOf([guestExposure])))
+      assert.deepStrictEqual(authenticated.ceiling, new Set(exposureOf({ expose: [guestExposure], operations: yield* kernel.operations })))
       assert.include([...(authenticated.ceiling ?? [])], 'threads.get', 'the ceiling is the @guest family')
       assert.notInclude([...(authenticated.ceiling ?? [])], 'threads.create')
 
@@ -282,13 +285,15 @@ describe('guest login exposure', () => {
   const guestLoginOperations = ['web.guestLogin', 'web.guestRevoke', 'web.guestSessions'] as const
 
   it('keeps the three guest operations in no group: the invites plugin calls them in-process', () => {
-    for (const operations of [clientOperations, uiOperations, adminOperations, guestOperations])
+    const operations = webAuthPlugin().operations ?? []
+    const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
+    for (const group of ['@default', '@ui', '@admin', '@guest'])
       for (const operation of guestLoginOperations)
-        assert.notInclude([...operations], operation, `${operation} is Internal: the invite plugin calls it, no client does`)
-    const served = exposureOf(['@default', '@ui', '@admin', '@guest', '@tools'])
+        assert.notInclude(expand([group]), operation, `${operation} is Internal: the invite plugin calls it, no client does`)
+    const served = expand(['@default', '@ui', '@admin', '@guest', '@tools'])
     for (const operation of guestLoginOperations) assert.notInclude(served, operation)
-    assert.notInclude([...exposureOf([guestExposure])], 'web.guestLogin', 'a guest can never mint an invitation')
-    assert.notInclude([...exposureOf([guestExposure])], 'web.guestRevoke', 'a guest can never revoke one either')
+    assert.notInclude(expand([guestExposure]), 'web.guestLogin', 'a guest can never mint an invitation')
+    assert.notInclude(expand([guestExposure]), 'web.guestRevoke', 'a guest can never revoke one either')
   })
 })
 
@@ -314,7 +319,10 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
           const sessions = yield* WebSessions.fromSql({
             sql,
             // What the served runtime wires: the name `@guest` stands for its group.
-            ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
+            ceilingOf: name =>
+              name === guestExposure
+                ? Effect.map(kernel.operations, operations => new Set(exposureOf({ expose: [guestExposure], operations })))
+                : Effect.succeed(undefined),
           })
           const authenticate = Layer.succeed(Authenticate, {
             authenticate: (token: string) =>
@@ -327,7 +335,7 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
               ),
           })
           // A normal served installation: `@guest` is exposed too, so only the credential's own ceiling narrows the family.
-          const server = yield* serve({ expose: exposureOf(['@default', '@ui', '@guest']) }).pipe(
+          const server = yield* serve({ expose: exposureOf({ expose: ['@default', '@ui', '@guest'], operations: yield* kernel.operations }) }).pipe(
             Effect.provideService(Kernel, kernel),
             Effect.provide(authenticate),
           )

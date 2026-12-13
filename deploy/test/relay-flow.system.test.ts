@@ -93,7 +93,7 @@ describe('Cloudflare relay flow control: a slow consumer through the Durable Obj
             relayPlugin({
               url: relay,
               appUrl: 'https://app.notrecode.test/',
-              expandExposure: entries => entries.flatMap(entry => (entry === '@default' ? [flowFlood.id] : [entry])),
+              expandExposure: options => options.expose.flatMap(entry => (entry === '@default' ? [flowFlood.id] : [entry])),
             }),
           ]).pipe(Effect.provide(sqlite))
           const connected = yield* Deferred.make<void>()

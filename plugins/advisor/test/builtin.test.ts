@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { advisorAsk } from '../src/contracts.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { exposureOf, local, type ProfileOptions, type Runtime, runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
@@ -37,7 +38,8 @@ const advisorEntries = (exposed: ReadonlyArray<Exposure>) =>
 
 describe('the advisor built-in', () => {
   it('is in no exposure group: a default client token, a UI token or an admin token cannot reach it', () => {
-    for (const group of [['@default'], ['@ui'], ['@admin'], ['@default', '@ui', '@admin']]) assert.notInclude(exposureOf(group), 'advisor.ask', group.join('+'))
+    for (const group of [['@default'], ['@ui'], ['@admin'], ['@default', '@ui', '@admin']])
+      assert.notInclude(exposureOf({ expose: group, operations: [advisorAsk] }), 'advisor.ask', group.join('+'))
   })
 
   it.live(
