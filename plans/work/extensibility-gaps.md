@@ -84,7 +84,7 @@ r40 design and kit landing (they reshape the same shell files, [web-ui-quality](
 | 16 | TUI keymap, slash routing, key help, cards hand-written | `apps/tui/src/app/update.ts` (2 062 lines), `slash.ts`, `key-help.ts` | key bindings declared on commands (one table with the web's); cards from `timeline.card:<tool>` declarations | 4 (TUI) | ✓ size / ⚠ detail |
 | 17 | TUI mouse read by its own bootstrap reader | `apps/tui/src/mouse-setting.ts:6-10` | one bootstrap config projection shared by TUI and CLI first frame | 5 (TUI) | ✓ |
 | 18 | CLI special cases: bare prompt refusal, `op` → `ops` | `apps/cli/src/cli.ts:972`, `:1032` | `op` as a declared alias row; bare prompt as the `cli.barePrompt` setting's own command | 1 (CLI) | ✓ |
-| 19 | 21 hand-written CLI command files | `apps/cli/src/commands/` | move into owning plugins ([cli-core-split](cli-core-split.md)) | 2 (CLI) | ✓ |
+| 19 | 21 hand-written CLI command files | `apps/cli/src/commands/` | move into owning plugins ([composition-from-profiles](composition-from-profiles.md)) | 2 (CLI) | ✓ |
 | 20 | Installed plugins' CLI handlers and TUI screens only from build-time tables | `tooling/plugin-surfaces/generate.ts`, `apps/cli/src/contributed-index.ts` | X3b: cached manifest rows of installed plugins merged at boot | 3 (CLI) | ✓ |
 | 21 | Compositions' YAML `use` instantiates admit/prepare/finalize/observe only | `plugins/compositions/src/format.ts:44` | approved `around`/`impl` blocks: owned by [config-operations-plan](config-operations-plan.md), linked not changed | — | ✓ |
 

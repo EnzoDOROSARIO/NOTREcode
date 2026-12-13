@@ -2,7 +2,7 @@
 
 A second driver for [`@notrecode/storage`](../../packages/storage/README.md): libSQL (`@libsql/client` through
 `@effect/sql-libsql`) opens the installation database instead of Node's or Bun's SQLite. It is the pilot adapter of
-[plans/work/composition.md](../../plans/work/composition.md) chunk 5: a provider written against the storage port alone,
+[plans/work/composition-from-profiles.md](../../plans/work/composition-from-profiles.md#101-the-composition-plan) (the composition plan's chunk 5): a provider written against the storage port alone,
 selected by config, with no edit to the runtime or to any plugin.
 
 It is not shipped: `packages/runtime/distribution.json` does not list it, so the release bundle and `notre` never load it.

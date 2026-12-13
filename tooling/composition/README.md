@@ -2,13 +2,13 @@
 
 The CLI is meant to be a small composition host: it assembles plugins from a distribution manifest instead of importing
 each plugin's package. This directory measures how far `apps/cli/src` is from that, and refuses the imports that make the
-gap wider. The plan is `plans/work/composition.md` (the versioned copy of `.tmp/plans/composition.md` with the measured
-inventory).
+gap wider. The plan is `plans/work/composition-from-profiles.md` (§10.1 records what this directory
+landed; the measured inventory is what `inventory.ts --markdown` prints).
 
 ## The inventory
 
     node tooling/composition/inventory.ts              # aligned tables
-    node tooling/composition/inventory.ts --markdown    # the tables of plans/work/composition.md
+    node tooling/composition/inventory.ts --markdown    # the measured inventory as markdown
     node tooling/composition/inventory.ts --no-graph    # skip the bundle
 
 It classifies every `@notrecode` specifier `apps/cli/src` and `packages/runtime/src` write (static, re-exported and
@@ -30,7 +30,8 @@ It also classifies every direct dependency of `apps/cli/package.json` and `packa
 imports those packages write, `src/` read apart from the tests and build scripts (`dependencies.ts`): `runtime` (a value
 import under `src/`, so a `dependency`), `built-in registry` (only a `/builtin` subpath), `type-only` (erased, so a
 `devDependency`), `test kit` (nothing under `src/` names it) and `unused` (nothing names it). The table says what each
-declaration is for; the removals it justified are in `plans/work/composition.md` ("Dependency classification").
+declaration is for; the removals it justified are in the version control log of the composition plan
+(`jj file show -r 5b3f4da4 plans/work/composition.md`, "Dependency classification").
 
 Then it bundles `apps/cli/src/main.ts` exactly as `apps/cli/build.ts` does (same externals, same module split) and reports
 the entry chunk, what the entry imports statically, and the whole release. The classification says what the source

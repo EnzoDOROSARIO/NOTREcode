@@ -4,7 +4,8 @@ Status: `PREFERRED` 2026-12-13. The owner, after the repository went public (git
 filesystem is a mess… we need to properly organize `plans/{xxx}`; a lot of `tooling/` is unused; why root `bench` +
 `acceptance` + `verification` + `evals` (and `.notrecode/evals`); are there packages that should be plugins (root
 `plugins/` folder)?" Slice 1 (§3) is the first move. The owner delegated the four open picks ("go with your
-suggestion"); the lead recorded all four as decided on 2026-12-13 (§3.3, §4.2, §6.3), so slices 2–4 carry no open
+suggestion"); the lead recorded all four as decided on 2026-12-13 (§3.3, §4.2; the `docklayout` pick moved with Slice 4 to
+[composition-from-profiles](composition-from-profiles.md)), so slices 2–4 carry no open
 question except the timing of each execution window.
 
 Phase A is its own revision (`l-tidy-deletes`, queued): 71 tracked files nothing reads (`.setup.log`, one editor backup,
@@ -17,7 +18,7 @@ the 62 one-off runs under `verification/artifacts/`, the two owner-only two-acco
 | Root           | Tracked files | Purpose as it stands                                                                        | Read by                                                                       | Verdict  |
 | -------------- | ------------: | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------- |
 | `apps/`        |         6 557 | `cli`, `tui`, `web`: the three shipped entry points                                         | every gate, the release workflow, users                                       | keep     |
-| `packages/`    |           876 | 22 packages mixing kernel seams, libraries and one de-facto plugin                          | everything; `pnpm-workspace.yaml`                                             | split §6 |
+| `packages/`    |           876 | 22 packages mixing kernel seams, libraries and one de-facto plugin                          | everything; `pnpm-workspace.yaml`                                             | split, see composition-from-profiles |
 | `plugins/`     |         4 020 | 127 capabilities, each a plugin; one plugin still lives under `packages/`                    | the runtime's builtin catalog and distribution bundles                        | keep     |
 | `bench/`       |           226 | 36 repo-wide measurement experiments, root files by date, results beside each experiment     | `plans/03`, `plans/14`, `plans/17`, `docs/guide/hot-reload.md`, knip's entries | merge §3 |
 | `acceptance/`  |            23 | the 12-criterion end-to-end suite (`@notrecode/acceptance`)                                  | CI's `acceptance` job, `plans/03`, `plans/10`                                 | merge §3 |
@@ -103,7 +104,7 @@ apps/
 packages/            kernel, host, storage, transport, runtime, runtime-contracts, agent-runtime-contracts,
                      plugin-host, language-host, sdk, design, discover-ui, web-plugin, cli-plugin, ui-control,
                      replay, task-graph, fanout, conformance, capability-builtins
-plugins/             127 capabilities (one of them, `docklayout`, still in `packages/`: §6.3)
+plugins/             127 capabilities (one of them, `docklayout`, still in `packages/`: §6)
 verification/
   README.md          what proof is, and which kind lives where
   src/ test/         the periodic checks and the feature-map/proofs generators (unchanged package)
@@ -195,7 +196,7 @@ the unmodified tree (a pre-existing red, not this move). Four things only the re
 4. **Three segment lists a path rule cannot infer** are fixed by hand: the acceptance bundle directory
    (`path.join(root, 'verification', 'acceptance', '.runtime', …)`) and the memory ledger's repo root (two files).
 
-What stayed unchanged: the lint seam of §6.3 (the proof directories are excluded explicitly from
+What stayed unchanged: the lint seam (the proof directories are excluded explicitly from
 `no-effect-gen-arrow`, or the moved `evals/` would push an at-cap warning rule over), the lander budget-path redeploy of
 §7 step 5, and the script's five rewrite classes in §3.4.
 
@@ -225,7 +226,7 @@ Five runs on 2026-12-13; the middle ones are why the script has the rules it has
    references must be resolved against the file (`apps/cli/test`'s `../bench/x` is `apps/cli/bench/x`, not the root),
    and a reference that resolved nowhere before the move is repaired to the moved root; `apps/chat-bridge-worker/test`
    was a workspace package through `packages/*/test`, so `pnpm-workspace.yaml` needs `apps/*/test`; and `docklayout`
-   cannot move mechanically at all — see §6.3.
+   cannot move mechanically at all — see §6.
 5. **Not covered**: the acceptance project (it builds the CLI bundle, minutes, and is not part of the unit project) and
    each moved bench README's first command, because those scripts compute their repository root at runtime and the
    typecheck does not run them. §7 step 6 is where they run.
@@ -309,57 +310,12 @@ it names, inserts the four-line front matter (`work`, `id`, `workstream`, `phase
    `classify.sh`, `set-budgets.sh`) hard-code four budget-file paths, one of which Slice 1 moves
    (`packages/docklayout/test/bundle-size.ts`). They are redeployed in the same window as the move, with a `.bak`.
 
-## 6. Slice 4: packages that should be plugins, and one home for builtin wiring
+## 6. Slice 4: moved to the composition plan
 
-### 6.1 The test
-
-A package is a plugin when it contributes a capability to the kernel: operations it defines and implements, UI parts, a
-config Schema, a storage migration, and a builtin entry that the distribution loads. A library that other code calls
-(kernel, contracts, SDK, design tokens, a protocol) is a package even when it also defines operation _contracts_.
-
-### 6.2 The list
-
-| Package                        | Verdict                    | Evidence                                                                                                             |
-| ------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `docklayout`                   | **plugin**, move in Slice 4.1 (§6.3) | `src/plugin.ts` (`contribute`, `definePlugin`), `docklayout.*` operations, `src/ui`, a layout-storage migration and presets, `packages/runtime/src/layout-builtin.ts` |
-| `plugin-host`                  | package (keep)             | the heat/plugin host: it contributes the `plugin.*` infrastructure operations the kernel's life is built on, like `transport` contributes the network ones; `plugin-manager` is the capability built on it |
-| `conformance`                  | package (keep)             | the test kit every plugin runs; it exposes checks, it does not add a capability                                        |
-| `capability-builtins`          | package (keep, then §6.3)  | the profile catalog the CLI, the web server and the SDK compose a boot from; no operations of its own                  |
-| `discover-ui`                  | package (keep)             | the docs site's profile-builder model (`docs/src/profile-builder.ts` re-exports it) and its tests                      |
-| `kernel`, `runtime`, `runtime-contracts`, `agent-runtime-contracts`, `storage`, `transport`, `host`, `language-host`, `sdk`, `design`, `web-plugin`, `cli-plugin`, `ui-control`, `replay`, `task-graph`, `fanout` | package (keep) | each is called by others; a kernel a plugin could replace would not be a kernel |
-
-So the answer to the owner's question is one move (`docklayout`, §6.3), and one structural finding below.
-
-### 6.3 `docklayout` moves to `plugins/`, with three hand edits the script cannot make (`DECIDED` 2026-12-13, lead; owner delegated)
-
-The move itself is the same kind as Slice 1 (a directory rename, the lockfile links and the budget-file references), but
-the second proof on 2026-12-13 showed that `plugins/*` already means something to two generators: `tooling/plugin-islands`
-and `apps/web/src/vite-config.ts`'s `scannedSources` treat `plugins/*/src/ui` as island modules that must default-export
-an island, while `docklayout`'s UI modules are the shell's own components, imported statically by `apps/web/src/web/shell`.
-The typecheck named it (`view-tables.ts`: `Property 'default' is missing`). Slice 4.1 therefore includes:
-
-1. The directory move (`packages/docklayout` → `plugins/docklayout`), the same script rule Slice 1 uses.
-2. `tooling/plugin-islands`: `docklayout`'s `src/ui` stays out of the island table (a shell-plugin exception, written
-   next to the other `packages/*` exceptions).
-3. `apps/web/src/vite-config.ts`: `scannedSources` names `plugins/docklayout/src/ui` in the shell set instead of the
-   `packages/(?:discover-ui|docklayout|design|web-plugin)` alternation.
-4. The budget path in `tooling/land-queue/land-git.sh`, `tooling/land/gates.ts`, `tooling/land-line/{classify,set-budgets}.sh`
-   becomes `plugins/docklayout/test/bundle-size.ts`, and the fleet copies are redeployed.
-
-The rest of the repository refers to it by package name (`@notrecode/docklayout`), so nothing else changes.
-
-### 6.4 One home for a plugin's builtin entry
-
-27 plugins already export their builtin from `src/builtin.ts` (e.g. `plugins/evals`, `plugins/goals`); 52 plugins still
-have that wrapper in `packages/runtime/src/<name>-builtin.ts`. The runtime is the composition root, not the place a
-plugin's own entry is written. Slice 4.2 moves each wrapper into its plugin's `src/builtin.ts`, adds the `./builtin`
-export to that plugin's `package.json`, and lets `node --run regen` rebuild `builtin-entries.gen.ts` and
-`plugin-loaders.gen.ts`. `packages/runtime` keeps what only it can own: the config store, the kernel assembly, the
-exposure table, and the handful of entries whose plugin package would import the runtime (the cycle that
-`runtime-contracts` exists to break).
-
-Slice 4.3: `packages/sdk/src/local.ts` keeps its own copy of the capability list. It imports `capability-builtins`
-instead (AGENTS.md "One concern, one system").
+Which packages are plugins (`docklayout`), the `docklayout` move with its hand edits (`DECIDED` 2026-12-13, lead; owner
+delegated) and one home for each plugin's builtin entry now live in
+[composition-from-profiles §10.3](composition-from-profiles.md#103-the-package-half-of-repo-layout): the
+move runs as wave 0 of that plan with this plan's §7 method.
 
 ## 7. Execution method: one script, one quiet window, pushed by the lead
 
@@ -379,7 +335,7 @@ the lander scripts ready:
    main: several tests sit just under their timeout, and a loaded host pushes them over (2026-12-13: 39 of 11 486 timed
    out at load 30–60, and the same files passed 48/48 on both trees in a focused run).
 4. `--verify` (exit 0 expected for Slice 1; a line names a reference the script could not rewrite, so it gets a hand
-   fix or a written reason). §6.3's `docklayout` move has three hand edits, listed there.
+   fix or a written reason). The `docklayout` move (§6) has hand edits, listed in its plan.
 5. Deploy the matching lander scripts (`.bak` beside each) in the same window; `tooling/land-queue/land-git.sh`,
    `tooling/land/gates.ts` and `tooling/land-line/{classify,set-budgets}.sh` already carry the new budget path when the
    move is pushed, but the copies on cachyos and m1-perso do not move by themselves.
@@ -389,7 +345,7 @@ the lander scripts ready:
    small and touch disjoint files.
 
 The same shape repeats for Slice 2 (`--plans` mode with `plans/layout.map.json`), Slice 3 (the two tool directories plus
-the index) and Slice 4.2 (52 builtin wrappers, regenerated).
+the index) and the composition plan's builtin-entry wave (52 builtin wrappers, regenerated).
 
 ## 8. Risks
 
@@ -413,5 +369,5 @@ Slice 1 is ready and proved on cachyos (§3.5: `typecheck:all` passed on the who
 files passed 48/48 on both trees). The remaining failures in the full unit batch are host contention, not the move, and
 the acceptance project and the bench scripts' runtime path arithmetic run in the execution window (§7 step 6). The two
 judgment calls in §3.3 are the only open questions before the lead runs it. Slice 2 starts by filling `plans/layout.map.json` from
-§4.2 — the owner's yes on the six workstream names is the only thing blocking it. Slices 3 and 4 are recorded for after
-Slice 2, in that order, because Slice 2 rewrites the references the other two use.
+§4.2 — the owner's yes on the six workstream names is the only thing blocking it. Slice 3 is recorded for after
+Slice 2, because Slice 2 rewrites the references it uses; Slice 4 runs with the composition plan's wave 0.

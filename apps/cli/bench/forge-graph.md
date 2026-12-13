@@ -1,6 +1,6 @@
 # Forge manifest: graph, boot and RSS against the release build
 
-Chunk 4 of [plans/work/composition.md](../../../plans/work/composition.md): does writing `dist/forge.json` change what
+Chunk 4 of [the composition plan](../../../plans/work/composition-from-profiles.md#101-the-composition-plan): does writing `dist/forge.json` change what
 the CLI ships or how it boots? Measured 2026-12-06 on **cachyos** (AMD Ryzen 5 2600, 12 threads, Node v24.21.0, rolldown
 1.3.4). The plan names emi for this; emi runs one suite at a time and was not used, so the numbers are from cachyos. The
 host was shared: load average 10–18 during the runs, so the timings carry wide error bars and only differences well

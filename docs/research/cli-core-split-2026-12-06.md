@@ -1,7 +1,7 @@
 # Small CLI core, plugins from the profile: research (2026-12-06)
 
 Owner, 2026-12-06: "we really have to think about how to split apps/cli so that it doesn't statically install every
-plugin and rather just loads stuff from someone's profile/config." Plan: [plans/work/cli-core-split.md](../../plans/work/cli-core-split.md).
+plugin and rather just loads stuff from someone's profile/config." Plan: [plans/work/composition-from-profiles.md](../../plans/work/composition-from-profiles.md#102-the-cli-core-split) (§10.2 absorbed the CLI core split).
 
 ## How others ship a small core and load plugins from user config
 
@@ -109,7 +109,7 @@ loads and then hangs under Bun. The owner-approved outcome (release builds open 
 
 Claude Opus: not run as a separate seat (this agent is Opus 5.5 and wrote the draft; the brief named Sol + Flash).
 
-## Council, round 2 (review of plans/work/cli-core-split.md and this doc), verbatim (absolute checkout paths rewritten as repo-relative links)
+## Council, round 2 (review of the CLI core split plan and this doc), verbatim (absolute checkout paths rewritten as repo-relative links)
 
 ### GPT Sol
 
