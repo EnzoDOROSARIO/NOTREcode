@@ -376,7 +376,8 @@ export const doctorPlugin = definePlugin({
      */
     const clisCheck = Effect.fn('doctor clis')(function* () {
       const kernel = yield* Kernel
-      const listed = yield* kernel.invokeEncoded('harness.versions', {}).pipe(
+      // Only rows with recorded versions can drift; probing the rest cost a cold boot seconds (copilot alone ~2 s).
+      const listed = yield* kernel.invokeEncoded('harness.versions', { recordedOnly: true }).pipe(
         Effect.flatMap(encoded => Schema.decodeUnknownEffect(ClisView)(encoded)),
         Effect.map(rows => ({ _tag: 'listed' as const, rows })),
         Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),

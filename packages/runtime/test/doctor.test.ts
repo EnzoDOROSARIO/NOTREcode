@@ -79,12 +79,15 @@ const oneAccountPlugin = definePlugin({
   ]),
 })
 
-/** `harness.versions` as the ai-accounts inventory answers it: one CLI newer than its recorded versions, one older, one within. */
+/**
+ * `harness.versions` as the ai-accounts inventory answers it: one CLI newer than its recorded versions, one older, one
+ * within. Asked without `recordedOnly`, it also answers a row doctor must never have paid for (a cold `--version` spawn).
+ */
 const harnessVersionsFixture = defineOperation({
   id: 'harness.versions',
   kind: 'query',
   description: 'A fixture CLI version inventory. Read-only.',
-  input: Schema.Struct({}),
+  input: Schema.Struct({ recordedOnly: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(Schema.Unknown),
 })
 
@@ -95,8 +98,11 @@ const driftedClisPlugin = definePlugin({
   setup: Effect.succeed([
     contribute(harnessVersionsFixture).impl({
       name: 'drifted',
-      run: () =>
+      run: input =>
         Effect.succeed([
+          ...(input.recordedOnly === true
+            ? []
+            : [{ provider: 'copilot', executable: 'copilot', installedState: 'installed', version: '9.0.0', tested: 'newer', testedAgainst: '1.0.0' }]),
           { provider: 'claude', executable: 'claude', installedState: 'installed', version: '2.9.0', tested: 'newer', testedAgainst: '2.1.332' },
           { provider: 'codex', executable: 'codex', installedState: 'installed', version: '0.100.0', tested: 'older', testedAgainst: '0.174.0' },
           { provider: 'opencode', executable: 'opencode', installedState: 'installed', version: '2.4.2', tested: 'within' },
@@ -322,6 +328,7 @@ describe('installation.doctor', () => {
             assert.include(clis?.summary ?? '', 'claude 2.9.0 is newer than 2.1.332')
             assert.include(clis?.summary ?? '', 'codex 0.100.0 is older than 0.174.0')
             assert.notInclude(clis?.summary ?? '', 'opencode')
+            assert.notInclude(clis?.summary ?? '', 'copilot', 'doctor reads only the CLIs a runtime recorded versions for')
             assert.include(clis?.hint ?? '', 'notre harness plan')
           }),
         })

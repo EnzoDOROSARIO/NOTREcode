@@ -565,7 +565,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       const strategies = [
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
-        contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
+        contribute(harnessVersions).impl({
+          name: 'local-inventory',
+          run: input => inventory.read({ refresh: input.refresh, recordedOnly: input.recordedOnly }),
+        }),
         // A remote caller reads a plan and runs an update only under a grant this machine's owner issued, checked against
         // the transport's authenticated identity, never against a field of the input. A refusal is reported through the
         // operation's own error type, so every channel renders the same message and hint.

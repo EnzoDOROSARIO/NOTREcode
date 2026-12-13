@@ -59,6 +59,9 @@ export const harnessVersions = defineOperation({
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Allow public registry lookups on a cache miss or expiry. By default, only cached metadata is shown.',
     }),
+    recordedOnly: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Only the CLIs whose runtime recorded the versions its output was read on (what `notre doctor` compares); the others are not spawned.',
+    }),
   }),
   output: Schema.Array(VersionRow),
   error: HarnessInventoryUnavailable,

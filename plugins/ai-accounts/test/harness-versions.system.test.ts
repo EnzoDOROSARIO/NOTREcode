@@ -289,4 +289,43 @@ describe('harness versions', () => {
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.live('recordedOnly reads only the CLIs whose runtime recorded versions, and never spawns the rest', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { directory, file, mkdir, path, root } = yield* fixtureRoot
+        const first = directory('first')
+        yield* mkdir(first)
+        const spawned = path.join(root, 'spawned')
+        const record = (name: string) => `printf '${name} ' >> '${spawned}'`
+        yield* file(path.join(first, 'claude'), script({ pre: record('claude'), body: "printf '2.9.0 (Claude Code)\\n'" }))
+        yield* file(path.join(first, 'codex'), script({ pre: record('codex'), body: "printf 'codex-cli 0.100.0\\n'" }))
+        // `notre doctor` compares nothing on a CLI no runtime recorded: its cold `--version` (seconds for some) is pure cost.
+        yield* file(path.join(first, 'copilot'), script({ pre: record('copilot'), body: "printf '1.0.0\\n'" }))
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: {} },
+          plugins: [
+            definePlugin({
+              id: 'fixture-runtime',
+              version: '1',
+              setup: Effect.succeed([
+                contribute(harnessVersionTargets).finalize({
+                  name: 'recorded',
+                  map: targets =>
+                    Effect.succeed([...targets, { agent: 'claude-code', protocol: 'claude-code', binary: 'claude', args: [], tested: ['2.1.332'] }]),
+                }),
+              ]),
+            }),
+          ],
+        })
+        const rows = yield* kernel.invoke(harnessVersions, { recordedOnly: true }).pipe(withEnv({ HOME: first, PATH: first, TMPDIR: first }))
+        assert.deepStrictEqual(
+          rows.map(each => [each.provider, each.tested]),
+          [['claude', 'newer']],
+        )
+        const fs = yield* FileSystem.FileSystem
+        assert.strictEqual(yield* fs.readFileString(spawned), 'claude ')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

@@ -393,6 +393,8 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
     readonly refresh?: boolean | undefined
     /** Only these rows: an update re-reads the one CLI it is about to touch, not every adapter. */
     readonly providers?: ReadonlyArray<Provider> | undefined
+    /** Only the rows `tested` can be computed for: a CLI no runtime recorded versions for is not spawned. */
+    readonly recordedOnly?: boolean | undefined
     /** A caller that must see the files as they are now (an update proving its own install): no cached row. */
     readonly verified?: boolean | undefined
   }) {
@@ -566,8 +568,11 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             return [row]
           })
 
-        const selected =
-          input.providers === undefined ? harnessAdapters : harnessAdapters.filter(adapter => input.providers?.includes(adapter.provider) === true)
+        const selected = harnessAdapters.filter(
+          adapter =>
+            (input.providers === undefined || input.providers.includes(adapter.provider)) &&
+            (input.recordedOnly !== true || (runtimeOf(adapter)?.tested?.length ?? 0) > 0),
+        )
         // A probe's cost is a child process's start, not this machine's CPU: on a warm file cache every CLI answers in
         // tens of milliseconds, so the rows overlap with a wider bound. Each probe is still its own span and its own
         // timeout, and the setting (`versionProbeConcurrency`) stays the cap for a loaded machine.
