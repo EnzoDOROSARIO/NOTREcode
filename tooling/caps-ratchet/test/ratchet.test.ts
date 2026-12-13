@@ -24,7 +24,7 @@ const cases = [
     old: 17_200,
     next: 17_300,
   },
-  ...['tooling/knip/caps.json', 'tooling/lint-ratchet/caps.json', 'verification/features/caps.json'].map(file => ({
+  ...['tooling/knip/caps.json', 'verification/features/caps.json'].map(file => ({
     file,
     before: '{"other":3}',
     after: '{"new":2,"other":1}',

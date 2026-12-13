@@ -25,7 +25,7 @@
     "poc/*/*.ts",
     "verification/src",
     "tooling/workspace-cycles",
-    "tooling/lint-ratchet",
+    "tooling/oxlint-report",
     "tooling/agents-md",
     "tooling/agent-workspace",
     "tooling/burst",

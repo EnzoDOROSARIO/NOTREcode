@@ -6,7 +6,7 @@ to one file of one plugin (`plugins/watchtower/src/catalog.ts`).
 
 ```sh
 node --run typecheck                      # tsrs, through tooling/typecheck/main.ts since the rewrite below
-node --run lint                           # lint-ratchet, then workspace cycles, then knip
+node --run lint                           # oxlint, then workspace cycles, then knip
 node --run regen -- --check               # every generator's own check
 node verification/src/scratch/main.ts map --check   # the feature map against the operation registry
 node --run features:check                 # every plugin's features.json against the files it names

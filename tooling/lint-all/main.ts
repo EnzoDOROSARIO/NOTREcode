@@ -6,14 +6,15 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 /**
  * `node --run lint`: every lint step runs to its end and one summary names each red step.
  *
- * The script was an `&&` chain, so a red ratchet hid a red knip cap, a cycle and a stale plan index behind it: on
+ * The script was an `&&` chain, so a red oxlint hid a red knip cap, a cycle and a stale plan index behind it: on
  * 2026-12-13 one landing line was refused four times in a row at `lint`, each time for the next step of the chain. The
  * steps are independent, so they run side by side (at most three at a time: oxlint and knip each use several cores) and
  * their output is printed whole, in step order, as the chain printed it.
  */
 
 const steps: ReadonlyArray<LintStep> = [
-  { name: 'ratchet', command: ['node', 'tooling/lint-ratchet/main.ts'] },
+  // Every rule is error or off (rule-severity.test.ts), so a finding of any kind fails; --deny-warnings is the backstop.
+  { name: 'oxlint', command: ['node_modules/.bin/oxlint', '--deny-warnings'] },
   { name: 'cycles', command: ['node', '--run', 'lint:cycles'] },
   { name: 'unused', command: ['node', '--run', 'lint:unused'] },
   { name: 'boundaries', command: ['node', '--run', 'lint:boundaries'] },
@@ -54,7 +55,7 @@ const runStep = (step: LintStep) =>
 const runAll = (input: { readonly steps: ReadonlyArray<LintStep>; readonly concurrency: number }) =>
   Effect.forEach(input.steps, runStep, { concurrency: input.concurrency })
 
-/** The last line of the run: `lint: 2 of 6 steps red: ratchet, unused`, or the all-green count. */
+/** The last line of the run: `lint: 2 of 6 steps red: oxlint, unused`, or the all-green count. */
 const summaryLine = (outcomes: ReadonlyArray<StepOutcome>): string => {
   const red = outcomes.filter(outcome => outcome.code !== 0).map(outcome => outcome.name)
   return Array.isReadonlyArrayEmpty(red)

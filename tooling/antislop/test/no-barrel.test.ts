@@ -3,7 +3,7 @@ import { it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { LintRatchet } from '../../lint-ratchet/ratchet.ts'
+import { OxlintReport } from '../../oxlint-report/report.ts'
 
 /**
  * `notrecode/no-barrel` freezes today's barrels in `no-barrel.allow.json`, each with its reason, and the list only
@@ -42,7 +42,7 @@ it.live(
         cwd: root,
         timeout: '30 seconds',
       })
-      const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(result.stdout)
+      const report = yield* Schema.decodeUnknownEffect(OxlintReport.fromJson)(result.stdout)
       const offending = new Set(report.diagnostics.filter(entry => entry.code === 'notrecode(no-barrel)').map(entry => path.relative(root, path.resolve(root, entry.filename))))
       expect(
         frozen.filter(file => !offending.has(file)),

@@ -66,6 +66,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/agents-md/test/*.test.ts',
   // The frozen barrels of notrecode/no-barrel still offend, each with its reason (2026-12-13, fan-in).
   'tooling/antislop/test/no-barrel.test.ts',
+  // Every lint rule is error or off, and no warning cap is left but the kernel-root one (owner, 2026-12-13).
+  'tooling/antislop/test/rule-severity.test.ts',
   'tooling/capture-freshness/test/*.test.ts',
   // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
   'tooling/composition/test/apps-deps.test.ts',
@@ -83,7 +85,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/composition/test/boundary.test.ts',
   'tooling/composition/test/cli-core-gate.test.ts',
   'tooling/composition/test/god-plugins.test.ts',
-  'tooling/lint-ratchet/test/rule-paths.test.ts',
+  'tooling/antislop/test/rule-paths.test.ts',
   'tooling/obvious/test/hints.test.ts',
   'tooling/obvious/test/settings.test.ts',
   'tooling/plugin-boundaries/test/*.test.ts',

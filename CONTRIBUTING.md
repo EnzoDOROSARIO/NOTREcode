@@ -51,11 +51,11 @@ Landing never needs the whole unit project: the gate selects what your change ca
 
 ## Code rules that fail a gate
 
-1. Zero lint warnings: a rule is `error` or `off`, never a new `warn`. Today's leftover warnings sit under caps in
-   `tooling/lint-ratchet/caps.json` that only go down (AGENTS.md toolchain 4).
-2. No barrels in `packages/*/src` or `plugins/*/src` (`notrecode/no-barrel`), and first-party code imports kernel
-   subpaths (`@notrecode/kernel/hash`), never the `@notrecode/kernel` root (`notrecode/no-kernel-root-import`);
-   the root is the entry for third-party plugin authors ([plans/09](plans/09-decisions.md), "Test fan-in and barrels").
+1. Zero lint warnings: every rule is `error` or `off`, never `warn`, and there are no warning caps
+   (`tooling/antislop/test/rule-severity.test.ts`, AGENTS.md toolchain 4).
+2. No barrels in `packages/*/src` or `plugins/*/src` (`notrecode/no-barrel`); the kernel has no root entry, so code
+   imports each module from its subpath (`@notrecode/kernel/hash`) ([plans/09](plans/09-decisions.md), "Test fan-in and
+   barrels").
 3. No `node:*` imports outside the listed adapters, operations for business logic, Effect Schema at every boundary:
    the rest is in [AGENTS.md](AGENTS.md#architecture-rules).
 

@@ -1,7 +1,8 @@
 import { Console, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { LintRatchet } from '../lint-ratchet/ratchet.ts'
+import { OxlintReport } from '../oxlint-report/report.ts'
 import { WorkspaceGraph } from '../workspace-cycles/cycles.ts'
+import { KnipCaps } from './caps.ts'
 import { KnipFindings } from './findings.ts'
 
 class KnipGateFailed extends Schema.TaggedError<KnipGateFailed>()('KnipGateFailed', {
@@ -52,17 +53,17 @@ const check = Effect.fn('knip gate check')(function* (input: {
   const workspaces = (yield* WorkspaceGraph.load(input.root)).map(manifest => path.relative(input.root, manifest.directory).split(path.sep).join('/'))
   const diagnostics = KnipFindings.of({ report, workspaces })
   const capsExist = yield* fs.exists(input.capsPath)
-  const caps = capsExist ? yield* Schema.decodeUnknownEffect(LintRatchet.capsFromJson)(yield* fs.readFileString(input.capsPath)) : {}
-  const verdict = LintRatchet.judge({ diagnostics, caps })
+  const caps = capsExist ? yield* Schema.decodeUnknownEffect(KnipCaps.fromJson)(yield* fs.readFileString(input.capsPath)) : {}
+  const verdict = KnipCaps.judge({ diagnostics, caps })
 
   if (input.write) {
-    yield* fs.writeFileString(input.capsPath, `${JSON.stringify(LintRatchet.lowered({ caps, counts: verdict.counts }), null, 2)}\n`)
+    yield* fs.writeFileString(input.capsPath, `${JSON.stringify(KnipCaps.lowered({ caps, counts: verdict.counts }), null, 2)}\n`)
     yield* Console.log(`Lowered ${verdict.slack.length} knip cap(s) in ${path.relative(input.root, input.capsPath)}.`)
   }
   if (verdict.overruns.length > 0) {
     const findings = verdict.overruns.flatMap(overrun => [
       `over cap: ${overrun.rule} ${overrun.count} > ${overrun.cap}`,
-      ...LintRatchet.findingsOf({ diagnostics, rule: overrun.rule }).map(line => `  ${line}`),
+      ...OxlintReport.findingsOf({ diagnostics, rule: overrun.rule }).map(line => `  ${line}`),
     ])
     return yield* new KnipGateFailed({
       message: `${verdict.overruns.length} workspace issue kind(s) above their knip cap.`,

@@ -55,8 +55,6 @@
         "tooling/ci-provider/explain.ts",
         // `node tooling/toolchain-pin/main.ts` holds CI's jj pin to the jj floor (`pnpm run lint`).
         "tooling/toolchain-pin/main.ts",
-        // `node tooling/lint-ratchet/main.ts [--write]` is the first step tooling/lint-all spawns by path (`pnpm run lint`).
-        "tooling/lint-ratchet/main.ts",
         // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `notre --help` lists before a boot.
         "tooling/cli-exposed-snapshot/main.ts",
         // `node tooling/whats-new/main.ts` writes the What's new notes from landed `Whats-New:` trailers (docs/catalog/changes).

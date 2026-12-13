@@ -3,7 +3,7 @@ import { it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { LintRatchet } from '../ratchet.ts'
+import { OxlintReport } from '../../oxlint-report/report.ts'
 
 it.live(
   'a path-scoped rule matches its directory, not any path that spells the letters (a workspace named …-sandbox is not /db/)',
@@ -28,7 +28,7 @@ export const read = Effect.promise(() => import('./other.ts'))
         cwd: root,
         timeout: '10 seconds',
       })
-      const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(result.stdout)
+      const report = yield* Schema.decodeUnknownEffect(OxlintReport.fromJson)(result.stdout)
       const hits = report.diagnostics.filter(entry => entry.code === 'effect-antislop(no-fallible-database-promise)')
       expect(hits.map(hit => path.relative(cwd, hit.filename))).toEqual([path.join('store', 'src', 'db', 'rows.ts')])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -63,7 +63,7 @@ export const read = (rows: ReadonlyArray<string>) =>
         cwd: root,
         timeout: '10 seconds',
       })
-      const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(result.stdout)
+      const report = yield* Schema.decodeUnknownEffect(OxlintReport.fromJson)(result.stdout)
       const hits = report.diagnostics.filter(entry => entry.code === 'effect-antislop(no-sequential-effect-yield-in-loop)')
       expect(hits.map(hit => path.relative(cwd, hit.filename))).toEqual([path.join('packages', 'x', 'src', 'loop.ts')])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

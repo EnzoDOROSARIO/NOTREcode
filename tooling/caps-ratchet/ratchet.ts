@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 const web = 'apps/web/src/bundle-size.ts'
 const sdk = 'packages/sdk/test/browser-bundle-size.test.ts'
 const dock = 'packages/docklayout/test/bundle-size.ts'
-export const budgetFiles = [web, sdk, dock, 'tooling/knip/caps.json', 'tooling/lint-ratchet/caps.json', 'verification/features/caps.json']
+export const budgetFiles = [web, sdk, dock, 'tooling/knip/caps.json', 'verification/features/caps.json']
 
 const caps = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))))
 

@@ -104,13 +104,12 @@ const featuresInputs = [...registryTrees, ...featureMapFile, 'VISION.md', 'docs/
 /** What `obvious:check` reads: the CLI, plugin and package surfaces, never the registry itself. */
 const obviousTrees = ['apps', 'packages', 'plugins'] as const
 
-/** The six budget files `caps-ratchet` compares, and nothing else. */
+/** The five budget files `caps-ratchet` compares, and nothing else. */
 const budgetFiles = [
   'apps/web/src/bundle-size.ts',
   'packages/sdk/test/browser-bundle-size.test.ts',
   'packages/docklayout/test/bundle-size.ts',
   'tooling/knip/caps.json',
-  'tooling/lint-ratchet/caps.json',
   'verification/features/caps.json',
 ] as const
 /**
@@ -138,7 +137,7 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     name: 'lint',
     command: ['node', '--run', 'lint'],
     timeout: '900 seconds',
-    hint: 'Fix the findings; never raise a cap in tooling/lint-ratchet/caps.json.',
+    hint: 'Fix the findings; never raise a cap in tooling/knip/caps.json.',
     paths: [...codeTrees, ...lintConfig],
   },
   {

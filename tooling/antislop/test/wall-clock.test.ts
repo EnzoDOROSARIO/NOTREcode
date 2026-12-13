@@ -3,7 +3,7 @@ import { it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { LintRatchet } from '../ratchet.ts'
+import { OxlintReport } from '../../oxlint-report/report.ts'
 
 it.live(
   'only reports wall-clock calls and fixed sleeps under test directories',
@@ -36,12 +36,11 @@ const timerName = 'setTimeout(() => {}, 100)'
         cwd: root,
         timeout: '10 seconds',
       })
-      const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(result.stdout)
+      const report = yield* Schema.decodeUnknownEffect(OxlintReport.fromJson)(result.stdout)
       const rule = 'notrecode(no-wall-clock-in-tests)'
       const hits = report.diagnostics.filter(entry => entry.code === rule)
       expect(hits.map(hit => [path.basename(hit.filename), hit.labels[0]?.span.line])).toEqual(Array.from({ length: 6 }, (_, index) => ['bad.ts', index + 2]))
-      const verdict = LintRatchet.judge({ diagnostics: hits, caps: { [rule]: 5 } })
-      expect(verdict.overruns).toEqual([{ rule, count: 6, cap: 5 }])
+      expect(new Set(hits.map(hit => hit.severity))).toEqual(new Set(['error']))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   15_000,
 )

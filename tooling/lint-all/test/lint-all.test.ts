@@ -36,7 +36,7 @@ it('an all-green run says so', () => {
 })
 
 it('runs the steps the old chain ran, in its order', () => {
-  expect(LintAll.steps.map(step => step.name)).toEqual(['ratchet', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'plans'])
+  expect(LintAll.steps.map(step => step.name)).toEqual(['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'plans'])
 })
 
 it('`node --run lint` is this runner, not an `&&` chain', async () => {
