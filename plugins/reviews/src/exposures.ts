@@ -39,7 +39,25 @@ const commentLines: ReadonlyArray<string> = ['  {file}:{line}{side|map:old= (old
  */
 export const reviewExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: reviewsList.id },
-  { _tag: 'Tool', operation: reviewsWaiting.id },
+  {
+    _tag: 'Tool',
+    operation: reviewsWaiting.id,
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{review|missing:1}', lines: ['no review waits for a decision'] },
+        {
+          when: '{review|present:1}',
+          lines: [
+            '{review.id}',
+            'status       {review.status}  ({review.mode}, round {review.round})',
+            '{review.files} {review.files|map:1=file,*=files}, {review.comments} {review.comments|map:1=comment,*=comments}',
+            'next: notre review show {review.id}',
+          ],
+        },
+      ],
+    },
+  },
   {
     _tag: 'Tool',
     operation: reviewsGet.id,

@@ -54,7 +54,7 @@ describe('the Review card', () => {
           'page.reviews.requestchanges',
           { _tag: 'Operation', operation: 'reviews.requestChanges', input: { reviewId: '{input.reviewId}', text: '{input.text}' } },
         ],
-        ['page.reviews.reject', { _tag: 'Operation', operation: 'reviews.reject', input: { reviewId: '{input.reviewId}' } }],
+        ['page.reviews.reject', { _tag: 'Operation', operation: 'reviews.reject', input: { reviewId: '{input.reviewId}', reason: '{input.reason}' } }],
       ],
     )
   })
