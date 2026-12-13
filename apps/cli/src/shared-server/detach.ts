@@ -67,7 +67,7 @@ const processEnvironment = Effect.gen(function* () {
 /** The live daemon of this exact build on this home, or the refusal: a one-shot command starts none. */
 const findServer = (options: {
   readonly project: string
-  readonly env: Readonly<Record<string, string | undefined>>
+  readonly env: Record.ReadonlyRecord<string, string | undefined>
 }): Effect.Effect<DetachedServer, CliFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -124,7 +124,7 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
 /** Opens the session the turn is bound to, so its tools run in this terminal's environment. */
 const openSession = Effect.fn('detached session open')(function* (
   client: TransportClient,
-  options: { readonly project: string; readonly env: Readonly<Record<string, string>>; readonly build: string },
+  options: { readonly project: string; readonly env: Record.ReadonlyRecord<string, string>; readonly build: string },
 ) {
   const host = yield* Host
   // Attached carries the session id; a stream that ends or fails before it settles the deferred with `undefined`.
@@ -192,7 +192,7 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
     const env = yield* processEnvironment
     const server = yield* findServer({ project: resolved.value, env })
     const build = yield* buildKey
-    const sessionEnv = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+    const sessionEnv = Record.filter(env, (value): value is string => value !== undefined)
     const submitted = yield* Effect.scoped(
       Effect.gen(function* () {
         const client = yield* connect(server.url, { token: server.token, client: { kind: 'cli', name: 'notre' }, openTimeout: '30 seconds' }).pipe(

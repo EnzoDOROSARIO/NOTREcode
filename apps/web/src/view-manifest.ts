@@ -85,8 +85,8 @@ const of = async (options: {
   const viewFiles = new Set(options.tables.flatMap(table => table.views.map(view => view.fileName)))
   const notShell = new Set([...options.tables.map(table => table.fileName), ...viewFiles])
   // A view's chunk is named by its content and by the names of the chunks it imports, so its own name says it changed.
-  const views: Record<string, string> = {}
-  for (const table of options.tables) for (const view of table.views) views[`${table.kind}:${view.key}`] = await options.hash(view.fileName)
+  const views = new Map<string, string>()
+  for (const table of options.tables) for (const view of table.views) views.set(`${table.kind}:${view.key}`, await options.hash(view.fileName))
   const shell = await options.hash(
     options.chunks
       .map(chunk => chunk.fileName)
@@ -94,7 +94,7 @@ const of = async (options: {
       .toSorted()
       .join('\n'),
   )
-  const sorted = Object.fromEntries(Object.entries(views).toSorted(([a], [b]) => a.localeCompare(b)))
+  const sorted = Object.fromEntries([...views].toSorted(([a], [b]) => a.localeCompare(b)))
   const build = await options.hash(JSON.stringify({ shell, stylesheet: options.stylesheet, views: sorted }))
   return { build, shell, stylesheet: options.stylesheet, views: sorted }
 }

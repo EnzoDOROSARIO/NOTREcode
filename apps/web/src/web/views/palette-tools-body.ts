@@ -5,7 +5,7 @@ import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-forma
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import type { TransportClient } from '@notrecode/transport/client'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Match, Option, Record, Schema } from 'effect'
 import { runsApprove, runsReject } from '@notrecode/runs/contracts'
 import { Intent } from '@notrecode/web-plugin/client'
 import type { PaletteAction } from './palette.ts'
@@ -153,7 +153,7 @@ const isEmpty = (value: Schema.Json | undefined) => value === undefined || value
 
 /** Why one field cannot be left as it is: required and empty, or text its shape cannot read. */
 const fieldError = (tool: PaletteTool, form: ToolForm, name: string): string | undefined => {
-  const read = valueOf(tool, { ...form, drafts: Object.fromEntries(Object.entries(form.drafts).filter(([key]) => key.split('/')[0] === name)) })
+  const read = valueOf(tool, { ...form, drafts: Record.filter(form.drafts, (_, key) => key.split('/')[0] === name) })
   if ('error' in read) return read.error
   const field = formOf(tool).fields.find(entry => entry.name === name)
   return field?.required === true && isEmpty(SettingShape.getIn(read.value, [name])) ? `Fill in ${field.label}.` : undefined
@@ -238,11 +238,13 @@ const TransportRefusal = Schema.Struct({
  * keeps its own description.
  */
 const refusalOf = (error: unknown): string | undefined =>
-  Option.match(Schema.decodeUnknownOption(TransportRefusal)(error), {
-    onNone: () => undefined,
-    onSome: refusal =>
-      `${refusal.operationId} — this browser session may not run it. Run \`notre tool ${refusal.operationId} '<json>'\` on the host, supplying the tool input.`,
-  })
+  Option.getOrUndefined(
+    Option.map(
+      Schema.decodeUnknownOption(TransportRefusal)(error),
+      refusal =>
+        `${refusal.operationId} — this browser session may not run it. Run \`notre tool ${refusal.operationId} '<json>'\` on the host, supplying the tool input.`,
+    ),
+  )
 
 /** The one line a failed call shows: a refusal for lack of grant names the command, every other failure describes itself. */
 const failureOf = (error: unknown): string => refusalOf(error) ?? describeError(error)
@@ -289,55 +291,55 @@ const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve'
   return request.remember === undefined ? bound : { ...bound, remember: request.remember }
 }
 
+const notRunHere = () => Effect.succeed(failed('the palette asked for an action this page does not run'))
+
 /**
  * A palette approval, rejection, interrupt, budget resume or generated tool call, made once from the Model. It lives
  * with the palette's other calls, so the first load carries none of them; the shell turns the answer into its Messages.
  */
-const answer = Effect.fn('web answer')(function* (client: TransportClient, request: PaletteAction) {
-  switch (request._tag) {
-    case 'Approve': {
-      const result = yield* client.invoke(runsApprove, approveInput(request), correlated(request))
-      return answered(answerState(result))
-    }
-    case 'Reject': {
-      const result = yield* client.invoke(
-        runsReject,
-        {
-          runId: request.runId,
-          approval: request.approval,
-          reason: 'rejected in the command palette',
-          idempotencyKey: Intent.of('reject', request.runId, request.approval),
-        },
-        correlated(request),
-      )
-      return answered(answerState(result))
-    }
-    case 'Interrupt': {
-      const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
-      return answered(result.state)
-    }
+const answer = (client: TransportClient, request: PaletteAction) =>
+  Match.valueTags(request, {
+    Approve: request =>
+      Effect.map(client.invoke(runsApprove, approveInput(request), correlated(request)), result => answered(answerState(result))),
+    Reject: request =>
+      Effect.map(
+        client.invoke(
+          runsReject,
+          {
+            runId: request.runId,
+            approval: request.approval,
+            reason: 'rejected in the command palette',
+            idempotencyKey: Intent.of('reject', request.runId, request.approval),
+          },
+          correlated(request),
+        ),
+        result => answered(answerState(result)),
+      ),
+    Interrupt: request => Effect.map(client.invoke(agentInterrupt, { runId: request.runId }, correlated(request)), result => answered(result.state)),
     // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
-    case 'Operation': {
+    Operation: request => {
       const copy = request.copy
-      const result: PaletteAnswer = yield* client.invokeById(request.operation, request.input, correlated(request)).pipe(
+      return client.invokeById(request.operation, request.input, correlated(request)).pipe(
         Effect.flatMap(answer => (copy === undefined ? Effect.succeed(answered('')) : copied({ answer, field: copy, operation: request.operation }))),
         Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
       )
-      return result
-    }
-    case 'RunTool': {
-      const tool = (yield* list(client, [request.operation]))[0]
-      if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)
-      const result: PaletteAnswer = yield* run({ client, tool, input: request.input }).pipe(
-        Effect.map((result): PaletteAnswer => ({ _tag: 'Tool', result })),
-        Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
-      )
-      return result
-    }
-    default:
-      return failed('the palette asked for an action this page does not run')
-  }
-})
+    },
+    RunTool: request =>
+      Effect.gen(function* () {
+        const tool = (yield* list(client, [request.operation]))[0]
+        if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)
+        const result: PaletteAnswer = yield* run({ client, tool, input: request.input }).pipe(
+          Effect.map((result): PaletteAnswer => ({ _tag: 'Tool', result })),
+          Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
+        )
+        return result
+      }),
+    ChangeModel: notRunHere,
+    NewThread: notRunHere,
+    OpenTool: notRunHere,
+    Page: notRunHere,
+    SwitchThread: notRunHere,
+  })
 
 /** The generated actions: their fields, the input a form stands for, the call and its answer. */
 export const PaletteTools = { list, formOf, valueOf, fieldError, inputOf, setValue, unsetValue, pickOptions, readPicks, run, isDestructive, answer, failureOf }

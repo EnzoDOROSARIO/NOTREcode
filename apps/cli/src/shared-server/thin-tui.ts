@@ -2,7 +2,7 @@ import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contrac
 import { Host, titleProcess } from '@notrecode/host'
 import { connect, type Connection } from '@notrecode/sdk/client'
 import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@notrecode/tui'
-import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Stream } from 'effect'
+import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Record, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { bufferedOutput, Output } from '../output.ts'
 import { projectPath } from '../project.ts'
@@ -36,7 +36,7 @@ const environment = (tokenEnv: string) =>
     const values = yield* Effect.forEach(names, name => Effect.map(Config.option(Config.String(name)), value => [name, Option.getOrUndefined(value)] as const))
 
     return Object.fromEntries(values)
-  }).pipe(Effect.orElseSucceed((): Readonly<Record<string, string | undefined>> => ({})))
+  }).pipe(Effect.orElseSucceed((): Record.ReadonlyRecord<string, string | undefined> => ({})))
 
 /**
  * `tui.mouse` from the installation's config.json, read here rather than through `runtimePaths`/`loadInstallation`: those
@@ -66,7 +66,7 @@ interface TuiTarget {
  */
 const attach = Effect.fn('cli attach')(function* (options: {
   readonly chosen: TuiTarget
-  readonly env: Readonly<Record<string, string | undefined>>
+  readonly env: Record.ReadonlyRecord<string, string | undefined>
   /** What a server that starts draining tells this terminal; it keeps its session until it ends. */
   readonly onDraining: Effect.Effect<void>
 }) {
@@ -92,7 +92,7 @@ const attach = Effect.fn('cli attach')(function* (options: {
     .stream(serverSession, {
       cwd: project,
       project,
-      env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+      env: Record.filter(env, (value): value is string => value !== undefined),
       client: { pid: host.pid, build: yield* buildKey.pipe(Effect.mapError(cliErrors.renderError)) },
     })
     .pipe(
@@ -249,13 +249,14 @@ export const runLocalTui = (
  * The slot this project may attach to: `auto` starts one, `attach` only joins, `off` means the in-process TUI, and so does
  * a terminal that asks for another boot than the daemon runs (a profile switch, `--safe`, an LKG rollback).
  */
-const slotTarget = Effect.fn('slot target')(function* (env: Readonly<Record<string, string | undefined>>) {
-  if (yield* asksOtherBoot) return Option.none<TuiTarget>()
-  // An unreadable config means `auto`, exactly as `readSharedServerSetting` documents: the runtime reports it at boot.
-  const mode = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
-  if (mode === 'off') return Option.none<TuiTarget>()
-  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-  const attached = yield* sharedServer({ project, mode, env })
+const slotTarget = (env: Record.ReadonlyRecord<string, string | undefined>) =>
+  Effect.gen(function* () {
+    if (yield* asksOtherBoot) return Option.none<TuiTarget>()
+    // An unreadable config means `auto`, exactly as `readSharedServerSetting` documents: the runtime reports it at boot.
+    const mode = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
+    if (mode === 'off') return Option.none<TuiTarget>()
+    const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+    const attached = yield* sharedServer({ project, mode, env })
 
   if (Option.isNone(attached)) return Option.none<TuiTarget>()
   return Option.some({ url: attached.value.server.url, token: attached.value.token, project, build: attached.value.server.build })

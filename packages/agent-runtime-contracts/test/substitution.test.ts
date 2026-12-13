@@ -28,10 +28,9 @@ describe('a third-party protocol substitutes through protocolCases', () => {
 
   it('is refused by name on an id nothing registered, so a boot can name the ids it did load', () => {
     const refusals = protocolCases.flatMap(protocolCase =>
-      Option.match(Schema.decodeUnknownOption(refusal)(protocolCase.verify(fixtureProtocol).observed), {
-        onNone: () => [],
-        onSome: ({ refused }) => [{ name: protocolCase.name, refused }],
-      }),
+      Option.toArray(
+        Option.map(Schema.decodeUnknownOption(refusal)(protocolCase.verify(fixtureProtocol).observed), ({ refused }) => ({ name: protocolCase.name, refused })),
+      ),
     )
     assert.lengthOf(refusals, 1, 'no protocol case reports an unknown id refused by name')
     assert.deepStrictEqual(refusals[0]?.refused, { protocol: 'not-a-protocol', tag: 'UnknownProtocol' })

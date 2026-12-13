@@ -10,7 +10,7 @@
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
 import { type MentionChip, type MentionSource, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { AgentTones } from '@notrecode/agents/agent-glyphs'
-import { Clock, Effect, type Schema } from 'effect'
+import { Clock, Effect, Record, type Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from './mention-chips.ts'
@@ -38,8 +38,8 @@ const sourcesRead = Effect.fn('mention sources read')(function* () {
 })
 
 /** `{target}` in a template's string values, filled. */
-const withTarget = (template: Readonly<Record<string, Schema.Json>>, target: string): Record<string, Schema.Json> =>
-  Object.fromEntries(Object.entries(template).map(([key, value]) => [key, typeof value === 'string' ? value.replaceAll('{target}', target) : value]))
+const withTarget = (template: Record.ReadonlyRecord<string, Schema.Json>, target: string): Record.ReadonlyRecord<string, Schema.Json> =>
+  Record.map(template, value => (typeof value === 'string' ? value.replaceAll('{target}', target) : value))
 
 /** What a row (or `null`: nothing answered) says about one target, as its source's chip declares. */
 const labelOf = (input: {
@@ -127,14 +127,14 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
     )
   }
 
-  const labels: Record<string, MentionLabel> = {}
+  const labels = new Map<string, MentionLabel>()
   for (const mention of mentions) {
     const label = learned.get(MentionChips.key(mention))
-    if (label !== undefined) labels[MentionChips.key(mention)] = label
+    if (label !== undefined) labels.set(MentionChips.key(mention), label)
   }
   // A reference whose label filled nothing answers this draw and is asked again on the next one.
   for (const key of unnamed) learned.delete(key)
-  return labels satisfies MentionLabels
+  return Object.fromEntries(labels) satisfies MentionLabels
 })
 
 /** The labels a page has learned for its references. */

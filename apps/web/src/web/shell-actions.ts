@@ -5,7 +5,7 @@ import { GroupAction, LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
 import type { UiSnapshot } from '@notrecode/ui-control'
-import { Array, JsonSchema, Option, Result, Schema, SchemaRepresentation, type Types } from 'effect'
+import { Array, JsonSchema, Option, Record, Result, Schema, SchemaRepresentation, type Types } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
@@ -801,17 +801,17 @@ const inputSchemaOf = (document: JsonObject) =>
 const inputField = /^\{input\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
 
 /** One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), or itself. */
-const filledValue = (value: Schema.Json, values: { readonly threadId: string; readonly input: JsonObject }): ReadonlyArray<Schema.Json> => {
-  if (value === '{threadId}') return [values.threadId]
+const filledValue = (value: Schema.Json, values: { readonly threadId: string; readonly input: JsonObject }): Option.Option<Schema.Json> => {
+  if (value === '{threadId}') return Option.some(values.threadId)
   const field = typeof value === 'string' ? inputField.exec(value)?.[1] : undefined
-  if (field === undefined) return [value]
+  if (field === undefined) return Option.some(value)
   const given = values.input[field]
-  return Object.hasOwn(values.input, field) && given !== undefined ? [given] : []
+  return Object.hasOwn(values.input, field) && given !== undefined ? Option.some(given) : Option.none()
 }
 
 /** A run's input or params with its placeholders filled: what `ComposerCommand.run` does for `{threadId}`, plus the command's own input. */
 const filled = (template: JsonObject, values: { readonly threadId: string; readonly input: JsonObject }): JsonObject =>
-  Object.fromEntries(Object.entries(template).flatMap(([key, value]) => filledValue(value, values).map(filledWith => [key, filledWith])))
+  Record.getSomes(Record.map(template, value => filledValue(value, values)))
 
 const actsOnThread = PanelActions.actsOnThread
 
@@ -835,12 +835,11 @@ const rowField = /^\{([A-Za-z_][A-Za-z0-9_.]*)\}$/u
 
 /** `runWith` for one row: a string value `{field}` is that row's field (left out when the row has none). */
 const rowInput = (template: JsonObject, row: Schema.Json): JsonObject =>
-  Object.fromEntries(
-    Object.entries(template).flatMap(([key, value]) => {
+  Record.getSomes(
+    Record.map(template, value => {
       const path = typeof value === 'string' ? rowField.exec(value)?.[1] : undefined
-      if (path === undefined) return [[key, value]]
-      const given = MentionTemplating.fieldOf(row, path)
-      return given === undefined ? [] : [[key, given]]
+      if (path === undefined) return Option.some(value)
+      return Option.fromUndefinedOr(MentionTemplating.fieldOf(row, path))
     }),
   )
 
@@ -882,7 +881,7 @@ const entriesOf = (rows: NonNullable<PageCommand['rows']>, answer: Schema.Json):
 }
 
 /** The state a contributed command's run moves: the layout, the kernel, or the clipboard. */
-const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard' } satisfies Record<PageCommand['run']['_tag'], string>
+const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard' } satisfies Record.ReadonlyRecord<PageCommand['run']['_tag'], string>
 
 /**
  * A plugin's `PageCommand` as a shell action: `page.<plugin>.<name>` with its own input Schema, authority, palette rows

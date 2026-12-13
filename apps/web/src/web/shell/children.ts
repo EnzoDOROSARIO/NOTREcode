@@ -2,7 +2,7 @@ import { Component } from '@effect/ui'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-sources'
 import type { Panel } from '@notrecode/docklayout/tree'
-import { Layer } from 'effect'
+import { Layer, Record } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 
 /**
@@ -22,12 +22,12 @@ export const PaletteChild = Component.lazy('Palette', () => import('../views/pal
 export const SetupNoticeChild = Component.lazy('SetupNotice', () => import('../views/setup-notice-component.ts').then(module => module.SetupNotice))
 
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
-const paramsText = (params: Panel['params']): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))
+const paramsText = (params: Panel['params']): Record.ReadonlyRecord<string, string> =>
+  Record.map(params, value => (typeof value === 'string' ? value : JSON.stringify(value)))
 
 const islandChildren = new Map<string, ReturnType<typeof islandChildOf>>()
 
-const islandChildOf = (entry: IslandEntry, params: Readonly<Record<string, string>>, instance: string) =>
+const islandChildOf = (entry: IslandEntry, params: Record.ReadonlyRecord<string, string>, instance: string) =>
   Component.lazy(`Island:${entry.id}`, () =>
     entry
       .load()

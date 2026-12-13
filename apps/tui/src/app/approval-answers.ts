@@ -17,7 +17,7 @@ const read = (contributions: unknown): ReadonlyArray<ApprovalView> =>
   ApprovalViews.of(
     Option.match(decodeList(contributions), {
       onNone: () => [],
-      onSome: items => items.flatMap(item => Option.match(decodeOne(item), { onNone: () => [], onSome: entry => [entry] })),
+      onSome: items => items.flatMap(item => Option.toArray(decodeOne(item))),
     }),
   )
 

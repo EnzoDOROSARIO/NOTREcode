@@ -11,7 +11,7 @@ import {
   onboardingStatus,
   pluginsCatalog,
 } from '@notrecode/plugin-manager/contracts'
-import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { Context, Effect, Option, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
@@ -65,10 +65,10 @@ const glyph = { done: '✓', todo: '', unavailable: '–', skipped: '↷' } as c
 /** The palette key on the user's platform: what the shell's `Mod` resolves to. */
 const commandKey = (): string => (/mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘K' : 'Ctrl+K')
 
-const fill = (value: Schema.Json, answers: Readonly<Record<string, string>>): Schema.Json => {
+const fill = (value: Schema.Json, answers: Record.ReadonlyRecord<string, string>): Schema.Json => {
   if (typeof value === 'string') return value.replace(/\{\{(\w+)\}\}/gu, (whole, key: string) => answers[key] ?? whole)
   if (Array.isArray(value)) return value.map(item => fill(item, answers))
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item, answers)]))
+  if (value !== null && typeof value === 'object') return Record.map(value, item => fill(item, answers))
   return value
 }
 

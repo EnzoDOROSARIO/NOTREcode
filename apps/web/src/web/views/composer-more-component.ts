@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { type ComposerCommand, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { Effect, Schema } from 'effect'
+import { Effect, Record, Schema } from 'effect'
 import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
@@ -108,7 +108,7 @@ class RunEntry extends Command.Service<RunEntry>()('composer-more/Run', { args: 
         Schema.decodeUnknownEffect(RunPayload)(run).pipe(
           Effect.flatMap((payload): Effect.Effect<unknown, unknown> => {
             if (payload._tag === 'Page') return Effect.sync(() => composerRequest({ _tag: 'RunPage', command: { id: payload.command, input: payload.input } }))
-            const input = Object.fromEntries(Object.entries(payload.input).map(([key, value]) => [key, value === '{threadId}' ? threadId : value]))
+            const input = Record.map(payload.input, value => (value === '{threadId}' ? threadId : value))
             return client
               .invokeById(payload.operation, input)
               .pipe(Effect.tap(() => Effect.sync(() => composerRequest({ _tag: 'Ran', threadId, operation: payload.operation }))))

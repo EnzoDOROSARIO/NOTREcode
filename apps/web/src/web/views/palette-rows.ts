@@ -1,5 +1,5 @@
 import type { PaletteScope, RowKind } from '@notrecode/runtime-contracts/ui'
-import type { Schema } from 'effect'
+import { Record, type Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
@@ -114,7 +114,7 @@ const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray
 const actionRows = (input: {
   readonly actions: ReadonlyArray<ShellAction>
   readonly query: PaletteQuery
-  readonly queried: Readonly<Record<string, Schema.Json>>
+  readonly queried: Record.ReadonlyRecord<string, Schema.Json>
   /** The nested page open (`page:<action>`): its action's rows alone, every one of them. */
   readonly page?: string | undefined
 }): ReadonlyArray<PaletteRow> =>
@@ -213,8 +213,8 @@ const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boo
 }
 
 /** A scope's `open` input with `{target}` filled in its strings: the page command a pick runs. */
-const openInput = (input: Readonly<Record<string, Schema.Json>>, target: string): Schema.Json =>
-  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? value.replaceAll('{target}', target) : value]))
+const openInput = (input: Record.ReadonlyRecord<string, Schema.Json>, target: string): Schema.Json =>
+  Record.map(input, value => (typeof value === 'string' ? value.replaceAll('{target}', target) : value))
 
 const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: string): ReadonlyArray<PaletteRow> =>
   rows.map(row => ({
@@ -293,7 +293,7 @@ const objectRows = (input: { readonly kind: RowKind; readonly object: RowObject;
 /** What the scopes' last read answered: the scopes on offer and their rows by scope id. */
 export interface ScopedRows {
   readonly scopes: ReadonlyArray<PaletteScope>
-  readonly rows: Readonly<Record<string, ReadonlyArray<ScopeRow>>>
+  readonly rows: Record.ReadonlyRecord<string, ReadonlyArray<ScopeRow>>
 }
 
 const noScopes: ScopedRows = { scopes: [], rows: {} }
@@ -316,7 +316,7 @@ export class PaletteRows {
     /** The shell actions (`shell-actions.ts`), once their chunk is here. */
     readonly actions?: ReadonlyArray<ShellAction>
     /** The answers of the commands' row queries read at this open, by action name. */
-    readonly queried?: Readonly<Record<string, Schema.Json>>
+    readonly queried?: Record.ReadonlyRecord<string, Schema.Json>
     /** The scopes' rows for this query (`palette-scopes.ts`). */
     readonly scoped?: ScopedRows
     /** The tab: `everything`, `commandsOnly` or a scope's id. */

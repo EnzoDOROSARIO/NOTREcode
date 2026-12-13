@@ -87,17 +87,17 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
     }
     for (const borrowed of borrowedUi) folders.push({ plugin: borrowed.plugin, directory: path.join(options.root, borrowed.directory) })
 
-    const map: Record<string, string> = {}
+    const map = new Map<string, string>()
     let bytes = 0
     for (const folder of folders) {
       if (!(yield* fs.exists(path.join(folder.directory, 'ui')).pipe(Effect.mapError(existsFailure(`${folder.plugin}'s ui/ folder`))))) continue
       for (const [key, source] of yield* readUiFolder({ plugin: folder.plugin, directory: path.join(folder.directory, 'ui') })) {
-        map[key] = source
+        map.set(key, source)
         bytes += new TextEncoder().encode(source).byteLength
       }
     }
 
-    const files = Object.fromEntries(Object.entries(map).sort(([left], [right]) => (left < right ? -1 : 1)))
+    const files = Object.fromEntries([...map].sort(([left], [right]) => (left < right ? -1 : 1)))
     return { files, count: Object.keys(files).length, bytes }
   })
 

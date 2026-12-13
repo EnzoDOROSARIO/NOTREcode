@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Record, Ref, Schema } from 'effect'
 import { LkgData } from './data.ts'
 import { type Captured, capture, shellQuote } from './process.ts'
 import { untilReadyLine } from './ready-line.ts'
@@ -50,7 +50,7 @@ const prepareDataHome = Effect.fn('data home prepare')(function* (options: { rea
   if (yield* fs.exists(config)) {
     const text = yield* fs.readFileString(config)
     const decoded = Schema.decodeUnknownOption(ConfigObject)(text)
-    const kept = Option.map(decoded, value => Object.fromEntries(Object.entries(value).filter(([key]) => !dataLocationKeys.has(key))))
+    const kept = Option.map(decoded, value => Record.filter(value, (_, key) => !dataLocationKeys.has(key)))
     yield* fs.writeFileString(path.join(options.home, 'config.json'), Option.match(kept, { onNone: () => text, onSome: value => JSON.stringify(value) }))
   }
   const database = path.join(options.home, 'data', 'notrecode.sqlite')

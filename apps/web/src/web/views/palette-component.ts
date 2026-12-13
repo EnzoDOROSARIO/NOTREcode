@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { RevealListRow } from '@notrecode/web-plugin/keyboard-list'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Duration, Effect, Queue, Schema, Stream } from 'effect'
+import { Duration, Effect, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
@@ -129,7 +129,7 @@ export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (rows: { readonly name: string; readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }) =>
+      return (rows: { readonly name: string; readonly operation: string; readonly input: Record.ReadonlyRecord<string, Schema.Json> }) =>
         client.invokeById(rows.operation, rows.input).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
           Effect.map(answer => PaletteMessage.RowsRead({ name: rows.name, answer })),
@@ -718,7 +718,7 @@ export const PaletteNoDeps = PaletteDef.make({
       const body = loadedPaletteTools()
       if (form === null || tool === undefined || body === undefined) return $
       const key = path.join('/')
-      const drafts = Object.fromEntries(Object.entries(form.drafts).filter(([draft]) => draft !== key && draft !== `${key}/$new`))
+      const drafts = Record.filter(form.drafts, (_, draft) => draft !== key && draft !== `${key}/$new`)
       const set = { ...form, value: body.setValue(tool, form.value, path, value), drafts, error: '' }
       // Raycast's dropdown argument: a pick on the field a step asks moves on by itself.
       const stepped = body.formOf(tool)
@@ -735,7 +735,7 @@ export const PaletteNoDeps = PaletteDef.make({
         form: {
           ...form,
           value: body.unsetValue(form.value, path),
-          drafts: Object.fromEntries(Object.entries(form.drafts).filter(([draft]) => draft !== key)),
+          drafts: Record.filter(form.drafts, (_, draft) => draft !== key),
           error: '',
         },
       })

@@ -6,7 +6,7 @@ import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Match, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -261,7 +261,7 @@ const statusWords = {
   failed: 'Failed',
   stopped: 'Stopped',
   idle: 'Not run',
-} satisfies Record<ToolRow['status'], string>
+} satisfies Record.ReadonlyRecord<ToolRow['status'], string>
 
 const steerWords = {
   queued: { 'next-step': 'Queued for the next step', now: 'Interrupting' },
@@ -274,7 +274,7 @@ const steerWords = {
  * and a row whose turn was stopped before it answered. The other states keep the dot alone, with the word for screen
  * readers.
  */
-const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true } satisfies Record<ToolRow['status'], boolean>
+const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true } satisfies Record.ReadonlyRecord<ToolRow['status'], boolean>
 
 /** A 14 px mask glyph of a group's head and lines: they load with the timeline, not with the page's own icons. */
 const glyphBase = {
@@ -1115,11 +1115,11 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan
 
 /** An answer's copies of the files it names, why the others were not copied, and whether it is still streaming. */
 interface NamedMedia {
-  readonly media: Readonly<Record<string, string>>
-  readonly unshown: Readonly<Record<string, string>>
+  readonly media: Record.ReadonlyRecord<string, string>
+  readonly unshown: Record.ReadonlyRecord<string, string>
   readonly live: boolean
   /** Pixel sizes by `artifact:` uri, when the server read them. */
-  readonly sizes: Readonly<Record<string, { readonly width: number; readonly height: number }>>
+  readonly sizes: Record.ReadonlyRecord<string, { readonly width: number; readonly height: number }>
 }
 const noNamedMedia: NamedMedia = { media: {}, unshown: {}, live: false, sizes: {} }
 
@@ -1155,7 +1155,7 @@ const openedPanel = (event: IslandEvents) => {
   return event._tag === 'OpenPanel'
     ? TimelineMessage.OpenedPanel({
         kind: event.kind,
-        params: Object.fromEntries(Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)])),
+        params: Record.map(event.params, value => (typeof value === 'string' ? value : JSON.stringify(value))),
       })
     : undefined
 }
@@ -1970,8 +1970,8 @@ export const Timeline = TimelineDef.make({
         )
 
     const itemView = (item: Item, triggerOf: Trigger): View.Children<typeof TimelineMessage.Type> => {
-      switch (item._tag) {
-        case 'User': {
+      return Match.valueTags(item, {
+        User: item => {
           const lineCount = item.text.split('\n').length
           const foldable = lineCount > MessageLines.fold
           const unfolded = facts.expanded.includes(MessageLines.key(item.messageId))
@@ -2038,9 +2038,8 @@ export const Timeline = TimelineDef.make({
                   : [actionsView(item, 'user')]),
               ),
           ]
-        }
-        case 'Prose':
-          return [
+        },
+        Prose: item => [
             h.div
               .key(item.key)
               .class(classes(styles.turnAgent, 'group'))
@@ -2067,12 +2066,10 @@ export const Timeline = TimelineDef.make({
                 ),
                 ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
-          ]
-        case 'Tool':
-          return toolView(item)
-        case 'Calls':
-          return callsView(item)
-        case 'Part': {
+          ],
+        Tool: item => toolView(item),
+        Calls: item => callsView(item),
+        Part: item => {
           const drawn = slotItems(h, {
             slot: `timeline.part:${item.kind}`,
             params: { threadId: facts.threadId, messageId: item.messageId, at: String(item.at), data: JSON.stringify(item.data) },
@@ -2088,15 +2085,12 @@ export const Timeline = TimelineDef.make({
                   .attr('data-kind', item.kind)
                   .children(...drawn),
               ]
-        }
-        case 'Notice':
-          return item.receipt === true
+        },
+        Notice: item => item.receipt === true
             ? [h.p.key(item.key).class(styles.receipt).attr('data-part', 'answer-receipt').children(item.text)]
-            : [h.p.key(item.key).class(styles.notice).children(item.text)]
-        case 'Divider':
-          return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))]
-        case 'Since':
-          return [
+            : [h.p.key(item.key).class(styles.notice).children(item.text)],
+        Divider: item => [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))],
+        Since: item => [
             h.p
               .key(item.key)
               .class(styles.since)
@@ -2104,8 +2098,8 @@ export const Timeline = TimelineDef.make({
               .attr('data-seq', String(item.seq))
               .attr('role', 'separator')
               .children('Since you left'),
-          ]
-        case 'Working': {
+          ],
+        Working: item => {
           const live =
             item.runId === ''
               ? []
@@ -2139,9 +2133,8 @@ export const Timeline = TimelineDef.make({
                     .children(...live),
                 ]),
           ]
-        }
-        case 'Fold':
-          return [
+        },
+        Fold: item => [
             h.button
               .key(item.key)
               .attr('type', 'button')
@@ -2158,9 +2151,8 @@ export const Timeline = TimelineDef.make({
                 ].join(' · '),
                 ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
               ),
-          ]
-        case 'Thought':
-          return [
+          ],
+        Thought: item => [
             h.div
               .key(item.key)
               .class(styles.process)
@@ -2180,8 +2172,8 @@ export const Timeline = TimelineDef.make({
                   ),
                 ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
               ),
-          ]
-        case 'TurnEnd': {
+          ],
+        TurnEnd: item => {
           const footer = slotItems(h, {
             slot: 'timeline.turn.footer',
             params: { threadId: facts.threadId, runId: item.runId, latest: String(item.latest) },
@@ -2198,8 +2190,8 @@ export const Timeline = TimelineDef.make({
                   .attr('data-turn-run', item.runId)
                   .children(...footer),
               ]
-        }
-      }
+        },
+      })
     }
 
     // One preview card for every image the rows name: each is one of its triggers.

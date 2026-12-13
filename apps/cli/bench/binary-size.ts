@@ -16,7 +16,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { buildCoreBundle } from '../../../tooling/composition/core-bundle.ts'
 import { CompositionWorkspace } from '../../../tooling/composition/workspace.ts'
@@ -91,7 +91,7 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
   const coreUiIds = new Set([...coreDirectories, ...(coreSet.has('@notrecode/inbox') ? ['web-push'] : [])])
   const uiFor = (set: 'core' | 'full') => {
     if (set === 'full') return allUi
-    const files = Object.fromEntries(Object.entries(allUi.files).filter(([key]) => coreUiIds.has(key.split('/')[0] ?? '')))
+    const files = Record.filter(allUi.files, (_, key) => coreUiIds.has(key.split('/')[0] ?? ''))
     return {
       files,
       count: Object.keys(files).length,

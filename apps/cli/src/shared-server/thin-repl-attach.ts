@@ -2,7 +2,7 @@ import type { ReplCalls } from '@notrecode/agent-loop/cli/turn'
 import type { ReplLoopOptions, ReplShell } from '@notrecode/cli-repl/loop'
 import { Host } from '@notrecode/host'
 import { type ClientError, connect, Disconnected, encodedOperation, type TransportClient } from '@notrecode/transport/client'
-import { Cause, Deferred, Effect, Exit, FileSystem, Option, Predicate, Ref, Scope, Semaphore, Stream } from 'effect'
+import { Cause, Deferred, Effect, Exit, FileSystem, Option, Predicate, Record, Ref, Scope, Semaphore, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -93,7 +93,7 @@ const commandOf = (commands: ReadonlyArray<GeneratedCommand>, words: ReadonlyArr
  * goes to the `Output` it runs under; the backend's own calls report to `out`, the terminal's.
  */
 export const attachThin = (options: {
-  readonly env: Readonly<Record<string, string | undefined>>
+  readonly env: Record.ReadonlyRecord<string, string | undefined>
   readonly mode: 'attach' | 'auto'
   readonly project: string
   readonly out: Output['Service']
@@ -110,7 +110,7 @@ export const attachThin = (options: {
     if (Option.isNone(started)) return Option.none<ReplBackend>()
     const attached = started.value
     const build = yield* buildKey.pipe(Effect.mapError(cliErrors.renderError))
-    const sessionEnv = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+    const sessionEnv = Record.filter(env, (value): value is string => value !== undefined)
     const lock = yield* Semaphore.make(1)
     // `attach` answers with effects that still ask for the platform services it read: this terminal has them now, so every
     // call below hands them over once instead of carrying the requirement into the loop (which knows no such service).

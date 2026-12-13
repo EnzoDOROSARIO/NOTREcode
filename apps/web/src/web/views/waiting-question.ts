@@ -24,10 +24,7 @@ const RunThread = Schema.Struct({ threadId: Schema.NullOr(Schema.String) })
 
 /** The thread a `runs.get` answer names; null for a run on no thread. */
 const threadOfRun = (options: { readonly answer: unknown }): string | null =>
-  Option.match(Schema.decodeUnknownOption(RunThread)(options.answer), {
-    onNone: () => null,
-    onSome: run => run.threadId,
-  })
+  Option.getOrNull(Option.map(Schema.decodeUnknownOption(RunThread)(options.answer), run => run.threadId))
 
 /** The open question the run parked with (`reason` is its own words), newest first; null when none matches. */
 const waitingQuestionOf = (options: { readonly answer: unknown; readonly reason: string; readonly agent: string }): WaitingQuestion | null => {

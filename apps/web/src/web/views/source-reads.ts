@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Record, Schema } from 'effect'
 
 /**
  * How the page calls a query a plugin's UI contribution names (a `MentionSource`, a `PaletteScope`): the placeholders
@@ -14,14 +14,12 @@ interface Placeholders {
 }
 
 /** An `input` with `{query}` and `{threadId}` filled in its strings, `{limit}` and `{targets}` as the whole value. */
-const inputOf = (template: Readonly<Record<string, Schema.Json>>, values: Placeholders): Record<string, Schema.Json> =>
-  Object.fromEntries(
-    Object.entries(template).map(([key, value]): [string, Schema.Json] => {
-      if (value === '{limit}') return [key, values.limit]
-      if (value === '{targets}') return [key, [...(values.targets ?? [])]]
-      return [key, typeof value === 'string' ? value.replaceAll('{query}', values.query).replaceAll('{threadId}', values.threadId) : value]
-    }),
-  )
+const inputOf = (template: Record.ReadonlyRecord<string, Schema.Json>, values: Placeholders): Record.ReadonlyRecord<string, Schema.Json> =>
+  Record.map(template, (value): Schema.Json => {
+    if (value === '{limit}') return values.limit
+    if (value === '{targets}') return [...(values.targets ?? [])]
+    return typeof value === 'string' ? value.replaceAll('{query}', values.query).replaceAll('{threadId}', values.threadId) : value
+  })
 
 /** The operation is unregistered, or not exposed to this page: its plugin is off. */
 const OffFailure = Schema.Union([

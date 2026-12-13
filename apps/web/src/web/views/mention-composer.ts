@@ -13,7 +13,7 @@
  * earlier draft, or a tap on the retired rows, is dropped instead of painted or inserted. The list leaves only when the
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
-import { Effect, Fiber, Queue, Stream } from 'effect'
+import { Effect, Fiber, Queue, Record, Stream } from 'effect'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { popupMaxHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -437,7 +437,7 @@ export const compose = (host: Host) =>
       const runCommand = (run: CommandRun) => {
         if (run._tag === 'Page') return Effect.sync(() => composerRequest({ _tag: 'RunPage', command: { id: run.command, input: run.input } }))
         const threadId = mode.dataset.thread ?? ''
-        const input = Object.fromEntries(Object.entries(run.input).map(([key, value]) => [key, value === '{threadId}' ? threadId : value]))
+        const input = Record.map(run.input, value => (value === '{threadId}' ? threadId : value))
         return KernelClient.use(client => client.invokeById(run.operation, input)).pipe(
           Effect.tap(() => Effect.sync(() => composerRequest({ _tag: 'Ran', threadId, operation: run.operation }))),
           Effect.catch(error => Queue.offer(events, { _tag: 'RunFailed', error: describeError(error) })),

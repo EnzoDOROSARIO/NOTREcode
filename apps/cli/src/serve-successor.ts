@@ -1,6 +1,6 @@
 import { Host, type HostShape } from '@notrecode/host'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Effect, FileSystem, Option, Path, Result } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 
 /** Node launches the source or bundle entry; a compiled binary launches itself. */
@@ -29,7 +29,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
     ]
     const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
     const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
-    const env = Object.fromEntries(Object.entries(yield* host.env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
+    const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)
     env['NOTRECODE_HOME'] = options.home
     for (const key of ['NOTRECODE_PROFILE', 'NOTRECODE_SAFE']) {
       const value = yield* Config.option(Config.String(key)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
