@@ -151,3 +151,53 @@ describe('reading status rows', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+/** A thread item (`{threadId}`) draws nothing with no thread open, unless it names the input to send then. */
+describe('reading thread status items', () => {
+  const scoped = defineOperation({
+    id: 'demo.scoped',
+    kind: 'query',
+    description: 'The thread it was asked for, or every thread.',
+    input: Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
+    output: Schema.Struct({ scope: Schema.String }),
+  })
+  const items: ReadonlyArray<UiContribution> = [
+    {
+      _tag: 'StatusItem',
+      plugin: 'demo',
+      id: 'only',
+      title: 'Only',
+      query: { operation: 'demo.scoped', input: { thread: '{threadId}' } },
+      label: ['only {scope}'],
+    },
+    {
+      _tag: 'StatusItem',
+      plugin: 'demo',
+      id: 'any',
+      title: 'Any',
+      query: { operation: 'demo.scoped', input: { thread: '{threadId}' }, withoutThread: {} },
+      label: ['any {scope}'],
+    },
+  ]
+  const demo = definePlugin({
+    id: 'demo',
+    version: '1.0.0',
+    operations: [uiContributions, uiStatusItems, scoped],
+    setup: Effect.succeed([
+      statusItemsImpl,
+      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(items) }),
+      contribute(scoped).impl({ name: 'demo', strength: 'default', run: input => Effect.succeed({ scope: input.thread ?? 'all' }) }),
+    ]),
+  })
+
+  it.effect('fills the open thread, and sends withoutThread when none is open', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demo])
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { threadId: 't-1' }), [
+        { id: 'demo.only', text: 'only t-1', tone: null },
+        { id: 'demo.any', text: 'any t-1', tone: null },
+      ])
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, {}), [{ id: 'demo.any', text: 'any all', tone: null }])
+    }).pipe(Effect.scoped),
+  )
+})

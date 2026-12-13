@@ -74,7 +74,8 @@ describe('resuming a held run from the budgets screen', () => {
 
         yield* term.type('/budgets')
         yield* term.press('return')
-        const opened = yield* frameMatching(frames, seen => onScreen(seen) && seen.text.includes('↻'), 'the held run')
+        // The status line reads the installation budget with no thread open; it answers once its plugins loaded.
+        const opened = yield* frameMatching(frames, seen => onScreen(seen) && seen.text.includes('↻') && seen.text.includes('budget 100%'), 'the held run')
         assert.include(opened.text, 'Budgets · exhausted · 2', 'the title counts the budget and the run it holds as rows')
         assert.include(opened.text, '✗ calls-cap')
         assert.include(opened.text, '1 / 1 calls · 100% · 0 left · 1 held')

@@ -35,7 +35,8 @@ export const countOf = (answer: Schema.Json, field: string | undefined): number 
  * names the block `notre status` prints it under (`Elsewhere`, or a heading of its own); without one it joins `Activity`.
  * `lines` is a field of the answer listing the rows `notre status` prints instead of the label (one per thread, per
  * process); a bar keeps the label. `query.probe` is the input a reader that asks for a live check (`notre status
- * --probe`) sends instead of `input`: the default read never pays for a scan.
+ * --probe`) sends instead of `input`: the default read never pays for a scan. An `input` naming `{threadId}` draws nothing
+ * while no thread is open, unless `query.withoutThread` is the input to send then.
  */
 const StatusTone = Schema.Literals(['accent', 'warning', 'danger'])
 
@@ -49,6 +50,7 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
     field: Schema.optionalKey(FieldPath),
     watch: Schema.optionalKey(Schema.NonEmptyString),
     probe: Schema.optionalKey(JsonObject),
+    withoutThread: Schema.optionalKey(JsonObject),
   }),
   label: Schema.NonEmptyArray(Schema.NonEmptyString),
   tone: Schema.optionalKey(StatusTone),
@@ -143,8 +145,9 @@ const read = <E>(
       Effect.forEach(
         items,
         item => {
-          const input = (options.probe === true ? item.query.probe : undefined) ?? item.query.input ?? {}
-          if (namesThread(input) && options.threadId === undefined) return Effect.succeed([])
+          const declared = (options.probe === true ? item.query.probe : undefined) ?? item.query.input ?? {}
+          const input = namesThread(declared) && options.threadId === undefined ? item.query.withoutThread : declared
+          if (input === undefined) return Effect.succeed([])
           return invoke(item.query.operation, options.threadId === undefined ? input : fillThread(input, options.threadId)).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => {
