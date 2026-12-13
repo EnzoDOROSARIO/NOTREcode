@@ -94,7 +94,7 @@ $ notre threads list --json --server vps                # the same ids as above,
   "next": null
 }
 
-$ notre threads list                                    # the same machine without --server: this home answers
+$ notre threads list --local-only                       # the same machine without --server: this home answers
 <id-3>	<time>	laptop marker
 
 $ notre threads archive <thread>                        # on the service host: hidden from lists, read-only, nothing deleted

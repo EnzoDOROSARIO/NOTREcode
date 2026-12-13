@@ -112,12 +112,13 @@ describe('which command lists the threads a server holds', () => {
         assert.notInclude(titles(overThere), 'laptop marker', 'the server never lists the caller’s own thread')
         const overThereRows = yield* notre(client, ['threads', 'list', '--server', 'vps'])
 
-        // The mutation: the same call without `--server` answers this home, so comparing the two shapes fails.
-        const here = yield* notre(client, ['threads', 'list', '--json'])
+        // The mutation: the same call without `--server` answers this home, so comparing the two shapes fails. A bare list
+        // also merges the paired server's rows when it answers within the list budget, so `--local-only` keeps this home's.
+        const here = yield* notre(client, ['threads', 'list', '--local-only', '--json'])
         assert.isTrue(here.success, here.output)
         assert.deepStrictEqual(ids(here), [laptop], 'omitting --server lists this installation’s threads')
-        assert.notDeepEqual(sorted(ids(here)), sorted(ids(overThere)), 'a bare `threads list` is not the server’s list')
-        const hereRows = yield* notre(client, ['threads', 'list'])
+        assert.notDeepEqual(sorted(ids(here)), sorted(ids(overThere)), 'a local `threads list` is not the server’s list')
+        const hereRows = yield* notre(client, ['threads', 'list', '--local-only'])
 
         // A visible row is not a running turn: `runs list` carries the state.
         const running = yield* notre(served, ['runs', 'list', '--thread', alpha, '--state', 'running', '--json'])
@@ -184,7 +185,7 @@ describe('which command lists the threads a server holds', () => {
             '$ notre threads list --json --server vps                # the same ids as above, encoded',
             rows(overThere),
             '',
-            '$ notre threads list                                    # the same machine without --server: this home answers',
+            '$ notre threads list --local-only                       # the same machine without --server: this home answers',
             rows(hereRows),
             '',
             '$ notre threads archive <thread>                        # on the service host: hidden from lists, read-only, nothing deleted',
