@@ -1,6 +1,6 @@
 ---
 name: fleet-machine-change
-description: Change a tool version or service on the fleet hosts (the lander m1-perso, cachyos, emi) safely — through the owner's nixfiles with a prebuilt release, one host at a time, with the land queue idle, the previous generation kept, the login and version checked, and main pushed fast-forward only. Use when a fleet host has an outdated CLI (pnpm, codex…), needs a new service (a CI runner), or a host-specific failure points at the machine rather than the code.
+description: Change a tool version or service on the fleet hosts (the lander, a Linux CI box, a WSL box) safely — through the owner's nixfiles with a prebuilt release, one host at a time, with the land queue idle, the previous generation kept, the login and version checked, and main pushed fast-forward only. Use when a fleet host has an outdated CLI (pnpm, codex…), needs a new service (a CI runner), or a host-specific failure points at the machine rather than the code.
 ---
 
 # Fleet machine change
@@ -26,12 +26,12 @@ a self-hosted runner because hosted CI was blocked.
 ## Apply, one host at a time
 
 1. Guards right before each host:
-   1. Lander (m1-perso): `land-remote.txt` is empty and no `land-git.sh` runs there.
+   1. The lander: `land-remote.txt` is empty and no `land-git.sh` runs there.
    2. No process of the tool being replaced runs there (ignore unrelated matches such as browser extensions).
-   3. Never restart the notre-live tmux on cachyos.
-   4. Never apply on the owner's Mac unless he asks; his next `nixapply` picks up main. Leave emi alone.
+   3. Never restart the `notre-live` tmux on the Linux lander.
+   4. Never apply on the owner's Mac unless he asks; his next `nixapply` picks up main. Leave the spare box alone.
 2. Push the commit as a branch into the host's nixfiles clone, then `nh home switch <clone>?rev=<commit> -c
-   <config>` (cachyos `cachyos`, m1-perso `macbook -b hm-backup`). cachyos is Arch with standalone Home Manager,
+   <config>` (`<linux-host> -c <linux-config>`, `<mac-host> -b <mac-config>`). The Linux host is Arch with standalone Home Manager,
    not NixOS: services are Home Manager user units.
 3. Note the previous generation; on failure roll back to it and stop.
 4. Verify the version in a login shell, and that existing logins still work (`codex login status`) without

@@ -67,7 +67,7 @@ const claude = chip({
 })
 const mine = chip({
   id: 'codex-work',
-  name: 'Codex alex2',
+  name: 'Codex work',
   windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: 20, resetsAt: now + hour, windowMinutes: 300 }],
   checkedAt: now - 60_000,
 })
@@ -234,7 +234,7 @@ describe('the status bar account chips', () => {
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toHaveText(/^CO(?![A-Z\d])/u)
         .expect(Locator.attr('data-account-chip', 'claude-mine'))
-        .toHaveText(/^CA(?![A-Z\d])/u)
+        .toHaveText(/^CM(?![A-Z\d])/u)
         .expect(Locator.attr('data-account-chip', 'copilot'))
         .toHaveText(/^CO2/u)
     }),

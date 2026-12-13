@@ -13,26 +13,26 @@ const keysOf = (threadId: string) => ThreadPanelPart.subscriptions(onThread(thre
 
 describe('the machine an open fleet thread lives on', () => {
   it('is followed while a paired server’s thread is open', () => {
-    assert.isTrue(keysOf('server:cachyos/t1').some(key => key.startsWith('p1/fleet')))
+    assert.isTrue(keysOf('server:build-box/t1').some(key => key.startsWith('p1/fleet')))
     assert.deepStrictEqual(FleetLinks.down(null), false, 'a thread of this server has no link to lose')
   })
 
   it('an offline link replaces the composer with the reason, and a link that answers again gives it back', () => {
-    const model = onThread('server:cachyos/t1')
-    const offline = { host: 'cachyos', status: 'connecting', lastSeenAt: 1_000, readAt: 1_000 + 3 * 60_000 }
+    const model = onThread('server:build-box/t1')
+    const offline = { host: 'build-box', status: 'connecting', lastSeenAt: 1_000, readAt: 1_000 + 3 * 60_000 }
     const down = ThreadPanelPart.update(
       model,
-      ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.ReceivedFleetLink({ thread: 'server:cachyos/t1', link: offline }) }),
+      ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.ReceivedFleetLink({ thread: 'server:build-box/t1', link: offline }) }),
     ).model
     assert.isTrue(FleetLinks.down(down.threadView.fleetLink))
     assert.strictEqual(
       FleetLinks.down(down.threadView.fleetLink) ? FleetLinks.sentence(down.threadView.fleetLink) : '',
-      'cachyos is offline · last answered 3m ago',
+      'build-box is offline · last answered 3m ago',
     )
     const back = ThreadPanelPart.update(
       down,
       ThreadPanelMessage.GotThreadViewMessage({
-        message: ThreadViewMessage.ReceivedFleetLink({ thread: 'server:cachyos/t1', link: { ...offline, status: 'online' } }),
+        message: ThreadViewMessage.ReceivedFleetLink({ thread: 'server:build-box/t1', link: { ...offline, status: 'online' } }),
       }),
     ).model
     assert.isFalse(FleetLinks.down(back.threadView.fleetLink))
@@ -40,9 +40,9 @@ describe('the machine an open fleet thread lives on', () => {
 
   it('never says "just now" of a machine that stopped answering', () => {
     assert.strictEqual(
-      FleetLinks.sentence({ host: 'cachyos', status: 'offline', lastSeenAt: 1_000, readAt: 1_500 }),
-      'cachyos is offline · last answered <1m ago',
+      FleetLinks.sentence({ host: 'build-box', status: 'offline', lastSeenAt: 1_000, readAt: 1_500 }),
+      'build-box is offline · last answered <1m ago',
     )
-    assert.strictEqual(FleetLinks.sentence({ host: 'cachyos', status: 'offline', lastSeenAt: null, readAt: 1_500 }), 'cachyos is offline')
+    assert.strictEqual(FleetLinks.sentence({ host: 'build-box', status: 'offline', lastSeenAt: null, readAt: 1_500 }), 'build-box is offline')
   })
 })

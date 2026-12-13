@@ -157,13 +157,13 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 1. Read the verdict first: since 2026-12-06 evening the lander has a 3-minute budget (plans/09): the selected unit files
    plus the tree guards, the static checks through the result cache, the bundled-CLI `system` gate, and the time of
    every step in the verdict (`gate 1m45s (install 1 typecheck 37 … tests 95 system 13 s; cache hits …)`). A selection
-   the record refuses runs the whole unit project on cachyos and the verdict says why (`FULL on cachyos: … (toolchain
+   the record refuses runs the whole unit project on the Linux CI host and the verdict says why (`FULL on the Linux CI host: … (toolchain
    …)`). A tests refusal says `reds new=N already-red-on-main=M flaky=K; first new: <test>`. Only new reds refuse (each was
    rerun alone first); M is main's debt (§11). Then read the assertion in the gate log
    (`~/fleet/gate-logs/<time>-<line>/tests.log` on the lander) and run that one file on this Mac twice. Passes 2/2 →
    load flake, requeue once. Fails → real, fix it.
 2. The lander is macOS; the test hosts are Linux. Font widths, `tar`, `pnpm` on `PATH` and bundle sizes differ: a
-   narrow-layout check or a budget that passes on cachyos can fail on the lander. Set size budgets ~100 B above the
+   narrow-layout check or a budget that passes on the Linux CI host can fail on the lander. Set size budgets ~100 B above the
    measurement and say which machine measured it.
 3. A test that reloads the page waits for the layout save first (`[data-wb-saved="true"]`); a test that needs a
    fresh install starts with no scripted model.
@@ -217,7 +217,7 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
    `*.gen.*`, the scene index) and capture stamps (one file per group) are never merged by hand either.
 10. **The auto-fixer never pushes to a line it did not create** (rule 5, as built). A refused `l-*` (or `relay-*`, or any branch the fleet
     did not import) gets its fixer on `autofix-<line>`, and the lead is messaged when the fixer starts and when the branch
-    appears; the lead lands it or deletes it. `relay-cachyos.sh` never relays an `l-*` branch (2026-12-06: three relayed
+    appears; the lead lands it or deletes it. `relay-<host>.sh` never relays an `l-*` branch (2026-12-06: three relayed
     fixer pushes moved landing lines under the lead).
 11. **Every revision decides its changelog line.** A helper's brief requires a last description line
     `Changelog: <what a user can now do>` or `Changelog: none` on each revision (plans/work/work-hierarchy.md WH29);
@@ -226,7 +226,7 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 
 ## 11. Known reds
 
-`main-check.sh` (beside `land-remote.sh`) runs the whole unit project on main's tip on cachyos after every push, off the
+`main-check.sh` (beside `land-remote.sh`) runs the whole unit project on main's tip on the Linux CI host after every push, off the
 landing path; it writes main's failing unit test ids to `~/fleet/known-reds.txt` on the lander (copied to
 `known-reds.txt` beside `land-queue.log` on the Mac after each batch), refreshes the dependency map the lander selects
 from, and messages the lead on a new red with the landings since the last green run. Format:

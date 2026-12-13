@@ -16,12 +16,12 @@ const thread = (id: string, updatedAt: number): Thread => ({
 
 describe('thread list grouped by machine', () => {
   it('puts this machine first, then each paired server by name, newest first inside', () => {
-    const groups = ThreadRow.hostGroups([thread('server:zed/t1', 9), thread('here-1', 5), thread('server:cachyos/t2', 7), thread('server:zed/t3', 3)], [])
+    const groups = ThreadRow.hostGroups([thread('server:zed/t1', 9), thread('here-1', 5), thread('server:build-box/t2', 7), thread('server:zed/t3', 3)], [])
     assert.deepStrictEqual(
       groups.map(group => [group.key, group.label, group.threads.map(item => item.id)]),
       [
         ['host:', 'This machine', ['here-1']],
-        ['host:cachyos', 'cachyos', ['server:cachyos/t2']],
+        ['host:build-box', 'build-box', ['server:build-box/t2']],
         ['host:zed', 'zed', ['server:zed/t1', 'server:zed/t3']],
       ],
     )

@@ -47,7 +47,7 @@ Run each from the repo root and require exit 0:
    ([tooling/land-line](../../../../tooling/land-line/README.md)) sets each from the integrated build, with its measured
    numbers in a `Budget-Raise:` trailer.
 5. The lander's verdict came in under 3 minutes (`gate …` in the VERDICT line). A slower one names its step; a
-   selection the record refused (`FULL on cachyos`) is the exception, not the rule. A new test that reads the tree
+   selection the record refused (`FULL on the Linux CI host`) is the exception, not the rule. A new test that reads the tree
    (a glob, a scan of every manifest, a build) is added to `plugins/project-checks/src/tree-guards.ts`.
 6. The diff has no `as unknown as`, no `@ts-`, no `.skip(`, no `TODO`, no decorative `oxlint-disable` without a reason.
 7. No red end-to-end test in the landed area, and no security boundary shipped with its e2e test parked as debt.

@@ -103,7 +103,11 @@ describe('the Skills section from its scenes', () => {
     )
     assert.deepStrictEqual(
       rows.map(row => `${row.files.length} file(s) ${row.path}`),
-      ['2 file(s) ~/.notrecode/skills/conventional-commits', '1 file(s) /home/emi/dev/notrecode/skills/release-notes', '3 file(s) ~/.notrecode/skills/unslop'],
+      [
+        '2 file(s) ~/.notrecode/skills/conventional-commits',
+        '1 file(s) /home/someone/dev/notrecode/skills/release-notes',
+        '3 file(s) ~/.notrecode/skills/unslop',
+      ],
     )
   })
 

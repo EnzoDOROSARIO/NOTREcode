@@ -1,11 +1,11 @@
 1	2026-12-08 21:40:00	l-r124-gamma	queued	by=land-line
-2	2026-12-08 21:44:10	l-r124-gamma	running	batch of 1 on m1-perso (lane 1) mode=selected
+2	2026-12-08 21:44:10	l-r124-gamma	running	batch of 1 on mac-1 (lane 1) mode=selected
 3	2026-12-08 21:47:22	l-r124-gamma	pushed	(git batch of 1) 8f3a2c1 gate 3m12s (install 1 typecheck 9 lint 34 fmt 3 regen 12 map 5 features 5 tests 181 system 33 s; cache hits 230)
 4	2026-12-08 22:02:00	l-r124-epsilon	queued	by=lead
 5	2026-12-08 22:05:15	l-r124-epsilon	refused	CONFLICTS VISION.md plugins/agent-loop/src/turn.ts
 6	2026-12-08 22:30:00	l-r124-delta	queued	by=land-line
 7	2026-12-08 22:31:20	l-r124-delta	running	batch of 1 on builder-1 (lane 2) mode=selected
-8	2026-12-08 22:34:51	l-r124-delta	refused	NOT_PUSHED agent-imp-l-r124-delta gate=tests first=reds new=2 already-red-on-main=0 flaky=0; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history; reran alone on cachyos,m1 (skip emi unreachable)
+8	2026-12-08 22:34:51	l-r124-delta	refused	NOT_PUSHED agent-imp-l-r124-delta gate=tests first=reds new=2 already-red-on-main=0 flaky=0; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history; reran alone on build-box,m1 (skip wsl-box unreachable)
 9	2026-12-08 23:10:00	l-r124-zeta	queued	by=land-line
 10	2026-12-08 23:12:40	l-r124-zeta	running	batch of 1 on builder-1 (lane 2) mode=selected
 11	2026-12-08 23:15:02	l-r124-zeta	pushed	(git batch of 1) 3d9f1e0 gate 2m22s (install 1 typecheck 7 lint 30 fmt 3 regen 12 map 5 features 5 tests 162 system 29 s; cache hits 204)
@@ -31,5 +31,5 @@
 31	2026-12-08 23:39:00	l-r124-verdict	queued	by=land-line
 32	2026-12-08 23:45:00	l-r124-alpha	queued	by=land-line
 33	2026-12-08 23:46:00	l-r124-beta	queued	by=land-line
-34	2026-12-09 00:39:10	l-r124-alpha	running	batch of 1 on m1-perso (lane 1) mode=selected
+34	2026-12-09 00:39:10	l-r124-alpha	running	batch of 1 on mac-1 (lane 1) mode=selected
 35	2026-12-09 00:41:05	l-r124-beta	running	batch of 1 on builder-1 (lane 2) mode=selected

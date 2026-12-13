@@ -18364,7 +18364,7 @@
                   {
                     "thread": "dsh:session-1",
                     "title": "Fix the flaky login redirect test",
-                    "cwd": "/Users/alex/dev/notrecode",
+                    "cwd": "/Users/someone/dev/notrecode",
                     "createdAt": 1796482800000,
                     "updatedAt": 1796489940000,
                     "working": true,
@@ -18375,7 +18375,7 @@
                   {
                     "thread": "dsh:session-2",
                     "title": "Port the Usage page to Effect UI",
-                    "cwd": "/Users/alex/dev/notrecode",
+                    "cwd": "/Users/someone/dev/notrecode",
                     "createdAt": 1796482800000,
                     "updatedAt": 1796489160000,
                     "working": false,
@@ -18386,7 +18386,7 @@
                   {
                     "thread": "dsh:session-3",
                     "title": "Theme tokens audit",
-                    "cwd": "/Users/alex/dev/dshfiles",
+                    "cwd": "/Users/someone/dev/dshfiles",
                     "createdAt": 1796482800000,
                     "updatedAt": 1796479200000,
                     "working": false,
@@ -18415,7 +18415,7 @@
                   {
                     "thread": "dsh:session-1",
                     "title": "Fix the flaky login redirect test",
-                    "cwd": "/Users/alex/dev/notrecode",
+                    "cwd": "/Users/someone/dev/notrecode",
                     "createdAt": 1796482800000,
                     "updatedAt": 1796489940000,
                     "working": true,
@@ -18426,7 +18426,7 @@
                   {
                     "thread": "dsh:session-2",
                     "title": "Port the Usage page to Effect UI",
-                    "cwd": "/Users/alex/dev/notrecode",
+                    "cwd": "/Users/someone/dev/notrecode",
                     "createdAt": 1796482800000,
                     "updatedAt": 1796489160000,
                     "working": false,
@@ -18437,7 +18437,7 @@
                   {
                     "thread": "dsh:session-3",
                     "title": "Theme tokens audit",
-                    "cwd": "/Users/alex/dev/dshfiles",
+                    "cwd": "/Users/someone/dev/dshfiles",
                     "createdAt": 1796482800000,
                     "updatedAt": 1796479200000,
                     "working": false,
@@ -31875,7 +31875,7 @@
                       {
                         "hash": "b135b59e2960aa",
                         "at": "2026-11-30T03:15:00.000Z",
-                        "author": "Emi",
+                        "author": "Sam",
                         "subject": "feat(tui): draw every screen from its plugin’s scenes"
                       }
                     ],

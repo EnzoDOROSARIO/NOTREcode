@@ -46,8 +46,8 @@ describe('backlog host attempt slots', () => {
           assert.isNull(unclaimed.claim, 'a refused start leaves no claim behind')
           assert.strictEqual(unclaimed.status, second.status, 'and does not move the item')
 
-          const started = yield* kernel.invoke(backlogStart, { id: second.id, project, host: 'emi' })
-          assert.includeMembers(linksOf(started.item), ['host:attempt:emi'], 'the attempt records the host it counted against')
+          const started = yield* kernel.invoke(backlogStart, { id: second.id, project, host: 'wsl-box' })
+          assert.includeMembers(linksOf(started.item), ['host:attempt:wsl-box'], 'the attempt records the host it counted against')
           assert.strictEqual(started.item.claim?.holder.kind, 'agent')
         }),
       )

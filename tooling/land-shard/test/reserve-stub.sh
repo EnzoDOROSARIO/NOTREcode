@@ -9,15 +9,15 @@ S=$(mktemp -d "${TMPDIR:-/tmp}/shard-reserve.XXXXXX"); trap 'if [ "${STUB_DEBUG:
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
-mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/emi@emi" "$S/hosts/me@cachyos"
+mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/wsl-box@wsl-box" "$S/hosts/me@build-box"
 export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_CHUNK_SECONDS=20 PATH=$S/bin:$PATH
 
 # Durations: a is the longest, so it is its own chunk and is named chunk-0000, the first name the queue hands out.
 printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":40000},"b.test.ts":{"duration":9000},"c.test.ts":{"duration":9000},"d.test.ts":{"duration":9000},"e.test.ts":{"duration":9000},"f.test.ts":{"duration":5000}}}}}' >"$S/results.json"
 export FAKE_FILES="a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts"
-printf 'me local 22 10 4 4.8\nemi emi@emi 2222 16 2 1.2\ncachyos me@cachyos 22 12 2 1.0\n' >"$S/hosts.tsv"
-for h in emi@emi me@cachyos; do echo 1 >"$S/hosts/$h/load"; done
-echo emi >"$S/hosts/emi@emi/name"; echo cachyos >"$S/hosts/me@cachyos/name"
+printf 'me local 22 10 4 4.8\nemi wsl-box@wsl-box 2222 16 2 1.2\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+for h in wsl-box@wsl-box me@build-box; do echo 1 >"$S/hosts/$h/load"; done
+echo wsl-box >"$S/hosts/wsl-box@wsl-box/name"; echo build-box >"$S/hosts/me@build-box/name"
 
 cat >"$S/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -65,7 +65,7 @@ chmod +x "$S/bin/"*
 runs() { awk 'NF > 1 { for (i = 2; i <= NF; i++) print $i }' "$S/calls"; }
 run() { : >"$S/calls"; bash "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
 
-mv "$S/hosts/emi@emi/load" "$S/emi.load"
+mv "$S/hosts/wsl-box@wsl-box/load" "$S/wsl-box.load"
 out=$S/run1; : >"$S/calls"; SHARD_RESERVE=me bash "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "one shard host unreachable, still complete: exit 0, every file ran once" '[ "$rc" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" = 0 ] && [ "$(runs | sort -u | wc -l)" = 6 ]'
 check "the reserve lander took its share, and the note says why" 'grep -q "^local " "$S/calls" && grep -q "me reserve taken" "$out/shards.note"'

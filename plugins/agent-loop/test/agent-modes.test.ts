@@ -13,7 +13,7 @@ import { fixtureTools, scratch, session, settled } from './harness.ts'
 const model = 'scripted/default'
 
 /**
- * Every case boots a runtime with its SQLite files through `session`, and the nine run concurrently. Alone on cachyos
+ * Every case boots a runtime with its SQLite files through `session`, and the nine run concurrently. Alone on build-box
  * (2026-12-09, load 12 on 12 cores) the slowest took 5.8 s; in a full run at load 20 five of them hit the 10 s default.
  * 15 s is the kernel-boot budget the sibling files (reasoning-effort, model-visibility) already give.
  */

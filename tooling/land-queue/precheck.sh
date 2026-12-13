@@ -22,7 +22,8 @@ fi
 }
 # The host lines, in the same shape landq.sh reads: `host <name>[,ssh=<alias>][,config=<lander.conf>][,when=…][,cmd=…]`.
 # Parallel arrays, so this script runs on the bash 3.2 a Mac still has.
-NAMES=(); SSH=(); CFG=(); CMD=(); NEVER_SET="emi emi-wsl"
+# The hosts a queue excludes come from its own `never=` line; no host name is baked in here.
+NAMES=(); SSH=(); CFG=(); CMD=(); NEVER_SET=""
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%%#*}
   case $line in

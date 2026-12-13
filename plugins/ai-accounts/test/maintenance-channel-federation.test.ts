@@ -60,7 +60,7 @@ describe('a fleet update over the federation peer channel', () => {
               kind: 'server' as const,
               principal: coordinator.did,
               machineId: 'machine-target',
-              note: 'the CachyOS box',
+              note: 'the BuildBox box',
               confirm: true as const,
             })
             const paired = (peer: { readonly machineId: string }) =>

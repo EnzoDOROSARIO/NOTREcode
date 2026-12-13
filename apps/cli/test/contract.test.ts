@@ -184,7 +184,7 @@ describe.concurrent('json contract and exit codes', () => {
         assert.strictEqual(human.exitCode, 4)
         assert.match(human.stderr, /^error: ThreadNotFound \(thread nope\)$/m)
       }),
-    // Four `main` runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 7.1 s, and the 15 s budget timed out in
+    // Four `main` runs; measured alone on build-box 2026-12-09 at load 18 (12 cores): 7.1 s, and the 15 s budget timed out in
     // a full run at load 25.
     30_000,
   )
@@ -213,7 +213,7 @@ describe.concurrent('json contract and exit codes', () => {
         )(status.stdout)
         assert.strictEqual(info.home, dirs.home)
       }),
-    // Four in-process CLI boots: measured alone on cachyos 2026-12-09 at load 18 (12 cores), 8.0 s, and the 15 s budget
+    // Four in-process CLI boots: measured alone on build-box 2026-12-09 at load 18 (12 cores), 8.0 s, and the 15 s budget
     // timed out in a full run at load 25.
     30_000,
   )
@@ -359,7 +359,7 @@ describe.concurrent('guide and context', () => {
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'], env: { NOTRE_THREAD_ID: thread.id } })
         assert.include(status.stdout, `NOTRE_THREAD_ID ${thread.id}`)
       }),
-    // Three CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.2 s, and 15 s timed out in a full run.
+    // Three CLI runs; measured alone on build-box 2026-12-09 at load 18 (12 cores): 4.2 s, and 15 s timed out in a full run.
     30_000,
   )
 
@@ -389,7 +389,7 @@ describe.concurrent('guide and context', () => {
         })
         assert.strictEqual(decodeThread(named.stdout).id, second.id)
       }),
-    // Four CLI runs; measured alone on cachyos 2026-12-09 at load 18 (12 cores): 4.3 s, and 15 s timed out in a full run.
+    // Four CLI runs; measured alone on build-box 2026-12-09 at load 18 (12 cores): 4.3 s, and 15 s timed out in a full run.
     30_000,
   )
 

@@ -55,7 +55,7 @@ describe('per-machine signing keys', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const stranger = yield* generateMachineKey({ name: 'stranger' })
-      const mine = yield* generateMachineKey({ name: 'emi-wsl' })
+      const mine = yield* generateMachineKey({ name: 'wsl-box' })
       const trusted: TrustedKeys = { keys: [{ name: mine.name, publicKey: mine.publicKey }] }
       const directory = yield* fs.makeTempDirectoryScoped()
       const local = Stores.localStore(directory)

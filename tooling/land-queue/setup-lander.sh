@@ -11,7 +11,7 @@
 #     [--max-workers <n>] [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
 #
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> \
-#     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "emi emi-wsl"] [--origin <url>] \
+#     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] \
 #     --host <name>[,ssh=<alias>][,config=<lander.conf>][,when=unreachable][,cmd=<command>] ...   (one per candidate, in order)
 set -uo pipefail
 mode=lander

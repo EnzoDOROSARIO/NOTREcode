@@ -14,7 +14,7 @@ import { readDistribution } from '../distribution.ts'
 const AllowFile = Schema.fromJsonString(Schema.Struct({ binary: Schema.Array(Schema.Struct({ package: Schema.String })) }))
 
 describe('a core-only build', () => {
-  // reason: bundles the CLI with rolldown (3.5 s on emi), then boots it five times; a loaded host takes several times that
+  // reason: bundles the CLI with rolldown (3.5 s on wsl-box), then boots it five times; a loaded host takes several times that
   it.live(
     'boots, explains itself and names a plugin it does not ship',
     () =>

@@ -62,7 +62,7 @@ describe('plugin boundaries', () => {
   })
 
   // reason: reads and parses every plugin source (about 900 files), which a loaded machine slows further: 49 s at load 49
-  // on cachyos during a landing gate (2026-12-08), where the old 30 s cap refused a line that was green.
+  // on build-box during a landing gate (2026-12-08), where the old 30 s cap refused a line that was green.
   it.effect(
     'the workspace has no new import of another plugin’s internals',
     () =>

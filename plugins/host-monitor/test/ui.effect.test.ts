@@ -10,7 +10,7 @@ import HostIsland, { EndProcess, Host, HostMessage, HostNoDeps, hostUrl, LoadHos
 const gib = 1024 ** 3
 
 const metrics: HostMetrics = {
-  host: { name: 'm1-perso', platform: 'darwin', cores: 10 },
+  host: { name: 'mac-1', platform: 'darwin', cores: 10 },
   at: 1_700_000_004_000,
   cpuPercent: 34.5,
   load: { one: 3.2, five: 2.8, fifteen: 2.1 },
@@ -68,13 +68,13 @@ const targets: ReadonlyArray<HostTarget> = [
   { _tag: 'Paired', host: studio, name: 'studio' },
   {
     _tag: 'Worker',
-    id: 'cachyos',
-    name: 'cachyos',
+    id: 'build-box',
+    name: 'build-box',
     connected: true,
     freeDiskBytes: 200 * gib,
     freeMemoryBytes: 24 * gib,
     reason: 'a fleet worker runs work but boots no notrecode, so nothing there answers CPU, load or process readings',
-    hint: 'Pair it to read it here: run `notre pair` on this machine and `notre join <link>` on cachyos.',
+    hint: 'Pair it to read it here: run `notre pair` on this machine and `notre join <link>` on build-box.',
   },
 ]
 
@@ -194,11 +194,11 @@ describe('Host panel', () => {
       const s = yield* withTargets
       s.expect(Locator.attr('data-host-picker', ''))
         .toExist()
-        .childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:cachyos' }))
-        .expectExact(hostUrl.save({ host: 'worker:cachyos' }, 'push'))
+        .childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:build-box' }))
+        .expectExact(hostUrl.save({ host: 'worker:build-box' }, 'push'))
         .resolve(hostUrl.writing, undefined)
         .expect(Locator.attr('data-host-worker', ''))
-        .toHaveText(/cachyos is not readable from here.*Connected fleet worker · last reported 200 GB disk free, 24 GB memory free.*notre pair/u)
+        .toHaveText(/build-box is not readable from here.*Connected fleet worker · last reported 200 GB disk free, 24 GB memory free.*notre pair/u)
         .expect(Locator.attr('data-host-tile', 'cpu'))
         .toBeAbsent()
     }),
@@ -227,10 +227,10 @@ describe('Host panel', () => {
   it.effect('scene: a link naming a worker opens on it without reading anything', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostNoDeps, {})
-      s.resolve(hostUrl.reading, { host: 'worker:cachyos' })
+      s.resolve(hostUrl.reading, { host: 'worker:build-box' })
         .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))
         .expectNone()
-        .expect(Locator.attr('data-host-unreadable', 'cachyos'))
+        .expect(Locator.attr('data-host-unreadable', 'build-box'))
         .toExist()
     }),
   )

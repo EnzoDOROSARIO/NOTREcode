@@ -12,7 +12,7 @@ cache lifetime. Results and the ranked policy: [docs/research/cache-expiry-2026-
 | `common.py`     | Shared helpers: decode one session log read-only, render it, call a gateway model, and price a call from the gateway's own model list (2× peak multiplier included).                                                                                         |
 | `live-cache.py` | Real gateway calls for the shapes the idle strategies send: the thread prefix, the prefix-reusing summary, the old separate summarizer prompt, a keep-warm ping after N minutes, and a one-byte-changed control. Reports the provider's own `cached_tokens`. |
 | `quality2.py`   | The larger quality eval: full transcript vs summary + kept turns vs pruned tool results, graded by two judges with rotated candidate labels, on n = 22 real root threads; `--cap-usd` stops it. Result: `results/quality2-2026-12-08.json`.                  |
-| `run.sh`        | Runs `quality.py` on `cases-*.txt` with the key from `secret get` (`OPENCODE_GO_ACCOUNT`, default `opencode-go-work`). 4 calls per case, ≈ $0.06 per case; `--cap-tokens` stops a run (default 4M).                                                       |
+| `run.sh`        | Runs `quality.py` on `cases-*.txt` with the key from `secret get` (`OPENCODE_GO_ACCOUNT`, default `opencode-go-work`). 4 calls per case, ≈ $0.06 per case; `--cap-tokens` stops a run (default 4M).                                                          |
 | `results/`      | Aggregates only: no transcript text is written there (the threads are private); answers and summaries go to the scratch folder.                                                                                                                              |
 
 ```sh

@@ -11,13 +11,13 @@ import { harnessExposures } from '../src/harness-exposures.ts'
 /** One entry from the harness exposures, as the generated command reads it. */
 const entry = harnessExposures.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'accounts.add')
 
-/** A `vibe` account on the worker `emi`, shaped as `accounts.add` answers (`AddedAccount`). */
+/** A `vibe` account on the worker `wsl-box`, shaped as `accounts.add` answers (`AddedAccount`). */
 const account = {
   id: 'vibe-1',
   kind: 'vibe',
-  displayName: 'Vibe on emi',
-  host: 'emi',
-  profileDir: '/home/emi/.vibe',
+  displayName: 'Vibe on wsl-box',
+  host: 'wsl-box',
+  profileDir: '/home/wsl-box/.vibe',
   secret: null,
   provider: null,
   enabled: true,
@@ -40,9 +40,9 @@ describe('accounts.add tells a person what it added and what to run next', () =>
     assert.isDefined(entry.render, 'accounts.add declares a render; without it the command prints the Account as JSON')
     if (entry.render === undefined) return
     const signedOut = { ...account, runtimesEnabled: false, next: 'notre accounts login vibe-1' }
-    assert.deepStrictEqual(linesOf(entry.render, signedOut), ['added vibe-1\tvibe\temi', 'next: notre accounts login vibe-1'])
+    assert.deepStrictEqual(linesOf(entry.render, signedOut), ['added vibe-1\tvibe\twsl-box', 'next: notre accounts login vibe-1'])
     // QA 2026-12-12 #1: a signed-in profile added by hand turned its runtime on and was still told to log in.
     const signedIn = { ...account, runtimesEnabled: true, next: 'notre models list' }
-    assert.deepStrictEqual(linesOf(entry.render, signedIn), ['added vibe-1\tvibe\temi', 'agent runtimes turned on', 'next: notre models list'])
+    assert.deepStrictEqual(linesOf(entry.render, signedIn), ['added vibe-1\tvibe\twsl-box', 'agent runtimes turned on', 'next: notre models list'])
   })
 })

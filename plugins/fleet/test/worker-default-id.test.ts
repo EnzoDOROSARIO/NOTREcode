@@ -9,7 +9,7 @@ import { defaultWorkerId } from '../src/cli/worker.ts'
  */
 describe('notre worker join default id', () => {
   it('is the first label of the hostname, lower-cased and kept to id characters', () => {
-    assert.strictEqual(defaultWorkerId('m1-perso.local'), 'm1-perso')
+    assert.strictEqual(defaultWorkerId('mac-1.local'), 'mac-1')
     assert.strictEqual(defaultWorkerId('builder-1'), 'builder-1')
     assert.strictEqual(defaultWorkerId("Mine's MacBook Pro"), 'mine-s-macbook-pro')
   })

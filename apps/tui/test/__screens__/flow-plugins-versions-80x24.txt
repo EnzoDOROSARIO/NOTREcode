@@ -10,7 +10,7 @@
 │ │   ● Catch-up                builtin · 0.1.0 · 1 op                       │ │
 │ │   ● Themes                  builtin · 0.1.0 · 0 ops                      │ │
 │ │   ○ Tailscale               builtin · no version · 1 op                  │ │
-│ │   ● Public URL              builtin · 0.1.0 · 3 ops                      │ │
+│ │   ○ Public URL              builtin · no version · 1 op                  │ │
 │ │   ● Disk                    builtin · 0.1.0 · 9 ops                      │ │
 │ │   ● Plugin manager          builtin · 0.1.0 · 42 ops                     │ │
 │ │   ● models                  builtin · 1.0.0 · 9 ops                      │ │

@@ -21,7 +21,7 @@ const history = [0, 1, 2, 3, 4, 5].map(index => ({
 const metrics = {
   ok: true as const,
   output: {
-    host: { name: 'm1-perso', platform: 'darwin', cores: 10 },
+    host: { name: 'build-box', platform: 'darwin', cores: 10 },
     at: 1765999910000,
     cpuPercent: 42.5,
     load: { one: 3.1, five: 2.8, fifteen: 2.2 },

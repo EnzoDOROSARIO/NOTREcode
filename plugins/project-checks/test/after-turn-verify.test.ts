@@ -81,7 +81,7 @@ describe('afterTurn: verify redrives one real turn', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime profile (SQLite files, every built-in), runs three model calls and two /bin/sh checks:
-    // 3.9 s alone on an idle cachyos, 10.8 s at load 13-25 where r98-ci and r103-why saw it time out while its sibling
+    // 3.9 s alone on an idle build-box, 10.8 s at load 13-25 where r98-ci and r103-why saw it time out while its sibling
     // case in after-turn-loop.test.ts passed. Waiting on signals already; this is the boot's budget on a busy host.
     60_000,
   )

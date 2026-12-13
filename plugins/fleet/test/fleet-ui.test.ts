@@ -54,7 +54,13 @@ const tailnet = definePlugin({
           ...found,
           candidates: [
             ...found.candidates,
-            ...['build-box', 'studio', 'emi'].map(name => ({ name, address: `${name}.tail0000.ts.net`, os: 'linux', online: true, source: 'test-tailnet' })),
+            ...['build-box', 'studio', 'wsl-box'].map(name => ({
+              name,
+              address: `${name}.tail0000.ts.net`,
+              os: 'linux',
+              online: true,
+              source: 'test-tailnet',
+            })),
           ],
         })),
     }),
@@ -86,7 +92,7 @@ describe('fleet web surface', () => {
       live(
         Effect.gen(function* () {
           const cluster = yield* startCluster({ workers: 1, plugins: [tailnet] })
-          yield* cluster.kernel.invoke(fleetHostSet, { host: 'emi', note: 'Windows' })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', note: 'Windows' })
           const surface = yield* pluginSlots({
             plugin: 'fleet',
             folder: 'plugins/fleet',
@@ -98,24 +104,24 @@ describe('fleet web surface', () => {
           const two = yield* surface.mount(panel, {})
           yield* see(one, '[data-fleet-count]', '2 hosts · 1 connected')
           yield* see(one, '[data-fleet-host="worker-1"] [data-fleet-status]', 'Online')
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-status]', 'Never connected')
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-note]', 'Windows')
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-status]', 'Never connected')
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-note]', 'Windows')
 
-          click(yield* see(one, '[data-fleet-host="emi"] button[aria-expanded="false"]'))
-          click(yield* see(one, '[data-fleet-controls="emi"] [data-fleet-pause="0"]'))
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-status]', 'Paused until resumed')
-          click(yield* see(one, '[data-fleet-controls="emi"] [data-fleet-weight="4"]'))
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-weight-badge]', '×4')
-          type(yield* see(one, '[data-fleet-note-input="emi"]'), 'Windows; at most one suite')
-          click(yield* see(one, '[data-fleet-note-save="emi"]:not([disabled])'))
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-note]', 'Windows; at most one suite')
+          click(yield* see(one, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]'))
+          click(yield* see(one, '[data-fleet-controls="wsl-box"] [data-fleet-pause="0"]'))
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-status]', 'Paused until resumed')
+          click(yield* see(one, '[data-fleet-controls="wsl-box"] [data-fleet-weight="4"]'))
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-weight-badge]', '×4')
+          type(yield* see(one, '[data-fleet-note-input="wsl-box"]'), 'Windows; at most one suite')
+          click(yield* see(one, '[data-fleet-note-save="wsl-box"]:not([disabled])'))
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-note]', 'Windows; at most one suite')
           // Tailscale's "Edit machine name": the row reads the name, the id it joins as stays beside it.
-          type(yield* see(one, '[data-fleet-name-input="emi"]'), 'Emi’s box')
-          click(yield* see(one, '[data-fleet-name-save="emi"]:not([disabled])'))
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-name]', 'Emi’s box')
-          yield* see(one, '[data-fleet-host="emi"] [data-fleet-id]', 'emi')
-          const emi = (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'emi')
-          assert.deepInclude(emi, { name: 'Emi’s box', paused: true, pausedUntil: null, weight: 4, note: 'Windows; at most one suite' })
+          type(yield* see(one, '[data-fleet-name-input="wsl-box"]'), 'WSL box')
+          click(yield* see(one, '[data-fleet-name-save="wsl-box"]:not([disabled])'))
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-name]', 'WSL box')
+          yield* see(one, '[data-fleet-host="wsl-box"] [data-fleet-id]', 'wsl-box')
+          const spare = (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'wsl-box')
+          assert.deepInclude(spare, { name: 'WSL box', paused: true, pausedUntil: null, weight: 4, note: 'Windows; at most one suite' })
 
           // Repeated panels keep their own presentation state (Writing plugins rule 7).
           assert.isNull(two.querySelector('[data-fleet-controls]'), 'the other instance did not open a row')
@@ -132,7 +138,7 @@ describe('fleet web surface', () => {
           yield* see(one, '[data-fleet-join-copy][aria-label="Copied"]')
           assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), command)
 
-          // Tailscale's machines inside Add a machine: the joined `emi` is left out; Set up names the machine in the command.
+          // Tailscale's machines inside Add a machine: the joined `wsl-box` is left out; Set up names the machine in the command.
           yield* see(one, '[data-fleet-candidates]')
           assert.deepStrictEqual(
             [...one.querySelectorAll('[data-fleet-candidate]')].map(row => row.getAttribute('data-fleet-candidate')),
@@ -152,19 +158,19 @@ describe('fleet web surface', () => {
           assert.strictEqual(opened.kind, 'fleet.hosts')
 
           // Forget previews first (golden rule 17): what goes is shown, nothing changes until Forget is pressed again.
-          click(yield* see(one, '[data-fleet-forget="emi"]'))
+          click(yield* see(one, '[data-fleet-forget="wsl-box"]'))
           yield* see(
             one,
-            '[data-fleet-forget-preview="emi"]',
-            /Would forget Emi’s box \(emi\) with its note “Windows; at most one suite”, weight ×4, its pause/u,
+            '[data-fleet-forget-preview="wsl-box"]',
+            /Would forget WSL box \(wsl-box\) with its note “Windows; at most one suite”, weight ×4, its pause/u,
           )
           assert.isDefined(
-            (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'emi'),
+            (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'wsl-box'),
             'a preview forgets nothing',
           )
-          click(yield* see(one, '[data-fleet-forget-confirm="emi"]'))
+          click(yield* see(one, '[data-fleet-forget-confirm="wsl-box"]'))
           yield* see(one, '[data-fleet-count]', '1 host · 1 connected')
-          assert.isNull(one.querySelector('[data-fleet-host="emi"]'))
+          assert.isNull(one.querySelector('[data-fleet-host="wsl-box"]'))
 
           // A connected host is refused with the step that comes first.
           click(yield* see(one, '[data-fleet-host="worker-1"] button[aria-expanded="false"]'))

@@ -36,9 +36,9 @@ describe('what a test:remote run asks for', () => {
 
 describe('when no worker answers', () => {
   it('runs a unit batch and the typecheck here, and says why', () => {
-    const route = routeWithoutWorkers({ request: { project: 'unit', typecheck: true, files: ['a.test.ts'] }, reason: 'cachyos: SSH ended (exit 255)' })
+    const route = routeWithoutWorkers({ request: { project: 'unit', typecheck: true, files: ['a.test.ts'] }, reason: 'build-box: SSH ended (exit 255)' })
     assert.equal(route._tag, 'Local')
-    assert.include(route._tag === 'Local' ? route.note : '', 'cachyos: SSH ended (exit 255)')
+    assert.include(route._tag === 'Local' ? route.note : '', 'build-box: SSH ended (exit 255)')
     assert.include(route._tag === 'Local' ? route.note : '', 'running here')
   })
 

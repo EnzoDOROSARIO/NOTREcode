@@ -67,7 +67,7 @@ const diff = (input: { readonly sources: ReadonlyArray<SourceDiff>; readonly sta
 const commit = {
   hash: 'b135b59e2960aa',
   at: '2026-11-30T03:15:00.000Z',
-  author: 'Emi',
+  author: 'Sam',
   subject: 'feat(tui): draw every screen from its plugin’s scenes',
 }
 

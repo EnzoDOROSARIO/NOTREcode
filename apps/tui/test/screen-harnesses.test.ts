@@ -83,7 +83,7 @@ describe('the harnesses screen', () => {
           kind: 'worker',
           principal: 'installation:coordinator',
           machineId: 'machine-ubuntu',
-          note: 'the CachyOS box',
+          note: 'the BuildBox box',
           confirm: true,
         })
 

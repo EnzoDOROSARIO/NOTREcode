@@ -92,17 +92,17 @@ const machine: HarnessUpdateTarget[] = [
 ]
 
 const worker: FleetMachine = {
-  peerId: 'cachyos',
+  peerId: 'build-box',
   kind: 'worker',
   principal: 'installation:coordinator',
-  machineId: 'cachyos-machine',
+  machineId: 'build-box-machine',
   reachable: true,
   grant: 'valid',
   state: 'ready',
-  planId: 'cachyos-plan',
+  planId: 'build-box-plan',
   targets: [target({ provider: 'claude' })],
   summary: { ready: 1, current: 0, manual: 0, missing: 0 },
-  hint: '1 CLI on cachyos can be updated by its own installer.',
+  hint: '1 CLI on build-box can be updated by its own installer.',
 }
 
 const ok = <A>(output: A) => ({ ok: true as const, output })

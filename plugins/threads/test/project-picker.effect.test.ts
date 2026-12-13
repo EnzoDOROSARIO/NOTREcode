@@ -50,8 +50,8 @@ describe('the folder picker', () => {
 
   it.effect("a paired server's thread names its machine and never offers this machine's folders", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: 'server:cachyos/t1' })
-      s.expect(Locator.attr('data-machine-chip', 'cachyos')).toHaveText('cachyos')
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: 'server:build-box/t1' })
+      s.expect(Locator.attr('data-machine-chip', 'build-box')).toHaveText('build-box')
       s.expect(Locator.attr('aria-label', 'Pick a folder for this thread')).toBeAbsent()
     }),
   )

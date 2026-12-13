@@ -257,7 +257,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           assert.include(log, 'stopped', 'Stop ended the tunnel program')
           yield* shoot(samPhone, 'phone-01-offer.png')
         }).pipe(Effect.scoped),
-      // A real `notre serve` from the shared bundle, three browser pages and a fake tunnel: ~25 s measured on cachyos.
+      // A real `notre serve` from the shared bundle, three browser pages and a fake tunnel: ~25 s measured on build-box.
       180_000,
     )
   })

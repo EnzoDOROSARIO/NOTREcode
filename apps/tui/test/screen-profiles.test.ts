@@ -89,8 +89,10 @@ describe('the profiles screen', () => {
         assert.include(opened.text, '○ full')
         assert.include(opened.text, 'builtin')
         assert.include(opened.text, '[u] Use  [d] Defaults  [esc] close')
-        assert.deepStrictEqual(screenRows(opened), ['○ mine', '○ full', '○ minimal'], 'sorted by name, so a switch is one key away')
+        assert.deepStrictEqual(screenRows(opened), ['○ full', '○ mine', '○ minimal'], 'sorted by name, so a switch is one key away')
 
+        // The rows are sorted, so `mine` is the second one: one key away, as the screen says.
+        yield* term.press('down')
         // `u` writes profile.default through `profiles.use`, and the answer names what changed.
         yield* term.type('u')
         const used = yield* frameMatching(

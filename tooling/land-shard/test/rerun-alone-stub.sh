@@ -49,38 +49,38 @@ command -v timeout >/dev/null || printf '#!/usr/bin/env bash\nshift\nexec "$@"\n
 chmod +x "$S/bin/"*
 export PATH=$S/bin:$PATH
 host() { mkdir -p "$S/hosts/$2"; echo "$1" >"$S/hosts/$2/name"; [ -n "${3:-}" ] && echo "$3" >"$S/hosts/$2/load"; }
-host emi emi@emi 2; host cachyos me@cachyos 1
-printf '# name target port cores max-workers speed\nm1 local 22 10 4 4.8\nemi emi@emi 2222 16 8 1.2\ncachyos me@cachyos 22 12 10 1.0\n' >"$S/hosts.tsv"
+host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
+printf '# name target port cores max-workers speed\nm1 local 22 10 4 4.8\nemi wsl-box@wsl-box 2222 16 8 1.2\nbuild-box me@build-box 22 12 10 1.0\n' >"$S/hosts.tsv"
 
-# 1. A file red only on the loaded lander passes on the least-loaded host (cachyos, 1/12) and is not rerun anywhere else.
+# 1. A file red only on the loaded lander passes on the least-loaded host (build-box, 1/12) and is not rerun anywhere else.
 echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
 out=$(bash "$RA" "$S/tree" "$S/r1.log" a.test.ts); rc=$?
 check "a lander-only failure passes alone: exit 0" '[ "$rc" = 0 ]'
-check "it reran on the least-loaded host, cachyos" '[ "$out" = "RERAN cachyos" ]'
+check "it reran on the least-loaded host, build-box" '[ "$out" = "RERAN build-box" ]'
 check "the lander ran nothing" '! grep -q "^local" "$S/calls"'
 check "the answer log names no failing test" '! grep -q FAIL "$S/r1.log"'
 
 # 2. A file red everywhere fails on two hosts; the second try runs only what the first left red.
-printf 'cachyos b.test.ts\nemi b.test.ts\nlocal b.test.ts\n' >"$S/rules"; : >"$S/calls"
+printf 'build-box b.test.ts\nemi b.test.ts\nlocal b.test.ts\n' >"$S/rules"; : >"$S/calls"
 out=$(bash "$RA" "$S/tree" "$S/r2.log" a.test.ts b.test.ts); rc=$?
 check "red on every try: exit 1" '[ "$rc" = 1 ]'
-check "two tries, least loaded first" '[ "$out" = "RERAN cachyos,emi" ]'
-check "the second try ran only the file still red" 'grep -qx "emi b.test.ts" "$S/calls"'
+check "two tries, least loaded first" '[ "$out" = "RERAN build-box,wsl-box" ]'
+check "the second try ran only the file still red" 'grep -qx "wsl-box b.test.ts" "$S/calls"'
 check "the answer names the test red on both" 'grep -q "FAIL  |unit| b.test.ts > it works" "$S/r2.log"'
 
 # 3. An unreachable host is skipped, not counted as a try.
-rm "$S/hosts/me@cachyos/load"; echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
+rm "$S/hosts/me@build-box/load"; echo "local a.test.ts" >"$S/rules"; : >"$S/calls"
 out=$(bash "$RA" "$S/tree" "$S/r3.log" a.test.ts); rc=$?
-check "cachyos unreachable: emi reruns it" '[ "$rc" = 0 ] && echo "$out" | grep -q "^RERAN emi"'
+check "build-box unreachable: wsl-box reruns it" '[ "$rc" = 0 ] && echo "$out" | grep -q "^RERAN wsl-box"'
 
 # 4. No host completes a run: exit 75 and a log naming no test, so the caller keeps every failure.
-rm "$S/hosts/emi@emi/load"; printf 'm1 local 22 10 4 4.8\n' >"$S/hosts-local.tsv"
+rm "$S/hosts/wsl-box@wsl-box/load"; printf 'm1 local 22 10 4 4.8\n' >"$S/hosts-local.tsv"
 touch "$S/dies-local"
 out=$(SHARD_HOSTS_FILE=$S/hosts-local.tsv bash "$RA" "$S/tree" "$S/r4.log" a.test.ts); rc=$?
 rm "$S/dies-local"
 check "no completed run: exit 75" '[ "$rc" = 75 ]'
 check "and the log names no test" '! grep -q FAIL "$S/r4.log"'
-host emi emi@emi 2; host cachyos me@cachyos 1
+host wsl-box wsl-box@wsl-box 2; host build-box me@build-box 1
 
 # 5. The lander's triage: a flake passes, a real red refuses, and both say where they reran.
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -98,12 +98,12 @@ triage_run() { # triage_run <rules> → TESTNOTE / rc / new / flakes
 }
 out=$(triage_run $'local a.test.ts\nlocal b.test.ts\n')
 check "lander-only failures pass the gate" 'echo "$out" | grep -qx "RC=0"'
-check "the verdict note says where they passed alone" 'echo "$out" | grep -q "tests: FLAKY 2 passed alone on cachyos"'
+check "the verdict note says where they passed alone" 'echo "$out" | grep -q "tests: FLAKY 2 passed alone on build-box"'
 check "the flakes are written down" '[ "$(grep -c "line=line-x" "$S/home/fleet/flakes.txt")" = 2 ]'
-out=$(triage_run $'local a.test.ts\nlocal b.test.ts\ncachyos b.test.ts\nemi b.test.ts\n')
+out=$(triage_run $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\nemi b.test.ts\n')
 check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -qx "RC=1"'
 check "only that test is new red" '[ "$(cat "$S/g/tests.new")" = "b.test.ts > it works" ]'
-check "the refusal can name both rerun hosts" 'echo "$out" | grep -qx "WHERE=cachyos,emi"'
+check "the refusal can name both rerun hosts" 'echo "$out" | grep -qx "WHERE=build-box,wsl-box"'
 # Without a config, both helpers stop as a host failure that names setup-lander.sh, never a guessed home folder.
 out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG bash "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
 check "rerun-alone without a hosts file: rc 75, names setup-lander.sh" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.sh"'

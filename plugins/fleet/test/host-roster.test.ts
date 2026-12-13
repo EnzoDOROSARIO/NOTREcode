@@ -164,29 +164,29 @@ describe('fleet host roster', () => {
       live(
         Effect.gen(function* () {
           const cluster = yield* startCluster({ workers: 1 })
-          yield* cluster.kernel.invoke(fleetHostSet, { host: 'emi', note: 'Windows', weight: 4 })
-          const named = yield* cluster.kernel.invoke(fleetHostSet, { host: 'emi', name: 'Emi’s Windows box' })
-          assert.deepInclude(named, { id: 'emi', name: 'Emi’s Windows box', note: 'Windows', weight: 4 })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', note: 'Windows', weight: 4 })
+          const named = yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', name: 'WSL Windows box' })
+          assert.deepInclude(named, { id: 'wsl-box', name: 'WSL Windows box', note: 'Windows', weight: 4 })
           assert.strictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').name, '', 'an unnamed host reads as its id')
 
-          const preview = yield* cluster.kernel.invoke(fleetHostForget, { host: 'emi' })
+          const preview = yield* cluster.kernel.invoke(fleetHostForget, { host: 'wsl-box' })
           assert.isFalse(preview.forgotten)
-          assert.include(preview.summary, 'Emi’s Windows box')
+          assert.include(preview.summary, 'WSL Windows box')
           assert.include(preview.summary, 'fresh `notre fleet enroll`')
-          hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'emi')
+          hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'wsl-box')
 
           const connected = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'worker-1', confirm: true }))
           assert.strictEqual(connected._tag, 'FleetFailure')
           assert.include(connected.hint, 'notre fleet drain worker-1 --confirm')
           hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1')
 
-          const done = yield* cluster.kernel.invoke(fleetHostForget, { host: 'emi', confirm: true })
+          const done = yield* cluster.kernel.invoke(fleetHostForget, { host: 'wsl-box', confirm: true })
           assert.isTrue(done.forgotten)
           assert.deepStrictEqual(
             (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.map(host => host.id),
             ['worker-1'],
           )
-          const unknown = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'emi' }))
+          const unknown = yield* Effect.flip(cluster.kernel.invoke(fleetHostForget, { host: 'wsl-box' }))
           assert.strictEqual(unknown._tag, 'FleetFailure')
           assert.include(unknown.hint, 'notre fleet hosts')
         }),
@@ -233,10 +233,10 @@ describe('fleet host roster', () => {
           const path = yield* Path.Path
           const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hosts-' }), 'fleet', 'hosts.json')
           const first = yield* HostRoster.make({ file })
-          yield* first.set('emi', { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
+          yield* first.set('wsl-box', { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
           const second = yield* HostRoster.make({ file })
-          const emi = (yield* second.list).find(host => host.id === 'emi')
-          assert.deepInclude(emi, { id: 'emi', note: 'at most one suite; never lands', weight: 1 })
+          const spare = (yield* second.list).find(host => host.id === 'wsl-box')
+          assert.deepInclude(spare, { id: 'wsl-box', note: 'at most one suite; never lands', weight: 1 })
         }),
       ),
     10_000,

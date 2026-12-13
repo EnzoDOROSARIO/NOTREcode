@@ -48,11 +48,11 @@ describe('web: the Drops send sheet', () => {
             )
             yield* Effect.promise(() => page.locator('[data-drop]').first().waitFor())
             yield* dropFile(page)
-            yield* Effect.promise(() => page.locator('[data-drop-send="release-notes.md"] [data-drop-target="cachyos"]').waitFor())
+            yield* Effect.promise(() => page.locator('[data-drop-send="release-notes.md"] [data-drop-target="build-box"]').waitFor())
             const rows = yield* Effect.promise(() => page.locator('[data-drop-target]').allInnerTexts())
             assert.deepStrictEqual(
               rows.map(row => row.replace(/\s+/gu, ' ').trim()),
-              ['MacBook device · online', 'cachyos installation · offline'],
+              ['MacBook device · online', 'build-box installation · offline'],
             )
             const height = yield* Effect.promise(() => page.locator('[data-drop-target="MacBook"]').evaluate(row => row.getBoundingClientRect().height))
             assert.isAtLeast(height, 44, 'a target row is a 44 px touch target')

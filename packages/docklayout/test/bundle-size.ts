@@ -32,12 +32,12 @@ const pureCalls = [
  * together. The Effect UI layout draws on the first frame, so the body is no longer split from the declaration:
  * measured 2026-11-29 with `node packages/docklayout/test/print-bundle-size.ts` (this Mac, Node 24.11), eager 20 352 B
  * gz; the budget is that plus ~2 %. Until 2026-11-30 `@effect/ui` missed the external pattern and the chunk imported it
- * by its absolute pnpm path, so the number grew with the checkout path (20 803 B gz on emi, 20 818 on this Mac); with the
- * bare specifier it is 20 677 B gz on emi (Node 24.11).
+ * by its absolute pnpm path, so the number grew with the checkout path (20 803 B gz on wsl-box, 20 818 on this Mac); with the
+ * bare specifier it is 20 677 B gz on wsl-box (Node 24.11).
  *
  * 2026-12-02: the resize subscription has to read the phone breakpoint when the event fires instead of a captured
  * Model (b77073f3c), which costs 4 B gz: measured 20 798 B before it and 20 804 B after with the script above on this Mac
- * and emi. A `phoneNow()` helper that shares the query with the media subscription measured 20 821 B, so the inline read
+ * and wsl-box. A `phoneNow()` helper that shares the query with the media subscription measured 20 821 B, so the inline read
  * is the trim; the budget is the measurement plus ~0.2 %.
  *
  * 2026-12-03: slot `replace` claims (d8c4c8db55) settle on the first frame, so they cannot load lazily: 20 780 B before
@@ -109,7 +109,7 @@ const pureCalls = [
  * the lazy `rail-popovers.ts` (that move took it from 30 011). The budget is the measurement plus ~0.1 %.
  */
 /*
- * 2026-12-04: Linux measures this chunk higher than this Mac, and CircleCI's unit job runs on Linux: cachyos (Node 24.21)
+ * 2026-12-04: Linux measures this chunk higher than this Mac, and CircleCI's unit job runs on Linux: build-box (Node 24.21)
  * measured 29 988 B for 7e790d648 (this Mac 29 940), so the 29 950 set from this Mac failed there. The budget is the Linux
  * measurement plus ~0.2 %.
  */
@@ -189,7 +189,7 @@ const pureCalls = [
 /*
  * 31 460 → 31 590 on 2026-12-05 for slot items' `when` (`slotWhenHolds` from `@notrecode/runtime-contracts/slot-when`):
  * a slot leaves out an item whose `when` does not hold before its body loads, so the check runs on every slot render
- * and cannot load lazily. Measured at main cf65a58c: 31 430 B on this Mac, 31 489 B on Linux (cachyos, the larger);
+ * and cannot load lazily. Measured at main cf65a58c: 31 430 B on this Mac, 31 489 B on Linux (build-box, the larger);
  * the budget is the Linux number plus ~100 B.
  */
 /*
@@ -200,7 +200,7 @@ const pureCalls = [
  */
 /*
  * 31 760 → 31 740 on 2026-12-05: owner round 28's five lines stacked measure 31 583 B on this Mac at the line's tip;
- * Linux (cachyos) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
+ * Linux (build-box) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
  */
 /*
  * 31 740 → 32 120 on 2026-12-05 for panel header actions (owner round 29 #1, a demo awaiting approval): the strip, the
@@ -224,7 +224,7 @@ const pureCalls = [
 /*
  * 31 740 → 31 890 on 2026-12-05: the hooks/MCP/marketplace line and round 29's lines stacked measure 31 728 B on this Mac
  * against main@origin xpokwstu's 31 658 (the phone tab switcher's long-press menu and the calmer tips' rail attribute run
- * on the first render). Linux (cachyos) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
+ * on the first render). Linux (build-box) reads ~59 B above this Mac, so the budget is that estimate plus ~100 B.
  */
 /*
  * 33 990 → 34 080 on 2026-12-05 for the integrated stack on top of round 31's rail line:
@@ -288,9 +288,9 @@ const pureCalls = [
  * moved to the lazy `ui/close-prompt.ts`, which cut 700 B); the saved layouts' key labels (→ 37 214). All of it is in the synchronous
  * update or the first frame (the status bar draws at boot, every close runs the guard); ~100 B over this Mac for Linux.
  */
-// 37 320 → 37 400 for additions A1–A2: the registry's menu entry and file opener maps; 37 331 B gz measured on cachyos.
+// 37 320 → 37 400 for additions A1–A2: the registry's menu entry and file opener maps; 37 331 B gz measured on build-box.
 // 37 400 → 37 500 for a phone header's pinned items past its measured room folding into its menu (`fold.pinnedShown`,
-// the hidden marker): 37 472 B gz measured on cachyos.
+// the hidden marker): 37 472 B gz measured on build-box.
 // 38 700 → 38 800 on 2026-12-11 for the question card's waiting tab: the registry's ApprovalView map and its sources
 // branch (~50 B) and the tab's still amber mark (36 B). `node packages/docklayout/test/print-bundle-size.ts` measures
 // 38 535 B on main@origin 52e03e3d and 38 621 B after (+86) on this Mac; folding the busy and waiting marks into one

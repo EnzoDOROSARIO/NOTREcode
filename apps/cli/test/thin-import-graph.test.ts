@@ -122,7 +122,7 @@ describe('the thin clients’ import graph', () => {
   /**
    * `start.ts` is what every command parses before it dispatches, `--help` and the TUI's first frame included. A value
    * import of `runtime.ts` (for `SharedRuntime`, 2026-11-30) put `@notrecode/runtime`'s whole graph there: 527 KB, every
-   * built-in's contracts and `node:http`, about 100 ms of `--help` on emi. A command that boots imports it itself.
+   * built-in's contracts and `node:http`, about 100 ms of `--help` on wsl-box. A command that boots imports it itself.
    */
   it.effect(
     'the CLI start loads no project runtime before it dispatches',

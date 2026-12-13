@@ -94,8 +94,8 @@ const roster = definePlugin({
       run: () =>
         Effect.succeed({
           hosts: [
-            { id: 'cachyos', name: '', connected: true, freeDiskBytes: 200 * 1024 ** 3, freeMemoryBytes: 24 * 1024 ** 3 },
-            { id: 'emi', name: 'Emi’s box', connected: false, freeDiskBytes: null, freeMemoryBytes: null },
+            { id: 'build-box', name: '', connected: true, freeDiskBytes: 200 * 1024 ** 3, freeMemoryBytes: 24 * 1024 ** 3 },
+            { id: 'wsl-box', name: 'WSL box', connected: false, freeDiskBytes: null, freeMemoryBytes: null },
             { id: 'studio', name: '', connected: true, freeDiskBytes: null, freeMemoryBytes: null },
           ],
         }),
@@ -117,12 +117,12 @@ describe('host-monitor', () => {
       const { targets } = yield* kernel.invoke(hostTargets, {})
       assert.deepStrictEqual(
         targets.map(target => (target._tag === 'Worker' ? `Worker ${target.id} ${target.name}` : `${target._tag} ${target.name}`)),
-        ['Local This machine', 'Paired studio', 'Worker cachyos cachyos', 'Worker emi Emi’s box'],
+        ['Local This machine', 'Paired studio', 'Worker build-box build-box', 'Worker wsl-box WSL box'],
         'a worker that is also a paired host is read as the paired host',
       )
       const paired = targets.find(target => target._tag === 'Paired')
       assert.strictEqual(paired?._tag === 'Paired' ? paired.host : '', studio)
-      const worker = targets.find(target => target._tag === 'Worker' && target.id === 'cachyos')
+      const worker = targets.find(target => target._tag === 'Worker' && target.id === 'build-box')
       assert.deepInclude(worker, { connected: true, freeMemoryBytes: 24 * 1024 ** 3 })
       assert.include(worker?._tag === 'Worker' ? worker.hint : '', 'notre pair')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -177,7 +177,7 @@ describe('host-monitor', () => {
     Effect.gen(function* () {
       const calls = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* boot([federationStandIn(calls)])
-      const host = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/emi'
+      const host = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/wsl-box'
       const metrics = yield* kernel.invoke(hostMetrics, { host })
       const processes = yield* kernel.invoke(hostProcesses, { host, scope: 'notrecode' })
       assert.isAbove(metrics.host.cores, 0)

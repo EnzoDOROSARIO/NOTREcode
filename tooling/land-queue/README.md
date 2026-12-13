@@ -32,7 +32,7 @@ verdict or sat in its own wait.
 3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 4),
    without waiting to fill it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
    clone and proves it can push (`git push --dry-run` through its own ssh alias). A candidate it skips is named in the
-   ledger, so a host never runs a gate it cannot land; `emi` never lands main (it crashes and runs one suite at a time)
+   ledger, so a host never runs a gate it cannot land; a host under `never` never lands main (a spare box that crashes and runs one suite at a time)
    and stays a test shard. The lander stacks the lines, gates the tip once and bisects a red batch so a line is refused
    only when it fails alone. A line whose own diff touches the lockfile or the test toolchain (the selector's full-suite
    rule) is gated alone and ends the batch before it, so it never makes its neighbours pay the whole unit project.
@@ -94,7 +94,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_LANDERS`       | overrides the host lines (tests); its hosts use the two variables below  |
 | `LANDQ_LANDER_CONFIG` | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER` |
 | `LANDQ_LAND_CMD`      | the land command for those hosts                                         |
-| `LANDQ_LANDERS_NEVER` | overrides `never`; unset everywhere it is `emi emi-wsl`                  |
+| `LANDQ_LANDERS_NEVER` | overrides `never`; unset, the queue config's own `never=` line decides   |
 | `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                  |
 | `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                         |
 | `LANDQ_STATE`         | overrides `state`, default `$LANDQ_DIR/state`                            |

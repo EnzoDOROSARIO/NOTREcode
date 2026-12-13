@@ -94,7 +94,15 @@ const boot = (options: { readonly drop: boolean; readonly columns: number; reado
   Effect.gen(function* () {
     // The secrets go to the scratch home's 0600 file, never the host keyring a desktop session exposes: the frames show the store.
     const home = yield* scratchHome({
-      plugins: { builtin: { inbox: { enabled: false }, drop: { enabled: options.drop }, 'secret-stores': { config: { writeTo: 'file' } } } },
+      // The drop plugin ships off, and it needs membership (a paired device is a member) which is off too.
+      plugins: {
+        builtin: {
+          inbox: { enabled: false },
+          members: { enabled: true },
+          drop: { enabled: options.drop },
+          'secret-stores': { config: { writeTo: 'file' } },
+        },
+      },
     })
     const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
     yield* Effect.addFinalizer(() => connection.close)

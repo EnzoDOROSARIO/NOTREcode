@@ -130,7 +130,7 @@ const cachedHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
-    const home = path.join(root, 'workers', 'emi')
+    const home = path.join(root, 'workers', 'wsl-box')
     yield* fs.makeDirectory(path.join(home, 'blobs'), { recursive: true })
     yield* fs.makeDirectory(path.join(home, 'runs', 'snapshot-1'), { recursive: true })
     yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(10))
@@ -168,16 +168,16 @@ describe('one worker home, two aliases', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-alias-' })
-          const home = path.join(root, 'workers', 'emi')
+          const home = path.join(root, 'workers', 'wsl-box')
           // A second name for the same directory: a symlinked parent resolves to the home the first join leased.
           const linkedRoot = path.join(root, 'linked')
           yield* fs.symlink(root, linkedRoot)
-          const alias = path.join(linkedRoot, 'workers', 'emi')
+          const alias = path.join(linkedRoot, 'workers', 'wsl-box')
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
-          const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
-          const first = yield* spawnWorker({ url: enrollment.url, id: 'emi', home, token: enrollment.token })
-          yield* coordinator.awaitWorker('emi').pipe(Effect.timeout('20 seconds'))
+          const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'wsl-box' })
+          const first = yield* spawnWorker({ url: enrollment.url, id: 'wsl-box', home, token: enrollment.token })
+          yield* coordinator.awaitWorker('wsl-box').pipe(Effect.timeout('20 seconds'))
           assert.isTrue(yield* present(ownerPath(path, home)), 'the serving worker writes the lease owner record in the home it holds')
           assert.strictEqual((yield* fs.readFileString(path.join(home, 'worker.pid'))).trim(), `${first.pid}`)
 
@@ -200,15 +200,15 @@ describe('one worker home, two aliases', () => {
           )
           assert.strictEqual((yield* ownerOf(ownerPath(path, home))).pid, first.pid, 'a denied join leaves the lease owner it found')
           assert.isTrue(
-            (yield* coordinator.liveWorkers).some(worker => worker.id === 'emi'),
+            (yield* coordinator.liveWorkers).some(worker => worker.id === 'wsl-box'),
             'the first worker is still connected',
           )
 
           // A clear started while that worker serves the home is refused, even through the alias, and deletes nothing.
           yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(10))
-          const refused = rendered(yield* Effect.flip(clearCache({ stdout: [], stderr: [] }, { id: 'emi', home: alias, confirm: true })))
-          assert.strictEqual(refused.message, `worker emi is running (pid ${first.pid})`)
-          assert.include(refused.hint, 'notre fleet drain emi')
+          const refused = rendered(yield* Effect.flip(clearCache({ stdout: [], stderr: [] }, { id: 'wsl-box', home: alias, confirm: true })))
+          assert.strictEqual(refused.message, `worker wsl-box is running (pid ${first.pid})`)
+          assert.include(refused.hint, 'notre fleet drain wsl-box')
           assert.isTrue(yield* present(path.join(home, 'blobs', 'blob-1')), 'a refusal leaves the blobs of a serving worker alone')
 
           yield* first.kill('SIGTERM')
@@ -301,7 +301,7 @@ describe('a cache root that is a symbolic link', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-symlink-' })
-          const home = path.join(root, 'workers', 'emi')
+          const home = path.join(root, 'workers', 'wsl-box')
           const outside = path.join(root, 'outside')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.makeDirectory(outside, { recursive: true })
@@ -327,14 +327,14 @@ describe('a drained worker and a confirmed clear', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-drain-' })
-          const home = path.join(root, 'workers', 'emi')
+          const home = path.join(root, 'workers', 'wsl-box')
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
-          const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
+          const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'wsl-box' })
           const joined = yield* Deferred.make<void>()
           const running = yield* Effect.forkScoped(
             joinWorker(
-              { url: enrollment.url, token: enrollment.token, workerId: 'emi', home },
+              { url: enrollment.url, token: enrollment.token, workerId: 'wsl-box', home },
               { onJoined: Deferred.succeed(joined, undefined).pipe(Effect.asVoid), onStatus: () => Effect.void, reconnect: Schedule.spaced('10 millis') },
             ),
           )
@@ -350,7 +350,7 @@ describe('a drained worker and a confirmed clear', () => {
           assert.isTrue(yield* present(ownerPath(path, home)), 'the daemon holds the lease while it serves')
 
           // A drain is the coordinator taking this machine out of the fleet: it ends the daemon, which frees the home.
-          yield* kernel.invoke(fleetDrain, { workerId: 'emi', timeoutMs: 5_000, confirm: true })
+          yield* kernel.invoke(fleetDrain, { workerId: 'wsl-box', timeoutMs: 5_000, confirm: true })
           const ended = yield* Effect.exit(Fiber.join(running)).pipe(Effect.timeoutOption('20 seconds'))
           assert.isTrue(Option.isSome(ended) && Exit.isSuccess(Option.getOrThrow(ended)), 'a drained daemon ends cleanly')
           assert.isFalse(yield* present(leasePath(path, home)), 'the drained daemon releases the lease it held')

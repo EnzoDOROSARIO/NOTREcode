@@ -28,7 +28,7 @@ const entry = (input: Partial<LandingQueueEntry> & Pick<LandingQueueEntry, 'posi
 
 const alpha = entry({ position: 3, id: '4f1c9a2b7d10', bookmark: 'l-r124-hmrb56', status: 'queued' })
 const beta = entry({ position: 4, id: '7b2e4c9d1a83', bookmark: 'l-r124-boardcli', status: 'queued' })
-const gamma = entry({ position: 1, id: 'd8162c4a9f70', bookmark: 'l-r124-alpha', status: 'running', lane: 1, lander: 'm1-perso' })
+const gamma = entry({ position: 1, id: 'd8162c4a9f70', bookmark: 'l-r124-alpha', status: 'running', lane: 1, lander: 'mac-1' })
 const delta = entry({
   position: 6,
   id: '8d9e0f1a2b34',
@@ -119,7 +119,7 @@ describe('Fleet landing queue panel', () => {
       assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-zeta', 'l-r124-delta'])
       s.expect(Locator.attr('data-fleet-group', 'running')).toHaveText('Landing now1')
       s.expect(Locator.attr('data-fleet-group', 'queued')).toHaveText('Queued2')
-      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 1 · m1-perso')
+      s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-lane'))).toHaveText('· lane 1 · mac-1')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-meta'))).toHaveText('2026-12-08 23:30:00')
       s.expect(Locator.inside(row('l-r124-alpha'), Locator.attr('data-fleet-verdict'))).toHaveText('Landing')
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-verdict'))).toHaveText('Queued #1')

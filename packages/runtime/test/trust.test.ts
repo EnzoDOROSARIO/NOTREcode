@@ -277,7 +277,7 @@ describe('project trust', () => {
 
   // `notre` run in `$HOME`: `~/.notrecode` is the installation home, with its database, caches and CLI profiles, and is not a
   // project. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26);
-  // and on 2026-12-02 `ssh cachyos '~/fleet/bin/notre-live web login --remote-url …'` ran from `~` and died on the
+  // and on 2026-12-02 `ssh build-box '~/fleet/bin/notre-live web login --remote-url …'` ran from `~` and died on the
   // 513-file trust limit, for a command that needs no project at all. Discovery stops at the installation home.
   it.live('a .notrecode/ that is the installation home is never the project, so a command run from HOME has none', () =>
     Effect.gen(function* () {

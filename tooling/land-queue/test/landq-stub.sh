@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # landq-stub.sh: landq.sh against a fake fleet (no network): queue states, requeue caps, cancel, stale lock, import,
-# lander failover (a dead host, a host that cannot push, emi which never lands), and the queue-host push of a verified
+# lander failover (a dead host, a host that cannot push, wsl-box which never lands), and the queue-host push of a verified
 # commit (token, stale holder refused, main moved under the batch).
 set -u
 LQ=$(cd "$(dirname "$0")/.." && pwd)/landq.sh
@@ -124,26 +124,26 @@ ok "a FULL run on the lander gets the full budget" '[ "$(st w2)" = pushed ] && !
 ok "the running entry names its mode" 'grep -q "	w2	running	batch of 1 on fake mode=selected" "$LANDQ_DIR/ledger.tsv" && grep -q "	f4	running	batch of 1 on fake mode=full" "$LANDQ_DIR/ledger.tsv"'
 
 # Failover: the first candidate is dead, the second lands; the skip is named in the ledger and in `status`.
-echo m1-perso >"$T/deadhosts"; : >"$T/batch-hosts"
-LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" enqueue p1 >/dev/null; LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" run >/dev/null 2>&1
-ok "landers prints the probe verdict per candidate" 'LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "can-land fake" && LANDQ_LANDERS="fake emi" bash "$LQ" landers | grep -qx "never-lands emi"'
+echo mac-1 >"$T/deadhosts"; : >"$T/batch-hosts"
+LANDQ_LANDERS="mac-1 build-box" bash "$LQ" enqueue p1 >/dev/null; LANDQ_LANDERS="mac-1 build-box" bash "$LQ" run >/dev/null 2>&1
+ok "landers prints the probe verdict per candidate" 'LANDQ_LANDERS="fake wsl-box" bash "$LQ" landers | grep -qx "can-land fake" && LANDQ_LANDERS="fake wsl-box" bash "$LQ" landers | grep -qx "never-lands wsl-box"'
 ok "the probe needs no coreutils timeout (macOS hosts have none)" '! grep -qE "timeout [0-9]+ git (push|fetch)" "$LQ"'
-ok "a dead lander is skipped and the next one lands the batch" '[ "$(st p1)" = pushed ] && grep -q "^cachyos p1" "$T/batch-hosts"'
-ok "the skip is written down in the ledger" 'grep -q "	p1	queued	lander m1-perso skipped: unreachable" "$LANDQ_DIR/ledger.tsv"'
-ok "status names the lander it picked and the skipped one" 'LANDQ_LANDERS="m1-perso cachyos" bash "$LQ" status | grep -q "lander: cachyos (candidates: m1-perso cachyos; skipped: m1-perso (unreachable))"'
+ok "a dead lander is skipped and the next one lands the batch" '[ "$(st p1)" = pushed ] && grep -q "^build-box p1" "$T/batch-hosts"'
+ok "the skip is written down in the ledger" 'grep -q "	p1	queued	lander mac-1 skipped: unreachable" "$LANDQ_DIR/ledger.tsv"'
+ok "status names the lander it picked and the skipped one" 'LANDQ_LANDERS="mac-1 build-box" bash "$LQ" status | grep -q "lander: build-box (candidates: mac-1 build-box; skipped: mac-1 (unreachable))"'
 : >"$T/deadhosts"
 # A host that cannot fetch origin/main is skipped: it never runs a gate it cannot land.
 touch "$T/cannot-fetch-badfetch"
-LANDQ_LANDERS="badfetch cachyos" bash "$LQ" enqueue p2 >/dev/null; LANDQ_LANDERS="badfetch cachyos" bash "$LQ" run >/dev/null 2>&1
+LANDQ_LANDERS="badfetch build-box" bash "$LQ" enqueue p2 >/dev/null; LANDQ_LANDERS="badfetch build-box" bash "$LQ" run >/dev/null 2>&1
 ok "a host that cannot fetch origin/main is skipped and named" '[ "$(st p2)" = pushed ] && grep -q "	p2	queued	lander badfetch skipped: cannot-fetch" "$LANDQ_DIR/ledger.tsv"'
 # With the lander-pushes proof on (LANDQ_REQUIRE_PUSH=1), a read-only deploy key is skipped instead.
 touch "$T/cannot-push-badpush"
-LANDQ_REQUIRE_PUSH=1 LANDQ_LANDERS="badpush cachyos" bash "$LQ" enqueue p2b >/dev/null
-LANDQ_REQUIRE_PUSH=1 LANDQ_LANDERS="badpush cachyos" bash "$LQ" run >/dev/null 2>&1
+LANDQ_REQUIRE_PUSH=1 LANDQ_LANDERS="badpush build-box" bash "$LQ" enqueue p2b >/dev/null
+LANDQ_REQUIRE_PUSH=1 LANDQ_LANDERS="badpush build-box" bash "$LQ" run >/dev/null 2>&1
 ok "LANDQ_REQUIRE_PUSH=1 skips a host whose push dry-run fails" '[ "$(st p2b)" = pushed ] && grep -q "	p2b	queued	lander badpush skipped: cannot-push" "$LANDQ_DIR/ledger.tsv"'
-# emi never lands main: it stays a test shard even when it heads the candidate list.
-LANDQ_LANDERS="emi cachyos" bash "$LQ" enqueue p3 >/dev/null; LANDQ_LANDERS="emi cachyos" bash "$LQ" run >/dev/null 2>&1
-ok "emi is never picked, even first in the list" '[ "$(st p3)" = pushed ] && grep -q "	p3	queued	lander emi skipped: never-lands" "$LANDQ_DIR/ledger.tsv" && ! grep -q "^emi " "$T/batch-hosts"'
+# wsl-box never lands main: it stays a test shard even when it heads the candidate list.
+LANDQ_LANDERS="wsl-box build-box" bash "$LQ" enqueue p3 >/dev/null; LANDQ_LANDERS="wsl-box build-box" bash "$LQ" run >/dev/null 2>&1
+ok "wsl-box is never picked, even first in the list" '[ "$(st p3)" = pushed ] && grep -q "	p3	queued	lander wsl-box skipped: never-lands" "$LANDQ_DIR/ledger.tsv" && ! grep -q "^wsl-box " "$T/batch-hosts"'
 
 # Probe results are cached for LANDQ_PROBE_TTL: a second batch on the same host does not probe again.
 : >"$T/probe-count"
@@ -161,14 +161,14 @@ ok "a failover host gets the mirror's gate records at the path its config names"
 
 # A host that dies mid-batch (answers nothing): the batch is requeued on the next candidate, never refused for it.
 mkdir -p "$T"; : >"$T/silent-flaky"
-LANDQ_LANDERS="flaky cachyos" bash "$LQ" enqueue f1 >/dev/null; LANDQ_LANDERS="flaky cachyos" bash "$LQ" run >/dev/null 2>&1
+LANDQ_LANDERS="flaky build-box" bash "$LQ" enqueue f1 >/dev/null; LANDQ_LANDERS="flaky build-box" bash "$LQ" run >/dev/null 2>&1
 ok "a silent lander is a host failure and the next candidate lands" '[ "$(st f1)" = pushed ] && grep -q "	f1	host-failed	lander flaky answered nothing" "$LANDQ_DIR/ledger.tsv"'
 ok "the silent host is skipped for the rest of the run" 'grep -q "	f1	queued	lander flaky skipped: down after a failed batch" "$LANDQ_DIR/ledger.tsv"'
 rm -f "$T/silent-flaky"
 
 # A host whose main lacks the gate's own helper scripts is skipped at probe time, never halfway through a gate.
 touch "$T/no-scripts-noscripts"
-LANDQ_LANDERS="noscripts cachyos" bash "$LQ" enqueue ns1 >/dev/null; LANDQ_LANDERS="noscripts cachyos" bash "$LQ" run >/dev/null 2>&1
+LANDQ_LANDERS="noscripts build-box" bash "$LQ" enqueue ns1 >/dev/null; LANDQ_LANDERS="noscripts build-box" bash "$LQ" run >/dev/null 2>&1
 ok "a lander without the gate scripts is skipped at probe time" '[ "$(st ns1)" = pushed ] && grep -q "	ns1	queued	lander noscripts skipped: missing-scripts: tooling/land-shard/shard-unit.sh" "$LANDQ_DIR/ledger.tsv"'
 rm -f "$T/no-scripts-noscripts"
 
@@ -198,7 +198,7 @@ rm -f "$T/main-moved"; : >"$T/batches"; : >"$T/batch-hosts"; : >"$T/run-configs"
 touch "$T/no-config-gone-conf"
 cat >"$T/landq.conf" <<CONF
 fleet=$T
-never='emi emi-wsl'
+never='wsl-box wsl-box'
 host noconf,cmd=bash /custom/bin/land-git.sh
 host gone-conf,config=/custom/missing.conf,cmd=bash /custom/bin/land-git.sh
 host cfghost,ssh=cfg-alias,config=/custom/lander.conf,cmd=bash /custom/bin/land-git.sh

@@ -44,7 +44,7 @@ describe('web: the round-28 panels', () => {
             // A paired server that does not answer: Running elsewhere has a place to report as unreachable.
             yield* request('config.set', {
               key: 'web-app.servers',
-              value: [{ name: 'cachyos', url: 'http://127.0.0.1:9', token: 'secret:CACHYOS_TOKEN' }],
+              value: [{ name: 'build-box', url: 'http://127.0.0.1:9', token: 'secret:BuildBox_TOKEN' }],
             })
             yield* Effect.promise(() => page.close())
 

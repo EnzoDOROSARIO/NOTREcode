@@ -281,7 +281,7 @@ export const fleetHostSet = defineOperation({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
     name: Schema.optionalKey(
       Schema.String.check(Schema.isMaxLength(80)).annotate({
-        description: 'What people call the host, for example `Emi’s Windows box`. Empty shows its id again.',
+        description: 'What people call the host, for example `WSL Windows box`. Empty shows its id again.',
       }),
     ),
     weight: Schema.optionalKey(HostWeight),

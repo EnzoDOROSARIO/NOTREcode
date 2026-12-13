@@ -621,7 +621,7 @@ describe('the protocols a boot resolves', () => {
         assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe', 'pi'])
         assert.include(failure.hint, 'claude-code')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // It boots a whole kernel and its SQLite database: 4.6 s on cachyos at load 24 (2026-12-09), past the 5 s unit
+    // It boots a whole kernel and its SQLite database: 4.6 s on build-box at load 24 (2026-12-09), past the 5 s unit
     // default under any more load, so it takes the harness's boot budget, not a hang's.
     spawns(0),
   )

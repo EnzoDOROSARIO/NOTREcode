@@ -25,7 +25,7 @@ import { rolldown } from 'rolldown'
 // in it: the growth is Effect's own Schema and runtime code, which the client cannot load later.
 // 75 650 → 75 890 (2026-12-05): the memory, quota, tailscale and multiplayer line on main@origin 78fa1b61 (75 579 B gz on
 // this Mac): presence's focus and visibility contracts (+187) and the runs answer's winning decision (+22), contract fields
-// and descriptions with no new module in the chunk. The line measured 75 788 on this Mac, 75 708 on Linux (cachyos).
+// and descriptions with no new module in the chunk. The line measured 75 788 on this Mac, 75 708 on Linux (build-box).
 // 75 890 → 75 950 (2026-12-05): owner round 28's five lines stacked and server.clients' threadTitles field measure
 // 75 819 B gz on this Mac at the line's tip, with no new module in the chunk; the macOS lander reads ~30 B more.
 // 75 950 → 76 250 (2026-12-05): the hooks/interrupt, MCP gateway, Policies/Workspaces and marketplace line measures
@@ -47,7 +47,7 @@ import { rolldown } from 'rolldown'
 // approval (runs) — which cannot load later.
 // 78 100 → 78 300 (2026-12-10): agent.run's optional `message` and the `messageId` it answers — a wake posts its prompt
 // under the turn claim, once nothing can refuse it — add one input field and one output field to the generated client.
-// The lander measured 78 190 B gz on cachyos against the 78 100 budget, with no module entering the chunk (messages.send
+// The lander measured 78 190 B gz on build-box against the 78 100 budget, with no module entering the chunk (messages.send
 // already carries threads' message-part Schema, so nothing lazy applies); the macOS lander reads ~30 B more, so 78 300
 // keeps ~80 B headroom.
 const budgetGzipBytes = 79_400

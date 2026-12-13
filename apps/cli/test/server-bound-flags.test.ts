@@ -76,7 +76,7 @@ describe('server-bound contributed commands take the CLI’s server flags', () =
         // person who still types it is refused the way any unknown flag is, and pointed at the help that shows the rest.
         const commands: ReadonlyArray<ReadonlyArray<string>> = [
           ['fleet', 'workers'],
-          ['fleet', 'drain', 'emi', '--confirm'],
+          ['fleet', 'drain', 'wsl-box', '--confirm'],
         ]
         for (const command of commands) {
           const own = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...command, '--url', unreachable] })

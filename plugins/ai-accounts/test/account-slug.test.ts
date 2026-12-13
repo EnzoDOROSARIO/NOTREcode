@@ -32,12 +32,12 @@ describe('account id slug', () => {
     assert.strictEqual(slugOf({ displayName: 'Claude A', source: 'claude_work_51c00034cc344e32b40449e27f2be4d9', account: claude }), 'claude-a')
     assert.strictEqual(slugOf({ displayName: 'Claude LM', source: 'claude_work_51c0', account: claude }), 'claude-lm')
     assert.strictEqual(slugOf({ displayName: 'ClaudeWork', source: 'claude_work', account: claude }), 'claude-work')
-    assert.strictEqual(slugOf({ displayName: 'CodexEmiAlex', source: 'codex-second', account: { kind: 'codex', provider: null } }), 'codex-second')
+    assert.strictEqual(slugOf({ displayName: 'CodexSecond', source: 'codex-second', account: { kind: 'codex', provider: null } }), 'codex-second')
     assert.strictEqual(slugOf({ displayName: 'Claude (existing login)', source: 'claude-default', account: claude }), 'claude-existing-login')
     assert.strictEqual(slugOf({ displayName: 'GitHub Copilot 1', source: 'github-copilot_work', account: copilot }), 'copilot-1')
     assert.strictEqual(slugOf({ displayName: 'Vibe CLI 1', source: 'vibe_work', account: { kind: 'vibe', provider: null } }), 'vibe-cli-1')
     assert.strictEqual(
-      slugOf({ displayName: 'OpenCode Go Mathias', source: 'opencode-go-work', account: { kind: 'api', provider: 'opencode-go' } }),
+      slugOf({ displayName: 'OpenCode Go Work', source: 'opencode-go-work', account: { kind: 'api', provider: 'opencode-go' } }),
       'opencode-go-work',
     )
     assert.strictEqual(

@@ -4,9 +4,9 @@ import { type GateRecord, Gates } from '../gates.ts'
 
 /** Verdict lines as the lander printed them on 2026-12-07, cut to what the parser reads. */
 const fullPushed =
-  'VERDICT agent-imp-l-integ39-leaks PUSHED (git batch of 1) dc5689444 gate 3m56s (install 0 typecheck 31 lint 35 fmt 2 regen 40 map 14 features 3 tests 217 system 29 s; cache hits 0; unit FULL sharded: selection refused (toolchain tooling/test-leaks/global.ts); sharded 3m35s: m1 4w 1117f i0s 3m31s; emi 8w 591f i5s 3m01s; cachyos 5w 320f i5s 1m40s); tests: FLAKY 9 passed alone on cachyos (apps/cli/test/contract.test.ts > json contract and exit codes > success with --json is the bare operation output, and --), recorded in flakes.txt'
+  'VERDICT agent-imp-l-integ39-leaks PUSHED (git batch of 1) dc5689444 gate 3m56s (install 0 typecheck 31 lint 35 fmt 2 regen 40 map 14 features 3 tests 217 system 29 s; cache hits 0; unit FULL sharded: selection refused (toolchain tooling/test-leaks/global.ts); sharded 3m35s: m1 4w 1117f i0s 3m31s; wsl-box 8w 591f i5s 3m01s; build-box 5w 320f i5s 1m40s); tests: FLAKY 9 passed alone on build-box (apps/cli/test/contract.test.ts > json contract and exit codes > success with --json is the bare operation output, and --), recorded in flakes.txt'
 const selectedRefused =
-  'VERDICT agent-imp-l-r44-header NOT_PUSHED agent-imp-l-r44-header gate=tests first=reds new=4 already-red-on-main=0 flaky=1; first new: apps/tui/test/sandbox.test.ts > the TUI scene picker > draws one header; reran alone on cachyos,emi gate 2m10s (install 0 typecheck 39 lint 41 fmt 2 regen 46 map 13 features 3 tests 130 system 20 s; cache hits 2; unit selected 437 (table-readers+tree-guards))'
+  'VERDICT agent-imp-l-r44-header NOT_PUSHED agent-imp-l-r44-header gate=tests first=reds new=4 already-red-on-main=0 flaky=1; first new: apps/tui/test/sandbox.test.ts > the TUI scene picker > draws one header; reran alone on build-box,wsl-box gate 2m10s (install 0 typecheck 39 lint 41 fmt 2 regen 46 map 13 features 3 tests 130 system 20 s; cache hits 2; unit selected 437 (table-readers+tree-guards))'
 
 const record = (at: string, gateSeconds: number, mode: GateRecord['mode'] = 'full'): GateRecord => ({
   v: 1,
@@ -45,9 +45,9 @@ describe('parseVerdict', () => {
     assert.deepStrictEqual([parsed.reason, parsed.reasonPaths], ['toolchain', ['tooling/test-leaks/global.ts']])
     assert.deepStrictEqual(
       parsed.shards?.map(shard => `${shard.host} ${String(shard.workers)}w ${String(shard.files)}f ${String(shard.runSeconds)}s`),
-      ['m1 4w 1117f 211s', 'emi 8w 591f 181s', 'cachyos 5w 320f 100s'],
+      ['m1 4w 1117f 211s', 'wsl-box 8w 591f 181s', 'build-box 5w 320f 100s'],
     )
-    assert.deepStrictEqual([parsed.shardSeconds, parsed.flaky, parsed.rerunOn], [215, 9, 'cachyos'])
+    assert.deepStrictEqual([parsed.shardSeconds, parsed.flaky, parsed.rerunOn], [215, 9, 'build-box'])
   })
 
   it('reads a gate sharded from the queue: the per-host lines still parse past the ends and the queue text', () => {
@@ -67,7 +67,7 @@ describe('parseVerdict', () => {
     const parsed = Option.getOrThrow(Gates.parseVerdict({ line: selectedRefused, at: '2026-12-07 10:01:22', source: 'backfill' }))
     assert.deepStrictEqual(
       [parsed.mode, parsed.selectedFiles, parsed.added, parsed.failGate, parsed.newReds, parsed.flaky, parsed.rerunOn, parsed.cacheHits],
-      ['selected', 437, ['table-readers', 'tree-guards'], 'tests', 4, 1, 'cachyos,emi', 2],
+      ['selected', 437, ['table-readers', 'tree-guards'], 'tests', 4, 1, 'build-box,wsl-box', 2],
     )
   })
 

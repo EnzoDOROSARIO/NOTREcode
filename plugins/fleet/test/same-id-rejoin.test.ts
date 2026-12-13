@@ -10,7 +10,7 @@ import { live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
- * A worker restarted under the same id (the dogfood's G17, step 11: `enrollment denied: worker id emi is already
+ * A worker restarted under the same id (the dogfood's G17, step 11: `enrollment denied: worker id wsl-box is already
  * connected`) has to take over the session it just left. Two worker ids are still an error — a second machine must not
  * take an id that is answering — so what admits the restart is silence, read two ways: a closed connection ends its
  * session at once, and a session silent for more than two heartbeats yields its id to the new connection.

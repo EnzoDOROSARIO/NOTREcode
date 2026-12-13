@@ -346,13 +346,13 @@ describe('timeline model changes', () => {
           by: 'web-dev',
           detail: null,
           runId: 'r1',
-          via: { machine: 'm1-perso', account: 'Work' },
+          via: { machine: 'mac-1', account: 'Work' },
         }),
         { _tag: 'Text', text: 'A CLI that greets people.' },
       ]),
     ]
     const tags = rows(input({ messages })).map(item => (item._tag === 'Notice' ? `${item.receipt === true ? 'receipt' : 'notice'}:${item.text}` : item._tag))
-    assert.deepStrictEqual(tags, ['User', 'Prose', 'receipt:Answered on m1-perso · Work · anthropic/claude-opus-5-5', 'TurnEnd'])
+    assert.deepStrictEqual(tags, ['User', 'Prose', 'receipt:Answered on mac-1 · Work · anthropic/claude-opus-5-5', 'TurnEnd'])
   })
 
   it('reads a stop that came from another surface as that surface, never as "you"', () => {
@@ -467,12 +467,12 @@ describe('timeline model changes', () => {
   it('draws a silent remote turn as a notice that names the worker and the next step', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
-      message(2, agent, [{ _tag: 'Extension', kind: 'agent.remote-stall', data: { runId: 'r1', workerId: 'cachyos', silentForMs: 60_000 } }]),
+      message(2, agent, [{ _tag: 'Extension', kind: 'agent.remote-stall', data: { runId: 'r1', workerId: 'build-box', silentForMs: 60_000 } }]),
     ]
     assert.deepStrictEqual(
       rows(input({ messages })).flatMap(item => (item._tag === 'Notice' ? [item.text] : [])),
       [
-        'No output from cachyos for 1m: its CLI may be waiting on something, or the link to cachyos stalled. Check the worker with `notre fleet workers`, or stop the turn.',
+        'No output from build-box for 1m: its CLI may be waiting on something, or the link to build-box stalled. Check the worker with `notre fleet workers`, or stop the turn.',
       ],
     )
   })

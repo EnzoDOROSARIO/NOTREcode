@@ -95,7 +95,7 @@ const twoCalls: EvalTask = {
 }
 
 // Each run starts `notre` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
-// Measured 76.7 s on cachyos (12 cores, three system files in parallel) for the zero-token test that starts nine
+// Measured 76.7 s on build-box (12 cores, three system files in parallel) for the zero-token test that starts nine
 // `notre` processes; CircleCI's 4-vCPU runner hit the old 120 s cap (pipeline 1107, system-2). 240 s is that 76.7 s plus
 // the CI box's roughly 3x, so a machine that is merely slow reports nothing red and a hang still fails.
 const timeout = 240_000

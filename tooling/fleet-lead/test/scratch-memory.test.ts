@@ -149,7 +149,7 @@ describe('report', () => {
   it('names every phase, its processes and the numbers it could not read', () => {
     const text = renderReport({
       host: 'builder-1',
-      kernel: '6.18.65-1-cachyos-lts',
+      kernel: '6.18.65-1-build-box-lts',
       root: { pid: 4231, startTime: 918_273 },
       phases: [
         { label: 'ready', totals, pids: [4231, 4240] },

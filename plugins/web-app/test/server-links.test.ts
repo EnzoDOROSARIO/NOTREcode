@@ -5,7 +5,7 @@ import { makeServerLinks } from '../src/server-links.ts'
 
 /**
  * A paired machine that goes silent without closing its socket (a suspended laptop, a Tailscale path that drops packets,
- * a frozen `notre serve`): QA 2026-12-11 blackholed cachyos for 31 s and this server's link kept reading `online`, so an
+ * a frozen `notre serve`): QA 2026-12-11 blackholed build-box for 31 s and this server's link kept reading `online`, so an
  * open fleet thread kept "Working" with no offline line. The link must notice the silence on its own.
  */
 
@@ -41,22 +41,22 @@ const silentAfterWelcome = (silent: () => boolean) =>
     return socket
   })
 
-const cachyos = { name: 'cachyos', url: 'http://cachyos.test:7340', token: 'secret:SERVER_CACHYOS' }
+const buildBox = { name: 'build-box', url: 'http://build-box.test:7340', token: 'secret:SERVER_BuildBox' }
 
 describe('server links', () => {
   it.live('a paired server that goes silent without closing its socket stops reading online', () =>
     Effect.gen(function* () {
       let silent = false
       const links = yield* makeServerLinks({
-        servers: [cachyos],
+        servers: [buildBox],
         tokenOf: () => Effect.succeed('t'),
         webSocket: silentAfterWelcome(() => silent),
         heartbeat: { interval: '30 millis', timeout: '30 millis' },
       })
-      yield* links.client(cachyos)
-      assert.strictEqual((yield* links.status(cachyos)).status, 'online')
+      yield* links.client(buildBox)
+      assert.strictEqual((yield* links.status(buildBox)).status, 'online')
       silent = true
-      const status = yield* links.status(cachyos).pipe(
+      const status = yield* links.status(buildBox).pipe(
         Effect.map(link => link.status),
         Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: status => status !== 'online' }),
         Effect.timeoutOption('2 seconds'),

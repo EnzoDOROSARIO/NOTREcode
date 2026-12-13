@@ -245,7 +245,7 @@ export const harnessPeerEnroll = defineOperation({
     tokenRef: Schema.optionalKey(Schema.String).annotate({
       description: 'The token this installation authenticates with there, as `secret:ALIAS`. Never the token itself: a credential stays a reference.',
     }),
-    note: Schema.optionalKey(Schema.String).annotate({ description: 'A label a person recognizes (`the CachyOS box`).' }),
+    note: Schema.optionalKey(Schema.String).annotate({ description: 'A label a person recognizes (`the build box`).' }),
     confirm: Confirm,
   }),
   output: MaintenancePeer,

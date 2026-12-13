@@ -45,7 +45,7 @@ const where = card('host-open.where', {
   title: 'Where',
   strip: 'never',
   facts: [
-    { label: 'Machine', value: 'm1-perso', tip: null, icon: 'monitor', copy: null, open: null },
+    { label: 'Machine', value: 'mac-1', tip: null, icon: 'monitor', copy: null, open: null },
     { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder', copy: null, open: null },
   ],
 })
@@ -161,7 +161,7 @@ describe('the context column', () => {
       scene
         .expect(Locator.inside(Locator.attr('data-context-card', 'workspace-jj.changes'), Locator.attr('data-part', 'context-card-summary')))
         .toHaveText('A revision has conflicts: resolve them before landing')
-      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*m1-perso/su)
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*mac-1/su)
       // A folder reads by its name; its full path is the tooltip, always, not only when the name is cut.
       const folder = Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-tip', '/srv/postplan-threads/thread-9037b303'))
       scene.expect(folder).toHaveText('postplan own workspace')

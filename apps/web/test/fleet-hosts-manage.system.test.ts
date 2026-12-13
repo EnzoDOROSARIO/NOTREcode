@@ -141,7 +141,7 @@ describe('web: managing fleet machines', () => {
           const hostSet = (input: { readonly host: string; readonly name?: string; readonly note?: string; readonly weight?: 1 | 2 | 4 }) =>
             call({ home: cliHome, url: serve.url, env: secrets, args: ['ops', 'run', 'fleet.hostSet', JSON.stringify(input)] })
           // Two machines the fleet knows by name before they joined, as an owner sets them up from the CLI.
-          yield* hostSet({ host: 'emi', name: 'Emi’s Windows box', note: 'Windows; at most one suite', weight: 2 })
+          yield* hostSet({ host: 'wsl-box', name: 'WSL Windows box', note: 'Windows; at most one suite', weight: 2 })
           yield* hostSet({ host: 'studio', note: 'eval box' })
           const { openAt, pageErrors } = yield* openSession('[]', {
             browserArgs: [...webmcpBrowser, '--disable-features=LocalNetworkAccessChecks'],
@@ -153,25 +153,25 @@ describe('web: managing fleet machines', () => {
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             const tools = yield* pairedTools(page, viewport)
             yield* openPanel(tools, page, 'fleet.hosts')
-            yield* seeText(page, '[data-fleet-host="emi"] [data-fleet-name]', 'Emi’s Windows box')
-            yield* seeText(page, '[data-fleet-host="emi"] [data-fleet-id]', 'emi')
-            yield* click(page, '[data-fleet-host="emi"] button[aria-expanded="false"]')
-            yield* click(page, '[data-fleet-forget="emi"]')
-            yield* seeText(page, '[data-fleet-forget-preview="emi"]', 'Would forget Emi’s Windows box (emi)')
+            yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-name]', 'WSL Windows box')
+            yield* seeText(page, '[data-fleet-host="wsl-box"] [data-fleet-id]', 'wsl-box')
+            yield* click(page, '[data-fleet-host="wsl-box"] button[aria-expanded="false"]')
+            yield* click(page, '[data-fleet-forget="wsl-box"]')
+            yield* seeText(page, '[data-fleet-forget-preview="wsl-box"]', 'Would forget WSL Windows box (wsl-box)')
             if (viewport.touch === true) {
-              const box = yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="emi"]').boundingBox())
+              const box = yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="wsl-box"]').boundingBox())
               assert.isAtLeast(box?.height ?? 0, 44, 'Forget is a 44 px target on a phone')
             }
-            yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="emi"]').scrollIntoViewIfNeeded())
+            yield* Effect.promise(() => page.locator('[data-fleet-forget-confirm="wsl-box"]').scrollIntoViewIfNeeded())
             yield* shoot(page, 'fleet', `fleet-${viewport.name}-03-forget.png`)
 
             yield* openPanel(tools, page, 'host')
             yield* seeAttached(page, '#host-panel [data-host-tile="cpu"]')
-            yield* pickMachine(page, 'worker:emi')
-            yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'Emi’s Windows box is not readable from here')
-            yield* seeText(page, '#host-panel [data-host-unreadable="emi"]', 'notre pair')
+            yield* pickMachine(page, 'worker:wsl-box')
+            yield* seeText(page, '#host-panel [data-host-unreadable="wsl-box"]', 'WSL Windows box is not readable from here')
+            yield* seeText(page, '#host-panel [data-host-unreadable="wsl-box"]', 'notre pair')
             // The pick is in the URL, so a link opens the machine it names.
-            yield* Effect.promise(() => page.waitForURL(url => [...url.searchParams.values()].includes('worker:emi'), { timeout: 10_000 }))
+            yield* Effect.promise(() => page.waitForURL(url => [...url.searchParams.values()].includes('worker:wsl-box'), { timeout: 10_000 }))
             yield* shoot(page, 'host-monitor', `host-${viewport.name}-worker.png`)
             yield* Effect.promise(() => page.close())
           }

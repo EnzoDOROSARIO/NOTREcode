@@ -64,7 +64,7 @@ const neverAsked: (options: ConfirmOptions) => Effect.Effect<boolean, CliFailure
 /** One run of `notre worker cache clear`, with the services the CLI provides around a `boot: 'none'` command. */
 const clearCache = (recorded: Recorded, flags: { readonly id?: string; readonly home?: string; readonly confirm?: boolean }) =>
   workerCacheClearCommand
-    .run({ args: {}, flags, prepared: undefined, usage: 'notre worker cache clear --id emi --confirm' })
+    .run({ args: {}, flags, prepared: undefined, usage: 'notre worker cache clear --id wsl-box --confirm' })
     .pipe(
       Effect.provideService(Output, recordingOutput(recorded)),
       Effect.provideService(Caller, neverLocal),
@@ -80,7 +80,7 @@ const cachedHome = (prefix: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix }), 'workers', 'emi')
+    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix }), 'workers', 'wsl-box')
     yield* fs.makeDirectory(path.join(home, 'blobs'), { recursive: true })
     yield* fs.makeDirectory(path.join(home, 'runs', 'snapshot-1'), { recursive: true })
     yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(10))
@@ -103,21 +103,21 @@ describe('the default worker home', () => {
           const userHome = path.join(root, 'user')
           const temporary = path.join(root, 'tmp')
 
-          const under = (env: Record<string, string>) => homeFor('emi').pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
+          const under = (env: Record<string, string>) => homeFor('wsl-box').pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
 
           assert.strictEqual(
             yield* under({ NOTRECODE_HOME: notrecodeHome, HOME: userHome, TMPDIR: temporary }),
-            path.join(notrecodeHome, 'workers', 'emi'),
+            path.join(notrecodeHome, 'workers', 'wsl-box'),
             'a worker home belongs to the installation home it serves',
           )
           assert.strictEqual(
             yield* under({ HOME: userHome, TMPDIR: temporary }),
-            path.join(userHome, '.notrecode', 'workers', 'emi'),
+            path.join(userHome, '.notrecode', 'workers', 'wsl-box'),
             'without NOTRECODE_HOME, the installation home is $HOME/.notrecode',
           )
           assert.strictEqual(
             yield* under({ TMPDIR: temporary }),
-            path.join(temporary, 'notrecode-worker-emi'),
+            path.join(temporary, 'notrecode-worker-wsl-box'),
             'only a machine with neither variable keeps the worker home in TMPDIR',
           )
         }),
@@ -137,12 +137,12 @@ describe('a joined worker and its cached home', () => {
           const path = yield* Path.Path
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
-          const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
-          const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-pid-' }), 'workers', 'emi')
+          const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'wsl-box' })
+          const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-pid-' }), 'workers', 'wsl-box')
           const joined = yield* Deferred.make<void>()
           const running = yield* Effect.forkScoped(
             joinWorker(
-              { url: enrollment.url, token: enrollment.token, workerId: 'emi', home },
+              { url: enrollment.url, token: enrollment.token, workerId: 'wsl-box', home },
               {
                 onJoined: Deferred.succeed(joined, undefined).pipe(Effect.asVoid),
                 onStatus: () => Effect.void,
@@ -158,9 +158,9 @@ describe('a joined worker and its cached home', () => {
           )
 
           // The home a live worker serves is refused before anything in it is removed: a blob a shard is reading cannot go.
-          const refused = rendered(yield* Effect.flip(clearCache({ stderr: [], stdout: [] }, { id: 'emi', home, confirm: true })))
-          assert.strictEqual(refused.message, `worker emi is running (pid ${globalThis.process.pid})`)
-          assert.include(refused.hint, 'notre fleet drain emi')
+          const refused = rendered(yield* Effect.flip(clearCache({ stderr: [], stdout: [] }, { id: 'wsl-box', home, confirm: true })))
+          assert.strictEqual(refused.message, `worker wsl-box is running (pid ${globalThis.process.pid})`)
+          assert.include(refused.hint, 'notre fleet drain wsl-box')
           assert.isTrue(yield* fs.exists(path.join(home, 'blobs')), 'the refusal leaves the cache of a running worker alone')
 
           yield* Fiber.interrupt(running)
@@ -205,11 +205,11 @@ describe('notre worker cache clear', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-clear-id-' })
-          const home = path.join(installation, 'workers', 'emi')
+          const home = path.join(installation, 'workers', 'wsl-box')
           yield* fs.makeDirectory(path.join(home, 'blobs'), { recursive: true })
           yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(4))
           const cleared: Recorded = { stdout: [], stderr: [] }
-          yield* clearCache(cleared, { id: 'emi', confirm: true }).pipe(
+          yield* clearCache(cleared, { id: 'wsl-box', confirm: true }).pipe(
             Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: installation } }))),
           )
           assert.deepStrictEqual(cleared.stdout, [`cleared 4 B from ${home}`])

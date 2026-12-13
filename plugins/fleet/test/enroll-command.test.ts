@@ -100,39 +100,39 @@ describe('notre fleet enroll takes --worker-id', () => {
 
           // With --worker-id: one call carrying the id, and the join line the hints print, with `--id` on it too.
           const bound: Recorded = { stdout: [], stderr: [] }
-          yield* run(bound, { workerId: 'emi' })
+          yield* run(bound, { workerId: 'wsl-box' })
           assert.deepStrictEqual(
             calls.map(call => call.operation),
             ['fleet.enroll'],
           )
-          assert.deepStrictEqual(calls[0]?.input, { workerId: 'emi' }, 'the flag reaches the operation, so the token binds')
+          assert.deepStrictEqual(calls[0]?.input, { workerId: 'wsl-box' }, 'the flag reaches the operation, so the token binds')
           const line = bound.stdout.join('\n')
-          assert.match(line, /^notre worker join \S+ --token \S+ --id emi$/mu)
-          assert.match(bound.stderr.join('\n'), /bound to emi, spent by its first join; valid for \d+ s/u)
+          assert.match(line, /^notre worker join \S+ --token \S+ --id wsl-box$/mu)
+          assert.match(bound.stderr.join('\n'), /bound to wsl-box, spent by its first join; valid for \d+ s/u)
           const [url, token] = [/join (\S+) --token/u.exec(line)?.[1] ?? '', /--token (\S+)/u.exec(line)?.[1] ?? '']
 
           // The binding is enforced by the coordinator: another id is refused, and the id it was issued for joins.
           const stolen = yield* Effect.exit(
             Effect.scoped(runWorker({ url, token, workerId: 'other', homeDirectory: path.join(cluster.homes, 'other'), slots: 1 })),
           )
-          assert.isTrue(Exit.isFailure(stolen), 'a token bound to emi cannot enroll other')
+          assert.isTrue(Exit.isFailure(stolen), 'a token bound to wsl-box cannot enroll other')
           assert.include(String(stolen), 'EnrollmentDenied')
-          assert.include(String(stolen), 'bound to worker emi')
+          assert.include(String(stolen), 'bound to worker wsl-box')
           const joined = yield* Deferred.make<void>()
           yield* Effect.forkScoped(
             Effect.scoped(
               runWorker({
                 url,
                 token,
-                workerId: 'emi',
-                homeDirectory: path.join(cluster.homes, 'emi'),
+                workerId: 'wsl-box',
+                homeDirectory: path.join(cluster.homes, 'wsl-box'),
                 slots: 1,
                 onJoined: Deferred.succeed(joined, undefined),
               }),
             ),
           )
           yield* Deferred.await(joined)
-          assert.deepStrictEqual((yield* cluster.kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort(), ['emi', 'worker-1'])
+          assert.deepStrictEqual((yield* cluster.kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort(), ['worker-1', 'wsl-box'])
 
           // Without the flag: the input stays empty and the line omits `--id`, because no id is bound.
           const reusable: Recorded = { stdout: [], stderr: [] }

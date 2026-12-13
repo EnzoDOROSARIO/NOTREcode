@@ -12,7 +12,7 @@ import { integrationQueuePlugin } from '../src/index.ts'
 
 /**
  * The fleet's landing queue, read from the two files the lead's scripts own (`land-queue.txt` and `landq/ledger.tsv`).
- * These fixtures stand in for the live queue: no test here ever reads or writes `/Users/astahmer/dev/maocode-threads`,
+ * These fixtures stand in for the live queue: no test here ever reads or writes `/Users/someone/dev/maocode-threads`,
  * and every write runs in a temp folder copied from them.
  */
 
@@ -82,9 +82,9 @@ describe('landing.queue', () => {
             ],
           )
           // A running line names the lane and the lander its event was written on.
-          assert.strictEqual(entries[0]?.detail, 'batch of 1 on m1-perso (lane 1) mode=selected')
+          assert.strictEqual(entries[0]?.detail, 'batch of 1 on mac-1 (lane 1) mode=selected')
           assert.strictEqual(entries[0]?.lane, 1)
-          assert.strictEqual(entries[0]?.lander, 'm1-perso')
+          assert.strictEqual(entries[0]?.lander, 'mac-1')
           assert.strictEqual(entries[1]?.lane, 2)
           assert.strictEqual(entries[1]?.lander, 'builder-1')
           // A queued line's last event is who queued it, not why anything stopped.

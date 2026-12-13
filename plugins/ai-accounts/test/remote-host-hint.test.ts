@@ -13,10 +13,10 @@ describe('a worker account reached from a process with no fleet', () => {
   it.effect('accounts.add names --remote and says where the fleet is instead of a plugin to load', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
-      const failed = yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'vibe', host: 'emi', profileDir: '/srv/notrecode/profiles/vibe/a' }))
+      const failed = yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'vibe', host: 'wsl-box', profileDir: '/srv/notrecode/profiles/vibe/a' }))
       assert.strictEqual(failed._tag, 'InvalidAccount')
       assert.include(failed.message, 'no fleet')
-      assert.include(failed.message, 'emi')
+      assert.include(failed.message, 'wsl-box')
       assert.include(failed.hint, '--remote')
       assert.include(failed.hint, 'notre serve')
       assert.notInclude(failed.hint, 'Load the fleet plugin')

@@ -15,7 +15,7 @@ import { HostStatus } from '../src/ui/status.ts'
 const gib = 1024 ** 3
 
 const metrics: HostMetrics = {
-  host: { name: 'm1-perso', platform: 'darwin', cores: 10 },
+  host: { name: 'mac-1', platform: 'darwin', cores: 10 },
   at: 1_700_000_004_000,
   cpuPercent: 34.5,
   load: { one: 3.2, five: 2.8, fifteen: 2.1 },

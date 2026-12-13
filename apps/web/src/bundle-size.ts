@@ -116,7 +116,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * above it).
  *
  * Entry raised 48 700 → 49 100 on 2026-11-30 (the palette's rows and keys run through the page's UiController),
- * measured with `node apps/web/src/bundle-size.ts` on emi-wsl. Before, on main@origin: entry 48 589. After: entry
+ * measured with `node apps/web/src/bundle-size.ts` on a 12-thread Linux CI host. Before, on main@origin: entry 48 589. After: entry
  * 48 951. The controller, the command catalogue, the snapshot and the row binding load with the shell actions' chunk
  * (`ui-control/run-command.ts`, 2 933 B gz shared); what stays is the update's run path, the keys' command lookup
  * and that chunk's preload list. Dropping the keys' answer before the chunk arrives would save 53 B; it stays, so
@@ -527,7 +527,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  */
 /*
  * Entry 58 050 → 58 150 on 2026-12-04: the same sources build to 58 009 B gz on this Mac and 58 113 on the Linux test host
- * (cachyos, as CI), so the Mac number alone left the Linux build over. Initial measured 314 497 here, 314 371 there.
+ * (the 12-thread Linux CI host, as CI), so the Mac number alone left the Linux build over. Initial measured 314 497 here, 314 371 there.
  */
 /*
  * Entry 57 750 → 58 400 and initial 314 080 → 314 900 on 2026-12-04 for the keyboard slices S3 and S4
@@ -690,7 +690,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * Entry 61 130 → 61 150 and initial 323 430 → 323 630 on 2026-12-05 for the combined line (per-role memory, quota
  * rules, tailscale slice 1, multiplayer M1–M3, the frame-rate Auto choice) on main@origin 78fa1b61, which measured
  * entry 60 479, initial 322 635 B gz on this Mac. The line's tip: this Mac entry 61 020, initial 323 526; Linux
- * (cachyos, as the lander builds) entry 61 051, initial 323 247. The run card's shared schemas were trimmed first
+ * (the Linux CI host, as the lander builds) entry 61 051, initial 323 247. The run card's shared schemas were trimmed first
  * (one `Decided`, −23 B initial); a `Schema.decodeUnknownEffect` name lookup measured larger and was dropped. ~100 B
  * above the larger of the two.
  */

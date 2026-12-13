@@ -50,7 +50,7 @@ const pair = Effect.gen(function* () {
 const approved = (store: Installation, worker: Installation, scope = 'bridge') =>
   Effect.gen(function* () {
     const proposed = yield* store.kernel
-      .invoke(secretsGrantsPropose, { secret: 'DISCORD_TOKEN', machine: worker.did, machineLabel: 'cachyos', scope })
+      .invoke(secretsGrantsPropose, { secret: 'DISCORD_TOKEN', machine: worker.did, machineLabel: 'build-box', scope })
       .pipe(withInvocation(agent))
     return yield* store.kernel.invoke(secretsGrantsApprove, { id: proposed.grant.id }).pipe(withInvocation(owner))
   })

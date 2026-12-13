@@ -46,7 +46,7 @@ const watch = (threadId: string): Stream.Stream<FleetLink | null, never, KernelC
 /** The machine stopped answering: its last dial failed, or its link dropped and is redialing. */
 const down = (link: FleetLink | null): link is FleetLink => link !== null && (link.status === 'offline' || link.status === 'connecting')
 
-/** "cachyos is offline · last answered 3m ago": never "just now", which an offline machine is not. */
+/** "build-box is offline · last answered 3m ago": never "just now", which an offline machine is not. */
 const sentence = (link: FleetLink) => {
   if (link.lastSeenAt === null) return `${link.host} is offline`
   const age = TextKit.age({ now: link.readAt, at: link.lastSeenAt, style: 'row' })

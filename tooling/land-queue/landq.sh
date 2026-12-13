@@ -12,8 +12,8 @@
 #
 # Landing fails over: a batch goes to the first `host` line of landq.conf (or $LANDQ_LANDERS) that answers, has
 # the clone and proves it can push in principle (`git push --dry-run` through its own ssh alias). A host that cannot is
-# skipped and named in the ledger: it never runs a gate it cannot land. emi never lands main (it crashes and runs one
-# suite at a time); it stays a test shard.
+# skipped and named in the ledger: it never runs a gate it cannot land. A host the queue's `never=` line excludes never
+# lands main (a spare box that crashes and runs one suite at a time stays a test shard).
 # The lander never pushes main. It gates and leaves the verified commit in its clone; this queue host fetches that sha
 # over ssh and pushes main itself, fast-forward only, so a sleeping or stale lander has nothing to push with. The push
 # lock ($LANDQ_DIR/push.lock) names the lander, the batch, the token and a lease; output is pushed only when its token
@@ -69,8 +69,8 @@ BATCH=${LANDQ_BATCH:-4}
 FULL_RE='^(pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|\.node-version|tooling/vitest/)|(^|/)tsconfig[^/]*\.json$'
 LANDER=${LANDQ_LANDER:-}
 # Ordered candidates, first that can land takes the batch: LANDQ_LANDERS (or one LANDQ_LANDER) overrides the host lines
-# of landq.conf, and its hosts take their config and command from LANDQ_LANDER_CONFIG and LANDQ_LAND_CMD. emi never
-# lands: it takes test shards only.
+# of landq.conf, and its hosts take their config and command from LANDQ_LANDER_CONFIG and LANDQ_LAND_CMD. A host under
+# `never` never lands: it takes test shards only.
 declare -A H_SSH=() H_CONFIG=() H_CMD=() H_WHEN=()
 for spec in "${CONF_HOSTS[@]:-}"; do
   [ -n "$spec" ] || continue
@@ -81,7 +81,7 @@ for spec in "${CONF_HOSTS[@]:-}"; do
 done
 LANDERS=${LANDQ_LANDERS:-${LANDER:-${CONF_LANDERS:-}}}
 [ -n "$LANDERS" ] || { echo "landq: no lander candidates: add --host lines to $CONF with tooling/land-queue/setup-lander.sh --queue" >&2; exit 78; }
-LANDERS_NEVER=${LANDQ_LANDERS_NEVER:-${conf_never:-emi emi-wsl}}  # owner: emi never lands, even unconfigured
+LANDERS_NEVER=${LANDQ_LANDERS_NEVER:-${conf_never:-}}  # the queue's own `never=` line; no host name is baked in here
 ssh_of() { echo "${H_SSH[$1]:-$1}"; }
 config_of() { echo "${H_CONFIG[$1]:-${LANDQ_LANDER_CONFIG:-}}"; }
 cmd_of() { echo "${H_CMD[$1]:-${LANDQ_LAND_CMD:-}}"; }

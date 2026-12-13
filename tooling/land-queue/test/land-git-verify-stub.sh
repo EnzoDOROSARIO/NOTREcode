@@ -39,7 +39,7 @@ check "no vitest cache key: LAND_VITEST_CACHE_DIR stays unset; shard keys come f
 echo "LANDER_VITEST_CACHE_DIR=$T/vcache" >>"$T/conf/lander.conf"
 cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "$LAND_VITEST_CACHE_DIR"' _ "$LG")
 check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache" = "$T/vcache" ]'
-# A local run's scratch space (2026-12-08): on cachyos /tmp is a 7.8 GB tmpfs under fleet.minFreeDiskMb's 8 GB floor, so
+# A local run's scratch space (2026-12-08): on build-box /tmp is a 7.8 GB tmpfs under fleet.minFreeDiskMb's 8 GB floor, so
 every fleet placement test failed on main and a full /tmp broke the reruns and the leak check. LANDER_LOCAL_TMP moves the
 whole gate's temp root onto the gate volume; unset keeps the host's own.
 echo "LANDER_LOCAL_TMP=$T/gate-tmp" >>"$T/conf/lander.conf"
