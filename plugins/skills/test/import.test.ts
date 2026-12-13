@@ -61,29 +61,32 @@ const one = <A>(values: ReadonlyArray<A>, what: string) => {
 
 describe('skills import', () => {
   it.live(
-    'reads OpenCode skills from the platform config directory, not only a unix dotfolder',
+    'reads OpenCode skills from ~/.config/opencode on every OS, never the platform config directory',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-skills-darwin-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-skills-platforms-' })
         const harness = path.join(root, 'harness')
         const installed = path.join(root, 'skills')
         yield* fs.makeDirectory(installed, { recursive: true })
-        // What OpenCode writes on macOS, and what a unix-only default would look for instead.
+        // Where OpenCode keeps skills on every OS, and the platform folder it never reads.
+        yield* fs.makeDirectory(path.join(harness, '.config', 'opencode', 'skills', 'xdg-tidy'), { recursive: true })
+        yield* fs.writeFileString(path.join(harness, '.config', 'opencode', 'skills', 'xdg-tidy', 'SKILL.md'), skillMd('Tidy any checkout.'))
         yield* fs.makeDirectory(path.join(harness, 'Library', 'Application Support', 'opencode', 'skills', 'mac-tidy'), { recursive: true })
         yield* fs.writeFileString(
           path.join(harness, 'Library', 'Application Support', 'opencode', 'skills', 'mac-tidy', 'SKILL.md'),
           skillMd('Tidy a Mac checkout.'),
         )
-        yield* fs.makeDirectory(path.join(harness, '.config', 'opencode', 'skills', 'unix-tidy'), { recursive: true })
-        yield* fs.writeFileString(path.join(harness, '.config', 'opencode', 'skills', 'unix-tidy', 'SKILL.md'), skillMd('Tidy a unix checkout.'))
 
-        const listed = yield* (yield* kernelOn({ harness, installed }, 'darwin')).invoke(skillsImportable, { source: 'opencode' })
-        assert.deepStrictEqual(
-          listed.map(skill => skill.name),
-          ['mac-tidy'],
-        )
+        for (const platform of ['linux', 'darwin', 'win32']) {
+          const listed = yield* (yield* kernelOn({ harness, installed }, platform)).invoke(skillsImportable, { source: 'opencode' })
+          assert.deepStrictEqual(
+            listed.map(skill => skill.name),
+            ['xdg-tidy'],
+            platform,
+          )
+        }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     10_000,
   )

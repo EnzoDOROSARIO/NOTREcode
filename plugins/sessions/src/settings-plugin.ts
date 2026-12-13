@@ -62,7 +62,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
       const platform = options.platform ?? (yield* Host).platform
       const homes = InstallationDirectories.harnessesOf({ env, platform, path })
       const codexDir = homes.codex
-      const configHome = InstallationDirectories.platformOf({ env, platform, path }).config
+      const opencodeConfig = homes.opencodeConfig
       const claudeHome = homes.claude ?? (home === undefined ? undefined : path.join(home, '.claude'))
       const piHome = homes.pi ?? (home === undefined ? undefined : path.join(home, '.pi'))
 
@@ -83,11 +83,11 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
         if (input.source === 'codex') return codexDir === undefined ? [] : [{ role: 'codex', path: path.join(codexDir, 'config.toml') }]
         if (input.source === 'opencode')
           return [
-            ...(configHome === undefined
+            ...(opencodeConfig === undefined
               ? []
               : [
-                  { role: 'opencode' as const, path: path.join(configHome, 'opencode', 'opencode.json') },
-                  { role: 'opencode' as const, path: path.join(configHome, 'opencode', 'opencode.jsonc') },
+                  { role: 'opencode' as const, path: path.join(opencodeConfig, 'opencode.json') },
+                  { role: 'opencode' as const, path: path.join(opencodeConfig, 'opencode.jsonc') },
                 ]),
             ...(project === undefined ? [] : [{ role: 'opencode' as const, path: path.join(project, 'opencode.json') }]),
           ]

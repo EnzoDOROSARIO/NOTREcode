@@ -317,7 +317,7 @@ const withKernel = <A, E>(
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.makeDirectory(project, { recursive: true })
-    const fixture = yield* writeSettingsHome({ home, project, platform: options.platform })
+    const fixture = yield* writeSettingsHome({ home, project })
     if (options.brokenClaudeJson === true) yield* writeBrokenClaudeJson({ home })
     // One layer, alive for the kernel's setup and every call: closing the connection after setup would break the policies.
     return yield* Effect.gen(function* () {
@@ -351,21 +351,22 @@ const statusOf = (output: { readonly items: ReadonlyArray<{ readonly id: string;
 
 describe('settings import', () => {
   // Real file system and three plugin setups per boot; the plan's default 2 s is not enough on a loaded machine.
-  it.live(
-    'reads OpenCode settings from the platform config directory, not only a unix dotfolder',
-    () =>
-      withKernel({ config: false, platform: 'darwin' }, ({ kernel, home }) =>
-        Effect.gen(function* () {
-          const opencode = yield* preview(kernel, { source: 'opencode' })
-          // The fixture is under Application Support, so the files rows name it and a read row proves it was found there.
-          assert.deepInclude(
-            opencode.files.map(file => ({ path: file.path, status: file.status })),
-            { path: `${home}/Library/Application Support/opencode/opencode.jsonc`, status: 'read' },
-          )
-        }),
-      ),
-    10_000,
-  )
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    it.live(
+      `reads OpenCode settings from ~/.config/opencode on ${platform}, where OpenCode keeps them on every OS`,
+      () =>
+        withKernel({ config: false, platform }, ({ kernel, home }) =>
+          Effect.gen(function* () {
+            const opencode = yield* preview(kernel, { source: 'opencode' })
+            assert.deepInclude(
+              opencode.files.map(file => ({ path: file.path, status: file.status })),
+              { path: `${home}/.config/opencode/opencode.jsonc`, status: 'read' },
+            )
+          }),
+        ),
+      10_000,
+    )
+  }
 
   it.live(
     'previews every source with per-item statuses and no secret value (mcp and config absent)',

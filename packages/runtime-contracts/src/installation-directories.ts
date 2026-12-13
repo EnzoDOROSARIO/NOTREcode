@@ -133,8 +133,8 @@ export class InstallationDirectories {
 
   /**
    * Each other harness's home: its documented variable first, then its documented default under the person's home.
-   * OpenCode keeps its data under the XDG data directory on every OS, macOS and Windows included (its
-   * `packages/util/src/global-roots.ts`), so its default never follows the platform layout.
+   * OpenCode keeps its data and its config under the XDG data and config directories on every OS, macOS and Windows
+   * included (its `packages/util/src/global-roots.ts`), so neither default follows the platform layout.
    */
   static readonly harnessesOf = (input: PlatformDirectoriesInput) => {
     const directories = InstallationDirectories.platformOf(input)
@@ -146,6 +146,7 @@ export class InstallationDirectories {
       opencode:
         variableOf(input.env, ['OPENCODE_DATA_HOME']) ??
         inHome({ home: variableOf(input.env, ['XDG_DATA_HOME']) ?? inHome(at, '.local', 'share'), path: input.path }, 'opencode'),
+      opencodeConfig: inHome({ home: variableOf(input.env, ['XDG_CONFIG_HOME']) ?? inHome(at, '.config'), path: input.path }, 'opencode'),
       pi: variableOf(input.env, ['PI_HOME']) ?? inHome(at, '.pi'),
       copilot: variableOf(input.env, ['COPILOT_HOME']) ?? inHome(at, '.copilot'),
       vibe: variableOf(input.env, ['VIBE_HOME']) ?? inHome(at, '.vibe'),

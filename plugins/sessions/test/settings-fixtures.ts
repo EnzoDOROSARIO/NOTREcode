@@ -31,19 +31,13 @@ const write = (file: string, content: string) =>
 const json = (value: Schema.Json) => `${JSON.stringify(value, null, 2)}\n`
 
 /**
- * Every harness's files under one fake home (and a project directory for the per-project settings). `platform` picks the
- * config layout OpenCode's files go under, so a test can lay out the macOS one the way that system does.
+ * Every harness's files under one fake home (and a project directory for the per-project settings). OpenCode's config
+ * goes under `~/.config` whatever the OS, the way OpenCode itself lays it out.
  */
-export const writeSettingsHome = (input: { readonly home: string; readonly project: string; readonly platform?: string | undefined }) =>
+export const writeSettingsHome = (input: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    // An explicit harness home has no XDG variables behind it, so the platform alone decides the config directory.
-    const configDirectory =
-      input.platform === 'darwin'
-        ? path.join(input.home, 'Library', 'Application Support')
-        : input.platform === 'win32'
-          ? path.join(input.home, 'AppData', 'Roaming')
-          : path.join(input.home, '.config')
+    const configDirectory = path.join(input.home, '.config')
     const paths = {
       claudeJson: path.join(input.home, '.claude.json'),
       claudeSettings: path.join(input.home, '.claude', 'settings.json'),

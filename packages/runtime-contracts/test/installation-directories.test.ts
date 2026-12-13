@@ -126,6 +126,19 @@ describe("another harness's own home", () => {
     }),
   )
 
+  it.effect('lay OpenCode config out under ~/.config on every OS, with XDG_CONFIG_HOME first, the way OpenCode itself does', () =>
+    onPath(path => {
+      const linux = InstallationDirectories.harnessesOf({ env: { HOME: '/home/ana' }, platform: 'linux', path }).opencodeConfig
+      assert.strictEqual(linux, path.join('/home/ana/.config', 'opencode'))
+      const mac = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana' }, platform: 'darwin', path }).opencodeConfig
+      assert.strictEqual(mac, path.join('/Users/ana/.config', 'opencode'))
+      const windows = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana', APPDATA: '/roaming' }, platform: 'win32', path }).opencodeConfig
+      assert.strictEqual(windows, path.join('/Users/ana/.config', 'opencode'))
+      const xdg = InstallationDirectories.harnessesOf({ env: { HOME: '/Users/ana', XDG_CONFIG_HOME: '/xdg/config' }, platform: 'darwin', path }).opencodeConfig
+      assert.strictEqual(xdg, path.join('/xdg/config', 'opencode'))
+    }),
+  )
+
   it.effect('is undefined when neither the variable nor a home is set, so a caller names the setup step', () =>
     onPath(path => {
       assert.strictEqual(InstallationDirectories.harnessesOf({ env: {}, platform: 'linux', path }).dsh, undefined)

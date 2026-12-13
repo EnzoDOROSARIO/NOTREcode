@@ -56,7 +56,6 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
     const env = options.harnessHome === undefined ? yield* InstallationDirectories.environment : { HOME: options.harnessHome }
     const platform = options.platform ?? (yield* Host).platform
     const homes = InstallationDirectories.harnessesOf({ env, platform, path })
-    const configHome = InstallationDirectories.platformOf({ env, platform, path }).config
 
     const roots: Array<{ readonly source: HarnessSkillSource; readonly dir: string; readonly groups: boolean }> = []
     if (homes.claude !== undefined) {
@@ -66,9 +65,9 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
     }
     if (homes.pi !== undefined) roots.push({ source: 'pi', dir: path.join(homes.pi, 'agent', 'skills'), groups: false })
     if (homes.codex !== undefined) roots.push({ source: 'codex', dir: path.join(homes.codex, 'skills'), groups: false })
-    if (configHome !== undefined) {
-      roots.push({ source: 'opencode', dir: path.join(configHome, 'opencode', 'skills'), groups: false })
-      roots.push({ source: 'opencode', dir: path.join(configHome, 'opencode', 'skill'), groups: false })
+    if (homes.opencodeConfig !== undefined) {
+      roots.push({ source: 'opencode', dir: path.join(homes.opencodeConfig, 'skills'), groups: false })
+      roots.push({ source: 'opencode', dir: path.join(homes.opencodeConfig, 'skill'), groups: false })
     }
 
     /** One file's text, or none when a copy cannot carry it: past the size a skill holds, or not UTF-8. */
