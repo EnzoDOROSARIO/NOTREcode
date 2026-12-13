@@ -13,6 +13,7 @@ import {
   type Participant,
   Verdict,
   whenLoaded,
+  withInvocation,
 } from '@notrecode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
@@ -708,6 +709,32 @@ export const makePortableThreadsPlugin = (
                     )
                   : Verdict.allow
               }),
+          }),
+        }),
+        // A thread started in a folder works in it, whoever asks for its root: an external CLI turn (scoped to the thread
+        // alone), `agent.context` (scoped to the reader) or a checkpoint. The impls below this wrapper still decide: a jj
+        // workspace recorded for the thread wins, and the installation's default answers the absolute project it finds in
+        // the scope. A recorded folder deleted since stays the answer, so the tools refuse instead of working elsewhere.
+        // Innermost, so guards and policies around the call still see the caller's own scope.
+        contributeEach({
+          select: operation => operation.id === 'workspace.root',
+          build: () => ({
+            phase: 'around',
+            name: 'thread-project-root',
+            band: 'innermost',
+            wrap: next => input => {
+              const run = next(input)
+              if (!Effect.isEffect(run)) return run
+              return Effect.gen(function* () {
+                const invocation = yield* CurrentInvocation
+                const thread = invocation.scope.thread
+                const found = thread === undefined ? Option.none() : yield* store.resolveThread(thread).pipe(Effect.option)
+                const project = Option.isSome(found) ? found.value.project : null
+                return yield* project === null || !project.startsWith('/')
+                  ? run
+                  : run.pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, project } }))
+              })
+            },
           }),
         }),
         contribute(threadsSetProject).impl({
