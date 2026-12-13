@@ -1,4 +1,4 @@
-# notre cli-v0.0.4
+# notre cli-v0.1.0
 
 Window: from cli-v0.0.3 (2026-12-05) to main on 2026-12-13.
 
@@ -8,6 +8,8 @@ The product has a new name: maocode is now NOTREcode, and the `mao` command is n
 week made agents you run through Claude Code, Codex and OpenCode easier to follow and to answer: their subagents show
 under each turn, their questions reach the inbox with one-click answers, and turns no longer get stuck on Working.
 Threads from every machine you paired now sit in one list, and you can open and drive them from this web UI.
+Restarting or updating the server no longer cuts a Claude Code turn that is running, and the everyday commands answer
+faster.
 
 ### Renamed: `mao` is now `notre`
 
@@ -22,28 +24,32 @@ Threads from every machine you paired now sit in one list, and you can open and 
 1. Re-run the installer (the one-line `curl … | sh` in the README) to get `notre`. It installs `notre` next to the old
    `mao` binary and does not remove `mao`; delete it once you have moved over.
 2. Stop any running `mao serve`, including a service set up with `mao serve install`.
-3. Run `notre` once in a terminal. It copies `~/.maocode` to `~/.notrecode`, checks the copy, updates the paths it
-   stores, and keeps the original as `~/.maocode.backup-…`. It refuses while an old server still holds the home and
-   names that process and how to stop it. Accounts whose Codex or OpenCode profiles hold sessions move too.
+3. Move the installation yourself: `mv ~/.maocode ~/.notrecode`. `notre` does not read `~/.maocode` and does not move
+   it for you.
 4. Rename `MAOCODE_HOME` and `MAOCODE_PROJECT` to `NOTRECODE_HOME` and `NOTRECODE_PROJECT` in your shell and services.
-   While only the old name is set, `notre` stops before creating anything and prints the variable to set, so it never
-   starts on an empty home by mistake.
-5. Rename a project's `.maocode/` folder to `.notrecode/` yourself; only the installation home is moved for you.
+5. Rename a project's `.maocode/` folder to `.notrecode/`.
 6. Reinstall the background service with `notre serve install --now`.
-
-A command run without a terminal (a script, a service) does not move the home: it says the installation is still at
-`~/.maocode` and asks you to run `notre` once in a terminal, or to set `NOTRECODE_HOME`.
 
 ### CLI
 
 - `notre serve install --now` works on a machine where NOTREcode never ran: it creates the home before starting the
   service.
 - Run `notre serve` after an update: it takes the old server over without interrupting a turn and prints the version
-  change. `notre serve --restart` restarts a stuck server, and a restart whose new server crashes leaves the old one
-  serving.
+  change. A Claude Code turn running on a warm session keeps going across the takeover, and Ctrl-C on `notre serve`
+  leaves warm sessions working for the next server. `notre serve --restart` restarts a stuck server, and a restart
+  whose new server crashes leaves the old one serving.
+- `notre serve stop` is gone: Ctrl-C (or SIGTERM) stops the server after its turns, and `notre processes shutdown`
+  stops the background processes it leaves for the next server.
 - `notre serve --hot` shows a plugin or web UI edit live, without restarting the server or losing the page's state.
 - Commands start faster: read commands load only the plugins their answer needs, `notre config set` is about as fast as
   `config get`, and every command reuses Node's compile cache.
+- `notre doctor` and `notre harness versions` reuse the CLI versions an earlier run read until a binary changes
+  (about 2 s down to under 1 s here); `notre tools` prints a compact, paged list of tool ids and
+  `notre tools describe <id>` keeps the full schema; `notre workstream board` and `notre workstream history` read the
+  repository once per landing instead of on every call.
+- `notre config set web.theme.mode dark` sets one field of an object setting; a mistyped field suggests the real ones.
+- A Claude Code or Codex turn whose CLI exits before printing its answer fails with a retry hint instead of completing
+  with no answer.
 - In the REPL, answer an approval with `y`, `n` or `a` (allow for this thread); `/stop` cancels the running turn, and an
   approval given from another terminal or the web lets the turn print its answer.
 - `notre chat` on a pipe waits while you approve a Claude Code call elsewhere; a second terminal on the same project
@@ -115,7 +121,7 @@ A command run without a terminal (a script, a service) does not move the home: i
 ## Technical notes
 
 - The installation home, the project folder, the environment variables and exported format ids were renamed with no
-  compatibility alias; the home is moved once, with the original kept as a backup.
+  compatibility alias and no automatic move.
 - The background service is named `notrecode-serve.service` on Linux and `com.notrecode.serve` on macOS, and pins
   `NOTRECODE_HOME`.
 - New setting `server.probationMs`: how long a restarted server watches its replacement before trusting it.
