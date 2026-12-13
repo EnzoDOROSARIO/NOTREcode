@@ -6,6 +6,13 @@
       "title": "Help someone from a one-liner",
       "summary": "notre assist prints one shell line for the person being helped: curl the notre asset for their uname, check it against the SHA-256 embedded in the line, run get-help with a temporary home, then remove the directory. No install, no sudo, a tampered download refused, and the host delivers its own pairing back through assist.deliver.",
       "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/assist-one-liner.txt"]
+        }
+      },
       "operations": ["assist.deliver"],
       "proof": [
         {
@@ -183,6 +190,13 @@
       "title": "The granted tools as an MCP server",
       "summary": "notre assist mcp <session> serves exactly the tool list the host granted on stdin/stdout, each call over the session device credentials; an operation the host did not grant is not listed, and the host refusal reaches the MCP client as an error. What the helper keeps is one 0600 file per session, listed without its secrets and pruned once it expired.",
       "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/assist-session-mcp.txt"]
+        }
+      },
       "operations": [],
       "proof": [
         {

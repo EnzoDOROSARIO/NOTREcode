@@ -13,6 +13,11 @@
           "scenes": ["budgets-populated", "budgets-phone"],
           "screenshots": ["apps/web/artifacts/scene-budgets-populated-1280-dark.png", "apps/web/artifacts/scene-budgets-phone-390-dark.png"],
           "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/budgets-session.txt"]
         }
       },
       "proof": [
