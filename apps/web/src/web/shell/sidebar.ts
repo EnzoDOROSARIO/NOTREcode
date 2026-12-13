@@ -1,7 +1,7 @@
 import type { View } from '@effect/ui'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
-import { classes, phoneTargets, settingsNote, truncate } from '../design/common.ts'
+import { classes, phoneTargets, settingsNote, truncate } from '@notrecode/web-plugin/design'
 import type { KernelClient } from '../kernel-client.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'

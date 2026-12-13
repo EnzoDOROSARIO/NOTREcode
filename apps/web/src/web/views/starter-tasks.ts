@@ -5,7 +5,7 @@
  * wait while the first-run card is on screen, so the empty page keeps to one prompt at a time (§2.13).
  */
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { KernelClient } from '../kernel-client.ts'
 import { composerFieldIn } from './composer-field.ts'
 

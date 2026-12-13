@@ -11,7 +11,7 @@ import { definePlugin, makeKernel } from '@notrecode/kernel'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ThreadPanelMessage } from '../src/web/shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
@@ -174,7 +174,7 @@ describe('the shell as an Effect UI root', () => {
         entries: yield* kernel.invoke(uiContributions, {}),
         builtins: {},
         invoke: kernel.invoke,
-        effectUi: pluginEffectUi,
+        effectUi: { load: loadPluginModuleEffectUi },
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')

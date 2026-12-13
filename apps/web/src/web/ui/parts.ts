@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { cardTones } from './card-tones.ts'
 
 /**

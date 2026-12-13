@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * The styles of one setting control, shared by both settings forms: the Foldkit one (`setting-fields.ts`) and the Effect

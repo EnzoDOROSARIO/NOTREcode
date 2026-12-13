@@ -13,7 +13,7 @@ import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thr
 import { RunControl, RunControlEvents, RunControlMessage } from '../src/web/views/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 import { compactAge } from '../src/web/ui/compact-age.ts'
-import { buttonClasses } from '../src/web/ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval the thread

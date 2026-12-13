@@ -3,8 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
-import { classes, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 
 /**
  * The history list beside Back and Forward as drawn (DSH's GUI history dropdown): one row per place this page showed,

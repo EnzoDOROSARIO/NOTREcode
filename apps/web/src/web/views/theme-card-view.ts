@@ -1,7 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { classes } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import type { ThemeCard } from './theme-cards.ts'
 import { ThemePreviews } from './theme-preview.ts'
 

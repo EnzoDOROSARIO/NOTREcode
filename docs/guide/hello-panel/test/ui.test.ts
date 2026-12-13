@@ -6,7 +6,7 @@ import { PluginUi } from '@notrecode/docklayout/sources'
 import { Kernel } from '@notrecode/kernel'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Schema } from 'effect'
-import { pluginEffectUi } from '../../../../apps/web/src/web/effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import scratchpad from '../src/plugin.ts'
 
 /**
@@ -51,7 +51,7 @@ describe('the guide’s scratchpad plugin on the plugin UI API', () => {
             entries,
             builtins: {},
             invoke: (operation, input) => kernel.invoke(operation, input),
-            effectUi: pluginEffectUi,
+            effectUi: { load: loadPluginModuleEffectUi },
           })
           const load = (key: string) => Effect.promise(() => registry.load(key))
 

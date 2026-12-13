@@ -1,7 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Schema, Stream } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Attachments, type Pending } from './attachments.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'

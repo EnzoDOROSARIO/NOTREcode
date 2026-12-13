@@ -12,7 +12,7 @@ import { AgentTones } from '@notrecode/agents/agent-glyphs'
 import type { Mention, MentionKind } from '@notrecode/runtime-contracts/mention-tokens'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /** The page command a click on a reference runs, its input already filled with the reference's target. */
 const ChipOpen = Schema.Struct({ command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) })

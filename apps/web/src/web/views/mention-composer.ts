@@ -15,8 +15,8 @@
  */
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
-import { popupMaxHeight } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { popupMaxHeight } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'

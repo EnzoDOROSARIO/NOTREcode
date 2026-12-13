@@ -6,8 +6,8 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { ReplayMarker } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
-import { classes, phoneTargets } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { Scrub, ScrubberEvents } from './scrub.ts'
 
 /**

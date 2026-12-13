@@ -3,9 +3,9 @@ import { Html } from '@effect/ui/html'
 import { AlertDialog, type AlertDialogParts, Dialog } from '@effect/ui-kit'
 import { DialogChoice } from '@notrecode/ui-control/dialog'
 import { Schema } from 'effect'
-import { classes, phoneTargets } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The page dialog's frame (DSH's confirm): the question a plugin or a view asked through `PageDialog`, its words, and

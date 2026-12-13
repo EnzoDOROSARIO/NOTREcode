@@ -3,10 +3,10 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
-import { classes, phoneTargets, truncate } from './design/common.ts'
-import { css } from './design/css.ts'
+import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { buttonClasses } from './ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from './ui/parts.ts'
 
 /**

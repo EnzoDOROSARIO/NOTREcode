@@ -1,7 +1,7 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Clock, Duration, Effect, Schema, Stream } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**

@@ -1,9 +1,9 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Option, Schema } from 'effect'
-import { classes } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { classes } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { FollowTagMemory, type FollowTagSpot } from './follow-tag-memory.ts'
 

@@ -1,10 +1,10 @@
 import type { Html } from '@effect/ui/html'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Option, Schema } from 'effect'
-import { inlineError } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { inlineError } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import type { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * "Saving to", shared by Settings and Plugins (portability R15; VS Code's User / Workspace target, VS Code and Chrome

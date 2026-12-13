@@ -1,6 +1,6 @@
 import { Mount } from '@effect/ui'
 import { Effect, Stream } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * DSH's tooltip on an icon button (owner round 4, r4-img4): a small dark bubble beside the control, after a short hover

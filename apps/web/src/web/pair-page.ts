@@ -4,11 +4,11 @@ import { Button } from '@effect/ui-kit'
 import { type PairingLink, pairDevice, relayCryptoLayer } from '@notrecode/relay/client'
 import { Effect, Layer, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { classes, inlineError, phoneTargets, settingsNote } from './design/common.ts'
-import { css } from './design/css.ts'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { describeError } from './errors.ts'
 import { Pairing } from './pair.ts'
-import { buttonClasses } from './ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The page a phone opens from a pairing link (`notre pair`), an Effect UI root of its own. Pairing runs the relay

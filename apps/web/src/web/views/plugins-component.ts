@@ -3,11 +3,11 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { HistoryEntry, PluginEvent, pluginsHistory, pluginsOutcomes, pluginsRevert, ReloadOutcome } from '@notrecode/plugin-host/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { inlineError, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * Settings › Plugins' "Plugin file versions": the plugin history (`plugins.history`), the outcomes a reload reports

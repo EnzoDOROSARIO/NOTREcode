@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * The tool surface's picks (`mcp.surface.core`, `flatClients`), as Linear's and GitHub's label pickers do it: the words

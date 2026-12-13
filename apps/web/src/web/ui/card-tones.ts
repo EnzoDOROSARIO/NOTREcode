@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /** A card's tone: the inset stripe on its leading edge, the one mark of warning, accent, success or danger. */
 export const cardTones = {

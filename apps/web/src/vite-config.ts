@@ -3,7 +3,7 @@ import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { ViewManifests } from './view-manifest.ts'
 import { UiSourceStamp } from './vite-ui-source.ts'
-import { css } from './web/design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * The Vite config the dev server and the production build share. YumCSS replaces every `css()` call of the views with

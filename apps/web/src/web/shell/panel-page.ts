@@ -2,7 +2,7 @@ import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { documentColumnFallback, pageColumnOf, type PageColumn } from '@notrecode/web-plugin/document-column'
 import { panelClasses } from '@notrecode/web-plugin/panel'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * A panel's page as the shell draws it (golden rule 16): the kind declares how wide its page is (`PanelKind.pageColumn`,

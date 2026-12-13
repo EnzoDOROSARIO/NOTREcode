@@ -1306,6 +1306,9 @@ importers:
       '@notrecode/cli':
         specifier: workspace:*
         version: link:../apps/cli
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../packages/web-plugin
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2

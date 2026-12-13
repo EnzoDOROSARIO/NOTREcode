@@ -14,7 +14,9 @@ import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { appeared } from './fixtures/appeared.ts'
-import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
+
+const effectUi = { load: loadPluginModuleEffectUi }
 
 /**
  * The plugin UI API (docs/guide/plugin-author.md §4b): a module served from a plugin's real `ui/` folder over a real
@@ -65,7 +67,7 @@ describe('plugin UI API', () => {
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })
 
       const island = yield* Effect.promise(() => registry.load('graph.view'))
       assert.isDefined(island, 'the module loads as a body the layout keeps')
@@ -123,7 +125,7 @@ describe('plugin UI API', () => {
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })
       const island = yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
       assert.isDefined(island, 'the slot module answered with an island')
       if (island === undefined) return
@@ -164,7 +166,7 @@ describe('plugin UI API', () => {
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })
       const refusal = yield* Effect.promise(() =>
         registry.load('graph.old').then(
           () => undefined,
@@ -182,7 +184,7 @@ describe('plugin UI API', () => {
   )
 
   it("loads Effect UI's namespaces lazily", async () => {
-    const namespaces = await pluginEffectUi.load()
+    const namespaces = await loadPluginModuleEffectUi()
     assert.strictEqual(typeof namespaces.ui.UiSchema.TaggedEnum, 'function')
     assert.strictEqual(typeof namespaces.html.Html.component, 'function')
   })

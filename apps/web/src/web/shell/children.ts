@@ -6,8 +6,8 @@ import { Layer } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 
 /**
- * The shell root's children that were islands of the Foldkit shell (`views/*-body.ts`): each loads with its first draw,
- * as its island did, so the page's entry chunk carries none of them (`test/bundle-budget.test.ts`).
+ * The shell root's lazy children: each loads with its first draw, so the page's entry chunk carries none of them
+ * (`test/bundle-budget.test.ts`).
  */
 
 const loadConfig = () => import('../views/config-component.ts').then(module => module.Config)

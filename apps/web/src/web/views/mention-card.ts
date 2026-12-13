@@ -14,8 +14,8 @@
  * it; Escape closes the card and hands the focus back to the reference.
  */
 import { Effect, Option, Schema } from 'effect'
-import { css } from '../design/css.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import type { PaletteCommand } from '../ui-control/palette-command.ts'
 import { mentionClose, mentionOpen } from './composer-field.ts'
 import { composerRequest } from './composer-requests.ts'

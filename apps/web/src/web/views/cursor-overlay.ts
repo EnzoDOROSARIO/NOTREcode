@@ -1,6 +1,6 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import type { Caret, CursorProfile } from './composer-cursors.ts'
 import type { DraftField } from './composer-field.ts'
 import { makePerfectCursor, type PerfectCursor, type PerfectCursorOptions } from './perfect-cursor.ts'

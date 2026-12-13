@@ -2,7 +2,7 @@ import { encodedOperation } from '@notrecode/transport/client'
 import { Effect } from 'effect'
 import { pageDialogs } from '@notrecode/web-plugin/dialog'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
-import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -59,7 +59,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         },
         // A prebuilt island (a plugin the page does not bundle) reads the page's own modules: the table loads with the first one.
         lend: () => import('./lend-modules.ts').then(module => module.lendPageModules()),
-        effectUi: pluginEffectUi,
+        effectUi: { load: loadPluginModuleEffectUi },
         invoke: client.invoke,
         invokeById: client.invokeById,
         // `api.stream`: the page's one stream channel, by id (a module holds no contract), resumed and shared like the shell's.

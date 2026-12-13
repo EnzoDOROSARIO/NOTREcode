@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * The page's toast: what happened and its one action (Undo), in the window's bottom corner (VS Code's notifications,

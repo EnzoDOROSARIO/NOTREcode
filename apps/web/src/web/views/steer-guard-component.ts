@@ -2,8 +2,8 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Schema } from 'effect'
-import { css } from '../design/css.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The held steer of a shared composer (multiplayer M9, D18), drawn inline above the card: what another person did since

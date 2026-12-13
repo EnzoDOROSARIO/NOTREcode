@@ -1,7 +1,7 @@
 import { BootFlags } from '../url-state.ts'
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { Recording } from '../shell/thread/thread-view-part.ts'
 import { timelineChannels } from '../views/timeline-facts.ts'
 import { threadReplay } from './player.ts'

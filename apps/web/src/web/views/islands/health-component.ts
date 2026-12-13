@@ -5,15 +5,15 @@ import { HealthEntry, healthDismiss, healthList } from '@notrecode/observability
 import { DoctorReport, installationDoctor } from '@notrecode/runtime/doctor-contracts'
 import { Clock, Effect, Schema } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
-import { classes, settingsPanel } from '../../design/common.ts'
+import { classes, settingsPanel } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { css } from '../../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The Health section (`plans/work/ui-parity.md` §4.8): the background failures `health.list` folds by `source|problem` —

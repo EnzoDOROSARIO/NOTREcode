@@ -1,4 +1,4 @@
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 
 /**
  * Settings › General › Page regions drawn as cards (r85 forms round): one card per region, the region's own name as the

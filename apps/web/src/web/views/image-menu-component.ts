@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Schema } from 'effect'
-import { css } from '../design/css.ts'
+import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**

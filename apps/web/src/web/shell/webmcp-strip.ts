@@ -2,10 +2,10 @@ import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
-import { classes, srOnly } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, srOnly } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The WebMCP pairing strip: a tab's binding, drawn above the layout and never as an overlay, so it cannot cover the
