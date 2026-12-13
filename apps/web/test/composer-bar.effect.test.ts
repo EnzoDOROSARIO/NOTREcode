@@ -8,7 +8,7 @@ import { KernelClient } from '../src/web/kernel-client.ts'
 import { ComposerBar } from '../src/web/shell/thread/composer-bar.ts'
 import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage, ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
-import { composerAnswers } from '../src/web/views/composer-facts.ts'
+import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

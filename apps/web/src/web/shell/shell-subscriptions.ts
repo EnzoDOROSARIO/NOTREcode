@@ -13,7 +13,7 @@ import { Clock, Effect, Option, Predicate, Queue, Schedule, Schema, Stream } fro
 import { BuildSkew } from '../build-skew.ts'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
-import { composerRequests } from '../views/composer-requests.ts'
+import { composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'

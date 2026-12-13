@@ -6,7 +6,7 @@ import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
-import { PaletteCommand } from '../ui-control/palette-command.ts'
+import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
 import { RowObject } from '../views/row-object.ts'
 import {

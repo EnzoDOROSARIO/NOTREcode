@@ -1,4 +1,5 @@
-import { Effect, Stream } from 'effect'
+import type { ToolView } from '@notrecode/runtime-contracts/ui'
+import { Effect, Queue, Stream } from 'effect'
 import type { KernelClient } from './client.ts'
 import type { IslandModule, IslandParams } from './island.ts'
 import type { OperationFormComponent } from './operation-form.ts'
@@ -91,11 +92,45 @@ type Steps = () => Stream.Stream<TurnStep, unknown, KernelClient>
 
 let turnSteps: Steps = () => Stream.empty
 
+const answeredListeners = new Set<(threadId: string) => void>()
+
 /** The page's turn steps: the shell names the source once at boot; before that, and outside a page, there are none. */
 export const pageTurns = {
   steps: Stream.suspend(() => turnSteps()),
   provide: (steps: Steps): void => {
     turnSteps = steps
+  },
+  /** `questions.answer` took this page's answer for a question a run on `threadId` waits on. */
+  answered: (threadId: string): void => {
+    for (const listener of answeredListeners) listener(threadId)
+  },
+  /**
+   * A question this page answered moves its thread's row out of "Needs you" in the frame the answer is accepted, as the
+   * header does (S1, optimistic): the run's own `answered` lifecycle follows once its driver hears the answer, and a run
+   * that parks again moves the row back.
+   */
+  answeredHere: Stream.callback<TurnStep>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = (threadId: string) => void Queue.offerUnsafe(queue, { threadId, state: 'running', refresh: false })
+        answeredListeners.add(listener)
+        return listener
+      }),
+      listener => Effect.sync(() => answeredListeners.delete(listener)),
+    ),
+  ),
+}
+
+/**
+ * The tool views the page registry holds (`ToolView`), named by the shell once at boot: a run card reads the view of the
+ * call it waits on. Outside a page, and before the shell names it, no tool declares a view.
+ */
+let toolViews: (tool: string) => ToolView | undefined = () => undefined
+
+export const pageToolViews = {
+  of: (tool: string): ToolView | undefined => toolViews(tool),
+  provide: (next: (tool: string) => ToolView | undefined): void => {
+    toolViews = next
   },
 }
 

@@ -6,7 +6,7 @@ import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { segmented } from '../design/segmented.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
 

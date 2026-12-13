@@ -1,7 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { scopedId } from '../../id-scope.ts'
+import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from './thread-view-part.ts'
 

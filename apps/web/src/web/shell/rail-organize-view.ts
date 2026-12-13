@@ -6,7 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
-import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { styles as settingStyles } from '@notrecode/web-plugin/settings-form/styles'
 
 /**

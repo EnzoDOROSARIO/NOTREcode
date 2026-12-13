@@ -16,9 +16,9 @@
 import { Effect, Option, Schema } from 'effect'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import type { PaletteCommand } from '../ui-control/palette-command.ts'
+import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { mentionClose, mentionOpen } from './composer-field.ts'
-import { composerRequest } from './composer-requests.ts'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { ChipAction } from './mention-chips.ts'
 
 const styles = {

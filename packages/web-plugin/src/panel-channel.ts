@@ -24,12 +24,14 @@ export interface PanelChannels<A> {
 export const makePanelChannels = <A>(options: { readonly empty: A; readonly same: (left: A, right: A) => boolean }): PanelChannels<A> => {
   const channels = new Map<string, PanelChannel<A>>()
   const make = (): PanelChannel<A> => {
+    // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- a channel is made inside a plain view callback (`of`): SubscriptionRef has no unsafe constructor, and `make` only allocates
     const ref = Effect.runSync(SubscriptionRef.make(options.empty))
     return {
       current: () => ref.value,
       changes: SubscriptionRef.changes(ref),
       publish: next => {
         if (options.same(ref.value, next)) return
+        // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- `publish` is the view's synchronous draw callback, the boundary where the set must run
         Effect.runSync(SubscriptionRef.set(ref, next))
       },
     }

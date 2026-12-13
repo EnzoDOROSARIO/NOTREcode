@@ -1,21 +1,19 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { agentInterrupt } from '@notrecode/agent-loop/contracts'
-import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '@notrecode/runs/contracts'
-import { Intent } from '@notrecode/web-plugin/client'
+import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '../contracts.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
-import { explainError } from '../../errors.ts'
-import { scopedId } from '../../id-scope.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { makeKeptStreams } from '../../kept-streams.ts'
-import type { RunControlEvents } from '../../views/run-control-component.ts'
-import { composerRequest } from '../../views/composer-requests.ts'
-import { Decided, type RunControlCall, runControlChannels, WaitingQuestion } from '../../views/run-control-facts.ts'
-import { pageCommandId } from '../../ui-control/palette-command.ts'
+import { explainError } from '@notrecode/web-plugin/errors'
+import { scopedId } from '@notrecode/web-plugin/id-scope'
+import { Intent, KernelClient } from '@notrecode/web-plugin/client'
+import { makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
+import type { RunControlEvents } from './run-control-component.ts'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { Decided, type RunControlCall, runControlChannels, WaitingQuestion } from './run-control-facts.ts'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
-const RunControl = Component.lazy('RunControl', () => import('../../views/run-control-component.ts').then(module => module.RunControl))
+const RunControl = Component.lazy('RunControl', () => import('./run-control-component.ts').then(module => module.RunControl))
 
 /**
  * The run control as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the run's state and the
@@ -204,7 +202,7 @@ class StopRun extends Command.Service<StopRun>()('StopRun', { args: { runId: Sch
       const client = yield* KernelClient
 
       return ({ runId }) =>
-        client.invoke(agentInterrupt, { runId }).pipe(
+        client.invokeById('agent.interrupt', { runId }).pipe(
           Effect.as(RunControlMessage.Delivered()),
           Effect.catch(error => Effect.succeed(failed(error))),
         )
@@ -255,7 +253,7 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
       const client = yield* KernelClient
 
       return ({ runId, approval, reason, agent }) =>
-        Effect.promise(() => import('../../views/waiting-question.ts')).pipe(
+        Effect.promise(() => import('./waiting-question.ts')).pipe(
           Effect.flatMap(module => module.readWaitingQuestion({ invokeById: client.invokeById, runId, reason, agent })),
           Effect.map(question => RunControlMessage.ReadQuestion({ approval, question })),
         )
@@ -273,7 +271,7 @@ class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('An
       const client = yield* KernelClient
 
       return ({ id, approval, threadId, selected, custom }) =>
-        Effect.promise(() => import('../../views/waiting-question.ts')).pipe(
+        Effect.promise(() => import('./waiting-question.ts')).pipe(
           Effect.flatMap(module => module.answerWaitingQuestion({ invokeById: client.invokeById, id, threadId, selected, custom })),
           Effect.map(answer => RunControlMessage.AnsweredQuestion({ approval, answer })),
           Effect.catch(error => Effect.succeed(failed(error))),

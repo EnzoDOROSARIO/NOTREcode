@@ -364,7 +364,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/run-control.effect.test.ts",
+          "file": "plugins/runs/test/run-control.effect.test.ts",
           "test": "a run waiting out a rate limit counts down with Retry now and Stop; parked, it says how many attempts failed"
         },
         {

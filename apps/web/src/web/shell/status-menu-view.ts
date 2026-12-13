@@ -5,7 +5,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 
 /**
  * The status bar's items menu (VS Code's status bar context menu: one row per item, checked while it shows): a pick

@@ -3,7 +3,7 @@ import { Match, type Schema } from 'effect'
 import { islands, type IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'
 import type { PaletteAction, PaletteRow } from '../views/palette.ts'
-import { type PaletteCommand, pageCommandId } from './palette-command.ts'
+import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { WebKeys } from './key-bindings.ts'
 
 /**

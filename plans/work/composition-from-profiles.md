@@ -15,17 +15,17 @@ the same for the CLI core split file); their open items are rows here.
 
 | Wave | What | Status |
 | --- | --- | --- |
-| 0 | Guards (G1–G14), loader seams, service tags and exposure SDK out of the runtime and mcp | `OPEN`, not started |
-| 1 | The runtime gives every plugin entry back (`src/builtin.ts` per plugin) | `OPEN`, not started |
-| 2 | Raw HTML/JS UI → Effect UI islands; no docklayout dependency; web test kit adoption | `OPEN`, not started |
-| 3 | Web leaf moves into their plugins | `OPEN`, not started |
-| 4 | The thread panel and the chat stack | `OPEN`: 4a–4g first halves landing as one line (2026-12-13); required follow-ups 4c-seams, 4e-host, 4f-run-control, 4f-panel below (4g-setup `DONE`) |
-| 5 | TUI and CLI features to their plugins | `OPEN`, not started |
-| 6 | The profile drives every surface; exposure audiences per operation | `OPEN`, not started |
+| 0 | Guards (G1–G14), loader seams, service tags and exposure SDK out of the runtime and mcp | `OPEN`: guards G1–G15 and the service tags landed (2026-12-13); S2 (exposure SDK → runtime-contracts) and S3 (ui.* base → runtime-contracts, docklayout → plugins) landing on the integ-f1 line; S4 (`packages/cli-testing`) open |
+| 1 | The runtime gives every plugin entry back (`src/builtin.ts` per plugin) | `OPEN`: 1a–1g landed (2026-12-13, 1e dissolved `capability-builtins`); A16 (boot reads the plugin index) `REQUIRED` next |
+| 2 | Raw HTML/JS UI → Effect UI islands; no docklayout dependency; web test kit adoption | `OPEN`: first islands (compositions, task-collab) and the web-testing move landed (2026-12-13); the rest open |
+| 3 | Web leaf moves into their plugins | `OPEN`: first leaf moves landed (2026-12-13: plugin-manager Discover, threads holds, triggers dock item, drafts composer); the rest open |
+| 4 | The thread panel and the chat stack | `OPEN`: 4a–4g first halves landed (2026-12-13); 4c-seams, 4e-host and 4f-run-control on the integ-f1 line; 4f-panel briefed to executors; 4g-setup `DONE` |
+| 5 | TUI and CLI features to their plugins | `OPEN`: the TUI chunks and 5a, 5c, 5d, 5e landed (2026-12-13); guard debt A10–A14 |
+| 6 | The profile drives every surface; exposure audiences per operation | `OPEN`, not started; 6a–6d briefed to executors (after A16 and A15) |
 
-Resume here (2026-12-13 12:00): §8 decided; wave 0 landing (guards, cleanup, web-testing). Next: wave 0A (lead
-scripts S1–S4 in a quiet window, the `docklayout` move of §10.3 right after S3) and the 0B chunks in parallel. Update
-this table when a wave lands.
+Resume here (2026-12-13 23:00): waves 0–5 partly landed (table above). Next: the integ-f1 line (S2, S3, 4c-seams,
+4e-host, 4f-run-control), then A16 and A15 with 6b, then 6a, 6c, 4f-panel and 6d (executor briefs; 4g-setup landed
+2026-12-13). Update this table when a wave lands.
 
 
 ## 1. Diagnosis
@@ -473,3 +473,4 @@ of the capability list goes with D6.
 | A17 | Wave S2 guard debt G15: the exposure SDK moved from `plugins/mcp/src/contracts.ts` (cap 1090) to `packages/runtime-contracts/src/exposure.ts`, and more unit files load it there than loaded mcp's contracts: the leftovers plugin now wires its own exposure (`plugins/leftovers/src/plugin.ts` imports `exposeTools`), and every file the codemod rewrote reaches it without mcp. `exposure.ts` and `cli-naming.ts` 1090 → 1153, `render.ts` 1118 → 1181 of 2341 (over the +2-point limit); mcp's contracts fall 1090 → 746. Shrinks when `exposure.ts` stops importing `render.ts` and `cli-naming.ts` at module load (the descriptor renderers move behind the exposure builder that uses them) | wave S2 (integ-f1) | `OPEN` |
 | A18 | Wave S3 guard debt G1 + G2 + G3 + G8: docklayout is now a plugin, so the shell's 19 `apps/web/src/web` files that import `@notrecode/docklayout` (and one literal in `shell-actions.ts`) count as app → plugin imports (G1 65 → 76 keys, the shell-plugin exception of §10.3), `packages/runtime` depends on it like every carried built-in (G3), and the five `docklayout.*` ids in `packages/runtime/src/exposure.ts`'s client lists now count as plugin ids (G8 695 → 701). G1/G2 shrink when the shell reads the layout through `docklayout.*` operations and a layout contract in runtime-contracts; G3 with A16; G8 with 6b (exposure audiences on `defineOperation`) | wave S3 (integ-f1) | `OPEN` |
 | A19 | 4g-setup guard debt G1 + G4: the shell reaches the moved setup views by their plugin subpath (`shell/children.ts` → `@notrecode/plugin-manager/web/onboarding`, `shell/chrome-parts.ts` → `@notrecode/plugin-manager/web/setup-first-visit`, +1 each; net G1 −9 with the old app files gone), and `plugins/plugin-manager/src/ui/onboarding.ts` draws three other plugins' views inline (`@notrecode/ai-accounts/ui/accounts`, `@notrecode/threads/project-picker`, `@notrecode/workspace-jj/clone-dialog`: G4 +3, moved from `apps/web`). Shrinks when the first-run card and the first-visit hand-over are plugin-manager slot contributions the shell renders generically, and when an onboarding step's form is an island its owning plugin declares | 4g-setup | `OPEN` |
+| A20 | Wave 4f-run-control guard debt G1: the run control moved to `plugins/runs/src/ui/`, and until 4f-panel moves the rest of the thread panel the shell reaches it by its plugin subpath `@notrecode/runs/web/run-control-*`: the card takes a `panel` prop and the part is a Model the shell composes, so none of the three is a page island (`./ui/*` exports are, `./web/*` are not, as plugin-manager's onboarding). `apps/web/src/web/shell-actions.ts` 4 → 5, `shell/thread/thread-panel-part.ts` +1, `views/composer-component.ts` 0 → 1 (`RunControlFacts`, `runControlChannels`), against −3 keys (`run-control-part.ts`, `run-control-component.ts`, `run-control-facts.ts`) and −2 G2 keys. Shrinks with 4f-panel | wave 4f-run-control (integ-f1) | `OPEN` |

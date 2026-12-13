@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, PubSub, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { directStreams, makeKeptStreams } from '../src/web/kept-streams.ts'
+import { directStreams, makeKeptStreams } from '../src/kept-streams.ts'
 
 /**
  * A hot source without replay, like `agent.events`: what is published while nobody is subscribed is gone. `ready`

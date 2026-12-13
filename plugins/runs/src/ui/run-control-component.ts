@@ -1,21 +1,21 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { RunWaits } from '@notrecode/runs/contracts'
-import { RunReason } from '@notrecode/runs/run-control'
+import { RunWaits } from '../contracts.ts'
+import { RunReason } from '../run-control.ts'
 import { Clock, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { compactAge } from '../ui/compact-age.ts'
+import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { ApprovalQuestions, approvalButtons } from '@notrecode/runtime-contracts/approval-buttons'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { type PreviewLine, ToolViews } from '@notrecode/runtime-contracts/tool-view'
-import { pageRegistry } from '../shell/page-registry.ts'
+import { pageSlots, pageToolViews } from '@notrecode/web-plugin/page-sources'
 import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { RunControlFacts, runControlChannels, type WaitingQuestion } from './run-control-facts.ts'
-import { composerAnswers } from './composer-facts.ts'
+import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -384,7 +384,7 @@ export const RunControl = RunControlDef.make({
       sent: '',
       answerSent: answer.sent,
       composerTyping: answer.typing,
-      registry: pageRegistry.version(),
+      registry: pageSlots.version(),
     })
   },
   subscriptions: $ => [
@@ -591,7 +591,7 @@ export const RunControl = RunControlDef.make({
     // no call row, so the card previews the command from that sentence.
     const askedCommand = commandOfReason(pending.reason)
     const reading = ToolViews.approval({
-      view: pageRegistry.toolView(operation),
+      view: pageToolViews.of(operation),
       label: facts.call?.tool ?? (askedCommand === null ? (pending.request?.tool ?? 'this tool') : 'Run'),
       input: facts.call?.input ?? (askedCommand === null ? {} : { command: askedCommand }),
       cwd,

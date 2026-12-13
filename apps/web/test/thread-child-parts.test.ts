@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
+import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
 
 /**
  * The thread panel's child parts (`plans/30-effect-ui.md` §6): the run control as plain

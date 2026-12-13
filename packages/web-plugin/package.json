@@ -56,6 +56,13 @@
     "./path-openers": "./src/path-openers.ts",
     "./code-block-actions": "./src/code-block-actions.ts",
     "./approval-views": "./src/approval-views.ts",
+    "./panel-channel": "./src/panel-channel.ts",
+    "./kept-streams": "./src/kept-streams.ts",
+    "./id-scope": "./src/id-scope.ts",
+    "./palette-command": "./src/palette-command.ts",
+    "./composer-requests": "./src/composer-requests.ts",
+    "./composer-answers": "./src/composer-answers.ts",
+    "./compact-age": "./src/compact-age.ts",
     "./query-answers": "./src/query-answers.ts",
     "./change-signals": "./src/change-signals.ts",
     "./status-item": "./src/status-item.ts",
@@ -104,6 +111,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "happy-dom": "catalog:"
   }
 }

@@ -10,9 +10,9 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { composerRequest, composerRequests } from './composer-requests.ts'
+import { composerRequest, composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { headerId, ThreadHeaderFacts, threadHeaderChannels } from './thread-header-facts.ts'
 
 /**

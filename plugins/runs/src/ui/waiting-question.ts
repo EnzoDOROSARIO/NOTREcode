@@ -1,5 +1,6 @@
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
-import type { TransportClient } from '@notrecode/transport/client'
+import type { KernelClient } from '@notrecode/web-plugin/client'
+import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { Effect, Option, Schema } from 'effect'
 import type { WaitingQuestion } from './run-control-facts.ts'
 
@@ -46,7 +47,7 @@ const waitingQuestionOf = (options: { readonly answer: unknown; readonly reason:
  * the questions plugin is off or nothing matches, and the card keeps its declared answers.
  */
 export const readWaitingQuestion = (options: {
-  readonly invokeById: TransportClient['invokeById']
+  readonly invokeById: KernelClient['Service']['invokeById']
   readonly runId: string
   readonly reason: string
   readonly agent: string
@@ -64,7 +65,7 @@ export const readWaitingQuestion = (options: {
  * with the answer's words ("Concise, short first").
  */
 export const answerWaitingQuestion = (options: {
-  readonly invokeById: TransportClient['invokeById']
+  readonly invokeById: KernelClient['Service']['invokeById']
   readonly id: string
   readonly threadId: string
   readonly selected: ReadonlyArray<string>
@@ -76,9 +77,9 @@ export const answerWaitingQuestion = (options: {
     .pipe(
       // The sidebar leaves "Needs you" with the header, not when the run's driver hears the answer.
       Effect.tap(() =>
-        options.threadId === ''
-          ? Effect.void
-          : Effect.promise(() => import('../shell/turn-steps.ts')).pipe(Effect.map(module => module.TurnSteps.answered(options.threadId))),
+        Effect.sync(() => {
+          if (options.threadId !== '') pageTurns.answered(options.threadId)
+        }),
       ),
       Effect.as([...options.selected, custom].filter(part => part !== '').join(', ')),
     )

@@ -1,6 +1,6 @@
 import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { Effect, Stream } from 'effect'
-import { composerRequest } from './composer-requests.ts'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 
 /**
  * The thread composer, lent to every plugin island (`@notrecode/web-plugin/composer`): the field's element and its `@` and

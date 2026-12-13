@@ -1,6 +1,6 @@
 # Approval card: captures
 
-The run control's approval card (`apps/web/src/web/views/run-control-component.ts`) on the real app, one fixture, four
+The run control's approval card (`plugins/runs/src/ui/run-control-component.ts`) on the real app, one fixture, four
 cells: desktop light, phone light, desktop dark, phone dark. A headless turn calls `shell.run` under approval mode
 `ask`, so the run parks and the card asks; nothing is approved, so the cell shows exactly what a person finds.
 

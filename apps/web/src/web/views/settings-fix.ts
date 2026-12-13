@@ -1,7 +1,7 @@
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { pageRegistry } from '../shell/page-registry.ts'
-import { pageCommandId } from '../ui-control/palette-command.ts'
-import { composerRequest } from './composer-requests.ts'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 
 /** A Settings section that fixes something, as `page.settings.section` opens it and its button names it. */
 export const SettingsFixTarget = Schema.Struct({ section: Schema.String, title: Schema.String })

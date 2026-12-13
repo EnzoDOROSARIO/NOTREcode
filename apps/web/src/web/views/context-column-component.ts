@@ -13,7 +13,7 @@ import { Identity, Meta } from '@notrecode/web-plugin/identity'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { KernelClient } from '../kernel-client.ts'
 import { Ui } from '@notrecode/web-plugin/parts'
 

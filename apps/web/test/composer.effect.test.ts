@@ -5,8 +5,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive } from '../src/web/views/composer-component.ts'
 import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '../src/web/views/composer-tray-component.ts'
-import { type ComposerFacts, composerAnswers, composerChannels } from '../src/web/views/composer-facts.ts'
-import { runControlChannels } from '../src/web/views/run-control-facts.ts'
+import { type ComposerFacts, composerChannels } from '../src/web/views/composer-facts.ts'
+import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
+import { runControlChannels } from '@notrecode/runs/web/run-control-facts'
 
 /**
  * A thread tab's composer field as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its keys tell the

@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
-import { composerRequest } from './composer-requests.ts'
-import { pageCommandId } from '../ui-control/palette-command.ts'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'

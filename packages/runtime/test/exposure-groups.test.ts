@@ -158,6 +158,8 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/portals/src/ui/portals.ts',
   'plugins/presence/src/web/follow.ts',
   'plugins/reviews/src/ui/review.ts',
+  'plugins/runs/src/ui/run-control-part.ts',
+  'plugins/runs/src/ui/waiting-question.ts',
   'plugins/self-improve/src/ui/improve.ts',
   'plugins/sessions/src/ui/past-sessions.ts',
   'plugins/side-chat/src/ui/side-chat.ts',
@@ -235,7 +237,7 @@ const runtimeDispatch = (file: string, argument: string) =>
   // module itself), checked on the server as any call.
   (file === 'apps/web/src/web/shell/plugin-contributions.ts' && argument.startsWith('encodedOperation(operation')) ||
   // A run card's declared answer: the operation its plugin's `ApprovalView` (`ui.contributions`) names, checked on the server.
-  (file === 'apps/web/src/web/shell/thread/run-control-part.ts' && argument === 'operation') ||
+  (file === 'plugins/runs/src/ui/run-control-part.ts' && argument === 'operation') ||
   // The inbox ask row's chips run the same declared answers.
   (file === 'plugins/inbox/src/ui/notifications.ts' && argument === 'input.operation') ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.

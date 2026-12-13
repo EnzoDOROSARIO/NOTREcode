@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import type { Schema } from 'effect'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
-import { pageCommandId } from '../src/web/ui-control/palette-command.ts'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**

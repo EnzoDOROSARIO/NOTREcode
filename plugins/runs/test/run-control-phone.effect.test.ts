@@ -8,13 +8,27 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
 import { createCssExtractionService } from 'yumcss/vite/css-extract'
-import { RunControl } from '../src/web/views/run-control-component.ts'
-import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
-import { appeared } from './fixtures/appeared.ts'
+import { RunControl } from '../src/ui/run-control-component.ts'
+import { type RunControlFacts, runControlChannels } from '../src/ui/run-control-facts.ts'
 import { beforeAll } from 'vitest'
-import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+import { registerCoreToolViews } from './core-tool-views.ts'
 
 beforeAll(registerCoreToolViews)
+
+/** Resolves once `element` holds a node matching `selector`: the card's Commands answer on their own fiber. */
+const appeared = (element: Element, selector: string) =>
+  Effect.callback<Element>(resume => {
+    const found = element.querySelector(selector)
+    if (found !== null) return resume(Effect.succeed(found))
+    const observer = new MutationObserver(() => {
+      const match = element.querySelector(selector)
+      if (match === null) return
+      observer.disconnect()
+      resume(Effect.succeed(match))
+    })
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+    return Effect.sync(() => observer.disconnect())
+  })
 
 /**
  * The approval card on a phone: the card mounted into `document.body`, and the stylesheet its own declarations compile
@@ -69,7 +83,7 @@ const rulesOf = (text: string): Map<string, ReadonlyArray<SheetRule>> => {
 const sheet = await Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const file = path.resolve(import.meta.dirname, '../src/web/views/run-control-component.ts')
+  const file = path.resolve(import.meta.dirname, '../src/ui/run-control-component.ts')
   const source = yield* fs.readFileString(file)
 
   const extractor = createCssExtractionService({ preset: notrecodePreset, matchers: ['@notrecode/design/css'] })

@@ -8,7 +8,7 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { HostCall } from '@notrecode/web-plugin/host-call'
-import { compactAge } from '../ui/compact-age.ts'
+import { compactAge } from '@notrecode/web-plugin/compact-age'
 
 /**
  * Where a new thread works, beside its folder chip on the new-thread page: t3code's run context ("Current checkout" /

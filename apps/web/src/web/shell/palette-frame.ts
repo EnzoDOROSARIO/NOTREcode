@@ -4,7 +4,7 @@ import { Match } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { overlayStyles } from '../views/overlay-styles.ts'
-import type { PaletteCommand } from '../ui-control/palette-command.ts'
+import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import type { PaletteContext, PaletteState } from '../views/palette.ts'
 import { PaletteChild } from './children.ts'
 

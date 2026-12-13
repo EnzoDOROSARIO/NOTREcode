@@ -1,7 +1,7 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
+import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
 
@@ -147,5 +147,43 @@ describe('two thread panels', () => {
     assert.strictEqual(edited.threadView.draft, 'draft first\n\nthen the tests', 'an edit joins the draft, never replaces it')
     const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null })).model
     assert.strictEqual(refused.threadView.error, 'The queue did not change: QueueFailure')
+  })
+})
+
+describe('Retry runs the failed turn again through runs.retry', () => {
+  const failedRun = { ...RunControlPart.init('run-1'), state: 'failed', reason: 'ModelError: boom' }
+
+  it('an accepted retry clears the failure and the thread works again under the same run', () => {
+    const panel = ThreadPanelPart.init().model
+    const failed = { ...panel, runControl: { ...failedRun, answering: true }, threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1' } }
+    const retried = ThreadPanelPart.update(
+      failed,
+      ThreadPanelMessage.GotRunControlMessage({ message: RunControlMessage.Retried({ runId: 'run-1', state: 'running' }) }),
+    ).model
+    assert.strictEqual(retried.runControl.state, 'running')
+    assert.strictEqual(retried.runControl.reason, '')
+    assert.isFalse(retried.runControl.answering)
+    assert.isTrue(retried.threadView.busy)
+    assert.strictEqual(retried.threadView.runId, 'run-1')
+  })
+})
+
+describe('one working signal while a call waits for approval (dogfood 2026-12-04 #6)', () => {
+  it('an approval answered turns the parked call back into a running one, so the Working signals return while it runs', () => {
+    const panel = ThreadPanelPart.init().model
+    const parkedPanel = {
+      ...panel,
+      runControl: { ...RunControlPart.init('run-1'), state: 'waitingApproval' },
+      threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1', busy: true, toolStatus: { c1: 'approval' as const } },
+    }
+    const lifecycle = (state: 'running' | 'waitingApproval') =>
+      ThreadPanelMessage.GotRunControlMessage({
+        message: RunControlMessage.ReceivedRunEvent({
+          event: { cursor: 1, runId: 'run-1', at: 1, event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null } },
+        }),
+      })
+    assert.deepStrictEqual(ThreadPanelPart.update(parkedPanel, lifecycle('running')).model.threadView.toolStatus, { c1: 'running' })
+    const fresh = { ...parkedPanel, runControl: { ...parkedPanel.runControl, state: 'running' } }
+    assert.deepStrictEqual(ThreadPanelPart.update(fresh, lifecycle('running')).model.threadView.toolStatus, { c1: 'approval' }, 'only the answer moves it')
   })
 })

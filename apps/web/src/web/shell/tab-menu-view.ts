@@ -5,7 +5,7 @@ import { Array, Effect, Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 
 /**
  * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's Mention thread, Change status › and

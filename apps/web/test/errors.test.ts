@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { isNotExposed } from '@notrecode/web-plugin/client'
 import { describeError, explainError } from '../src/web/errors.ts'
-import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
+import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
 
 /** A decoded wire error as the transport sends it: a tag, its detail and the recovery hint. */
 const wire = (fields: Readonly<Record<string, string>>) => fields

@@ -4,17 +4,16 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { beforeAll, onTestFinished } from 'vitest'
 import { assert } from '@effect/vitest'
-import type { RunState } from '@notrecode/runs/contracts'
+import type { RunState } from '../src/contracts.ts'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { Effect, Stream } from 'effect'
-import { RunControlMessage as PartMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
-import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { RunControl, RunControlEvents, RunControlMessage } from '../src/web/views/run-control-component.ts'
-import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
-import { compactAge } from '../src/web/ui/compact-age.ts'
+import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-control-part.ts'
+import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
+import { type RunControlFacts, runControlChannels } from '../src/ui/run-control-facts.ts'
+import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+import { registerCoreToolViews } from './core-tool-views.ts'
 
 beforeAll(registerCoreToolViews)
 
@@ -216,40 +215,6 @@ describe('Retry runs the failed turn again through runs.retry', () => {
     assert.isTrue(asked.model.answering)
     assert.strictEqual(RunControlPart.update(asked.model, PartMessage.Retry()).commands.length, 0)
     assert.strictEqual(RunControlPart.update({ ...failedRun, state: 'running' }, PartMessage.Retry()).commands.length, 0)
-  })
-
-  it('an accepted retry clears the failure and the thread works again under the same run', () => {
-    const panel = ThreadPanelPart.init().model
-    const failed = { ...panel, runControl: { ...failedRun, answering: true }, threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1' } }
-    const retried = ThreadPanelPart.update(
-      failed,
-      ThreadPanelMessage.GotRunControlMessage({ message: PartMessage.Retried({ runId: 'run-1', state: 'running' }) }),
-    ).model
-    assert.strictEqual(retried.runControl.state, 'running')
-    assert.strictEqual(retried.runControl.reason, '')
-    assert.isFalse(retried.runControl.answering)
-    assert.isTrue(retried.threadView.busy)
-    assert.strictEqual(retried.threadView.runId, 'run-1')
-  })
-})
-
-describe('one working signal while a call waits for approval (dogfood 2026-12-04 #6)', () => {
-  it('an approval answered turns the parked call back into a running one, so the Working signals return while it runs', () => {
-    const panel = ThreadPanelPart.init().model
-    const parkedPanel = {
-      ...panel,
-      runControl: { ...RunControlPart.init('run-1'), state: 'waitingApproval' },
-      threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1', busy: true, toolStatus: { c1: 'approval' as const } },
-    }
-    const lifecycle = (state: 'running' | 'waitingApproval') =>
-      ThreadPanelMessage.GotRunControlMessage({
-        message: PartMessage.ReceivedRunEvent({
-          event: { cursor: 1, runId: 'run-1', at: 1, event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null } },
-        }),
-      })
-    assert.deepStrictEqual(ThreadPanelPart.update(parkedPanel, lifecycle('running')).model.threadView.toolStatus, { c1: 'running' })
-    const fresh = { ...parkedPanel, runControl: { ...parkedPanel.runControl, state: 'running' } }
-    assert.deepStrictEqual(ThreadPanelPart.update(fresh, lifecycle('running')).model.threadView.toolStatus, { c1: 'approval' }, 'only the answer moves it')
   })
 })
 

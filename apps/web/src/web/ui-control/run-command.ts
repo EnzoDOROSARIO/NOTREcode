@@ -5,7 +5,7 @@ import { pageRegistry } from '../shell/page-registry.ts'
 import { WebCommands } from './commands.ts'
 import { WebKeys } from './key-bindings.ts'
 import { makeWebUiController } from './controller.ts'
-import type { PaletteCommand } from './palette-command.ts'
+import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { webPlaceOf, webUiSnapshot } from './snapshot.ts'
 
 /**

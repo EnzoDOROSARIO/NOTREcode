@@ -1,4 +1,4 @@
-import { pageCommandId } from './palette-command.ts'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 
 /**
  * The keys the page answers outside a field whatever the frame shows, as data bound to command ids, and the one

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Stream } from 'effect'
-import { composerRequests } from '../src/web/views/composer-requests.ts'
+import { composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { bindMentionCards } from '../src/web/views/mention-card.ts'
 import { appeared } from './fixtures/appeared.ts'
 

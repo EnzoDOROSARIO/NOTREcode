@@ -24,7 +24,6 @@
     "apps/web/src/web/shell-actions.ts": 1,
     "apps/web/src/web/shell/setting-pickers.ts": 2,
     "apps/web/src/web/shell/shell-subscriptions.ts": 1,
-    "apps/web/src/web/shell/thread/run-control-part.ts": 1,
     "apps/web/src/web/shell/thread/thread-panel-part.ts": 1,
     "apps/web/src/web/shell/thread/thread-start.ts": 4,
     "apps/web/src/web/shell/thread/thread-view-part.ts": 5,
@@ -32,7 +31,6 @@
     "apps/web/src/web/views/palette-component.ts": 1,
     "apps/web/src/web/views/palette-tool-catalog.ts": 1,
     "apps/web/src/web/views/start-bar-component.ts": 3,
-    "apps/web/src/web/views/thread-context-component.ts": 1,
-    "apps/web/src/web/views/waiting-question.ts": 3
+    "apps/web/src/web/views/thread-context-component.ts": 1
   }
 }

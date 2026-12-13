@@ -1,6 +1,6 @@
-import { PendingApproval, PendingWait } from '@notrecode/runs/contracts'
+import { PendingApproval, PendingWait } from '../contracts.ts'
 import { Schema } from 'effect'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 
 /**
  * What the run control tells its card (`run-control-component.ts`) on every draw. The thread panel keeps the run's

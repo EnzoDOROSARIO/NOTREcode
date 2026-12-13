@@ -1,5 +1,5 @@
 import { Effect, Queue, Stream } from 'effect'
-import type { PaletteCommand } from '../ui-control/palette-command.ts'
+import type { PaletteCommand } from './palette-command.ts'
 
 /**
  * What the composer's pieces ask of each other and of the shell, outside their own Models: the `+` button opens the

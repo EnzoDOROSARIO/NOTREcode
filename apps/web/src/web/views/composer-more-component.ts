@@ -9,7 +9,7 @@ import { describeError } from '../errors.ts'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { composerRequest } from './composer-requests.ts'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 
 /**

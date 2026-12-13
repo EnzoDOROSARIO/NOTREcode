@@ -4,7 +4,7 @@ import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, settingsNote, truncate } from '@notrecode/web-plugin/design'
 import type { KernelClient } from '../kernel-client.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
-import { pageCommandId } from '../ui-control/palette-command.ts'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 

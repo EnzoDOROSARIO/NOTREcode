@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 
 /**
  * What the thread panel tells its header islands (goal chip, branches, context meter and plan mode) on every draw: the
