@@ -20,7 +20,7 @@ let rows: Array<BootPhase> | undefined
 const on = (): boolean => tracing
 
 /** Milliseconds since this process started: what `pre-runtime` and the total row measure from. */
-const sinceSpawn = (): number => Date.now() - performance.timeOrigin
+const sinceSpawn = (): number => performance.now()
 
 const record = (phase: string, millis: number, detail: string | undefined): void => {
   rows ??= []

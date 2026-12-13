@@ -22,6 +22,7 @@ import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Schema } from 'effect'
 import { threadsHandoff } from '../src/index.ts'
 import { messagesOf, settled, textsOf } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Provides a plugin's setup with services the runtime does not own: the CLI runtime needs a process spawner. */
 const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
@@ -42,7 +43,7 @@ const fixtureWorkspace = (root: string) =>
   })
 
 /** The token the brief must carry: random, so nothing this smoke wrote can contain it by accident. */
-const token = `benchmark-${crypto.randomUUID().slice(0, 8)}`
+const token = `benchmark-${WallClock.randomId().slice(0, 8)}`
 
 /**
  * What the handed-off agent answered. The brief itself sits on the new thread as its first message — posted on the

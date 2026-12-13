@@ -4,6 +4,7 @@ import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { presign, verifyPresigned } from '../../plugins/artifacts/src/sigv4.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Uploads on a Worker, without a multipart body and without a filesystem: `POST /uploads` answers a short-lived
@@ -156,7 +157,7 @@ const routeOf = (pathname: string): Route | null => {
   return complete === 'complete' ? { kind: 'complete', participant, id } : null
 }
 
-const randomId = () => crypto.randomUUID().replace(/-/gu, '')
+const randomId = () => WallClock.randomId().replace(/-/gu, '')
 
 /**
  * The routes' whole behaviour, as one function of its options: mount it with `HttpRouter.add` before the transport's

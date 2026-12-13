@@ -3,6 +3,7 @@ import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Fields, Intent, Link, type Plan, Proposal, SyncStoreFailure, type Written } from './contracts.ts'
 import { SyncReconcile } from './reconcile.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The sync state of one consumer, in that consumer's own SQLite (packages/sync/README.md): links
@@ -136,7 +137,7 @@ const failure = (cause: { readonly message: string }) =>
     hint: 'Check that the SQLite database is writable and not locked by another process, then run the sync again; nothing was sent for a write that failed here.',
   })
 
-const newId = Effect.sync(() => crypto.randomUUID())
+const newId = Effect.sync(() => WallClock.randomId())
 
 /** The answer of the writer's fence (`runs.fence`), run inside the write's own transaction. */
 type Guard = Effect.Effect<boolean, { readonly message: string }>

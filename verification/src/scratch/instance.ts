@@ -3,6 +3,7 @@ import { makeOwners } from '@notrecode/leftovers'
 import { Clock, Deferred, Duration, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One scratch notrecode instance for verification: the real web dev entry (`apps/web/src/dev.ts`, kernel + transport +
@@ -299,7 +300,7 @@ const recordOwnership = Effect.fn('scratch record ownership')(function* (state: 
       key: state.dir,
       title: `scratch instance ${path.basename(state.dir)}`,
       detail: `a verification scratch notrecode instance at ${state.dir} (dev process group ${state.devPid})`,
-      owner: { thread: null, by: { id: 'verification', kind: 'service' }, test: true, pid: host.pid, since: Date.now() },
+      owner: { thread: null, by: { id: 'verification', kind: 'service' }, test: true, pid: host.pid, since: WallClock.currentTimeMillis() },
       pid: null,
       command: null,
       path: state.dir,

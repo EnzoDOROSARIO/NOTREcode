@@ -15,6 +15,7 @@ import { teamPlugin } from '../src/plugin.ts'
 import { Roster } from '../src/roster.ts'
 import { makeTeamStore } from '../src/store.ts'
 import { services } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id}` })
@@ -68,7 +69,7 @@ describe('team roster v2', () => {
   it.live('a v1 signed roster still verifies and reads as joinPolicy invite over one repository', () =>
     Effect.gen(function* () {
       const world = yield* installation
-      const team = ResourceIds.of({ owner: world.identity.did, kind: 'team', id: crypto.randomUUID() })
+      const team = ResourceIds.of({ owner: world.identity.did, kind: 'team', id: WallClock.randomId() })
       // Exactly what a v1 installation signed: no `repos`, no `joinPolicy`, no member `person`.
       const payload = {
         team,

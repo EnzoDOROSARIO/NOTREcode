@@ -30,6 +30,7 @@ import {
 } from '../src/index.ts'
 import { approvalPlugin, clockAhead, fileLines, fixtureAppend, linesPlugin, platform, restart, scratch } from './fixtures.ts'
 import { elsewhereActiveStates } from '../src/contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
@@ -711,7 +712,7 @@ describe('a run id read accepts the prefix a list prints', () => {
   it.live('runs.get finds the run from the first 8 characters, and runs.approve without an id answers the one waiting', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
       yield* restart({
         db,
         use: session =>

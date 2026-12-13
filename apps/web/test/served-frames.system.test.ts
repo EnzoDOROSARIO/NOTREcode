@@ -3,6 +3,7 @@ import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, servedPairedTools, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Every plugin panel on the real `notre serve`, from the built bundle in a directory that holds no checkout. The page's
@@ -127,7 +128,7 @@ describe('web: plugin frames on the served UI', () => {
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
             `${JSON.stringify(

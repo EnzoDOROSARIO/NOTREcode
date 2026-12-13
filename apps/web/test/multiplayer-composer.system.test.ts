@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Multiplayer M9 on the real app (plans/work/multiplayer.md §8.5): the shared composer's etiquette between two browsers.
@@ -193,7 +194,7 @@ describe('web: the shared composer’s etiquette', () => {
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           // Sam's turn asks for a file write: a mutation, so the run parks on an approval nobody gives and stays running.
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'plan\n' } }] }]))
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),

@@ -1,5 +1,5 @@
 import type { Request as WorkerRequest, Response as WorkerResponse } from '@cloudflare/workers-types'
-import { Layer, ManagedRuntime } from 'effect'
+import { Clock, Effect, Layer, ManagedRuntime } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { verifyInteraction } from './interactions.ts'
 import type { ChatBridgeEnv } from './object.ts'
@@ -39,13 +39,15 @@ export default {
       if (publicKey === undefined || publicKey === '') return Response.json({ message: 'set DISCORD_PUBLIC_KEY (the application public key)' }, { status: 503 })
       const body = await request.text()
       const signed = await runtime.runPromise(
-        verifyInteraction({
-          publicKey,
-          signature: request.headers.get('x-signature-ed25519'),
-          timestamp: request.headers.get('x-signature-timestamp'),
-          body,
-          nowMs: Date.now(),
-        }),
+        Effect.flatMap(Clock.currentTimeMillis, nowMs =>
+          verifyInteraction({
+            publicKey,
+            signature: request.headers.get('x-signature-ed25519'),
+            timestamp: request.headers.get('x-signature-timestamp'),
+            body,
+            nowMs,
+          }),
+        ),
       )
       if (!signed) return new Response('invalid request signature', { status: 401 })
       return forward(env, request, '/interactions', { method: 'POST', body })

@@ -4,6 +4,7 @@ import { runChild } from '@notrecode/kernel-test/child'
 import { ConfigProvider, Deferred, Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { exposedManifest } from '../src/exposed/manifest.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const main = new URL('../src/main.ts', import.meta.url)
 
@@ -53,7 +54,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `manifest-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `manifest-${WallClock.randomFloat().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(

@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Owner, 2026-12-06: "the Share link is a localhost URL; I need a quick way to expose it for my friend". Sam's `notre serve`
@@ -136,7 +137,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
           yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
           const tailscale = yield* fakeTailscale({ dir: scratch })
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),

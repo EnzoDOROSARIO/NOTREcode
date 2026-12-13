@@ -17,6 +17,7 @@ import {
   writeScreenshotReported,
 } from '@notrecode/web-testing'
 import { seePopoverContract } from './popover-contract.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The `server-clients` web surface on the real thing: a real `notre serve` process tracks its connections, a real `notre`
@@ -219,8 +220,8 @@ describe('web: server clients', () => {
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-clients-' })
           const serveHome = path.join(scratch, 'serve')
           const cliHome = path.join(scratch, 'cli')
-          const webToken = `web-${crypto.randomUUID()}`
-          const remoteToken = `remote-${crypto.randomUUID()}`
+          const webToken = `web-${WallClock.randomId()}`
+          const remoteToken = `remote-${WallClock.randomId()}`
           const secrets = { NOTRECODE_SECRET_WEB: webToken, NOTRECODE_SECRET_REMOTE: remoteToken }
           yield* fs.makeDirectory(serveHome, { recursive: true })
           yield* fs.makeDirectory(cliHome, { recursive: true })

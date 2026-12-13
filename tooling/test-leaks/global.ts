@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { testOwnerVariable } from '@notrecode/host'
 import { Effect, FileSystem, Option } from 'effect'
 import { TestLeaks, TestLeakScanFailed } from './leaks.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The vitest global teardown every unit and system run ends with: a process still alive after the run whose command line
@@ -101,7 +102,7 @@ const leftoverHomes = (fresh: ReadonlyArray<string>, namedByLiveProcess: Readonl
   Effect.runPromise(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const now = Date.now()
+      const now = WallClock.currentTimeMillis()
       const judged = yield* Effect.forEach(
         fresh,
         path =>

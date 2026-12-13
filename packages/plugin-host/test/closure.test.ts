@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Random } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { importClosure, relativeSpecifiers } from '../src/closure.ts'
 
@@ -36,7 +36,7 @@ describe.concurrent('import closure', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const hash = yield* hashOf
-      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${Math.random().toString(36).slice(2)}`)
+      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${(yield* Random.next).toString(36).slice(2)}`)
       const plugins = path.join(root, 'plugins')
       const nested = path.join(plugins, 'lib')
       yield* fs.makeDirectory(nested, { recursive: true })
@@ -68,7 +68,7 @@ describe.concurrent('import closure', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const hash = yield* hashOf
-      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${Math.random().toString(36).slice(2)}`)
+      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${(yield* Random.next).toString(36).slice(2)}`)
       const built = path.join(root, 'ui', 'panels')
       yield* fs.makeDirectory(built, { recursive: true })
       yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
@@ -100,7 +100,7 @@ describe.concurrent('import closure', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const hash = yield* hashOf
-      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${Math.random().toString(36).slice(2)}`)
+      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${(yield* Random.next).toString(36).slice(2)}`)
       yield* fs.makeDirectory(root, { recursive: true })
       yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
       const entry = path.join(root, 'a.plugin.ts')

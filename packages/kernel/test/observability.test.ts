@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Cause, Context, Effect, Queue, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Queue, Random, Schema, Stream } from 'effect'
 import { contribute, type ObserveEvent, Verdict } from '../src/contribution.ts'
 import { WireError } from '../src/errors.ts'
 import { DecisionLog, makeDecisionRing } from '../src/explain.ts'
@@ -130,7 +130,7 @@ describe('guard decisions (P-12)', () => {
     Effect.gen(function* () {
       const events = yield* recorder
       const kernel = yield* makeKernel([coreThreads, policy(events)])
-      yield* Effect.flip(kernel.invoke(toolsExecute, { tool: 'rm', args: `ring-${Math.random()}` }).pipe(inProject('ring')))
+      yield* Effect.flip(kernel.invoke(toolsExecute, { tool: 'rm', args: `ring-${yield* Random.next}` }).pipe(inProject('ring')))
       const log = Context.get(Context.empty(), DecisionLog)
       const last = log.recent?.().at(-1)
       assert.strictEqual(last?.contribution, 'policy/gate')

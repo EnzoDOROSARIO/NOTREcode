@@ -5,6 +5,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { contractManifest } from './manifest.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
@@ -24,7 +25,7 @@ const invokeOverHttp = (kernel: KernelShape, operationId: string) =>
   Effect.gen(function* () {
     const headers = yield* HttpServerRequest.schemaHeaders(CallerHeaders)
     const body = yield* Effect.flatMap(HttpServerRequest.HttpServerRequest, request => request.json)
-    const correlationId = headers['x-correlation-id'] ?? crypto.randomUUID()
+    const correlationId = headers['x-correlation-id'] ?? WallClock.randomId()
     const invocation = {
       participant: { id: headers['x-notrecode-participant-id'] ?? 'anonymous', kind: headers['x-notrecode-participant-kind'] ?? 'service' },
       scope: {},

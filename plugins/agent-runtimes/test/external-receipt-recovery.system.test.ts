@@ -13,6 +13,7 @@ import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { vibeProtocol } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The volatile half of a turn — the session the CLI opened, how many tools it called, the failure it reported — is
@@ -141,7 +142,7 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
   live('a drive lost after its dispatch reports the uncertainty instead of starting a second CLI', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
 
       const crashed = yield* lifetime(
         dirs,

@@ -15,6 +15,7 @@ import {
   webmcpTab,
   type Writable,
 } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A paired tab polls at least every 12 s while it is open, and each poll renews its pairing (owner round 13): the
@@ -165,7 +166,7 @@ export const makePageChannel = () => {
       const tab = options.tab
       const gate = yield* Deferred.make<TabResult, PageUnavailable>()
       const pending: Pending = {
-        ticket: crypto.randomUUID(),
+        ticket: WallClock.randomId(),
         dispatch: options.dispatch,
         operation: options.operation,
         caller: options.caller,
@@ -206,7 +207,7 @@ export const makePageChannel = () => {
         }
         if (tabs.size >= maxTabs) return yield* unavailable('Too many paired tabs. Revoke one of the existing tab pairings or wait for it to expire.')
         const signal = yield* Deferred.make<void>()
-        const id = crypto.randomUUID()
+        const id = WallClock.randomId()
         tabs.set(id, {
           id,
           origin: input.origin,
@@ -374,7 +375,7 @@ export const makePageChannel = () => {
       for (const operation of authority.grant ?? [target.operation]) {
         if (!control({ operation, approvals: declared })) grant.add(operation)
       }
-      const correlationId = `webmcp:${target.operation}:${crypto.randomUUID()}`
+      const correlationId = `webmcp:${target.operation}:${WallClock.randomId()}`
       const raw = yield* kernel.invokeEncoded(target.operation, target.input).pipe(
         Effect.provideService(CallerSession, undefined),
         Effect.provideService(CallerGrant, grant),

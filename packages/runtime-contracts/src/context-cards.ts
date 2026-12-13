@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { FieldPath, fieldOf } from './status-items.ts'
 import { TextKit } from './text.ts'
 
@@ -310,6 +310,8 @@ const view = (options: {
   readonly answer: Schema.Json
   readonly threadId: string
   readonly since?: number | null
+  /** Milliseconds since the epoch, for the day a `since` marker names. */
+  readonly now: number
 }): ContextCardView | null => {
   const { card, answer } = options
   if (card.has === undefined ? !holds(answer) : !passes(card.has, answer)) return null
@@ -324,8 +326,8 @@ const view = (options: {
     options.since === null || options.since === undefined
       ? answer
       : Object.assign({}, isJsonObject(answer) ? answer : {}, {
-          sinceDay: TextKit.moment({ at: options.since, now: Date.now() }),
-          sinceDayShort: TextKit.shortMoment({ at: options.since, now: Date.now() }),
+          sinceDay: TextKit.moment({ at: options.since, now: options.now }),
+          sinceDayShort: TextKit.shortMoment({ at: options.since, now: options.now }),
         })
   return {
     id: `${card.plugin}.${card.id}`,
@@ -433,13 +435,14 @@ const read = <E>(
 ): Effect.Effect<ReadonlyArray<ContextCardView>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
-    Effect.flatMap(cards =>
+    Effect.flatMap(cards => Clock.currentTimeMillis.pipe(Effect.map(now => ({ cards, now })))),
+    Effect.flatMap(({ cards, now }) =>
       Effect.forEach(
         cards,
         card =>
           invoke(card.query.operation, input({ card, ...options })).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
-            Effect.map(answer => view({ card, answer, ...options })),
+            Effect.map(answer => view({ card, answer, ...options, now })),
             Effect.orElseSucceed(() => null),
             Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
           ),

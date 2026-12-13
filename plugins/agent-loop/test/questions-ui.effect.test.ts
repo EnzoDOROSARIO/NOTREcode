@@ -164,7 +164,7 @@ describe('the card and the panel agree on what is new', () => {
 
   it.effect('dots the same rows on the card and in the panel, and the panel puts only the old ones under Earlier', () =>
     Effect.gen(function* () {
-      const card = ContextCards.view({ card: questionsCard, answer: fixture, threadId: 't-1', since: seen })
+      const card = ContextCards.view({ now: 0, card: questionsCard, answer: fixture, threadId: 't-1', since: seen })
       const cardNew = (card?.rows ?? []).filter(each => each.new).map(each => each.label)
       assert.deepStrictEqual(cardNew, ['Ship the composer behind a flag?'], 'the answer under "Latest answer" shows its check, not a dot')
       // The card counts exactly the dots it draws: the panel's open "1 new"; the answer is told apart by its check.
@@ -239,10 +239,10 @@ describe('Questions panel', () => {
   // Codex-ask14: the card declares it is done as data (`settled`), so the strip and the fold never read a "✓" in its words.
   it.effect('the thread card reads answered and declares itself settled once every question is answered, not before', () =>
     Effect.sync(() => {
-      const done = ContextCards.view({ card: questionsCard, answer: { ...board, settled: 'answered' }, threadId: 't-1' })
+      const done = ContextCards.view({ now: 0, card: questionsCard, answer: { ...board, settled: 'answered' }, threadId: 't-1' })
       assert.strictEqual(done?.summary, 'answered')
       assert.strictEqual(done?.settled, 'answered')
-      const waiting = ContextCards.view({ card: questionsCard, answer: board, threadId: 't-1' })
+      const waiting = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1' })
       assert.strictEqual(waiting?.summary, '1 answered of 4')
       assert.strictEqual(waiting?.settled, undefined)
       assert.isTrue(Schema.is(ContextCard)(questionsCard), 'the declaration decodes')

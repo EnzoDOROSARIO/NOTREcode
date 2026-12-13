@@ -62,6 +62,7 @@ import { defineOperation } from '${kernelUrl('operation')}'
 import { definePlugin } from '${kernelUrl('plugin')}'
 import { exposeTools } from '${mcpUrl}'
 import { Effect, Schema } from '${effectUrl}'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const ping = defineOperation({
   id: '${operation}',
@@ -186,7 +187,7 @@ const program = Effect.gen(function* () {
   const samples = Number(args[0] ?? '5')
   const which = args[1] ?? 'all'
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
-  const scratch = path.join('/tmp', 'notre-perf-budgets-2026-11-25', 'work', `surfaces-${Date.now()}`)
+  const scratch = path.join('/tmp', 'notre-perf-budgets-2026-11-25', 'work', `surfaces-${WallClock.currentTimeMillis()}`)
   yield* fs.makeDirectory(scratch, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))
 

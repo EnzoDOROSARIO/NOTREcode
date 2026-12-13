@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
 const system = ['poc/interop/test/*.test.ts', 'poc/machine-home-handoff/test/*.test.ts']
@@ -45,7 +46,7 @@ const shared = {
  * project's `globalSetup` (the file that builds and later removes that bundle) runs in this, the main, process. Both read
  * `NOTRECODE_ACCEPTANCE_RUN`, so it is set here as well as forwarded.
  */
-const acceptanceRun = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+const acceptanceRun = `${WallClock.currentTimeMillis()}-${WallClock.randomFloat().toString(36).slice(2)}`
 process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
 
 /**

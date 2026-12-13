@@ -4,6 +4,7 @@ import { Clock, Deferred, Effect, Schema } from 'effect'
 import type { TuiAnswer, TuiCallOp, TuiDispatch, TuiPairOp, TuiToolsOp } from './contracts.ts'
 import { TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
 import { Policies } from './policy.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One lease per running terminal. A terminal pairs on the connection that runs it (`notre tui` in-process, or a TUI
@@ -155,7 +156,7 @@ export const makeTuiChannel = () => {
       const terminal = options.terminal
       if (terminal.pending !== undefined) return yield* unavailable('The paired terminal already has a call in flight. Retry when it finishes.')
       const pending: Pending = {
-        ticket: crypto.randomUUID(),
+        ticket: WallClock.randomId(),
         dispatch: options.dispatch,
         gate: yield* Deferred.make<TuiAnswer, TuiUnavailable>(),
         claimed: false,
@@ -185,7 +186,7 @@ export const makeTuiChannel = () => {
           if (terminal.generation !== generation.id || terminal.expiresAt <= now || sameConnection(terminal, who)) terminals.delete(id)
         }
         if (terminals.size >= maxTerminals) return yield* unavailable('Too many paired terminals. Revoke one of them, or wait for it to expire.')
-        const id = crypto.randomUUID()
+        const id = WallClock.randomId()
         terminals.set(id, {
           id,
           participant: who.authority.participant.id,

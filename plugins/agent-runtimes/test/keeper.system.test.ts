@@ -12,6 +12,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { messagesOf, scratch, session, textOf } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The keeper across processes, with a fake CLI (`/bin/sh` writing a marker file and printing two lines). A server that
@@ -162,7 +163,7 @@ const stoppedTurn = (stop: (input: { readonly runId: string; readonly drive: Fib
         const kernel = yield* Kernel
         const thread = yield* kernel.invoke(threadsCreate, { title: 'stop under a keeper' })
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work until stopped' }] })
-        const runId = crypto.randomUUID()
+        const runId = WallClock.randomId()
         const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
         const recordPath = KeeperClient.recordOf({ path, home: dirs.home, runId })
         // The keeper rewrites its record with the CLI's pid once it launched it.

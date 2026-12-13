@@ -1,6 +1,7 @@
 /* oxlint-disable antislop/no-export-bag -- one key module: the CLI, the store and the tests share these seven steps, and splitting them would thread a path through every caller. */
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type Signer, Stores, type TrustedKeys } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Per-machine signing keys. Each machine generates one Ed25519 seed with `keygen` and keeps it outside the repository
@@ -69,7 +70,7 @@ export const writeSignerFile = Effect.fn('signer file write')(function* (input: 
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
-  const temporary = `${input.file}.${Math.random().toString(36).slice(2)}.tmp`
+  const temporary = `${input.file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
   yield* fs.writeFileString(temporary, `${encodeSignerFile(input.signer)}\n`, { mode: 0o600 })
   yield* fs.rename(temporary, input.file)
 

@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, openSettings, pickOption, platform, servedBundle, settingsTab, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Two proofs on the real app (plans/17 MB1 and NF3).
@@ -299,7 +300,7 @@ describe('web: a viewer session', () => {
           // The owner's one turn asks for a file write: a mutation, so the run parks on an approval the viewer may see
           // and may not answer.
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'hello\n' } }] }]))
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           assert.isAbove(port, 0, 'the OS named a free port for the served page')
           const publicUrl = `http://${tailnetHost}:${String(port)}`

@@ -11,6 +11,7 @@ import { Effect, Fiber, FileSystem, Path, Ref, Schedule, type Scope } from 'effe
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { gone, keeperOf, messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Turn-end delivery across a server that dies mid-turn, with the real keeper and the fake Claude CLI. A server applies a
@@ -133,7 +134,7 @@ describe('turn-end delivery under a keeper', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const host = yield* Host
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
       yield* lifetime(
         dirs,
         'hang',

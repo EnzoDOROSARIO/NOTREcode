@@ -8,6 +8,7 @@
 import { Effect, Result, Schedule, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeNodeHttpServer } from '../../../packages/transport/src/index.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface MockLlm {
   /** `http://127.0.0.1:<port>`, the base every provider is configured with (`<url>/v1`). */
@@ -36,7 +37,7 @@ const sse = (name: string | null, data: SseEvent | string) =>
 
 /** OpenAI Chat Completions: one delta per chunk, then a `finish_reason: "stop"` chunk with usage and `[DONE]`. */
 const chat = (options: { readonly turnMs: number; readonly chunks: number; readonly model: string }) => {
-  const base = { id: 'chatcmpl-mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: options.model }
+  const base = { id: 'chatcmpl-mock', object: 'chat.completion.chunk', created: Math.floor(WallClock.currentTimeMillis() / 1000), model: options.model }
   const preamble = Stream.make({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }).pipe(
     Stream.map(event => `data: ${JSON.stringify(event)}\n\n`),
   )
@@ -79,7 +80,14 @@ const anthropic = (options: { readonly turnMs: number; readonly chunks: number; 
 
 /** OpenAI Responses: the item and part lifecycle around one `response.output_text.delta` per chunk. */
 const responses = (options: { readonly turnMs: number; readonly chunks: number; readonly model: string }) => {
-  const response = { id: 'resp_mock', object: 'response', created_at: Math.floor(Date.now() / 1000), model: options.model, status: 'in_progress', output: [] }
+  const response = {
+    id: 'resp_mock',
+    object: 'response',
+    created_at: Math.floor(WallClock.currentTimeMillis() / 1000),
+    model: options.model,
+    status: 'in_progress',
+    output: [],
+  }
   const item = { id: 'msg_mock', type: 'message', role: 'assistant', status: 'in_progress', content: [] }
   const event = (name: string, data: SseEvent) => sse(name, { type: name, sequence_number: 0, ...data })
   const preamble = Stream.make(
@@ -144,7 +152,7 @@ const answer = (
       : json({
           id: 'chatcmpl-mock',
           object: 'chat.completion',
-          created: Math.floor(Date.now() / 1000),
+          created: Math.floor(WallClock.currentTimeMillis() / 1000),
           model,
           choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
           usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 },

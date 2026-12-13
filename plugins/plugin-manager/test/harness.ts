@@ -3,6 +3,7 @@ import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { pluginManagerBuiltin } from '../src/builtin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The runtime's built-ins plus this one, which hosts append. */
 export const managerBuiltins = [...builtinPlugins, pluginManagerBuiltin]
@@ -14,7 +15,7 @@ export const managerBuiltins = [...builtinPlugins, pluginManagerBuiltin]
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', Math.random().toString(36).slice(2))
+  const root = path.join(import.meta.dirname, '..', '.runtime', WallClock.randomFloat().toString(36).slice(2))
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')

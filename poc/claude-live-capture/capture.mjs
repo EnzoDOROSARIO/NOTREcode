@@ -1,4 +1,4 @@
-/* oxlint-disable no-restricted-imports -- capture tool: a loopback HTTP model and the real CLI as a child, outside any Effect runtime */
+/* oxlint-disable no-restricted-imports, no-restricted-properties -- capture tool: a loopback HTTP model and the real CLI as a child, outside any Effect runtime */
 // Claude Code live stream-json capture harness (S0 spike, plans/work/claude-runtime.md).
 // Runs the real `claude` binary against a loopback Anthropic Messages API whose answers are scripted and gated on
 // events, and records every stdin/stdout/stderr line and model request as NDJSON. Not product code: it lives outside the

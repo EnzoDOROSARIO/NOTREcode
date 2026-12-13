@@ -24,6 +24,7 @@ import { FileSystem, Path } from 'effect'
 import { timelineItems } from '@notrecode/threads/timeline'
 import { localConnection } from '../../../packages/sdk/src/local.ts'
 import { messagesSend, messagesWatch } from '../../../plugins/threads/src/contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const messageCount = Number(globalThis.process?.argv[2] ?? '2000')
 const tail = Number(globalThis.process?.argv[3] ?? '0')
@@ -48,7 +49,7 @@ const microsPerCall = (run: () => void, calls: number, rounds: number) => {
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const scratch = path.join('/tmp/notre-thread-open', `open-${Date.now()}`)
+  const scratch = path.join('/tmp/notre-thread-open', `open-${WallClock.currentTimeMillis()}`)
   const home = path.join(scratch, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))

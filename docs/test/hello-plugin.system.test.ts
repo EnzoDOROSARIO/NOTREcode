@@ -7,6 +7,7 @@ import { packsPreview, pluginsConfigure, pluginsInstall } from '@notrecode/plugi
 import { builtinPlugins, local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import hello from '../guide/hello-plugin/src/plugin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A home inside this package, as an installation would be: the installed copy imports `effect` and `@notrecode/*` from
@@ -15,7 +16,7 @@ import hello from '../guide/hello-plugin/src/plugin.ts'
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', crypto.randomUUID())
+  const root = path.join(import.meta.dirname, '..', '.runtime', WallClock.randomId())
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   // The guide's plugin is installed untrusted, with the empty grant its manifest asks for, and this test claims that it

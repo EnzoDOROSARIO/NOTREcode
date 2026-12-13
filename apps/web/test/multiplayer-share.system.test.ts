@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Multiplayer M8 on the real app (plans/work/multiplayer.md §9), and owner round 38's "invite in two clicks": Sam at 1280
@@ -129,7 +130,7 @@ describe('web: the commenter role and Share', () => {
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),

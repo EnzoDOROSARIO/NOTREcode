@@ -32,7 +32,7 @@ describe('workspaces.changes', () => {
             conflicted: false,
           },
         )
-        const idle = ContextCards.view({ card: changesCard, answer: fresh, threadId: 'c1' })
+        const idle = ContextCards.view({ now: 0, card: changesCard, answer: fresh, threadId: 'c1' })
         assert.deepStrictEqual(
           idle?.actions.map(action => action.id),
           ['graph'],
@@ -45,7 +45,7 @@ describe('workspaces.changes', () => {
         const busy = yield* kernel.invoke(workspacesChanges, { thread: 'c1' })
         assert.strictEqual(busy.ahead, 1)
         assert.strictEqual(busy.files, 2)
-        const card = ContextCards.view({ card: changesCard, answer: busy, threadId: 'c1' })
+        const card = ContextCards.view({ now: 0, card: changesCard, answer: busy, threadId: 'c1' })
         assert.deepStrictEqual(
           card?.actions.map(action => [action.id, action.input]),
           [

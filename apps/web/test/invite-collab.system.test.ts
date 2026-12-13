@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Two browsers, one thread, one real `notre serve` (plan invite-collab C8): the owner at 1280 px invites one person named
@@ -256,7 +257,7 @@ describe('web: two browsers, one invitation', () => {
           const scriptFile = path.join(scratch, 'turns.json')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ text: ['Noted.'] }]))
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
           // A failed step still stops the home's supervisor before its scratch directory is removed.

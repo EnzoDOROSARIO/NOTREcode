@@ -12,6 +12,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Path, Schema } from 'effect'
 import { walkRoots, type DiskRoot } from '../../../plugins/disk/src/walk.ts'
 import { DiskRoot as DiskRootSchema } from '../../../plugins/disk/src/contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const rootsOf = (value: string | undefined): ReadonlyArray<DiskRoot> => {
   if (value === undefined || value.trim() === '') throw new Error('NOTRECODE_BENCH_ROOTS names the folders to walk (colon-separated absolute paths)')
@@ -38,7 +39,7 @@ const rootsOf = (value: string | undefined): ReadonlyArray<DiskRoot> => {
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const roots = rootsOf(globalThis.process?.env?.['NOTRECODE_BENCH_ROOTS'])
-  const started = Date.now()
+  const started = WallClock.currentTimeMillis()
   const maxFiles = Number(globalThis.process?.env?.['NOTRECODE_BENCH_MAX_FILES'] ?? '2000000')
   const walk = yield* walkRoots({ roots, maxFiles })
   const total = walk.roots.reduce((sum, usage) => sum + usage.sizeBytes, 0)
@@ -46,10 +47,10 @@ const program = Effect.gen(function* () {
     roots: roots.length,
     files: walk.files,
     dirs: walk.dirs,
-    elapsedMs: Date.now() - started,
+    elapsedMs: WallClock.currentTimeMillis() - started,
     walkElapsedMs: walk.elapsedMs,
     totalBytes: total,
-    filesPerSecond: Math.round(walk.files / (Math.max(1, Date.now() - started) / 1000)),
+    filesPerSecond: Math.round(walk.files / (Math.max(1, WallClock.currentTimeMillis() - started) / 1000)),
     sharedBytes: walk.roots.reduce((sum, usage) => sum + usage.sharedBytes, 0),
     externalBytes: walk.roots.reduce((sum, usage) => sum + usage.externalBytes, 0),
     errors: walk.errors.length,

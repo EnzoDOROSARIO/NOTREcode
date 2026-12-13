@@ -6,6 +6,7 @@ import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedu
 import { ChildProcess } from 'effect/process'
 import { Socket } from 'effect/socket'
 import { platform, setupLeft, startOwnedServe } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * True HMR, server side (plans/work/true-hmr.md S1, S2): a plugin's source edited under a running `notre serve` is live
@@ -208,7 +209,7 @@ const servedHome = (options: {
       ]),
     )
     for (const [name, text] of Object.entries(options.plugins ?? {})) yield* fs.writeFileString(path.join(home, 'plugins', name), text)
-    const nonce = crypto.randomUUID()
+    const nonce = WallClock.randomId()
     const webDist = options.ownWebBuild === true ? path.join(root, 'web') : web.directory
     if (options.ownWebBuild === true) yield* fs.copy(web.directory, webDist)
     const serve = yield* startOwnedServe({

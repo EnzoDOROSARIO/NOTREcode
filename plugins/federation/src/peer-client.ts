@@ -12,6 +12,7 @@ import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
 import { Redirect, RequestWire, StreamLine, FederationProtocol } from './wire.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const maxMoveHops = 3
 
@@ -107,7 +108,7 @@ const signEnvelope = (deps: FederationDeps, options: SignOptions): Effect.Effect
       audience: options.audience,
       correlationId: options.correlationId,
       nonce: yield* deps.random.uuidV4(),
-      issuedAt: Date.now(),
+      issuedAt: WallClock.currentTimeMillis(),
     }
 
     const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })

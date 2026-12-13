@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext, taskKey } from './cache.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Entry, type Signer, type Store, Stores, type TrustedKeys } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The bundle lane: a built web UI or CLI is a directory of files, so it travels the REAPI way — every output is a blob in
@@ -153,7 +154,7 @@ export const localBlobs = (directory: string): BlobStore => {
         const path = yield* Path.Path
         const file = fileOf(path, key)
         yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-        const temporary = `${file}.${Math.random().toString(36).slice(2)}.tmp`
+        const temporary = `${file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
         yield* fs.writeFile(temporary, bytes)
         yield* fs.rename(temporary, file)
 

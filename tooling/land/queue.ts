@@ -1,4 +1,5 @@
 import { Clock, Console, Duration, Effect, Exit, Fiber, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A land takes tens of minutes and rewrites `main`. Two lands never interleave: whoever holds `<shared .jj>/land.lock`
@@ -112,7 +113,7 @@ const acquire = Effect.fn('land acquire')(function* (options: LockOptions) {
   const poll = options.poll ?? '500 millis'
   yield* fs.makeDirectory(paths.queue, { recursive: true })
   const startedAt = yield* Clock.currentTimeMillis
-  const suffix = yield* Effect.sync(() => Math.random().toString(36).slice(2, 10))
+  const suffix = yield* Effect.sync(() => WallClock.randomFloat().toString(36).slice(2, 10))
   const token = options.token ?? `${startedAt}-${suffix}`
   const ticket = path.join(paths.queue, ticketName(startedAt, token))
   const claim = (): Effect.Effect<HeldLock, LandLockUnknown | PlatformError.PlatformError, FileSystem.FileSystem> =>

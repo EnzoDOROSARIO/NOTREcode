@@ -18,6 +18,7 @@ import {
   QueuedState,
   QueueFailure,
 } from './queue-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The thread message queue (`queue-contracts.ts`): rows in this plugin's table until their turn has started. Every send
@@ -403,7 +404,7 @@ export const queueContributions = Effect.gen(function* () {
                     ? []
                     : yield* sql<Row>`SELECT id, thread_id, text, created_at, state, error, attachments, sender FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
-                const id = crypto.randomUUID()
+                const id = WallClock.randomId()
                 yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson})`
 
                 const row: Row = {

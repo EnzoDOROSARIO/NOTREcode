@@ -3,6 +3,7 @@ import { Console, Effect, Path, Runtime, Schema } from 'effect'
 import { type Check, type CheckContext, type CheckResult, CheckFailure, Checks, type Platform, platforms } from './check.ts'
 import { missingOf } from './requirements.ts'
 import { type Report, type ReportedCheck, Reports } from './report.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const usage = `node verification/src/main.ts (--all | --only <id|prefix.*>...) [--skip-slow] [--dry] [--out <dir>] [--timeout-ms <n>] [--json]
 
@@ -186,7 +187,7 @@ const run = Effect.fn('verify periodic')(function* (options: {
   const startedAt = new Date().toISOString()
   const reported: Array<ReportedCheck> = []
   for (const check of selected) {
-    const started = Date.now()
+    const started = WallClock.currentTimeMillis()
     const missing = yield* missingOf({ requires: check.requires, context })
     const result: CheckResult =
       missing.length > 0 ? { status: 'skipped', detail: missing.join('; ') } : yield* runOne({ check, context, timeoutMs: args.timeoutMs })
@@ -198,7 +199,7 @@ const run = Effect.fn('verify periodic')(function* (options: {
       ledger: check.ledger,
       status: result.status,
       detail: result.detail,
-      durationMs: Date.now() - started,
+      durationMs: WallClock.currentTimeMillis() - started,
     }
     reported.push(result.evidence === undefined ? entry : { ...entry, evidence: result.evidence })
   }

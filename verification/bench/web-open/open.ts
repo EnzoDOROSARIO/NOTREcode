@@ -22,7 +22,7 @@
  */
 import { testOwnerEnv } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../../packages/sdk/src/index.ts'
 import type { Message } from '@notrecode/threads/contracts'
@@ -101,7 +101,7 @@ const program = Effect.gen(function* () {
   const scrolls = Number(globalThis.process?.argv[3] ?? '200')
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../../..')
-  const scratch = path.join('/tmp/notre-web-open', `open-${Date.now()}`)
+  const scratch = path.join('/tmp/notre-web-open', `open-${yield* Clock.currentTimeMillis}`)
   const home = path.join(scratch, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))

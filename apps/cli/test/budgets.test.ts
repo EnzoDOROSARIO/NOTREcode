@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
 import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -137,7 +138,7 @@ describe('notre budgets', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', crypto.randomUUID())
+        const home = path.join(import.meta.dirname, '..', '.runtime', WallClock.randomId())
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(

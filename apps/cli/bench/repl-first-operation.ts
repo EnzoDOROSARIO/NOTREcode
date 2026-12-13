@@ -43,6 +43,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, type Scope, Stdio, Stream } from 'effect'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
 import { type ServerFile, ServerFile as ServerFileSchema } from '../src/shared-server/slot.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The prompt the REPL draws before its runtime exists (`@notrecode/cli-repl` `repl-loop.ts`, `commands/repl.ts`). */
 const promptText = 'notre › '
@@ -241,7 +242,7 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
       project,
       runs,
       modes: resolved,
-      marker: rawMarker ?? `j25-marker-${Date.now().toString(36)}`,
+      marker: rawMarker ?? `j25-marker-${WallClock.currentTimeMillis().toString(36)}`,
     } satisfies BenchPlan
   })
 

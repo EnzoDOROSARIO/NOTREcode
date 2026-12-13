@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stream, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '../../../packages/host/src/index.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const Measured = Schema.Struct({ value: Schema.Number })
 const HyperfineReport = Schema.Struct({
@@ -110,7 +111,7 @@ const program = Effect.gen(function* () {
   if (!Number.isInteger(warmup) || warmup < 0) return yield* Effect.die(new Error('--warmup must be a nonnegative integer'))
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../../..')
-  const work = path.resolve(flag('--work-dir', `/tmp/notre-forge-2026-11-28/work-${Date.now()}`))
+  const work = path.resolve(flag('--work-dir', `/tmp/notre-forge-2026-11-28/work-${WallClock.currentTimeMillis()}`))
   const home = path.join(work, 'home')
   const serveHome = path.join(work, 'serve-home')
   const project = path.join(work, 'project')

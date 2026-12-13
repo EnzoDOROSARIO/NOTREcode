@@ -5,6 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { Host } from '../../../packages/host/src/index.ts'
 import { bundleExternals } from '../../../tooling/build-externals.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const Status = Schema.Struct({ plugins: Schema.Struct({ builtin: Schema.Array(Schema.String) }) })
 const decodeStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(Status))
@@ -179,7 +180,7 @@ const program = Effect.gen(function* () {
     return index < 0 ? fallback : (args[index + 1] ?? fallback)
   }
   const profile = flag('--profile', 'minimal')
-  const dist = path.resolve(flag('--dist', `/tmp/notre-forge-${profile}-${Date.now()}`))
+  const dist = path.resolve(flag('--dist', `/tmp/notre-forge-${profile}-${WallClock.currentTimeMillis()}`))
   if (yield* fs.exists(dist)) return yield* Effect.die(new Error(`output already exists: ${dist}; choose a fresh --dist directory`))
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../../..')

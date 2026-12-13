@@ -15,6 +15,7 @@ import { Config, Console, Effect, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** One 5×7 glyph per capital letter: enough for a chart title, drawn by hand so nothing has to be installed. */
 const glyphs = new Map<string, ReadonlyArray<string>>([
@@ -166,7 +167,7 @@ const settings = { accounts: [{ id: 'smoke', provider: 'anthropic', apiKey: 'sec
 const program = Effect.gen(function* () {
   const directory = yield* scratch
   const kernel = yield* artifactsKernel({ scratch: directory, models: settings, providers: [anthropicProvider()] })
-  const title = titles[Math.floor(Math.random() * titles.length)] ?? 'LANTERN'
+  const title = titles[Math.floor(WallClock.randomFloat() * titles.length)] ?? 'LANTERN'
   const image = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(chartOf(title)), name: 'revenue.png' })
   const parts = yield* kernel
     .stream(modelsInvoke, {

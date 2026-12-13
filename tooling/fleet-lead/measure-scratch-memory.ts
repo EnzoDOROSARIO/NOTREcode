@@ -6,6 +6,7 @@ import { connect } from '@notrecode/transport/client'
 import { Clock, Console, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host, testOwnerEnv } from '@notrecode/host'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Memory this harness attributes to one scratch `notre serve` and the processes it started, read from `/proc` before and
@@ -326,7 +327,7 @@ const run = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(scratchConfig))
   yield* fs.writeFileString(script, JSON.stringify(scriptedTurns))
   yield* fs.writeFileString(log, '')
-  const token = `scratch-${yield* Clock.currentTimeMillis}-${Math.random().toString(36).slice(2)}`
+  const token = `scratch-${yield* Clock.currentTimeMillis}-${WallClock.randomFloat().toString(36).slice(2)}`
   const env = yield* host.env
   const inherited = Object.fromEntries(
     ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {

@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { pageCallOp } from '@notrecode/webmcp/contracts'
 import { click, openSession, pageCaller, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 import { Effect, Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -34,7 +35,7 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
             browserArgs: webmcpBrowser,
-            env: { NOTRECODE_WEB_SECOND_PARTICIPANT: 'other-person', NOTRECODE_WEB_SECOND_TOKEN: crypto.randomUUID() },
+            env: { NOTRECODE_WEB_SECOND_PARTICIPANT: 'other-person', NOTRECODE_WEB_SECOND_TOKEN: WallClock.randomId() },
           })
           for (const viewport of variants) {
             const page = yield* open(viewport)
@@ -44,7 +45,7 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             for (const expected of ['page.thread.open', 'page.settings.open', 'page.palette.open', 'page.layout.close', 'tools.call'])
               assert.include(names, expected, `${expected} is a tool`)
             assert.notInclude(names, 'page.composer.send')
-            assert.isFalse((yield* request(pageCallOp.id, { pairing: crypto.randomUUID(), tool: 'page.state' })).ok, 'never substitutes a different target')
+            assert.isFalse((yield* request(pageCallOp.id, { pairing: WallClock.randomId(), tool: 'page.state' })).ok, 'never substitutes a different target')
             if (viewport.width >= 768) {
               const other = yield* open(viewport, { as: 'other-person' })
               const foreign = yield* pageCaller(other)

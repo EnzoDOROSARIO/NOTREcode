@@ -4,6 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A self-contained runtime probe: the kernel features a hosted runtime could break (guards, observe taps, streams,
@@ -77,10 +78,10 @@ export const runKernelProbe = Effect.gen(function* () {
     yield* check(
       'timer (Effect.sleep 20ms)',
       Effect.gen(function* () {
-        const started = Date.now()
+        const started = WallClock.currentTimeMillis()
         yield* Effect.sleep('20 millis')
 
-        const elapsed = Date.now() - started
+        const elapsed = WallClock.currentTimeMillis() - started
         return { ok: elapsed >= 15, detail: `Date.now advanced ${elapsed}ms` }
       }),
     ),

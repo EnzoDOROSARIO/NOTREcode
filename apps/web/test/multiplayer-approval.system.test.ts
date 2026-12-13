@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Multiplayer M5 on the real app (research/multiplayer-web-2026-12-06.md): the phone approval from an invitation to
@@ -189,9 +190,9 @@ const multiplayerSession = (invite: InviteAsk) =>
       scriptFile,
       JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'token=sk-live-123\n' } }] }, { text: ['Written.'] }]),
     )
-    const ownerToken = `owner-${crypto.randomUUID()}`
+    const ownerToken = `owner-${WallClock.randomId()}`
     // Two people the owner shares the thread with by name (M10): Lee may approve, Carol only reads.
-    const people = { lee: `lee-${crypto.randomUUID()}`, carol: `carol-${crypto.randomUUID()}` }
+    const people = { lee: `lee-${WallClock.randomId()}`, carol: `carol-${WallClock.randomId()}` }
     const port = yield* reservePort
     const publicUrl = `http://${tailnetHost}:${String(port)}`
     yield* fs.writeFileString(

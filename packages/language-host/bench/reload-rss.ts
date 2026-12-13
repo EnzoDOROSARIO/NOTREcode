@@ -14,6 +14,7 @@ import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, FileSystem, Layer, Path, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeLanguageHost } from '../src/index.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const grant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 const payload = (round: number) => `${round}:${'x'.repeat(256 * 1024)}`
@@ -39,7 +40,7 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   // Inside the package (gitignored `.runtime/`) so an isolated child resolves `@notrecode/kernel` and `effect` like an installed plugin.
-  const work = path.join(yield* path.fromFileUrl(new URL('../.runtime', import.meta.url)), `rss-${Date.now()}`)
+  const work = path.join(yield* path.fromFileUrl(new URL('../.runtime', import.meta.url)), `rss-${WallClock.currentTimeMillis()}`)
   yield* fs.makeDirectory(work, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(work, { recursive: true })))
   const plugins = path.join(work, 'plugins')

@@ -10,6 +10,7 @@ import { fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { ShellJobs, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A fresh SQLite file per test. */
 const database = temporaryDatabase('checkpoints.db')
@@ -64,7 +65,7 @@ export const turnPlugin = definePlugin({
 })
 
 export const runTurn = (kernel: KernelShape, input: { readonly threadId: string; readonly path: string; readonly content: string }) =>
-  kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, runId: crypto.randomUUID(), input }).pipe(withInvocation(asThread(input.threadId)))
+  kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, runId: WallClock.randomId(), input }).pipe(withInvocation(asThread(input.threadId)))
 
 export const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 

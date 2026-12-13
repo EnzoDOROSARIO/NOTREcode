@@ -19,6 +19,7 @@
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/sdk": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/web-tools": "workspace:*",

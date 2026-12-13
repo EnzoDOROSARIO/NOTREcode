@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Multiplayer permission modes on the real app (owner round 38, D48; D39): the sharer keeps full access, as locally, and
@@ -136,7 +137,7 @@ describe('web: who must approve in a shared thread', () => {
           // Three turns, each one write then a reply: Sam's, Lee's under the default, Lee's under Nobody.
           const write = (file: string) => [{ toolCalls: [{ name: 'fs_write', params: { path: file, content: `${file}\n` } }] }, { text: ['Written.'] }]
           yield* fs.writeFileString(scriptFile, JSON.stringify([...write('sam.txt'), ...write('lee-1.txt'), ...write('lee-2.txt')]))
-          const ownerToken = `owner-${crypto.randomUUID()}`
+          const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),

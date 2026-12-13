@@ -21,6 +21,7 @@ import { Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../../packages/sdk/src/index.ts'
 import { buildWeb } from '../../../apps/web/src/build.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface Keyboard {
   readonly type: (text: string, options: { readonly delay: number }) => Promise<void>
@@ -111,7 +112,7 @@ const program = Effect.gen(function* () {
   const profileDir = flag('profile')
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../../..')
-  const scratch = path.join('/tmp/notre-web-frame', `frame-${Date.now()}`)
+  const scratch = path.join('/tmp/notre-web-frame', `frame-${WallClock.currentTimeMillis()}`)
   const home = path.join(scratch, 'home')
   // Kept beside the profiles, so a profile's `file:line` can be read in the chunk it names.
   const dist = profileDir === undefined ? path.join(scratch, 'dist') : path.join(profileDir, 'dist')

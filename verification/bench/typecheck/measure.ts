@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Fiber, FileSystem, type Scope, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `node verification/bench/typecheck/measure.ts [scenario...]`: the wall time and peak resident memory of a typecheck run, one
@@ -134,7 +135,7 @@ const measure = (scenario: Scenario) =>
       Array.from({ length: scenario.runs }, (_unused, index) => index + 1),
       run =>
         Effect.gen(function* () {
-          const started = Date.now()
+          const started = WallClock.currentTimeMillis()
           const handle = yield* Effect.scoped(
             Effect.gen(function* () {
               const child = yield* spawner.spawn(
@@ -159,7 +160,7 @@ const measure = (scenario: Scenario) =>
             JSON.stringify({
               scenario: scenario.name,
               run,
-              wallMs: Date.now() - started,
+              wallMs: WallClock.currentTimeMillis() - started,
               peakRssMiB: Math.round(handle.peak / 1048576),
               exitCode: handle.code,
               scope,

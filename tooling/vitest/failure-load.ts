@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Host pressure beside a red Vitest case: the 1 m load average, divided by the CPUs this process is actually allowed to
@@ -316,7 +317,7 @@ export class FailureLoad {
         file: relativeFile(input.file, root),
         test: FailureLoad.bound(input.test),
         kind: input.kind,
-        at: Date.now(),
+        at: WallClock.currentTimeMillis(),
         load,
       })
     })
@@ -326,7 +327,10 @@ export class FailureLoad {
   /** The failures the cap did not record: how many, and nothing about them. */
   static dropped(count: number): Promise<void> {
     return Effect.runPromise(
-      Effect.provide(Effect.ignoreCause(writeLine({ event: 'failures-dropped', count, at: Date.now() }), { log: false }), NodeServices.layer),
+      Effect.provide(
+        Effect.ignoreCause(writeLine({ event: 'failures-dropped', count, at: WallClock.currentTimeMillis() }), { log: false }),
+        NodeServices.layer,
+      ),
     )
   }
 }

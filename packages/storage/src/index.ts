@@ -1,4 +1,4 @@
-import { Effect, type Layer, Schema } from 'effect'
+import { Clock, Effect, type Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
@@ -43,7 +43,7 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
         for (const migration of pending) {
           yield* migration.run
-          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${Date.now()})`
+          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${yield* Clock.currentTimeMillis})`
         }
 
         return pending.map(migration => migration.id)

@@ -21,6 +21,7 @@ import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
 import { servedOriginPatterns } from '../src/served.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const { describeFailure, operationTool, pageTool } = WebMcpBridge
 
@@ -292,7 +293,7 @@ describe('current WebMCP authority', () => {
         'questions.answer',
       ])
         assert.include(JSON.stringify(yield* refused(good, tool, { confirm: true })), 'A person must decide')
-      assert.include(JSON.stringify(yield* refused(good, 'page.state', {}, crypto.randomUUID())), 'pairing')
+      assert.include(JSON.stringify(yield* refused(good, 'page.state', {}, WallClock.randomId())), 'pairing')
       const substitute = yield* Effect.flip(
         withSession(
           credential(() => authority(), { pairedAt: 0 }),

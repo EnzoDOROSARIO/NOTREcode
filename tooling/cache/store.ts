@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Signature } from 'effect/crypto'
 import { HttpClient, HttpClientRequest } from 'effect/http'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Where results live. A store maps a key to one JSON entry; the local directory is always read first and the remote one
@@ -109,7 +110,7 @@ const localStore = (dir: string): Store => {
         const path = yield* Path.Path
         const file = fileOf(path, entry.key)
         yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-        const temporary = `${file}.${Math.random().toString(36).slice(2)}.tmp`
+        const temporary = `${file}.${WallClock.randomFloat().toString(36).slice(2)}.tmp`
         yield* fs.writeFileString(temporary, JSON.stringify(entry))
         yield* fs.rename(temporary, file)
       }).pipe(Effect.ignore),

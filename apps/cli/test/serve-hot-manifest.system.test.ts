@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Schedule, Schema } from 'effect'
 import { run, spawnLongRunning, succeeded } from '../../../verification/acceptance/test/support/processes.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * plans/17 T8: `notre serve` wires the `kernel.generations` follower (`apps/cli/src/exposed/manifest.ts`), so a hot reload
@@ -89,7 +90,7 @@ describe('notre serve rewrites the generated-command manifest on a hot reload', 
         const entry = path.join(packageDirectory, 'src', 'main.ts')
         // Inside the package, as `serve.system.test.ts` keeps it: a plugin file's bare imports resolve through the shims
         // the host writes beside it, and this process's own checkout answers any module left unresolved.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `serve-hot-manifest-${crypto.randomUUID()}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `serve-hot-manifest-${WallClock.randomId()}`)
         const plugins = path.join(home, 'plugins')
         const plugin = path.join(plugins, 'greet.plugin.ts')
         yield* fs.makeDirectory(plugins, { recursive: true })

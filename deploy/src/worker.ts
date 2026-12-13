@@ -1,6 +1,7 @@
 import type { DurableObjectState } from '@cloudflare/workers-types'
 import { AlarmScheduler, type Wake } from './alarm-scheduler.ts'
 import { makeWorkerApp, type WorkerAppOptions } from './worker-app.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface ThreadsNamespace {
   getByName(name: string): { fetch(request: Request): Promise<Response> }
@@ -79,7 +80,7 @@ export class ThreadsObject {
       throw new Error(
         'ThreadsObject.alarm(): this profile has no wake consumer. Pass `deliver` in the ThreadsObject options before scheduling wakes (see deploy/src/alarm-scheduler.ts).',
       )
-    const claimed = await this.alarms.claim(Date.now())
+    const claimed = await this.alarms.claim(WallClock.currentTimeMillis())
     let failed = 0
     for (const wake of claimed) {
       try {

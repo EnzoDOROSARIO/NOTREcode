@@ -16,6 +16,7 @@ import {
   webmcpBrowser,
   writeScreenshotReported,
 } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Managing the fleet's machines on a real `notre serve` that coordinates a fleet (the r28 fleet gaps): a host renamed in the
@@ -132,7 +133,7 @@ describe('web: managing fleet machines', () => {
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-fleet-hosts-' })
           const serveHome = path.join(scratch, 'serve')
           const cliHome = path.join(scratch, 'cli')
-          const webToken = `web-${crypto.randomUUID()}`
+          const webToken = `web-${WallClock.randomId()}`
           const secrets = { NOTRECODE_SECRET_WEB: webToken }
           yield* fs.makeDirectory(serveHome, { recursive: true })
           yield* fs.makeDirectory(cliHome, { recursive: true })

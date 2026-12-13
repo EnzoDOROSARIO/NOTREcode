@@ -7,6 +7,7 @@ import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { PanelPlacesStore } from '../src/web/shell/panel-places.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The last place a panel kind was opened on this device (owner ask00012/ask00037, VS Code's view containers): a kind a
@@ -28,7 +29,7 @@ const nothingPlaced = (): void => globalThis.localStorage.removeItem(PanelPlaces
 
 /** A kind declaring `opensIn`, registered for the test and removed after. */
 const withKind = <T>(opensIn: Place | undefined, run: (id: string) => T): T => {
-  const id = `test.lastplace.${Math.random().toString(36).slice(2)}`
+  const id = `test.lastplace.${WallClock.randomFloat().toString(36).slice(2)}`
   const base = { id, title: 'Last place', plugin: 'test', body: () => Promise.reject(new Error('Listing a panel must not load its body')) }
   const remove = registry.registerKind(opensIn === undefined ? base : { ...base, opensIn })
   try {

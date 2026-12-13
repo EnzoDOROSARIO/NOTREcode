@@ -5,6 +5,7 @@ import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
 import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
 import { type DraftCrdt, DraftDocuments } from './document.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Drafts in SQLite, following `@notrecode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
@@ -326,7 +327,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             }),
           )
         const title = input.title ?? DraftDocuments.titleFromText(text)
-        const id = crypto.randomUUID()
+        const id = WallClock.randomId()
         const crdt = yield* DraftDocuments.load()
         const doc = crdt.of({ text, title })
         const state = crdt.state(doc)
@@ -382,7 +383,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         const crdt = yield* DraftDocuments.load()
         return yield* Effect.gen(function* () {
-          const id = crypto.randomUUID()
+          const id = WallClock.randomId()
           const inserted =
             yield* sql`INSERT INTO draft_documents (id, title, thread, message, created_by, created_at, updated_at, characters, seq, compacted_through, purpose)
             VALUES (${id}, ${composerDraftTitle}, ${input.thread}, ${null}, ${input.createdBy}, ${input.at}, ${input.at}, 0, 0, 0, ${input.purpose})

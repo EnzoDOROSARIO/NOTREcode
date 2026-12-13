@@ -37,7 +37,7 @@ describe('host.where', () => {
       assert.strictEqual(where.folder, root)
       assert.strictEqual(where.name, path.basename(root))
       assert.strictEqual(where.editor, 'Zed')
-      const card = ContextCards.view({ card: whereCard, answer: where, threadId: 't1' })
+      const card = ContextCards.view({ now: 0, card: whereCard, answer: where, threadId: 't1' })
       assert.deepStrictEqual(
         card?.facts.find(fact => fact.label === 'Folder'),
         { label: 'Folder', value: path.basename(root), tip: root, copy: root, open: null, icon: 'folder' },
@@ -70,7 +70,7 @@ describe('host.where', () => {
       )
       const where = yield* kernel.invoke(hostWhere, { thread: 't1' })
       assert.strictEqual(where.name, 'postplan own workspace')
-      const card = ContextCards.view({ card: whereCard, answer: where, threadId: 't1' })
+      const card = ContextCards.view({ now: 0, card: whereCard, answer: where, threadId: 't1' })
       assert.deepStrictEqual(
         card?.facts.find(fact => fact.label === 'Folder'),
         { label: 'Folder', value: 'postplan own workspace', tip: root, copy: root, open: null, icon: 'folder' },

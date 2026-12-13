@@ -8,6 +8,7 @@ import { launchBrowser } from './engine.ts'
 import { scriptedTurns } from './scripted.ts'
 import type { Viewport } from './viewports.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 declare module 'vitest' {
   interface ProvidedContext {
@@ -444,7 +445,7 @@ export const servedSession = Effect.fn('served session open')(function* (
   const project = path.join(scratch, 'outside')
   for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
   const people = ['owner', ...(options.guests ?? [])]
-  const tokens: Readonly<Record<string, string>> = Object.fromEntries(people.map(id => [id, `${id}-${crypto.randomUUID()}`]))
+  const tokens: Readonly<Record<string, string>> = Object.fromEntries(people.map(id => [id, `${id}-${WallClock.randomId()}`]))
   const secretOf = (id: string) => id.toUpperCase().replaceAll('-', '_')
   const port = yield* reservePort
   yield* fs.writeFileString(

@@ -3,6 +3,7 @@ import { pageCallOp, PageAccessibilitySnapshot, PageVisibleErrors } from '@notre
 import { Effect, Schema } from 'effect'
 import { AxTree, compareWithPlatform, platformNames } from './ax-tree.ts'
 import { openSession, pageCaller, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const variants: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -24,7 +25,7 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
             browserArgs: webmcpBrowser,
-            env: { NOTRECODE_WEB_WEBMCP_READS: '1', NOTRECODE_WEB_SECOND_PARTICIPANT: 'other-person', NOTRECODE_WEB_SECOND_TOKEN: crypto.randomUUID() },
+            env: { NOTRECODE_WEB_WEBMCP_READS: '1', NOTRECODE_WEB_SECOND_PARTICIPANT: 'other-person', NOTRECODE_WEB_SECOND_TOKEN: WallClock.randomId() },
           })
           for (const viewport of variants) {
             const page = yield* open(viewport)

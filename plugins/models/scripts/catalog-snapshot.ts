@@ -10,6 +10,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
 import { ModelCatalog, type SnapshotRow } from '../src/catalog.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The generated file, next to the catalog that reads it. */
 const target = new URL('../src/catalog-snapshot.ts', import.meta.url)
@@ -44,7 +45,7 @@ const program = Effect.gen(function* () {
         )
       : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(yield* fs.readFileString(source))
   const decoded = ModelCatalog.fromModelsDev({ document, providers: ModelCatalog.knownProviderIds })
-  const fetchedAt = Date.now()
+  const fetchedAt = WallClock.currentTimeMillis()
   const rows: ReadonlyArray<SnapshotRow> = decoded.rows.map(row => [
     row.id,
     row.limits.contextWindow,

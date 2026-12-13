@@ -5,6 +5,7 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { Clock, Console, Context, Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * How long one-shot commands take on a used home, idle and behind a starting server (live pid, a port that accepts and
@@ -70,7 +71,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(home, 'servers'), { recursive: true })
   yield* fs.writeFileString(
     path.join(home, 'servers', 'served.json'),
-    JSON.stringify({ schema: 2, pid: process.pid, url: `http://127.0.0.1:${port}`, startedAt: Date.now(), safe: false, safeHint: null }),
+    JSON.stringify({ schema: 2, pid: process.pid, url: `http://127.0.0.1:${port}`, startedAt: WallClock.currentTimeMillis(), safe: false, safeHint: null }),
   )
   yield* fs.writeFileString(path.join(home, 'servers', 'serve.lock'), String(process.pid))
   const held = yield* Deferred.make<void>()
