@@ -18,6 +18,7 @@ const jj = (cwd: string, args: ReadonlyArray<string>) =>
       const handle = yield* ChildProcess.make('jj', args, { cwd, env: jjEnvironment, extendEnv: true, stdin: 'ignore' })
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
       if (Number(exitCode) !== 0) return yield* Effect.die(`jj ${args.join(' ')} exited ${exitCode}`)
+
       return stdout
     }),
   ).pipe(Effect.provide(NodeServices.layer))
@@ -35,6 +36,7 @@ const initRepo = Effect.gen(function* () {
   yield* jj(root, ['describe', '-m', 'base'])
   yield* jj(root, ['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(root, ['new'])
+
   return root
 })
 

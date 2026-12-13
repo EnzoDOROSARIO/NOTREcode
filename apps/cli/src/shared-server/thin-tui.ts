@@ -34,6 +34,7 @@ const environment = (tokenEnv: string) =>
   Effect.gen(function* () {
     const names = [tokenEnv, 'NO_COLOR', 'COLORTERM', 'TERM']
     const values = yield* Effect.forEach(names, name => Effect.map(Config.option(Config.String(name)), value => [name, Option.getOrUndefined(value)] as const))
+
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Readonly<Record<string, string | undefined>> => ({})))
 
@@ -45,6 +46,7 @@ const mouseSetting = Effect.gen(function* () {
   const path = yield* Path.Path
   const host = yield* Host
   const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* host.env, path }) })
+
   return read.settings.tui?.mouse
 }).pipe(Effect.orElseSucceed(() => undefined))
 
@@ -104,6 +106,7 @@ const attach = (options: {
     yield* close
     yield* out.status('warning: the shared server did not attach this terminal; running in-process.')
     yield* out.status(`hint: read the slot log, or set cli.sharedServer off.`)
+
     return Option.none<Connection>()
   })
 
@@ -117,6 +120,7 @@ const tuiSettings = (options: ThinTuiOptions) =>
       ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
     ]
     const settings = yield* environment(options.tokenEnv ?? 'NOTRECODE_TOKEN')
+
     const parsed = parseArguments(argv, settings)
     if (parsed._tag !== 'Run') return Option.none()
     return Option.some({ options: parsed.options, mouse: mouseEnabled({ flag: parsed.options.mouse, setting: yield* mouseSetting, env: settings }) })
@@ -151,6 +155,7 @@ export const runThinTui = (options: ThinTuiOptions & { readonly url: string }): 
           input: processInput,
         })
         yield* tui.pipe(Effect.provide(rawTerminal))
+
         return true
       }),
     )
@@ -237,6 +242,7 @@ export const runLocalTui = (
       })
       yield* options.onLoop
       yield* Effect.raceFirst(loop, bootFailed).pipe(Effect.ensuring(release))
+
       return true
     }),
   )
@@ -253,6 +259,7 @@ const slotTarget = (env: Readonly<Record<string, string | undefined>>) =>
     if (mode === 'off') return Option.none<TuiTarget>()
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const attached = yield* sharedServer({ project, mode, env })
+
     if (Option.isNone(attached)) return Option.none<TuiTarget>()
     return Option.some({ url: attached.value.server.url, token: attached.value.token, project, build: attached.value.server.build })
   })
@@ -276,5 +283,6 @@ const explicitTarget = (options: { readonly url: string; readonly token: string 
       const output = yield* Output
       yield* output.status(`warning: ${options.url} runs ${info.value.build}, this terminal ${mine}; connecting anyway (an explicit --url is never gated).`)
     }
+
     return Option.some({ url: options.url, token: options.token, project: resolved.value, build: info.value.build })
   })

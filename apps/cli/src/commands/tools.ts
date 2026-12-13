@@ -78,6 +78,7 @@ const inputOf = (args: ReadonlyArray<string>) =>
         cliErrors.failure(`cannot read argument ${arg}`, 'Pass key=value (string), key:=<json> (other types), or one JSON object.', 'invalid_value'),
       )
     })
+
     return Object.fromEntries(entries)
   })
 

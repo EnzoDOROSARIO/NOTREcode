@@ -445,6 +445,7 @@ export const makePluginManagerPlugin = (options: {
       // first time a catalog answers and kept for the run, so a boot that never opens Discover never runs git. A build
       // outside a checkout (a package, a release binary) has no history to read and shows no date.
       const updated = yield* Ref.make<Option.Option<ReadonlyMap<string, number>>>(Option.none())
+
       const updatedDates = Effect.gen(function* () {
         const cached = yield* Ref.get(updated)
         if (Option.isSome(cached)) return cached.value
@@ -456,6 +457,7 @@ export const makePluginManagerPlugin = (options: {
           }),
         ).pipe(Effect.orElseSucceed(() => new Map<string, number>()))
         yield* Ref.set(updated, Option.some(dates))
+
         return dates
       })
       const catalogOf = (refresh: boolean) =>
@@ -463,6 +465,7 @@ export const makePluginManagerPlugin = (options: {
           const [plugins, lines, indexed, updated] = yield* Effect.all([manager.list({}), Marketplace.data, index.read({ refresh }), updatedDates], {
             concurrency: 'unbounded',
           })
+
           const entries = Marketplace.catalog({ plugins, lines, releases: indexed.releases, query: '', updated })
           const recommended = options.recommended
           return {
@@ -531,6 +534,7 @@ export const makePluginManagerPlugin = (options: {
             run(
               Effect.gen(function* () {
                 const whole = yield* catalogOf(input.refresh === true)
+
                 return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), catalog: whole.catalog }
               }),
             ),
@@ -555,6 +559,7 @@ export const makePluginManagerPlugin = (options: {
                 const install = ['notre plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
                 const testsPassed = created.tests?.passed === true || input.test === false
                 const activated = input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant }) : null
+
                 const next =
                   activated !== null
                     ? `Live: try \`notre ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`notre plugins update ${input.id}\`.`

@@ -91,6 +91,7 @@ const readProfiles = (client: Kernel) =>
     // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
     if (active === null || active.source === 'missing') return { list, look: noLook }
     const detail = yield* Effect.flatMap(client.invokeById('profiles.get', { name: active.name }), Schema.decodeUnknownEffect(ProfileDocument))
+
     return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null } }
   })
 
@@ -141,6 +142,7 @@ export class CompareProfile extends Command.Service<CompareProfile>()('profiles-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, against }: { readonly name: string; readonly against: string | null }) =>
         client.invokeById('profiles.diff', against === null ? { name } : { name, against }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ProfileComparison)),
@@ -160,6 +162,7 @@ export class LoadProfiles extends Command.Service<LoadProfiles>()('profiles-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         readProfiles(client).pipe(
           Effect.map(({ list, look }) => ProfilesMessage.Loaded({ list, look })),
@@ -177,6 +180,7 @@ export class UseProfile extends Command.Service<UseProfile>()('profiles-island/U
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string | null }) =>
         client.invokeById('profiles.use', name === null ? { clear: true } : { name }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(UseResult)),
@@ -198,6 +202,7 @@ export class CreateProfile extends Command.Service<CreateProfile>()('profiles-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, description, fromCurrent }: { readonly name: string; readonly description: string; readonly fromCurrent: boolean }) => {
         // A description left empty is one the person did not give: the operation writes the document it is handed.
         const named = description === '' ? { name } : { name, description }
@@ -252,6 +257,7 @@ export class SaveProfile extends Command.Service<SaveProfile>()('profiles-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: {
         readonly name: string
         readonly rename: string | null

@@ -81,6 +81,7 @@ describe('budget scopes and windows', () => {
           const refusalOf = (caller: Invocation, prompt: string) =>
             Effect.gen(function* () {
               const attempt = yield* Effect.result(call(caller, prompt))
+
               assert.strictEqual(attempt._tag, 'Failure', `${prompt}: the call is refused, not allowed`)
               const failure = attempt._tag === 'Failure' ? attempt.failure : undefined
               assert.strictEqual(failure?._tag, 'OperationDenied', `${prompt}: a budget denies it`)

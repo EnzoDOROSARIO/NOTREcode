@@ -221,6 +221,7 @@ const entryOf = (planning: Planning, absolute: string): Effect.Effect<EntryResul
     const cached = planning.virtual.get(absolute)
     if (cached !== undefined) return { _tag: 'Entry', entry: cached }
     const read = yield* planning.read(absolute)
+
     if (read._tag === 'Directory') return { _tag: 'Directory' }
     if (read._tag === 'TooLarge') return { _tag: 'TooLarge' }
     if (read._tag === 'Missing') {
@@ -510,6 +511,7 @@ export class WorkspaceEdits {
         refused: [],
       }
       yield* Effect.forEach(operationsOf(input.edit), operation => planOperation(planning, operation), { concurrency: 1, discard: true })
+
       return { changes: finalize(planning), refused: planning.refused }
     })
   }

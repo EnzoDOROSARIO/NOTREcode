@@ -113,6 +113,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
   const isOwner = Effect.fnUntraced(function* () {
     if (yield* CallerOwner) return true
     const session = yield* CallerSession
+
     if (session !== undefined) return false
     return (yield* CallerGrant) === undefined
   })
@@ -176,6 +177,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       note: input.note ?? '',
     }
     yield* deps.store.putGrant(grant)
+
     return grant
   })
 
@@ -218,6 +220,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       note: input.note ?? '',
     }
     yield* deps.store.putPeer(peer)
+
     return peer
   })
 
@@ -313,6 +316,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     )
     if (planned._tag === 'Failure') return unreachable(planned.failure.message, planned.failure.hint)
     const plan = yield* Effect.option(Schema.decodeUnknownEffect(PeerPlanAnswer)(planned.success))
+
     if (Option.isNone(plan))
       return unreachable(
         `${peer.peerId} answered no readable plan.`,
@@ -352,6 +356,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       summary: { machines: machines.length, ready: machines.filter(machine => machine.state === 'ready').length },
     }
     yield* deps.store.keepFleetPlan(plan)
+
     return plan
   })
 
@@ -559,6 +564,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       machine => runMachine({ machine, batchId, planId: plan.planId, providers: plan.providers, targetVersion: plan.targetVersion }),
       { concurrency: 1 },
     )
+
     return { planId: plan.planId, batchId, startedAt, finishedAt: yield* now, outcomes }
   })
 

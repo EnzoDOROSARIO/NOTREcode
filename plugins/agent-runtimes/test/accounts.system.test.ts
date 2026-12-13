@@ -98,6 +98,7 @@ const accountRouter = (input: {
                 message: `every account refused: ${[...refused].join(', ')}`,
                 hint: 'Add another account.',
               })
+
             return { account, environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}`, ANTHROPIC_API_KEY: null } }
           }),
       }),

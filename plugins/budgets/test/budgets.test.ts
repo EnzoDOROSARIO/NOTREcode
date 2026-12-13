@@ -24,6 +24,7 @@ const textOf = (message: Message) => message.parts.flatMap(part => (part._tag ==
 const notificationTitles = Effect.gen(function* () {
   const kernel = yield* Kernel
   const page = yield* kernel.invoke(inboxList, { status: 'all' })
+
   return page.items
     .filter(item => item.notification?.producer === 'budgets')
     .map(item => item.title)

@@ -83,6 +83,7 @@ export class Load extends Command.Service<Load>()('workspace-chip/Load', { args:
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         threadId === ''
           ? Effect.succeed(Message.Loaded({ thread: '', where: null }))
@@ -114,6 +115,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('workspace-chip/As
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ title, body, confirmLabel }: { readonly title: string; readonly body: string; readonly confirmLabel: string }) =>
         askPerson<typeof Message.Type>(dialogs, {
           plugin: 'workspace-jj',
@@ -134,6 +136,7 @@ export class Land extends Command.Service<Land>()('workspace-chip/Land', { args:
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesIntegrate, { thread }).pipe(
           Effect.tap(() => announceLanded(thread)),

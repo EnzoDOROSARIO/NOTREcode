@@ -99,6 +99,7 @@ class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { them
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ theme }: { readonly theme: WebTheme }) =>
         loadChunk(() => import('@notrecode/config/contracts')).pipe(
           Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: themeKey, value: theme })),

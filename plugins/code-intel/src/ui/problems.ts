@@ -144,6 +144,7 @@ export class ListFiles extends Command.Service<ListFiles>()('problems-island/Lis
       const client = yield* KernelClient
       const params = yield* IslandParams
       const focused = yield* FocusedThread
+
       const owned = params['threadId'] ?? ''
       return ({ threadId, follow }: { readonly threadId: string; readonly follow: boolean }) =>
         Effect.gen(function* () {
@@ -153,6 +154,7 @@ export class ListFiles extends Command.Service<ListFiles>()('problems-island/Lis
           const page = yield* client
             .invokeById('messages.list', { thread, order: 'desc', limit: messagesLimit })
             .pipe(Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadToolCalls)(value)))
+
           return ProblemsMessage.Listed({ threadId: thread, pinned, files: [...filesOf(page.messages)] })
         }).pipe(
           Effect.match({
@@ -172,6 +174,7 @@ export class CheckFiles extends Command.Service<CheckFiles>()('problems-island/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ paths }: { readonly paths: ReadonlyArray<string> }) =>
         client.invoke(codeDiagnostics, { paths: [...paths] }).pipe(
           Effect.match({

@@ -176,6 +176,7 @@ describe('acp registry entry', () => {
 
             const prompted = yield* call(acpMethods.prompt, { sessionId, prompt: [{ type: 'text', text: 'Are you there?' }] })
             const reply = yield* Schema.decodeUnknownEffect(PromptReply)(prompted.frame.result)
+
             assert.strictEqual(reply.stopReason, 'end_turn')
             assert.deepStrictEqual(
               prompted.updates.flatMap(update => (update.sessionUpdate === 'agent_message_chunk' ? [update.content.text] : [])),

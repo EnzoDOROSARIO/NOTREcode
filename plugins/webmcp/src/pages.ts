@@ -47,6 +47,7 @@ const control = (options: { readonly operation: string; readonly approvals: Read
 const approvals = Effect.gen(function* () {
   const kernel = yield* Kernel
   const operations = yield* kernel.operations
+
   return new Set(operations.filter(operation => operation.approval === true).map(operation => operation.id))
 })
 const checkTool = Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) }))
@@ -81,6 +82,7 @@ const currentSession = (operation: string) =>
     const authority = yield* session.check(operation).pipe(Effect.mapError(() => unavailable('This credential no longer grants the requested operation.')))
     if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
       return yield* unavailable('The caller is not the principal authenticated on this session.')
+
     return { session, authority }
   })
 
@@ -117,6 +119,7 @@ export const makePageChannel = () => {
       const generation = yield* kernel.generation
       if (tab === undefined || tab.expiresAt <= now || tab.generation !== generation.id || tabs.get(id) !== tab)
         return yield* unavailable('This tab pairing is missing, revoked, expired or from an earlier kernel generation.')
+
       return tab
     })
   const configOf = (tab: Pick<Tab, 'origin'>) =>
@@ -126,6 +129,7 @@ export const makePageChannel = () => {
         .invoke(webmcpPage, { origin: tab.origin })
         .pipe(Effect.mapError(() => unavailable('The page policy is no longer available.')))
       if (!config.allowed) return yield* unavailable('The paired tab’s origin is no longer allowed by WebMCP policy.')
+
       return config
     })
   const checked = (options: { readonly tab: Tab; readonly caller: CallerSessionShape; readonly channel: string; readonly operation?: string }) =>
@@ -146,6 +150,7 @@ export const makePageChannel = () => {
         if (!sameAuthority(page, pageTarget) || !sameAuthority(caller, callerTarget)) return yield* unavailable('Authority changed during this request.')
       }
       yield* lookup(tab.id)
+
       return caller
     })
 
@@ -251,6 +256,7 @@ export const makePageChannel = () => {
       }
       if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.result)))
         return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
+
       return { _tag: 'Done' }
     })
 
@@ -259,6 +265,7 @@ export const makePageChannel = () => {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const generation = yield* (yield* Kernel).generation
+
       return [...tabs.values()]
         .filter(tab => tab.generation === generation.id && tab.expiresAt > now && samePrincipal(tab.authority, authority))
         .toSorted((left, right) => left.openedAt - right.openedAt)
@@ -268,6 +275,7 @@ export const makePageChannel = () => {
     Effect.gen(function* () {
       const caller = yield* currentSession(webmcpPairings.id)
       const own = yield* ownTabs(caller.authority)
+
       return {
         pairings: own.map((tab): PagePairing => ({
           id: tab.id,
@@ -314,6 +322,7 @@ export const makePageChannel = () => {
         )
       })
       yield* checked({ tab, caller: caller.session, channel: pageToolsOp.id })
+
       return { page: { id: tab.id, title: 'Paired notrecode tab', url: tab.origin }, tools }
     })
 
@@ -384,6 +393,7 @@ export const makePageChannel = () => {
       const value = yield* Schema.decodeUnknownEffect(Schema.Json)(raw).pipe(Effect.mapError(() => unavailable('The operation did not return bounded JSON.')))
       const text = JSON.stringify(value)
       if (text.length > 65_536) return yield* unavailable('The operation output exceeds the WebMCP response limit.')
+
       return { page, tool: input.tool, text, structuredContent: value }
     })
   return { tab, pairings, tools, call }

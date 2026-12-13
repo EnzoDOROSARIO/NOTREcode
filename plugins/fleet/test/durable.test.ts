@@ -40,6 +40,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers)
+
   return { kernel, coordinator }
 })
 
@@ -60,6 +61,7 @@ const crashAfterFirstShard = (input: { readonly db: string; readonly root: strin
         }),
       )
       yield* Fiber.interrupt(running)
+
       return { runId: detail?.runId ?? '', activities: detail?.activities ?? [] }
     }),
   )

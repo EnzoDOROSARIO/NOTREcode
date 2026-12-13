@@ -22,6 +22,7 @@ export const chromeExecutable = Effect.gen(function* () {
     return yield* Effect.die(
       new Error(`no Chromium at ${full} nor a headless shell in ${shellRoot}: run pnpm exec playwright install chromium, or set NOTRECODE_CHROME`),
     )
+
   return path.join(shellRoot, build, 'chrome-headless-shell')
 })
 
@@ -63,5 +64,6 @@ export const launchChrome = (options: { readonly executable: string; readonly pr
       Effect.timeout('30 seconds'),
       Effect.catchTag('TimeoutError', () => Effect.die(new Error(`${options.executable} printed no "DevTools listening" line in 30 s`))),
     )
+
     return { endpoint: `http://127.0.0.1:${port}` }
   }).pipe(Effect.withSpan('chrome launch'))

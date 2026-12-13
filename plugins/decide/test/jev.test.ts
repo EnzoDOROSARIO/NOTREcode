@@ -163,6 +163,7 @@ describe('Jev classifier', () => {
           count++
           if (count === 2) yield* Deferred.succeed(ready, undefined)
           yield* Deferred.await(gate)
+
           return Redacted.make(testKey)
         })
       const classifier = yield* makeJevClassifier({ config: { endpoint: `${server.baseUrl}/jev/pass`, budget: { calls: 1 } }, resolveSecret })

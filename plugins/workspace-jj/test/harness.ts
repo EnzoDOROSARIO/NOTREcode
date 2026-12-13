@@ -113,6 +113,7 @@ export const initRepo = Effect.gen(function* () {
   yield* jj.text(['describe', '-m', 'base'], { cwd: root })
   yield* jj.text(['bookmark', 'create', 'main', '-r', '@'], { cwd: root })
   yield* jj.text(['new'], { cwd: root })
+
   return { root, jj }
 })
 
@@ -129,6 +130,7 @@ export const initRepoAt = (root: string) =>
     yield* jj.text(['describe', '-m', 'base'], { cwd: root })
     yield* jj.text(['bookmark', 'create', 'main', '-r', '@'], { cwd: root })
     yield* jj.text(['new'], { cwd: root })
+
     return { root, jj }
   })
 
@@ -148,5 +150,6 @@ export const initGitRepo = (root: string) =>
     yield* fs.writeFileString(path.join(root, 'README.md'), `${path.basename(root)} base\n`)
     yield* git.text(['add', '-A'], { cwd: root })
     yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'base'], { cwd: root })
+
     return { root, git }
   })

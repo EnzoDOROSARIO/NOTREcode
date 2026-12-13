@@ -126,6 +126,7 @@ export const makeOtlpExporter = (options: OtlpExporterOptions): Effect.Effect<Sp
     // Registered before the loop: finalizers run in reverse, so the loop stops first and this posts what is left.
     yield* Effect.addFinalizer(() => flush.pipe(Effect.timeoutOption(Duration.millis(options.shutdownTimeoutMillis ?? 3_000)), Effect.asVoid))
     yield* Effect.forkScoped(Effect.forever(exportBatch))
+
     return {
       export: span => {
         if (!Queue.offerUnsafe(pending, span)) dropped++

@@ -331,6 +331,7 @@ export const requestsContributions = (options: RequestsOptions) =>
             const known = yield* snapshot
             const org = yield* orgOf(known, input.org)
             yield* requireMember(known, org.id, who.subject.id)
+
             return { org: org.id, policy: (yield* policyOf(org.id)) ?? 'request' }
           }),
       }),
@@ -350,6 +351,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               const org = yield* orgOf(known, input.org)
               yield* requireAdmin(known, org.id, who.subject.id, who.participant.installation !== undefined)
               yield* setPolicy({ org: org.id, policy: input.policy })
+
               return { org: org.id, policy: input.policy }
             }),
           ),
@@ -400,6 +402,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               const stored = (yield* pending({ org: org.id, participant: subject, kind: 'join' })) ?? request
               if (policy !== 'open') return stored
               yield* admit(joinMembership(request, 'policy', at))
+
               return stored
             }),
           ),
@@ -416,6 +419,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               const admin = isAdmin(known, org.id, who.subject.id)
               return (yield* listOf(org.id)).filter(row => admin || row.participant === who.subject.id || row.requestedBy === who.subject.id)
             }
+
             return (yield* listOf(undefined)).filter(
               row => row.participant === who.subject.id || row.requestedBy === who.subject.id || isAdmin(known, row.org, who.subject.id),
             )
@@ -457,6 +461,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                   `request ${request.id} is already ${request.state}`,
                   `List what still waits with \`notre members requests ${org.id}\`; asking again files a new request.`,
                 )
+
               if (!input.allow) return { request: answered, membership: null }
               return {
                 request: answered,
@@ -495,6 +500,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                   `request ${request.id} is already ${request.state}`,
                   'List your requests with `notre members requests`; a decided request stands, and asking again files a new one.',
                 )
+
               return answered
             }),
           ),
@@ -508,6 +514,7 @@ export const requestsContributions = (options: RequestsOptions) =>
             const known = yield* snapshot
             const org = yield* orgOf(known, input.org)
             yield* requireMember(known, org.id, who.subject.id)
+
             return { org: org.id, policy: (yield* options.store.hiringOf(org.id)) ?? 'open' }
           }),
       }),
@@ -532,6 +539,7 @@ export const requestsContributions = (options: RequestsOptions) =>
                   `Ask an owner of ${org.id} to run \`notre orgs hiring set ${org.id} ${input.policy}\`.`,
                 )
               yield* options.store.setHiring({ org: org.id, policy: input.policy })
+
               return { org: org.id, policy: input.policy }
             }),
           ),
@@ -592,6 +600,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               yield* insert(request)
               if (!direct) return (yield* pending({ org: org.id, participant: input.participant, kind: 'hire' })) ?? request
               yield* admit(hireMembership(request, who.subject.id, at))
+
               return request
             }),
           ),

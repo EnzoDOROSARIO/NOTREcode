@@ -18,6 +18,7 @@ const sheet = await Effect.gen(function* () {
   const path = yield* Path.Path
   const file = path.resolve(import.meta.dirname, '../src/web/shell/chrome.ts')
   const source = yield* fs.readFileString(file)
+
   const extractor = createCssExtractionService({ preset: notrecodePreset, matchers: ['../design/css.ts'] })
   return createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
 }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)

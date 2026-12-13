@@ -89,6 +89,7 @@ const tree = (directories: ReadonlyArray<string>) =>
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-typecheck-' })
     for (const directory of directories) yield* fs.makeDirectory(path.join(root, directory), { recursive: true })
+
     return root
   })
 

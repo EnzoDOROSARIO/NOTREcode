@@ -87,6 +87,7 @@ const busConfig = Effect.gen(function* () {
   if (bus === undefined) return yield* Effect.die(new Error(install))
   const candidates = [path.join(path.dirname(bus), '..', 'share', 'dbus-1', 'session.conf'), '/usr/share/dbus-1/session.conf', '/etc/dbus-1/session.conf']
   const present = yield* Effect.forEach(candidates, candidate => fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)), { concurrency: 'unbounded' })
+
   const found = candidates[present.findIndex(each => each)]
   return found ?? (yield* Effect.die(new Error(`no dbus session.conf beside ${bus}: install dbus (${install})`)))
 })
@@ -150,6 +151,7 @@ const sessionBus = () =>
         else globalThis.process.env['DBUS_SESSION_BUS_ADDRESS'] = previous
       }),
     )
+
     return { home, data, address } satisfies Bus
   })
 
@@ -182,6 +184,7 @@ const startDaemon = (options: { readonly bus: Bus; readonly unlock: boolean }) =
     // releases on the way out, and starting it a moment early reads a keyring that is still being written.
     const stop = handle.kill().pipe(Effect.andThen(handle.exitCode), Effect.ignore)
     yield* Effect.addFinalizer(() => stop)
+
     return { stop, journal: Ref.get(journal) }
   })
 
@@ -195,6 +198,7 @@ const plugins = (options: { readonly home: string; readonly backend: SecretBacke
       ConfigProvider.layer(ConfigProvider.fromUnknown({})),
     )
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(provider))
+
     return { kernel, secrets }
   })
 
@@ -231,6 +235,7 @@ const unlockedKeyring = () =>
     const ready = yield* poll(backend.probe, probe => probe.state === 'ready')
     assert.strictEqual(ready.state, 'ready', `the keyring this test starts is usable: ${String(ready.next)} ${yield* created.journal}`)
     const { kernel, secrets } = yield* plugins({ home: bus.home, backend })
+
     return { home: bus.home, address: bus.address, namespace, backend, kernel, secrets } satisfies {
       readonly home: string
       readonly address: string

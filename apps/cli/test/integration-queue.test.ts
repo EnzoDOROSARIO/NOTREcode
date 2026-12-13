@@ -53,10 +53,12 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make('git', args, { cwd, env: identity, extendEnv: true, stdin: 'ignore' }))
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 2 })
+
         return { exitCode: Number(exitCode), stdout }
       }),
     )
     if (result.exitCode !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${result.exitCode}`))
+
     return result.stdout
   })
 
@@ -84,6 +86,7 @@ const session = (dirs: Scratch) => {
     run: (args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+
         const body = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(part => part !== '').join('\n')
         const rendered = result.failure === undefined ? body : `${body}\nerror: ${result.failure.message}\nhint: ${result.failure.hint}\n`
         lines.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)
@@ -127,6 +130,7 @@ const preparedThread = (
     const path = workspace.stdout.trim().split('\n')[0] ?? ''
     yield* fs.writeFileString(`${path}/${input.file}`, `${input.title}\n`)
     const snapshotted = yield* transcript.run(['workspaces', 'snapshot', thread, '--message', input.message])
+
     // chai's `isTrue` takes no message: `strictEqual` is the form that carries the command's own output into the failure.
     assert.strictEqual(
       snapshotted.success,

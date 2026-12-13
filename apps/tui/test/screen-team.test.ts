@@ -121,11 +121,13 @@ const makeProject = Effect.gen(function* () {
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} failed: ${stderr}`))
+
         return stdout
       }),
     )
   yield* git(['init'])
   yield* git(['remote', 'add', 'origin', 'git@github.com:acme/app.git'])
+
   return project
 })
 

@@ -121,6 +121,7 @@ class ReadParams extends Command.Service<ReadParams>()('fixture-badge/ReadParams
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(BadgeMessage.Read({ threadId: params.threadId ?? '', inPanel: params.inPanel ?? '', selected: params.selected ?? '' }))
     }),
   )

@@ -74,6 +74,7 @@ export const makeReleaseTrust = (deps: {
         { exitCode: child.exitCode, stdout: boundedText(child.stdout, 4_096), stderr: boundedText(child.stderr, 4_096) },
         { concurrency: 'unbounded' },
       )
+
       return { kind: 'exit', ...captured } as const
     }).pipe(Effect.scoped)
     const answer = yield* Effect.timeoutOrElse(capture, { duration: deps.timeoutMs, orElse: () => Effect.succeed({ kind: 'timeout' } as const) }).pipe(
@@ -83,6 +84,7 @@ export const makeReleaseTrust = (deps: {
       ),
       Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ kind: 'failed', message: 'the verifier could not be started' } as const)),
     )
+
     if (answer.kind === 'timeout') return { state: 'failed', evidence: `gh did not answer within ${Math.round(deps.timeoutMs / 1000)} s` } as const
     if (answer.kind === 'failed') return { state: 'failed', evidence: answer.message } as const
     const said = redact(answer.stderr.trim().length > 0 ? answer.stderr.trim() : answer.stdout.trim())
@@ -165,6 +167,7 @@ export const makeReleaseTrust = (deps: {
         hint: `Install the GitHub CLI, then run \`gh attestation verify ${input.artifact} --repo ${repository} --signer-workflow ${signerWorkflow} --source-ref ${sourceRef}\`: a release binary is not run without its provenance.`,
       })
     const attestation = yield* ghVerify({ gh: gh.value, artifact: input.artifact, repository, signerWorkflow, sourceRef })
+
     if (attestation.state === 'verified')
       return answer({
         digest,

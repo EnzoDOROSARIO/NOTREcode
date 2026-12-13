@@ -25,6 +25,7 @@ describe.concurrent('jj thread workspaces', () => {
           yield* jj.text(['describe', '-m', message], { cwd: root })
           const id = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root })
           yield* jj.text(['new'], { cwd: root })
+
           return id
         })
       const a = yield* commit('a')
@@ -36,6 +37,7 @@ describe.concurrent('jj thread workspaces', () => {
       yield* git.text(['update-ref', 'refs/heads/main', a], { cwd: root })
       yield* jj.text(['--ignore-working-copy', 'bookmark', 'set', 'main', '--allow-backwards', '-r', c], { cwd: root })
       const listed = yield* jj.text(['bookmark', 'list', 'main'], { cwd: root })
+
       assert.include(listed, 'conflicted', 'the fixture leaves main conflicted')
       return c
     })

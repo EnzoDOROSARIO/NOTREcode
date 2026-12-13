@@ -27,6 +27,7 @@ const toolsOf = (agentId: string, threadId: string | undefined) =>
       return { offered: [...info.alwaysLoaded, ...info.loaded].map(tool => tool.operationId), catalog: info.catalog.operations ?? [] } satisfies AgentTools
     }
     const agent = yield* kernel.invoke(agentsGet, { id: agentId }).pipe(Effect.option)
+
     const offered = Option.match(agent, { onNone: () => [], onSome: info => info.tools.filter(tool => tool.available).map(tool => tool.operationId) })
     const tools: AgentTools = { offered, catalog: [] }
     return tools
@@ -61,6 +62,7 @@ export const allowedOperations = (requested: ReadonlyArray<string> | undefined) 
       permitted = loaded.filter(operation => callable.has(operation.id))
       declared = loaded.filter(operation => offered.has(operation.id))
     }
+
     if (requested !== undefined) {
       const wanted = new Set(requested)
       for (const operationId of wanted)

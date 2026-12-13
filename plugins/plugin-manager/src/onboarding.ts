@@ -189,6 +189,7 @@ const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, ne
           source === undefined
             ? undefined
             : yield* Effect.option(kernel.invokeEncoded(source.operation, source.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
+
         const decoded = read === undefined ? undefined : Option.flatMap(read, Schema.decodeUnknownOption(Schema.Json))
         const at =
           decoded === undefined || Option.isNone(decoded) || source === undefined ? undefined : OnboardingEvaluation.valueAt(decoded.value, source.path)
@@ -206,6 +207,7 @@ const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, ne
         }
       }),
     )
+
     return { operation: step.action.operation, input: step.action.input ?? {}, label: step.action.label, prompts }
   })
 
@@ -381,6 +383,7 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
         ),
       } satisfies OnboardingStepStatus
     const action = yield* actionOf(step)
+
     const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
     const reported: OnboardingStepStatus = { ...base, command: commandOf(plugin, step, action), action, status, hint: step.hint }
     // What the check saw, so a setup action that ran without taking effect names the state it left behind.

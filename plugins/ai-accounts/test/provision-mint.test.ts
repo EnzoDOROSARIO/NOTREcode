@@ -81,6 +81,7 @@ const fixtureChildren = Effect.gen(function* () {
     concurrency: 'unbounded',
   })
   if (Number(code) !== 0) return yield* Effect.die(`ps exited ${code}`)
+
   return out
     .split('\n')
     .filter(line => line.includes('fake-setup-token.mjs'))

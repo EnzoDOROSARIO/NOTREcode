@@ -39,6 +39,7 @@ const openedPull = {
 const opened = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PullRequestNoDeps, {})
+
     return s.resolve(LoadPullRequest, PullRequestMessage.Loaded({ threadId: thread, pullRequests: [] }))
   })
 

@@ -412,6 +412,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       expires_at = ${event.expiresAt ?? null}, resolved_at = NULL, resolution = NULL WHERE id = ${id} RETURNING ${sql.literal(columns)}`,
         decodeItems,
       )
+
       if (row === undefined) return undefined
       const alert =
         changed &&
@@ -431,6 +432,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const cursor = yield* currentCursor
           const items = yield* selectItems(filter)
+
           return { items, cursor }
         }),
       ),
@@ -487,6 +489,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
+
           return rows[0] === undefined ? undefined : yield* changeOf(rows[0], now)
         }),
       ),
@@ -502,6 +505,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           const inserted = yield* appendEvent(input.producerScope, input.event)
           if (inserted.length === 0) return []
           const results = yield* Effect.forEach(input.recipients, participant => project(input.producerScope, { participant, event: input.event }, input.now))
+
           return results.filter(change => change !== undefined)
         }),
       ),
@@ -606,6 +610,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
             body = ${item.body}, url = ${item.url}, status = ${item.status}, updated_at = ${item.updatedAt}, waiting_on = ${item.waitingOn ?? null}
             WHERE id = ${item.id} RETURNING ${sql.literal(columns)}`
           const [row] = yield* decodeItems(rows)
+
           return row === undefined ? undefined : yield* changeOf(row, item.updatedAt)
         }),
       ),
@@ -615,6 +620,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const rows = yield* sql`DELETE FROM inbox_items WHERE id = ${id} RETURNING id`
           const found = yield* decodeIds(rows)
+
           if (found.length === 0) return undefined
           return { id, cursor: yield* nextCursor }
         }),

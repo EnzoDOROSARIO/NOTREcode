@@ -80,6 +80,7 @@ const makeFixture = Effect.fn('claude profile fixture')(function* (input: {
       yield* fs.chmod(registryFile, 0o600)
     }
   }
+
   return { home, profileDir, bin, registryFile }
 })
 
@@ -112,6 +113,7 @@ const startProfileWorker = Effect.fn('claude profile worker')(function* (input: 
     ).pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { PATH: input.trustedPath } }))),
   )
   yield* Deferred.await(joined)
+
   return { coordinator, kernel, frames }
 })
 

@@ -209,6 +209,7 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
 
 const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean) {
   const context = yield* Effect.context<KernelClient | IslandParams | FocusedThread>()
+
   return ({ edits }: { readonly edits: number }) => readChips(refresh, edits).pipe(Effect.provide(context))
 })
 
@@ -241,6 +242,7 @@ export class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         RuleWords.read().pipe(
           Effect.provideService(KernelClient, client),
@@ -258,6 +260,7 @@ export class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-statu
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account, enabled }) =>
         client.invoke(enabled ? accountsEnable : accountsDisable, { account }).pipe(
           Effect.as(Message.Refreshed()),
@@ -279,6 +282,7 @@ export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ prefs }) =>
         client.invokeById('config.set', { key: prefsKey, value: prefsValue(prefs) }).pipe(
           Effect.as(Message.Refreshed()),
@@ -296,6 +300,7 @@ class UseForThread extends Command.Service<UseForThread>()('ai-accounts-status/U
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, account, release }) =>
         client.invoke(accountsUseForThread, release ? { thread, account, release } : { thread, account }).pipe(
           Effect.as(Message.Refreshed()),

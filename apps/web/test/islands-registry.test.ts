@@ -27,6 +27,7 @@ class ReadParams extends Command.Service<ReadParams>()('island-test/ReadParams',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(FakeMessage.Loaded({ threadId: params['threadId'] ?? '' }))
     }),
   )

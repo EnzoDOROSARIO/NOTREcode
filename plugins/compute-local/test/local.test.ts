@@ -15,6 +15,7 @@ const kernelWith = (adapter: (homeRoot: string) => Plugin<FileSystem.FileSystem 
     const homeRoot = path.join(root, 'machines')
     const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(root, 'db.sqlite') }))
     const kernel = yield* makeKernel([computePlugin(), adapter(homeRoot)]).pipe(Effect.provideContext(services))
+
     return { kernel, homeRoot, fs, path }
   })
 

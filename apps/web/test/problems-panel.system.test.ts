@@ -66,6 +66,7 @@ const notre = (options: { readonly home: string; readonly args: ReadonlyArray<st
           [handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.stderr.pipe(Stream.decodeText, Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { code: Number(code), stdout, stderr }
       }),
     )
@@ -93,6 +94,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 
@@ -185,6 +187,7 @@ describe('Problems panel', () => {
             const opened = yield* Effect.promise(async () => new URL(first.url()))
             assert.notStrictEqual(opened.searchParams.get('thread') ?? '', '', 'the run happened in a thread')
             yield* Effect.promise(() => first.close())
+
             return { thread: opened.searchParams.get('thread') ?? '', origin: opened.origin }
           })
 

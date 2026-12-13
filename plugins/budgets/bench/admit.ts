@@ -35,6 +35,7 @@ const reportPerCall = definePlugin({
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             const report = yield* invoke(usageReport, { groupBy: 'participant', participant: invocation.participant.id })
+
             const spent = report.groups.reduce((total, group) => total + group.costMicros, 0)
             return spent < Number.MAX_SAFE_INTEGER ? Verdict.allow : Verdict.deny('over')
           }).pipe(Effect.orElseSucceed(() => Verdict.deny('unreadable'))),
@@ -48,6 +49,7 @@ const measure = (label: string, run: Effect.Effect<unknown, unknown>) =>
     for (let index = 0; index < 200; index++) yield* run
     const start = performance.now()
     for (let index = 0; index < iterations; index++) yield* run
+
     return { label, microsPerCall: Math.round(((performance.now() - start) * 1e3) / iterations) }
   })
 

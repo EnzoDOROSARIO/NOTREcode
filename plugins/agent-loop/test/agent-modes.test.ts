@@ -27,6 +27,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -194,9 +195,11 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
                 yield* dirs.write('a.txt', 'alpha\n')
                 const threadId = yield* startThread('remember my style, then read a.txt')
                 yield* kernel.invoke(agentRun, { threadId, wait: true }).pipe(human(threadId))
+
                 return threadId
               }),
             )
+
             return requests
           })
 

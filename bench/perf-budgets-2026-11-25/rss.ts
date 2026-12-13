@@ -130,6 +130,7 @@ const program = Effect.gen(function* () {
       )
       const text = yield* fs.readFileString(report)
       yield* fs.remove(report)
+
       const rss = Number(/(\d+)\s+maximum resident set size/u.exec(text)?.[1] ?? Number.NaN) / 2 ** 20
       return { footprintMb: footprintOf(text), rssMb: rss }
     })
@@ -183,6 +184,7 @@ const program = Effect.gen(function* () {
         const pid = String(handle.pid)
         const rss = yield* spawner.string(ChildProcess.make('ps', ['-o', 'rss=', '-p', pid]))
         const report = yield* spawner.string(ChildProcess.make('footprint', ['-p', pid]))
+
         return { rssMb: Number(rss.trim()) / 1024, footprintMb: footprintOf(report) }
       }),
     )

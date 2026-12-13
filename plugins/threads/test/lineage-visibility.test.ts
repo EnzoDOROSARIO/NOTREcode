@@ -19,6 +19,7 @@ const graph = (kernel: KernelShape) =>
     const child = yield* kernel.invoke(threadsFork, { threadId: focus.id })
     // After the forks, so the sentinel sits only in the private thread.
     yield* send(kernel, root.id, 'sentinel-private')
+
     return { root, focus, first, second, child }
   })
 

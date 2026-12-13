@@ -29,6 +29,7 @@ const start = () =>
     const fixtures = yield* makeFixtures
     const kernel = yield* makeKernel([fixtures.plugin])
     const server = yield* serveKernel({ kernel })
+
     return { ...fixtures, kernel, server }
   })
 
@@ -46,6 +47,7 @@ const rawHandshake = (url: string, frames: ReadonlyArray<string>, options: { rea
     const [first] = yield* pull
     const frame = yield* decodeServerFrame(first)
     const close = options.readClose === true ? (yield* Effect.flip(pull)).reason : undefined
+
     return { first: frame, close }
   }).pipe(Effect.scoped)
 

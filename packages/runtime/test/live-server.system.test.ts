@@ -11,6 +11,7 @@ const bob = 'bob-token-91ad'
 const status = (options: { readonly url: string; readonly operation: string; readonly token: string }) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
+
     const request = HttpClientRequest.post(`${options.url}/invoke/${options.operation}`).pipe(
       HttpClientRequest.bodyText('{}', 'application/json'),
       HttpClientRequest.setHeader('authorization', `Bearer ${options.token}`),

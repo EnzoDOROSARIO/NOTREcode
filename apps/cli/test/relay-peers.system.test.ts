@@ -23,6 +23,7 @@ describe('notre devices pair --peer, notre relay pair', () => {
         const notre = (who: 'A' | 'B', args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: who === 'A' ? aHome : b.home, project: b.project, args })
+
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
             transcript.push(`[${who}] $ notre ${args.join(' ')}\n${rendered}`)
             return result

@@ -101,6 +101,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly waitFor
       ),
     )
     if (options.waitForBoot) yield* Deferred.await(settled)
+
     return {
       url: listening,
       settled,
@@ -148,6 +149,7 @@ const scratch = Effect.gen(function* () {
   const source = path.join(root, 'a')
   const target = path.join(root, 'b')
   yield* Effect.forEach([source, target], home => fs.makeDirectory(path.join(home, 'identity'), { recursive: true }), { discard: true })
+
   return {
     root,
     fs,

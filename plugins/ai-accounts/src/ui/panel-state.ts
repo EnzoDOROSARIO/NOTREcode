@@ -137,6 +137,7 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-p
     Effect.gen(function* () {
       const client = yield* KernelClient
       const focus = (yield* IslandParams).account ?? ''
+
       return () =>
         Effect.all({
           accounts: client.invoke(accountsList, {}),
@@ -159,6 +160,7 @@ export class LoadSettings extends Command.Service<LoadSettings>()('ai-accounts-p
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account }: { readonly account: string }) =>
         client.invoke(accountsModelSettings, { account }).pipe(
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
@@ -173,6 +175,7 @@ export class LoadRules extends Command.Service<LoadRules>()('ai-accounts-panel/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         RuleWords.read().pipe(
           Effect.provideService(KernelClient, client),
@@ -190,6 +193,7 @@ export class ChangeSettings extends Command.Service<ChangeSettings>()('ai-accoun
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ change }: { readonly change: AccountModelSettingsChange }) =>
         client.invoke(accountsModelSettingsUpdate, change).pipe(
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
@@ -224,6 +228,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const run = (write: AccountWrite): Effect.Effect<string, unknown> => {
         switch (write._tag) {
           case 'Enable':
@@ -244,6 +249,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
             return Effect.gen(function* () {
               yield* client.invoke(accountsStatus, { account: write.account })
               yield* client.invoke(accountsQuota, { account: write.account })
+
               // The answer is the status itself (and its `Checked …` time), not a line above the panel.
               return ''
             })
@@ -278,6 +284,7 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
     Effect.gen(function* () {
       const client = yield* KernelClient
       const dialogs = yield* PageDialog
+
       return ({ account, name }: { readonly account: string; readonly name: string }) =>
         askPerson<PanelMessage | 'yes'>(dialogs, {
           plugin: 'ai-accounts',

@@ -45,6 +45,7 @@ const deliveryCapture = Effect.gen(function* () {
     readonly notify: boolean
     readonly route: (typeof notificationsDeliver.input.Type)['route']
   }>()
+
   const plugin = definePlugin({
     id: 'capture-delivery',
     version: '1.0.0',

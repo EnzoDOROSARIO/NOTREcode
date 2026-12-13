@@ -63,6 +63,7 @@ const side = (name: string, options: { readonly owners: boolean } = { owners: tr
       installedPlugins: Effect.succeed(null),
       sections: options.owners ? PortableSections.fromKernel(Effect.succeed(kernel)) : undefined,
     })
+
     return { kernel, service }
   })
 

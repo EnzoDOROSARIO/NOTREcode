@@ -33,6 +33,7 @@ const peerOf = Effect.fn('relay peer')(function* (socket: Socket.Socket) {
     Effect.catchCause(logUnlessNormalEnd('the relay peer writer stopped; its frames no longer leave')),
     Effect.forkScoped,
   )
+
   const peer: RelayPeer = {
     send: text => {
       if (!Queue.offerUnsafe(outbox, text)) Queue.offerUnsafe(outbox, new Socket.CloseEvent(4108, 'peer too slow'))
@@ -88,6 +89,7 @@ export const makeRelayApp = (options: RelayAppOptions = {}) => {
       Effect.forever,
       Effect.ensuring(connection.value.closed),
     )
+
     return HttpServerResponse.empty()
   }).pipe(
     Effect.catchTag('SocketError', error => (isClosed(error) ? Effect.succeed(HttpServerResponse.empty()) : Effect.fail(error))),

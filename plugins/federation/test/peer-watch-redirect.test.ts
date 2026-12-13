@@ -45,11 +45,13 @@ const cannedHost = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         yield* Ref.update(seen, paths => [...paths, request.url])
         const at = yield* Ref.get(answer)
+
         if (at.status === 204) return HttpServerResponse.empty({ status: 204 })
         return HttpServerResponse.jsonUnsafe(at.body, { status: at.status })
       }),
     ),
   )
+
   return {
     url: HttpServer.formatAddress(server.address),
     answer: (value: { readonly status: number; readonly body: unknown }) => Ref.set(answer, value),

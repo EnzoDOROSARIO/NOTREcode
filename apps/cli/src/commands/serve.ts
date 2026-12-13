@@ -255,6 +255,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
       yield* out.status(
         `server: minted ${ensured.token} for ${ensured.participant.id} (stored in ${path.join(paths.home, 'secrets')}, mode 0600; never printed)`,
       )
+
     return { host, home: paths.home }
   }).pipe(Effect.mapError(cliErrors.renderError))
 
@@ -297,6 +298,7 @@ const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailur
       `Set NOTRECODE_HOME to the test's own directory, so a pipe that closes can never stop the installation at $HOME/.notrecode.`,
       'config_invalid',
     )
+
   // EOF ends the stream; a read that fails means no more terms can arrive on this pipe, which is the same news.
   return Option.some(
     stdio.stdin.pipe(
@@ -317,6 +319,7 @@ const checkoutCommit = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = yield* path.fromFileUrl(new URL('../../../..', import.meta.url))
   const run = yield* captureProcess({ command: 'git', args: ['-C', root, 'rev-parse', 'HEAD'], timeout: '5 seconds', maxBytes: 4096 })
+
   const commit = run.stdout.trim()
   return run.exitCode === 0 && /^[\da-f]{40,64}$/u.test(commit) ? commit : undefined
 }).pipe(Effect.orElseSucceed(() => undefined))

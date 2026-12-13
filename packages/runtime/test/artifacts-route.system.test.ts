@@ -17,6 +17,7 @@ const alice = human('alice')
 const fetchUrl = (url: string, range?: string) =>
   Effect.gen(function* () {
     const response = yield* (yield* HttpClient.HttpClient).get(url, range === undefined ? {} : { headers: { range } })
+
     return {
       status: response.status,
       type: response.headers['content-type'],

@@ -16,6 +16,7 @@ const run = (args: ReadonlyArray<string>) =>
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 2,
       })
+
       return { code: yield* handle.exitCode, stdout, stderr }
     }),
   )

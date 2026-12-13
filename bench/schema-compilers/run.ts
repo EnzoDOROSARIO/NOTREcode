@@ -153,6 +153,7 @@ const program = Effect.gen(function* () {
         `${JSON.stringify({ at: new Date(yield* Clock.currentTimeMillis).toISOString(), machine, run, loadBefore: before, loadAfter: after, result })}\n`,
         { flag: 'a' },
       )
+
       return { variant: `${prefix}${variant}`, loadBefore: before, loadAfter: after, result } as const
     })
 

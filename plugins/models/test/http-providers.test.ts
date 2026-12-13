@@ -36,11 +36,13 @@ const chatServer = Effect.gen(function* () {
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         received.push({ authorization: request.headers['authorization'], body: yield* request.json })
+
         return HttpServerResponse.text(completion, { contentType: 'text/event-stream' })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   return { baseUrl, received }
 })
 

@@ -44,6 +44,7 @@ const homeOf = Effect.gen(function* () {
   const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
   if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
   const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+
   return home === undefined || home === '' ? undefined : path.join(home, '.notrecode')
 })
 
@@ -51,6 +52,7 @@ const homeOf = Effect.gen(function* () {
 const slotsOf = (home: string) =>
   Effect.gen(function* () {
     const slots = yield* sharedServerSlots.allSlots(home)
+
     return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)
   })
 
@@ -63,6 +65,7 @@ const unreadLogs = (options: { readonly slots: ReadonlyArray<Slot>; readonly rea
     const fs = yield* FileSystem.FileSystem
     const candidates = options.slots.filter(slot => slot.paths.directory !== options.read.paths.directory)
     const exists = yield* Effect.forEach(candidates, slot => fs.exists(slot.paths.log), { concurrency: 4 })
+
     return candidates.filter((_slot, index) => exists[index] === true)
   })
 

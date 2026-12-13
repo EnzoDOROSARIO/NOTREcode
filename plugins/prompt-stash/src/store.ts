@@ -90,6 +90,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       )
       const revisions = yield* sql`SELECT revision FROM prompt_stash_library WHERE id = 1`.pipe(Effect.flatMap(decodeRevision), Effect.mapError(storageFailure))
       const prompts = yield* decodePrompts(rows.map(toSavedPrompt)).pipe(Effect.mapError(storageFailure))
+
       return { revision: revisions[0]?.revision, prompts }
     })
 

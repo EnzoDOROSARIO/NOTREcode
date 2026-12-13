@@ -80,6 +80,7 @@ const runQuery = Effect.fn('toolchain owner query')(function* (deps: {
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout), boundedOutput({ maxBytes: 4096 }).capture(handle.stderr)], {
         concurrency: 'unbounded',
       })
+
       return { exitCode: Number(exitCode), stdout }
     }),
   ).pipe(
@@ -133,6 +134,7 @@ export class ToolInstaller {
       if (Option.isSome(claimed))
         return { manager: query.manager, path: real, evidence: `\`${command.join(' ')}\` answers \`${firstLine(claimed.value.stdout)}\`` } satisfies Installer
     }
+
     return { manager: null, path: real, evidence: `no package manager claims ${shownOf(onPath, real)}` } satisfies Installer
   })
 }

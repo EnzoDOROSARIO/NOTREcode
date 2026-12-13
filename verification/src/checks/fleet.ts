@@ -31,6 +31,7 @@ export const loopbackTwoProcesses: Check = {
       })
       yield* Checks.requireThat(result.exitCode === 0, `the two-process acceptance run exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(/\b2 passed\b/u.test(result.stdout), 'the run did not report both criteria passing', Checks.quote(result.stdout, 12))
+
       return Checks.passed('a coordinator and two worker processes over loopback, and two installations sharing one thread', Checks.quote(result.stdout, 10))
     }),
 }

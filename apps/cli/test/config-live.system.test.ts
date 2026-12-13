@@ -48,6 +48,7 @@ describe('notre config against a running notre serve', () => {
         const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* runCliIn({ home, project: home, args })
+
             transcript.push(`$ notre ${args.join(' ')}\n${result.output.trimEnd()}`)
             assert.isTrue(result.success, result.output)
             return result

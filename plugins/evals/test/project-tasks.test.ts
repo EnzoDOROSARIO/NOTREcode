@@ -30,6 +30,7 @@ const workspaceOf = (task: EvalTask) =>
       yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true })
       yield* fs.writeFileString(path.join(workspace, file), content)
     }
+
     return workspace
   })
 
@@ -39,6 +40,7 @@ const sh = (command: string, cwd: string) =>
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(ChildProcess.make('sh', ['-c', command], { cwd, stdout: 'pipe', stderr: 'pipe' }))
       const [, , code] = yield* Effect.all([Stream.runDrain(handle.stdout), Stream.runDrain(handle.stderr), handle.exitCode], { concurrency: 'unbounded' })
+
       return Number(code)
     }),
   )

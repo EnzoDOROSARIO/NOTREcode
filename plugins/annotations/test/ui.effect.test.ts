@@ -162,6 +162,7 @@ const passage = {
 const layer = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+
     s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
     s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [] } }))
     return s

@@ -64,6 +64,7 @@ const printed = (tree: ReturnType<typeof cliTree.make>, args: ReadonlyArray<stri
         Effect.provideService(CliOutput.Formatter, formatter),
       ),
     )
+
     return { lines: yield* Ref.get(lines), failure: exit._tag === 'Failure' ? String(exit.cause) : undefined }
   }).pipe(
     Effect.provide(Layer.mergeAll(NodeServices.layer, Stdio.layerTest({ stdinIsTerminal: Effect.succeed(false) }), terminal)),

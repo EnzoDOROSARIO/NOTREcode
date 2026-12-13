@@ -281,6 +281,7 @@ export const packSnapshot = Effect.fn('test-remote snapshot pack')(function* (
   }
   const closing = new Uint8Array(blockSize * 2)
   const chunks = yield* Stream.runCollect(Stream.concat(archive, Stream.make(closing)))
+
   const written = chunks.reduce((count, chunk) => count + chunk.length, 0)
   const bytes = new Uint8Array(written)
   let offset = 0

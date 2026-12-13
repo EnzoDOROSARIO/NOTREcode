@@ -124,10 +124,12 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       const known = tracked.get(uuid)
       if (known !== undefined) return known
       const entry = { delivered: yield* Deferred.make<void>(), applied: yield* Deferred.make<void>() }
+
       tracked.set(uuid, entry)
       return entry
     })
   yield* Effect.forEach(uuids, expect, { discard: true })
+
   /** Moves the messages a line names; true once every tracked message has its result. */
   const observe = (text: string) =>
     Effect.gen(function* () {
@@ -153,6 +155,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
         yield* Deferred.succeed(entry.applied, undefined)
       }
       const pending = yield* Effect.forEach([...tracked.values()], entry => Deferred.isDone(entry.applied))
+
       return pending.every(Boolean)
     })
   return { expect, observe, seed, running: () => [...running], ended: () => [...ended] }
@@ -246,6 +249,7 @@ const resolveProfile = (environment: Readonly<Record<string, string | null>>) =>
       const found = yield* secrets.value.resolve(value).pipe(Effect.mapError(error => new ExternalAgentFailure({ message: error.message, hint: error.hint })))
       resolved[name] = Redacted.value(found)
     }
+
     return resolved
   })
 
@@ -341,6 +345,7 @@ export const runExternalProcess = <E>(
         const kernel = yield* Effect.serviceOption(Kernel)
         if (Option.isNone(kernel)) return undefined
         if (Option.isNone(yield* Effect.option(kernel.value.operation(shellEnvironment.id)))) return undefined
+
         return (yield* kernel.value.invoke(shellEnvironment, {}).pipe(Effect.mapError(environmentUnresolved))).env
       })
       // With no terminal environment the base is this process's own, spelled out rather than extended at spawn: a profile's
@@ -496,6 +501,7 @@ export const runExternalProcess = <E>(
           Effect.tap(Deferred.succeed(cliGone, undefined)),
         )
         const [exit] = yield* Effect.all([exited, drain(handle.stdout), collectStderr], { concurrency: 'unbounded' })
+
         return exit
       })
       /**
@@ -523,6 +529,7 @@ export const runExternalProcess = <E>(
           for (const line of spool.lines) yield* keptLine({ ...line, replay: line.seq <= spool.acked })
           if (spool.exit === null) return { exitCode: null, signal: 'delivery uncertain: the keeper ended before its CLI did, so the turn may be cut short' }
           yield* Ref.update(stderr, lines => [...lines, ...(spool.exit?.stderr ?? '').split('\n').filter(each => each !== '')].slice(-stderrLines))
+
           return { exitCode: spool.exit.exitCode, signal: spool.exit.signal }
         })
       const kept = (keeper: KeeperOptions) =>
@@ -692,6 +699,7 @@ export const runExternalProcess = <E>(
           // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
           if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)
             yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running() })
+
           return { exitCode: result.exitCode, signal: result.signal }
         })
       const exit = request.keeper === undefined ? yield* direct : yield* kept(request.keeper)
@@ -710,6 +718,7 @@ export const runExternalProcess = <E>(
           message: `the ${request.protocol.id} stream ended without its ${closing} line, so this turn has no answer: ${unhandledLines} line(s) were not in this protocol's shape and ${events} were (${request.binary} -p <prompt> --output-format json)`,
           hint: `Check that the installed ${request.binary} supports \`-p --output-format json\` (npm i -g command-code@latest installs the release this runtime was written against), then retry agent.run.`,
         })
+
       return {
         exitCode: exit.exitCode,
         signal: exit.signal,

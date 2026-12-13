@@ -55,6 +55,7 @@ export const checkoutOf = (from: string): Effect.Effect<string | null, never, Fi
   Effect.gen(function* () {
     const path = yield* Path.Path
     const here = yield* path.fromFileUrl(new URL('.', from)).pipe(Effect.option)
+
     if (Option.isNone(here)) return null
     return Option.getOrNull(yield* checkoutAbove(here.value))
   }).pipe(Effect.withSpan('checkout of'))

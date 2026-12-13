@@ -276,6 +276,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
           Effect.gen(function* () {
             const scope = yield* Scope.make()
             const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
+
             return { plugin, scope, exit }
           }),
         { concurrency: BootTrace.enabled() ? 1 : 'unbounded' },
@@ -385,6 +386,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
         return { generation, errors }
       }),
     )
+
     return registration
   })
 
@@ -591,6 +593,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         yield* SubscriptionRef.set(infoRef, current.info)
         yield* Deferred.succeed(activated, kernel)
         yield* maybeClose(previous)
+
         return current.info
       })
 
@@ -635,6 +638,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
             })
           }
           const decoded = yield* EncodedBoundary.decodeInput(operation, input)
+
           const resume = operation.resume
           return kernel.stream(operation, decoded, options).pipe(
             Stream.catch(error => Stream.fromEffect(Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail))),
@@ -794,6 +798,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     }
     live = kernel
     yield* Deferred.succeed(ready, kernel)
+
     return kernel
   })
 

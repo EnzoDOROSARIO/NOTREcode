@@ -45,6 +45,7 @@ describe('backlog.start runs one attempt per item', () => {
 
           const linked = yield* Effect.gen(function* () {
             const read = yield* kernel.invoke(backlogGet, { id: item.id })
+
             return read.item
           })
           assert.deepStrictEqual(attemptsOf(linked, 'thread'), [attempt.threadId], 'one attempt thread')

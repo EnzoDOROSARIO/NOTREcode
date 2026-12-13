@@ -51,6 +51,7 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const panels = yield* PagePanels
+
       return () =>
         Effect.promise(() => panels.views()).pipe(
           Effect.map(listed =>
@@ -80,6 +81,7 @@ export class Refine extends Command.Service<Refine>()('launcher/Refine', { args:
     Effect.gen(function* () {
       const client = yield* KernelClient
       const panels = yield* PagePanels
+
       // A server that cannot say which plugins are on offers every view: each one says so itself when opened.
       const pluginsOff = client.invokeById('plugins.list', {}).pipe(
         Effect.map(answer =>

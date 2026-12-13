@@ -35,6 +35,7 @@ const exec = (command: string, cwd: string, args: ReadonlyArray<string>) =>
         )
       const [code, out, err] = yield* Effect.all([handle.exitCode, text(handle.stdout), text(handle.stderr)], { concurrency: 'unbounded' })
       if (Number(code) !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${err}`))
+
       return out.trim()
     }),
   )
@@ -68,6 +69,7 @@ const fixture = Effect.gen(function* () {
   yield* commit(upstream, 'README.md', 'chore: first revision')
   yield* git(root, 'clone', '--quiet', '--bare', upstream, fork)
   yield* git(root, 'clone', '--quiet', fork, checkout)
+
   const moveOn = Effect.gen(function* () {
     yield* commit(upstream, 'tabs.ts', 'feat(web): tab hovercards')
     yield* commit(upstream, 'paths.ts', 'fix(security): escape served paths')

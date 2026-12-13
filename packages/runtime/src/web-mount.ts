@@ -34,5 +34,6 @@ export const makeWebAppMount = Effect.gen(function* () {
   const signIn = yield* Ref.make<Option.Option<WebAppFactory>>(Option.none())
   const credentials = yield* Ref.make<Option.Option<WebCredentials>>(Option.none())
   const address = yield* Ref.make<Option.Option<string>>(Option.none())
+
   return WebAppMount.of({ app, signIn, credentials, address })
 })

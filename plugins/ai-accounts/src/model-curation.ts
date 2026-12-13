@@ -208,6 +208,7 @@ const applyChange = (
         customizes = true
       }
     }
+
     if (change.inherit !== undefined) return { ...next, inherit: change.inherit }
     return customizes ? { ...next, inherit: false } : next
   })
@@ -229,6 +230,7 @@ export const makeModelCuration = (deps: { readonly store: Store; readonly catalo
     const account = yield* require(input.account)
     const [catalog, stored] = yield* Effect.all([deps.catalogOf(account), deps.store.modelSettings(account.id)])
     yield* Effect.annotateCurrentSpan({ account: account.id, models: catalog.models.length })
+
     return settingsView(account, catalog, stored)
   })
 
@@ -238,6 +240,7 @@ export const makeModelCuration = (deps: { readonly store: Store; readonly catalo
     const next = yield* applyChange(account, catalog, stored, change)
     yield* deps.store.saveModelSettings(account.id, next)
     yield* Effect.annotateCurrentSpan({ account: account.id })
+
     return settingsView(account, catalog, next)
   })
 

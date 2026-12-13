@@ -20,6 +20,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server)
     assert.isNotNull(token)
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

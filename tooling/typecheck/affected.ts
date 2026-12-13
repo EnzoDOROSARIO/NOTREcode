@@ -165,8 +165,10 @@ export const expandInclude = (options: {
           const info = yield* fs.stat(candidate).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
           if (info?.type === 'Directory') selected.push({ entry, directory: path.relative(options.root, candidate).split(path.sep).join('/') })
         }
+
         return selected
       }),
     )
+
     return found.flat()
   })

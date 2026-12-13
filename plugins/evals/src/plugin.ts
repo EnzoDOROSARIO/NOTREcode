@@ -32,6 +32,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         path: yield* Path.Path,
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
       })
+
       return [
         contribute(evalsTasks).impl({ name: 'files', strength: 'default', run: () => runner.tasks }),
         contribute(evalsNew).impl({ name: 'files', strength: 'default', run: runner.create }),

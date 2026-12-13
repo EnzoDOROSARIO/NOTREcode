@@ -40,6 +40,7 @@ const fixture = (artifacts: Parameters<typeof artifactsKernel>[0]['artifacts'] =
       providers: [workspaceAt(dir.join('ws'))],
     })
     const thread = yield* kernel.invoke(threadsCreate, { title: 'shots' }).pipe(withInvocation(alice))
+
     return { dir, fs, kernel, thread }
   })
 

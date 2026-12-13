@@ -34,6 +34,7 @@ const paletteRow = (page: Page, query: string, value: string) =>
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 

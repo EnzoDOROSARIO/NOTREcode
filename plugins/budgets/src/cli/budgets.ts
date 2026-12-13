@@ -47,6 +47,7 @@ const firstBudget = 'notre budgets set c --scope project --metric calls --window
 const terminalWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+
   return columns > 0 ? columns : 80
 })
 
@@ -406,6 +407,7 @@ const ensureBudgets = (caller: CallerShape) =>
     // With no budget defined the built-in is off, so `budgets.list` is not served at all; any other failure is real.
     if (listed.failure.code !== 'not_found') return yield* Effect.fail(listed.failure)
     yield* caller.invokeEncoded('plugins.enable', { id: 'budgets' })
+
     return true
   })
 

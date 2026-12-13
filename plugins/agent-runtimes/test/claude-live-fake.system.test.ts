@@ -38,6 +38,7 @@ const replay = (lines: ReadonlyArray<string>) =>
           [Stream.runCollect(Stream.splitLines(Stream.decodeText(child.stdout))), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout: [...stdout].filter(line => line !== ''), stderr, exitCode: Number(exitCode) }
       }),
     )
@@ -47,6 +48,7 @@ const recordedLines = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = yield* fs.readFileString(yield* path.fromFileUrl(capture))
+
   return text
     .split('\n')
     .filter(line => line !== '')

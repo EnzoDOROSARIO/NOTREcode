@@ -81,6 +81,7 @@ export const backupPlugin = (options: BackupOptions) =>
     setup: Effect.gen(function* () {
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
+
       const current = { home: options.home, sqlite: options.sqlite }
       // The archive code is imported on the first call: a boot pays for the contracts only.
       const archive = <A, E>(

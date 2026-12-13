@@ -230,6 +230,7 @@ export class LoadTraces extends Command.Service<LoadTraces>()('traces-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => listTraces(client)
     }),
   )
@@ -242,6 +243,7 @@ export class OpenTrace extends Command.Service<OpenTrace>()('traces-island/OpenT
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ traceId }: { readonly traceId: string }) =>
         client.invoke(tracesGet, { traceId }).pipe(
           Effect.map(trace => TracesMessage.ReceivedTrace({ trace })),
@@ -258,6 +260,7 @@ export class InspectRun extends Command.Service<InspectRun>()('traces-island/Ins
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId }: { readonly runId: string }) =>
         client.invoke(runsInspect, { runId }).pipe(
           Effect.map(inspection => TracesMessage.ReceivedInspection({ inspection })),

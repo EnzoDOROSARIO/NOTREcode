@@ -90,6 +90,7 @@ export const cloneContributions = (deps: CloneDependencies) => {
           ),
         )
         const [exitCode] = yield* Effect.all([handle.exitCode, readErr, handle.stdout.pipe(Stream.runDrain)], { concurrency: 'unbounded' })
+
         return { exitCode: Number(exitCode), stderr: tail(lines) }
       }),
     ).pipe(
@@ -160,6 +161,7 @@ export const cloneContributions = (deps: CloneDependencies) => {
         Effect.andThen(kernel.invoke(projectsAdd, { path: destination })),
         Effect.ensuring(Effect.sync(() => running.delete(input.destination))),
       )
+
       return { project: cloned, url: source.url, vcs: input.vcs }
     })
 

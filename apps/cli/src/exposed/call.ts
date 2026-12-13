@@ -62,6 +62,7 @@ const baseInput = (options: { readonly input: string | undefined; readonly opera
     const object = objectOf(parsed)
     if (object === undefined)
       return yield* cliErrors.failure('--input must be a JSON object', `Pass '{"key": "value"}', or use the flags \`--help\` lists.`, 'invalid_value')
+
     return object
   })
 
@@ -89,6 +90,7 @@ const positionalValue = (options: { readonly field: FieldSpec; readonly text: st
         'invalid_value',
       )
     }
+
     return options.text
   })
 
@@ -137,6 +139,7 @@ export const generatedInput = (options: {
             )
           if (positional.env === undefined || getAt(current, positional.field.key) !== undefined) return current
           const fromEnv = yield* Config.option(Config.String(positional.env)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
           return Option.isNone(fromEnv) ? current : setAt(current, positional.field.key, yield* convert(fromEnv.value))
         }),
     )
@@ -260,6 +263,7 @@ const ownerTarget = Effect.fn('call owner target')(function* (options: { readonl
   // `requireOrigin` answers the live `notre serve` of this home, or refuses with the command that starts one: here that
   // refusal is simply "no owner", and the local queue takes the call instead.
   const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
+
   return Option.match(live, {
     onNone: (): CallTarget => options.target,
     onSome: (url): CallTarget => ({ _tag: 'Remote', url }),
@@ -290,6 +294,7 @@ const recordRoute = (record: { readonly operation: string; readonly route: Query
 const terminalWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns
+
   return columns > 0 ? columns : 80
 })
 
@@ -493,5 +498,6 @@ export const callGenerated = (options: GeneratedCall & { readonly target?: CallT
         Effect.flatMap(module => module.served.whereRequestsWait),
         Effect.flatMap(line => out.status(line)),
       )
+
     return output
   })

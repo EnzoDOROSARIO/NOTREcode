@@ -222,6 +222,7 @@ export class SetReach extends Command.Service<SetReach>()('invites/SetReach', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ on, provider }: { readonly on: boolean; readonly provider: Reach['provider'] }) =>
         (on ? client.invoke(tunnelStart, provider === 'none' ? {} : { provider }) : client.invoke(tunnelStop, {})).pipe(
           Effect.andThen(reachOf(client)),
@@ -244,6 +245,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams)['threadId'] ?? ''
+
       const reach = reachOf(client)
       return () =>
         thread === ''
@@ -275,6 +277,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                   ),
                 { concurrency: 4 },
               )
+
               return ShareMessage.Loaded({
                 threadId: thread,
                 access,
@@ -305,6 +308,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: {
         readonly thread: string
         readonly from: 'link' | 'name'
@@ -393,6 +397,7 @@ export class AskShareChange extends Command.Service<AskShareChange>()('invites/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ change }: { readonly change: ShareChange }) =>
         change._tag === 'Role'
           ? Effect.succeed(ShareMessage.Confirmed({ change }))
@@ -426,6 +431,7 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const settled = <A, E>(change: ShareChange, call: Effect.Effect<A, E>) =>
         call.pipe(
           Effect.match({

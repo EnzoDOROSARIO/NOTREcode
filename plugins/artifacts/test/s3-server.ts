@@ -52,6 +52,7 @@ export const s3Server = (options: { readonly accessKeyId: string; readonly secre
             objects.set(request.url, new Uint8Array(yield* request.arrayBuffer))
             return HttpServerResponse.empty({ status: 200 })
           }
+
           if (request.method === 'DELETE') return HttpServerResponse.empty({ status: objects.delete(request.url) ? 204 : 404 })
           const bytes = objects.get(request.url)
           return bytes === undefined
@@ -61,5 +62,6 @@ export const s3Server = (options: { readonly accessKeyId: string; readonly secre
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { endpoint, objects, requests }
   })

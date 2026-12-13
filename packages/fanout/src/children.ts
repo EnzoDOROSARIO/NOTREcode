@@ -187,6 +187,7 @@ export const startChildren = ({
         startedRunIds.push(row.runId)
         started.push(row)
         if (onSpawned !== undefined) yield* onSpawned(row)
+
         return row
       })
 

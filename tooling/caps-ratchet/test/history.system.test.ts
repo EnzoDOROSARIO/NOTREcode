@@ -15,6 +15,7 @@ it.live(
       const jj = (args: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const result = yield* run('jj', ['--config=user.name=Ratchet Test', '--config=user.email=ratchet@example.invalid', ...args])
+
           expect(result.code, result.stderr).toBe(0)
           return result.stdout.trim()
         })

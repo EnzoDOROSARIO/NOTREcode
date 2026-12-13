@@ -49,6 +49,7 @@ const acme = Effect.gen(function* () {
   const kernel = yield* membersKernel({ owners: ['local'] })
   yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(local))
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(local))
+
   return kernel
 })
 

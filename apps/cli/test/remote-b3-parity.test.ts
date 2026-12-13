@@ -51,6 +51,7 @@ describe('the same commands reach a running `notre serve` and print the same thi
         })
         const replacement = yield* Effect.gen(function* () {
           const woken = yield* notre(dirs, ['wake', seeded.thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
+
           return /(trg_\w+)/u.exec(woken.stdout)?.[1] ?? ''
         })
         yield* consumed({

@@ -49,6 +49,7 @@ const run = Effect.fn('checkout command')(function* (options: {
     maxBytes: maxOutputBytes,
   }).pipe(Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, gitHint)))
   if (result.timedOut) return yield* Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, gitHint)
+
   const output: Output = { exitCode: result.exitCode ?? -1, stdout: result.stdout.trim(), stderr: result.stderr.trim() }
   return output
 })
@@ -185,6 +186,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       }
       const gitDir = yield* git(directory, ['rev-parse', '--absolute-git-dir'])
       const info = yield* fs.stat(path.join(gitDir, 'FETCH_HEAD'))
+
       return Option.match(info.mtime, { onNone: () => null, onSome: date => date.getTime() })
     }).pipe(Effect.orElseSucceed(() => null))
 
@@ -252,6 +254,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
       const local = ahead === 0 ? [] : (yield* git(directory, ['log', `--max-count=${named}`, '--format=%h %s', `${tracking}..HEAD`])).split('\n')
       const changed = behind === 0 ? [] : yield* changedFiles(vcs, directory, snapshot)
+
       const blocked = behind === 0 ? null : blockerOf({ vcs, ahead, local, changed })
       return {
         checkout,
@@ -283,6 +286,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       if (!(yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))) return `${directory} does not exist: ${pointAt}.`
       if (!(yield* isWorkTree(directory)))
         return `${directory} is not a git checkout, so there is nothing to fetch there: ${pointAt}, or run \`notre upgrade\` for this kind of install.`
+
       return null
     })
 
@@ -334,6 +338,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         if (failure !== null) return { ran, problem: failure, next: [...steps.slice(index).map(rest => `cd ${directory} && ${rest.join(' ')}`), restart] }
         ran.push(line)
       }
+
       return { ran, problem: null, next: [restart] }
     })
 
@@ -351,6 +356,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       : git(directory, ['merge', '--ff-only', '--quiet', tracking])
     const finished = yield* finish(directory, before.installs)
     const after = yield* statusIn(directory, false)
+
     const applied: UpdateApplied = {
       from: before.checkout?.head ?? '',
       to: after.checkout?.head ?? '',
@@ -377,6 +383,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       .trim()
       .split(field)
     const repository = yield* repositoryOf(options.checkout)
+
     return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout', repository) : versionOf(null, null, 'unknown', null)
   })
 

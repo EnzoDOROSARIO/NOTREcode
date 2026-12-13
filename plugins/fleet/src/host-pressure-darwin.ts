@@ -176,6 +176,7 @@ export class HostPressure {
       const [memory, volume] = yield* Effect.all([Effect.result(source.readMemory()), Effect.result(source.readVolume(input.scratchPath))], {
         concurrency: 'unbounded',
       })
+
       if (memory._tag === 'Failure') return unknownSample(sampledAtMs, input.scratchPath, memory.failure)
       if (volume._tag === 'Failure') return unknownSample(sampledAtMs, input.scratchPath, volume.failure)
       return {
@@ -378,6 +379,7 @@ export class DarwinProbes {
               reason: 'vm_stat did not report its free, inactive and speculative pages',
               hint: unmeasurableHint,
             } satisfies DarwinProbeFailure)
+
           return { level, availableBytes, installedBytes }
         }).pipe(Effect.withSpan('fleet host-pressure darwin memory')),
       readVolume: (path: string) =>

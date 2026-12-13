@@ -132,6 +132,7 @@ const spawnNotre = (options: { readonly bundle: string; readonly home: string; r
           { concurrency: 'unbounded' },
         )
         if (Number(exit) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${exit}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -205,6 +206,7 @@ const reload = (options: { readonly page: Page; readonly label: string; readonly
     yield* seen(page, '#connection[data-status="connected"]')
     yield* seen(page, options.settle)
     const record = yield* settledRecord(page)
+
     return verdict(record).map(problem => `${options.label}${options.cold ? ' (cold)' : ' (warm)'}: ${problem}`)
   })
 

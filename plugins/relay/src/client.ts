@@ -68,6 +68,7 @@ export const dialRelayCarrier = Effect.fn('relay carrier dial')(function* (optio
   )
   const pull = yield* Socket.readerString(raw)
   const writer = yield* raw.writer
+
   const pending: Array<string> = []
   const receive = Effect.gen(function* () {
     while (pending.length === 0) {
@@ -83,6 +84,7 @@ export const dialRelayCarrier = Effect.fn('relay carrier dial')(function* (optio
     const text = pending.shift() ?? ''
     const bytes = Bytes.fromBase64Url(text)
     if (bytes === undefined) return yield* new CarrierMalformed({ message: 'a relay frame is not base64url' })
+
     return bytes
   })
   const send = (record: Uint8Array) => writer.write(Base64Url.encode(record)).pipe(Effect.mapError(error => new CarrierWriteFailed({ message: error.message })))
@@ -173,6 +175,7 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
   })
   yield* sendRaw(start.hello)
   const session: SecureSession = yield* Effect.flatMap(next, start.finish)
+
   return {
     session,
     next: Effect.flatMap(next, session.open),
@@ -233,6 +236,7 @@ export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   yield* channel.send(ChannelMessages.encode(ClientAuth, auth))
   const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
   if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
+
   const credentials: PairResult = {
     relay: options.link.relay,
     rendezvous: options.link.rendezvous,
@@ -294,6 +298,7 @@ export const pairByCode = Effect.fn('relay device pair by code')(function* (opti
   if (Option.isNone(answered)) return yield* channelError('refused', 'the owner did not approve in time; ask for a fresh pairing code')
   const answer = answered.value
   if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
+
   const credentials: PairResult = {
     relay: options.door.relay,
     rendezvous: options.door.rendezvous,

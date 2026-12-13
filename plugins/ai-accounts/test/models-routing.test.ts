@@ -211,6 +211,7 @@ describe('models.invoke through API-key accounts', () => {
       const refusal = (account: string) =>
         Effect.gen(function* () {
           const error = yield* Effect.flip(pinned(account))
+
           assert(error._tag === 'ModelError')
           assert.notInclude(`${error.message} ${error.hint}`, sentinel)
           assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')

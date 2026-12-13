@@ -257,6 +257,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
       const channels = yield* call(HttpClientRequest.get(`/guilds/${id}/channels`), 'read a Discord server’s channels').pipe(
         Effect.flatMap(value => decodeChannels(value).pipe(Effect.mapError(() => unexpected('read a Discord server’s channels')))),
       )
+
       const roles = new Map(guild.roles.map(role => [role.id, BigInt(role.permissions)]))
       const needed = viewChannel | sendMessages
       return channels
@@ -291,6 +292,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         Effect.flatMap(value => decodeGuilds(value).pipe(Effect.mapError(() => unexpected('list the bot’s servers')))),
       )
       const perGuild = yield* Effect.forEach(guilds, guild => guildChannels({ guild, botId: me.id }))
+
       return perGuild.flat().toSorted((left, right) => left.guildName.localeCompare(right.guildName))
     }),
     history: (input: { readonly channelId: string; readonly guildId: string; readonly after: string }) =>
@@ -320,6 +322,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
                 }),
             ),
           )
+
           // Discord returns each `after` page newest first. Even a bot-only page must advance the scan.
           const next = page.length === historyPageSize ? page[0]?.id : undefined
           const messages = page

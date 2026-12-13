@@ -83,6 +83,7 @@ const approveWith = (options: {
         Effect.scoped,
         Effect.exit,
       )
+
     return { exit, sent: yield* Ref.get(sent), text: (yield* Ref.get(lines)).join('\n') }
   })
 

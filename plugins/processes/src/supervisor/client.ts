@@ -145,6 +145,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
             // The supervisor must outlive this scope and this kernel: `unref` is what keeps the spawner's release from
             // terminating its process group when the scope closes.
             yield* handle.unref
+
             return true
           }),
         ),
@@ -273,6 +274,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       Effect.gen(function* () {
         const registration = yield* control.registration
         const locked = yield* control.lockedPid
+
         return (
           (registration === undefined || registration.pid !== supervisorPid) &&
           (locked === undefined || locked !== supervisorPid) &&
@@ -322,6 +324,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       }).pipe(Effect.orElseSucceed(() => false)),
       running: Effect.gen(function* () {
         const registration = yield* control.registration
+
         if (registration === undefined || registration.protocol !== supervisorProtocol) return 0
         return (yield* control.ping(750))?.running ?? 0
       }).pipe(Effect.orElseSucceed(() => 0)),

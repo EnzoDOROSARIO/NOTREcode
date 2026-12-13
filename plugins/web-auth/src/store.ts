@@ -244,6 +244,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         row.participant_prefix === null
           ? yield* decodeParticipant(row.participant).pipe(Effect.mapError(corrupt))
           : { id: `${row.participant_prefix}:${String(row.uses)}`, kind: 'human' as const }
+
       return Option.some({ participant, sessionDays: row.session_days, ceiling: row.ceiling })
     }).pipe(Effect.mapError(storageFailure))
 
@@ -328,6 +329,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         WHERE id = ${input.id} AND revoked_at IS NULL AND expires_at > ${input.at}
         RETURNING ${sessionColumns}`.pipe(Effect.mapError(storageFailure))
       const decoded = yield* getSessions(rows).pipe(Effect.mapError(storageFailure))
+
       const row = decoded[0]
       return row === undefined ? Option.none<WebSession>() : Option.some(yield* publicSession(row))
     })
@@ -363,6 +365,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         WHERE substr(json_extract(participant, '$.id'), 1, length(${input.prefix}) + 1) = ${`${input.prefix}:`}
           AND revoked_at IS NULL
         RETURNING id`.pipe(Effect.mapError(storageFailure))
+
       return { logins: logins.length, sessions: sessions.length }
     })
 
@@ -409,6 +412,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
           yield* sql`INSERT INTO web_access_requests
             (id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at)
             VALUES (${input.id}, ${input.requestHash}, ${input.name}, ${input.userAgent}, ${input.address}, ${input.host}, ${input.matchCode}, 'pending', NULL, NULL, ${input.createdAt}, ${input.expiresAt})`
+
           return 'inserted' as const
         }),
       )
@@ -463,6 +467,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
       if (only !== undefined) return { _tag: 'Found' as const, id: only.id }
       const newest = yield* sql<{ readonly id: string }>`SELECT id FROM web_access_requests
         WHERE match_code = ${code} ORDER BY created_at DESC, rowid DESC LIMIT 1`
+
       const latest = newest[0]
       return latest === undefined ? { _tag: 'Missing' as const } : { _tag: 'Found' as const, id: latest.id }
     }).pipe(Effect.mapError(storageFailure))
@@ -500,6 +505,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
       const decoded = yield* getAccessRequests(rows).pipe(Effect.mapError(corrupt))
       const row = decoded[0]
       if (row === undefined) return { approved: false as const, reason: yield* accessRequestRefusal(input.id, input.at) }
+
       return { approved: true as const, request: accessRequestOf(row) }
     })
 
@@ -528,6 +534,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
       const decoded = yield* getAccessRequests(rows).pipe(Effect.mapError(corrupt))
       const row = decoded[0]
       if (row === undefined) return { denied: false as const, reason: yield* accessRequestRefusal(input.id, input.at) }
+
       return { denied: true as const, request: accessRequestOf(row) }
     })
 
@@ -547,6 +554,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
           const row = rows[0]
           if (row === undefined) return null
           const participant = row.participant === null ? null : yield* decodeParticipant(row.participant).pipe(Effect.mapError(corrupt))
+
           const sessionDays = row.session_days
           if (participant === null || sessionDays === null) return null
           return { participant, sessionDays }

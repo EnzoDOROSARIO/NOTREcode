@@ -33,6 +33,7 @@ const textOf = (run: ReplayRun): ReadonlyArray<string> =>
 const divergenceOf = (effect: Effect.Effect<unknown, ReplayViewDivergence>) =>
   Effect.gen(function* () {
     const failure = yield* effect.pipe(Effect.flip)
+
     assert.instanceOf(failure, ReplayViewDivergence)
     return failure
   })

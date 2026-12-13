@@ -51,6 +51,7 @@ const notre = (options: { readonly home: string; readonly cwd: string; readonly 
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
     return stdout
   })
 

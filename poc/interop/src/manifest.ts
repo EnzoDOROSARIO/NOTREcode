@@ -45,6 +45,7 @@ interface FingerprintInput {
 const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: FingerprintInput) {
   const digest = yield* Digest.Digest
   const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(parts)))
+
   return hex.slice(0, 16)
 })
 

@@ -25,6 +25,7 @@ const terminalWithCodex = (args: ReadonlyArray<string>, fixtureFlag: string) =>
     )
     const env = { HOME: dirs.home, NOTRECODE_HOME: dirs.home, NOTRECODE_SHARED_SERVER: 'off', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` }
     const terminal = yield* spawnPty({ args, cwd: dirs.project, env, pidFile: path.join(dirs.root, 'notre.pid') })
+
     const command = (words: ReadonlyArray<string>) =>
       spawner.spawn(ChildProcess.make(host.execPath, [cli, ...words], { cwd: dirs.project, env, extendEnv: true, stdin: 'ignore' }))
     return { terminal, command }

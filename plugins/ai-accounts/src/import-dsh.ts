@@ -413,6 +413,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
     imported: created.size,
   }
   yield* Effect.annotateCurrentSpan({ rows: counts.rows, home: counts.home, secret: counts.secret, skipped: counts.skipped })
+
   const attachable = counts.home + counts.secret
   return {
     source: file,

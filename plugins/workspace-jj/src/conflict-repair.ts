@@ -94,6 +94,7 @@ const trustOf = Effect.fn('trust read')(function* (project: string) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return false
   const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
+
   if (Option.isNone(report)) return false
   return Option.match(decodeTrustVerdict(report.value), { onNone: () => false, onSome: verdict => verdict.status === 'trusted' })
 })
@@ -353,9 +354,11 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
       const drift = yield* deps.jj
         .text(['diff', '--name-only', '--from', candidate.value.trim(), '--to', request.tip], { cwd: root.value, ignoreWorkingCopy: true })
         .pipe(Effect.option)
+
       if (Option.isNone(drift) || drift.value.trim() !== '') return refused('the unit does not hold the tree the scratch workspace verified')
       return { _tag: 'repaired', paths: allowed } satisfies StackRepairOutcome
     }).pipe(Effect.ensuring(dropScratch))
+
     return outcome
   }).pipe(
     Effect.catchCause(cause => Effect.succeed({ _tag: 'refused' as const, reason: `the stack repair stopped: ${String(cause)}` } satisfies StackRepairOutcome)),

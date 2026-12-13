@@ -81,6 +81,7 @@ export const makeGithubTracker = Effect.gen(function* () {
           ChildProcess.make(command, [...(source.args ?? []), ...args], { stdin: 'ignore', extendEnv: true, forceKillAfter: '1 second' }),
         )
         const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
+
         return { exitCode: Number(exitCode), stdout, stderr }
       }),
     ).pipe(
@@ -150,6 +151,7 @@ export const makeGithubTracker = Effect.gen(function* () {
             }),
         ),
       )
+
       // `gh` pages through the API up to the limit; one more than the limit says whether anything was left unread.
       return { issues: issues.slice(0, githubReadLimit).map(issue => toIssue(repo, issue)), complete: issues.length <= githubReadLimit && labels.length === 0 }
     })
@@ -170,6 +172,7 @@ export const makeGithubTracker = Effect.gen(function* () {
       }
       const verb = change.state === 'closed' ? 'close' : 'reopen'
       yield* gh(source, ['issue', verb, number, '--repo', repo, ...(change.comment === null ? [] : ['--comment', change.comment])])
+
       return { externalId: null }
     })
 

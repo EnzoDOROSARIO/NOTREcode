@@ -82,6 +82,7 @@ export const loopbackServer = Effect.gen(function* () {
   const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
   yield* Effect.forkScoped(server.run(() => Effect.void))
   if (server.address._tag !== 'InetAddressV4') return yield* Effect.die(new Error('the loopback server has no TCP port'))
+
   return server.address.port
 })
 
@@ -99,6 +100,7 @@ export const prefixRuns = (prefix: ReadonlyArray<string>) =>
       Effect.orElseSucceed(() => 'spawn failed'),
     )
     const outcome = yield* Effect.timeoutOption(ran, '5 seconds')
+
     // Zero is the only answer that keeps the wrapper: a refusal writes why to stderr and exits 1.
     return Option.isSome(outcome) && Number(outcome.value) === 0
   })
@@ -158,5 +160,6 @@ export const isolatedWorkspace = (options: {
       ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
     }
     const host = yield* makePluginHost(options.prepareSource === undefined ? hostOptions : { ...hostOptions, prepareSource: options.prepareSource })
+
     return { kernel, host, writeShim, owner: (hash: string) => `${options.id}@1.0.0+${hash.slice(0, 12)}` }
   })

@@ -158,6 +158,7 @@ const loadedPool = (over: Partial<{ offers: ReadonlyArray<Offer>; leases: Readon
 const opened = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PoolsNoDeps, {})
+
     return s.resolve(LoadPools, loadedPools([entry(), entry({ pool: lab, remote: true })])).resolve(LoadPool, loadedPool())
   })
 

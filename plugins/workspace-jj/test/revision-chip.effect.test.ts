@@ -72,6 +72,7 @@ const chip = Locator.attr('data-revision-chip')
 const drawn = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RevisionChipNoDeps, {})
+
     s.resolve(ReadParams, Message.Params({ ref: 'mtkz', thread: 't1' }))
     s.expectExact(Resolve.make({ ref: 'mtkz', thread: 't1' }))
     return s

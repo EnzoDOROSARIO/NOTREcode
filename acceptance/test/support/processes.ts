@@ -13,6 +13,7 @@ const readyTimeout = '2 minutes'
 /** The repository root, from this file's location (acceptance/test/support). */
 export const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(import.meta.dirname, '..', '..', '..')
 })
 
@@ -131,6 +132,7 @@ export const spawnLongRunning = (
         Effect.orElseSucceed(() => -1),
       ),
     )
+
     return {
       lines: Effect.sync(() => [...out]),
       stderr: Effect.sync(() => err.join('\n')),

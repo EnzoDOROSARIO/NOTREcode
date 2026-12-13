@@ -56,6 +56,7 @@ export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
     operations,
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(TuiMcpOptions)(options)
+
       const channel = makeTuiChannel()
       const pairing = settings.pairing ?? true
       return [

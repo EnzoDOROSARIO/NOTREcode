@@ -75,6 +75,7 @@ describe('shared server reload', () => {
           // Not leaked: once its last request ended the retired entry closes, its storage with it.
           const closed = yield* Effect.gen(function* () {
             const attempt = yield* Effect.result(listThreads(handle.kernel, dirs.project))
+
             return attempt._tag === 'Failure'
           }).pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: isClosed => isClosed }), Effect.timeoutOption('5 seconds'))
           assert.isTrue(Option.isSome(closed), 'the retired entry closes once its last request ends')

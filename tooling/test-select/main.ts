@@ -97,6 +97,7 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
     else if (arg === '--help') parsed.help = true
     else return yield* unknown(arg)
   }
+
   return parsed
 })
 
@@ -175,6 +176,7 @@ const run = (input: { readonly root: string; readonly selection: Selection }) =>
             { cwd: input.root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
           ),
         )
+
         return Number(yield* handle.exitCode)
       }),
     )
@@ -217,6 +219,7 @@ const adviseRows = Effect.fn('test-select advise')(function* (input: { readonly 
   }
   const file = input.flags.durations ?? path.join(input.root, 'node_modules/.vitest/results.json')
   const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
   const decoded = Schema.decodeUnknownOption(Results)(text)
   const files = Option.isSome(decoded) ? decoded.value.projects.unit.files : {}
   const durations = Object.fromEntries(Object.entries(files).map(([name, entry]) => [name, entry.duration / 1000]))

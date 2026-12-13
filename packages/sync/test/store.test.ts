@@ -21,6 +21,7 @@ const memory = SqliteClient.layer({ filename: ':memory:' })
 const open = (prefix = 'workstream') =>
   Effect.gen(function* () {
     yield* migrate({ plugin: prefix, migrations: SyncStore.migrations({ prefix }) })
+
     return makeSyncStore({ sql: yield* SqlClient.SqlClient, prefix, binding: 'linear:ENG' })
   })
 
@@ -37,6 +38,7 @@ const scan = (store: ReturnType<typeof makeSyncStore>, input: { readonly local: 
       remoteComplete: false,
     })
     yield* store.record({ plan, commit: 'c1', now: 1_000, considered: new Set(input.local.map(entity => entity.id)) })
+
     return plan
   })
 

@@ -64,6 +64,7 @@ export class LoadReminders extends Command.Service<LoadReminders>()('reminders/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) => list(client, threadId)
     }),
   )
@@ -76,6 +77,7 @@ export class CancelReminder extends Command.Service<CancelReminder>()('reminders
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // `now`: Run now fires it once (its own checks apply) and keeps it armed; otherwise Cancel disarms it.
       return ({ threadId, id, now }) =>
         triggers.pipe(

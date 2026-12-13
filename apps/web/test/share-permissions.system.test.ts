@@ -79,6 +79,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -94,6 +95,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })
 
@@ -195,6 +197,7 @@ describe('web: who must approve in a shared thread', () => {
                 (instance: BrowserContext) => Effect.promise(() => instance.close()),
               )
               const page = yield* Effect.promise(() => context.newPage())
+
               page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
               page.setDefaultTimeout(60_000)
               return page

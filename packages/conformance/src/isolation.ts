@@ -114,6 +114,7 @@ export const checkIsolatedGrants = (options: {
           Exit.isSuccess(exit) ? [] : [{ severity: 'error', operation: call.operation, message: 'the smoke call failed across the bridge', fix }],
         ),
       )
+
       findings.push(...calls.flat())
       return Results.of('isolated-grants', findings, `grant ${JSON.stringify(options.target.grant)}`)
     }).pipe(

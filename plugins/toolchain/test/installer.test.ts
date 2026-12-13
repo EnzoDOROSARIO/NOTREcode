@@ -39,6 +39,7 @@ const fixtureHost = Effect.gen(function* () {
         process.env.PATH = hostPath
       }),
   )
+
   return {
     root,
     bin,
@@ -50,6 +51,7 @@ const fixtureHost = Effect.gen(function* () {
         const target = path.join(root, tree)
         yield* script(target, `echo ${version}`)
         yield* fs.symlink(target, path.join(bin, tool))
+
         return target
       }),
     /** A package manager that only answers `--version`, so the host has it and nothing it would run ever runs. */

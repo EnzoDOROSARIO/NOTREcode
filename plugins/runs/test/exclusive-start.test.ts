@@ -49,6 +49,7 @@ const kinds = (held: { readonly reached: Deferred.Deferred<void>; readonly relea
             const scope = yield* RunScope
             const kernel = yield* Kernel
             const fence = yield* Effect.orDie(kernel.invoke(runsFence, { runId: scope.runId, epoch: scope.epoch }))
+
             return { epoch: scope.epoch, held: fence.held }
           }),
       }),

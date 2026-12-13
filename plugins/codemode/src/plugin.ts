@@ -46,6 +46,7 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
           Effect.gen(function* () {
             const allowed = yield* allowedOperations(input.operations)
             const generation = (yield* (yield* Kernel).generation).id
+
             const generated = declarationsOf(generation, allowed.declared)
             return { declarations: generated.text, operations: generated.operations, skipped: [...allowed.skipped, ...generated.skipped] }
           }),

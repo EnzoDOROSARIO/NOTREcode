@@ -27,6 +27,7 @@ interface Runtime {
 /** A child process whose output is kept so a startup failure can be quoted, and whose end closes with the test's scope. */
 const start = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
   return (command: ChildProcess.Command) =>
     Effect.gen(function* () {
       const child = yield* spawner.spawn(command)
@@ -39,6 +40,7 @@ const start = Effect.gen(function* () {
       // Both pipes are read, not ignored: a runtime whose log blocks mid-startup never becomes ready.
       yield* Effect.forkScoped(drain(child.stdout))
       yield* Effect.forkScoped(drain(child.stderr))
+
       return { child, text: () => Effect.map(Ref.get(output), kept => kept.join('')) }
     })
 })
@@ -56,6 +58,7 @@ const reported = (runtime: { readonly text: () => Effect.Effect<string> }, patte
     )
     const url = Option.getOrUndefined(found)
     if (url === undefined) return yield* Effect.flatMap(runtime.text(), text => Effect.fail(new Error(`${name} never reported an address:\n${text}`)))
+
     return url
   })
 
@@ -66,6 +69,7 @@ const bootBun = Effect.gen(function* () {
   const entry = path.join(yield* path.fromFileUrl(new URL('./fixtures/runtimes/bun.ts', import.meta.url)))
   const running = yield* spawn(ChildProcess.make('bun', ['run', entry], { stdin: 'ignore', extendEnv: true }))
   const origin = yield* reported(running, /\{"url":"(http[^"]+)"\}/u, 'Bun')
+
   const runtime: Runtime = { name: 'bun', origin }
   return runtime
 })
@@ -99,6 +103,7 @@ const bootWorkerd = Effect.gen(function* () {
     }),
   )
   const origin = yield* reported(running, /Ready on (http:\/\/[0-9.:]+)/u, 'workerd')
+
   const runtime: Runtime = { name: 'workerd', origin }
   return runtime
 })
@@ -130,10 +135,12 @@ const settled = (origin: string, feed: 'flood' | 'shared') =>
       const current = yield* readPending(origin, feed)
       const last = yield* Ref.get(previous)
       yield* Ref.set(previous, current.pulled)
+
       return { current, same: last !== undefined && last === current.pulled }
     })
     const found = yield* read.pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: result => result.same }), Effect.timeoutOption('10 seconds'))
     if (Option.isNone(found)) return yield* Effect.fail(new Error(`${feed}: the server's pending count never settled on ${origin}`))
+
     return found.value.current
   })
 
@@ -167,6 +174,7 @@ const stallAfterFirst = (runtime: Runtime, feed: typeof flood | typeof shared, t
       Effect.forkScoped,
     )
     yield* Deferred.await(stalled)
+
     return { client, fiber, seen, release }
   })
 

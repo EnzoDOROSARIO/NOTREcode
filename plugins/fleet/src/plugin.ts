@@ -429,6 +429,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
  */
 const uiRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 }).pipe(Effect.orElseSucceed(() => undefined))
 
@@ -610,6 +611,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           })
 
         const snapshot = yield* snapshotOf(yield* rootOf(input))
+
         /**
          * The order shards are handed out in. A checkout preference sorts machines holding it first, but only after the
          * bytes each one is missing: preferring a checkout never costs a transfer, and never counts as one.
@@ -704,6 +706,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 rescheduled: 0,
                 ranLocallyAfterLoss: 0,
               }
+
         return {
           placement,
           results: [...outcome.results].sort((left, right) => left.path.localeCompare(right.path)),
@@ -809,6 +812,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             }
             return yield* admissionError(admitted.failure, { floorBytes: coordinator.minFreeDiskBytes, wanted, live: [], acquired: acquired.summary })
           }
+
           return localDecision('no-eligible-workers', localSummary(admitted.failure, wanted))
         })
 
@@ -843,6 +847,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           const result = yield* coordinator
             .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs, admission, arch })
             .pipe(Effect.mapError(workerFailure))
+
           return { placement, result }
         }).pipe(
           // Every terminal path gives the slot back: a settled command, a failed sync, an interrupted call. The ticket the
@@ -885,12 +890,14 @@ export const fleetPlugin = (options: FleetOptions) =>
             const snapshot = yield* Effect.gen(function* () {
               const current = yield* commandSnapshot(input)
               yield* coordinator.syncSnapshot(input.workerId, current, admission).pipe(Effect.mapError(workerFailure))
+
               return current
             }).pipe(
               // A snapshot or a sync that fails before the stream exists gives the slot back here: once the stream is
               // returned, its own finalizer owns the release.
               Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : coordinator.releaseAdmission(admission.ticket))),
             )
+
             return coordinator
               .runStream({
                 workerId: input.workerId,
@@ -953,6 +960,7 @@ export const fleetPlugin = (options: FleetOptions) =>
         const now = WallClock.currentTimeMillis()
         const live = yield* coordinator.liveWorkers
         const records = yield* coordinator.hosts.list
+
         return records
           .map(record =>
             hostOf(
@@ -1015,6 +1023,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 now,
               )
               const live = yield* coordinator.liveWorkers
+
               return hostOf(
                 record,
                 live.find(worker => worker.id === input.host),
@@ -1055,6 +1064,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                   summary: `would forget ${what}; it could rejoin only with a fresh \`notre fleet enroll\` token`,
                 }
               yield* coordinator.forget(host.id)
+
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }
             }),
         }),
@@ -1215,6 +1225,7 @@ const buildHosted = (shape: HostedShape) =>
         }),
         crypto,
       ).pipe(Scope.provide(scope))
+
       return { scope, crypto, coordinator }
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
   })
@@ -1238,6 +1249,7 @@ const holdHosted = (kernel: KernelHandleShape['current'], shape: HostedShape) =>
         }),
       ),
     )
+
     return entry
   })
 

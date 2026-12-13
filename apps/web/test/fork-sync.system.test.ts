@@ -28,6 +28,7 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
       )
       const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
       if (Number(code) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${code}: ${output}`))
+
       return output
     }),
   )
@@ -57,6 +58,7 @@ const forkFixture = Effect.gen(function* () {
   yield* commit(upstream, 'notes.md', 'docs: release notes for 0.2.0')
   yield* git(checkout, 'remote', 'add', 'upstream', upstream)
   yield* git(checkout, 'fetch', '--quiet', '--tags', 'upstream', 'main')
+
   return checkout
 })
 

@@ -107,6 +107,7 @@ const runAction = (calls: StepCalls, step: OnboardingStepStatus, answers: Readon
     const action = step.action
     if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
     const result = yield* Effect.result(calls.invokeEncoded(action.operation, fillTemplate(action.input, answers)))
+
     if (result._tag === 'Success') {
       const described = describeRun(action.label, answers, result.success)
       // A step whose action had nothing to do is left for the user, not reported as taken.
@@ -409,12 +410,14 @@ export const runSteps = (options: { readonly calls: StepCalls; readonly plugin?:
                       }),
                     )
                   : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
+
           return answer(answers)
         }),
     })
     // Nothing left to ask: setup is finished, and the next visit starts fresh.
     if (!walked.report.steps.some(step => step.status === 'todo')) yield* remember('onboarding.place', { screen: '' })
     yield* summarize(walked.report, 'terminal')
+
     return walked.report
   })
 

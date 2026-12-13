@@ -30,6 +30,7 @@ const operationsWritten = <A, E>(jj: Jj, cwd: string, effect: Effect.Effect<A, E
     const before = yield* operationCount(jj, cwd)
     const value = yield* effect
     const after = yield* operationCount(jj, cwd)
+
     return { written: after - before, value }
   })
 

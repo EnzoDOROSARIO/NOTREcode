@@ -28,10 +28,12 @@ const serving = Effect.gen(function* () {
         ? HttpServerResponse.jsonUnsafe({ token, participant: { id: 'owner', kind: 'human' }, expiresAt: 1 })
         : HttpServerResponse.jsonUnsafe({ error: 'this code is unknown or spent', hint: 'Run `notre web login` again.' }, { status: 401 })
     }
+
     return HttpServerResponse.text('not found', { status: 404 })
   })
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   yield* server.serve(app)
+
   return { url: HttpServer.formatAddress(server.address), seen }
 })
 

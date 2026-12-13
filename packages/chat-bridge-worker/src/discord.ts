@@ -51,6 +51,7 @@ export const readPage = Effect.fn('chat-bridge-worker history read')(function* (
   }
   if (response.status >= 400) return { _tag: 'Refused', status: response.status } satisfies PageResult
   const page = yield* response.json.pipe(Effect.flatMap(decodePage))
+
   const resetAfter = header(response.headers, 'x-ratelimit-reset-after')
   return {
     _tag: 'Page',
@@ -97,5 +98,6 @@ export const answerInteraction = Effect.fn('chat-bridge-worker interaction answe
     HttpClientRequest.bodyJsonUnsafe(answer.body),
   )
   const response = yield* client.execute(request)
+
   return response.status
 })

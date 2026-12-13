@@ -129,6 +129,7 @@ const packageDirectory = (name: string, anchors: ReadonlyArray<string> = []) =>
       const sibling = path.join(anchor, name.slice(name.indexOf('/') + 1))
       if (yield* exists(sibling)) return Option.some(sibling)
     }
+
     return Option.none<string>()
   })
 
@@ -154,6 +155,7 @@ const runTests = (options: { readonly directory: string; readonly timeout: Durat
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { exitCode: Number(exitCode), output: `${stdout}${stderr}` }
       }),
     )
@@ -163,6 +165,7 @@ const runTests = (options: { readonly directory: string; readonly timeout: Durat
       Effect.catch(error => Effect.succeed({ exitCode: -1, output: String(error) })),
       Effect.withSpan('plugin scaffold test', { attributes: { directory: options.directory } }),
     )
+
     return Option.some({
       passed: result.exitCode === 0,
       exitCode: result.exitCode,
@@ -215,5 +218,6 @@ export const scaffold = Effect.fn('plugin scaffold')(function* (options: {
   )
   const tests = input.test === false ? Option.none<CreateResult['tests']>() : yield* runTests({ directory, timeout: options.testTimeout })
   yield* Effect.annotateCurrentSpan({ id: input.id, files: Object.keys(files).length, links: links.length })
+
   return { directory, operation, files: Object.keys(files).map(relative => path.join(directory, relative)), links, tests: Option.getOrNull(tests) }
 })

@@ -46,6 +46,7 @@ const booted = () =>
     })
     const page = yield* bootShell({ registry })
     yield* appeared(page.element, '[data-ui-item="demo.beta"] [data-demo]', 'Beta')
+
     return page
   })
 

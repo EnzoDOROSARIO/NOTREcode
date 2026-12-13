@@ -150,6 +150,7 @@ export const webAuthRoute = (options: {
     if (path === '/web/login') return yield* login(options)
     if (path === '/web/request') return yield* askAccess(options)
     if (path === '/web/request/status') return yield* pollAccess(options)
+
     return json(404, {
       error: `${path} is not a sign-in endpoint`,
       hint: 'POST /web/login with a code, /web/request to ask the owner, or /web/request/status to poll a request.',

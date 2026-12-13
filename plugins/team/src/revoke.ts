@@ -61,6 +61,7 @@ export const revocationWatch = (options: { readonly rows: GrantRows; readonly po
           const grant = found.find(row => row.capabilityId === capability.capability.id)
           if (grant === undefined) return inner
           const invocation = yield* CurrentInvocation
+
           if (invocation.participant.id !== grant.grantee) return inner
           const check = Effect.gen(function* () {
             const at = yield* Clock.currentTimeMillis

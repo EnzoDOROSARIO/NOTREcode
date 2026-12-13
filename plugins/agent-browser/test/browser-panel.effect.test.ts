@@ -65,6 +65,7 @@ const layoutBase = definePlugin({
 const opened = (answered: typeof BrowserPanelMessage.Type = loaded()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(BrowserPanelNoDeps, {})
+
     return s.resolve(LoadFrame, answered)
   })
 

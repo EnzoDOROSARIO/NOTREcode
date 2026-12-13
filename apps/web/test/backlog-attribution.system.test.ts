@@ -45,6 +45,7 @@ const invoke = (server: string, token: string, operation: string, input: Schema.
     if (response.status !== 200) return yield* Effect.die(new Error(`${operation} answered ${response.status}: ${body}`))
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(body)
     if (Option.isNone(decoded)) return yield* Effect.die(new Error(`${operation} answered no JSON: ${body}`))
+
     return decoded.value
   })
 
@@ -62,6 +63,7 @@ const attributedDone = (server: string, title: string) =>
     yield* invoke(server, pageToken, 'tasks.claim', { task: id })
     yield* invoke(server, pageToken, 'tasks.contribute', { task: id, summary: 'fixed the login form', ref: 'src/login.ts' })
     yield* invoke(server, pageToken, 'tasks.verify', { task: id })
+
     return id
   })
 

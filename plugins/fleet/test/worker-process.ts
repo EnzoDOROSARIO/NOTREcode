@@ -27,6 +27,7 @@ export const spawnWorkerProcess = Effect.fn('fleet worker spawn')(function* (inp
     stdout: 'inherit',
     stderr: 'inherit',
   })
+
   const worker: WorkerProcess = {
     workerId: input.workerId,
     pid: handle.pid,

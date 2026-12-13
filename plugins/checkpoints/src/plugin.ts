@@ -75,6 +75,7 @@ const buildServices = (options: CheckpointsOptions) =>
       environment: options.git?.environment ?? {},
       timeoutMs: options.git?.timeoutMs ?? 60_000,
     })
+
     const store = makeStore(sql, { maxPerThread: options.retention?.maxPerThread ?? defaultMaxPerThread })
     const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
     return {

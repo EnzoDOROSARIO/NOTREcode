@@ -23,6 +23,7 @@ const secondaryWorkspace = (base: string, checkout: string) =>
     const pointerAt = path.join(checkout, '.jj')
     yield* fs.makeDirectory(pointerAt, { recursive: true })
     yield* fs.writeFileString(path.join(pointerAt, 'repo'), path.relative(pointerAt, store))
+
     return store
   })
 

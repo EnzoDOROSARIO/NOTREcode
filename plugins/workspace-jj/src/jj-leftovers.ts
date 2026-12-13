@@ -125,6 +125,7 @@ const inspect = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; re
     const ignored = present.success ? yield* ignoredFilesIn(deps, entry.root) : nothingIgnored
     if (ignored._tag === 'Doubt') return { _tag: 'Doubt', reason: ignored.reason } satisfies Inspection
     const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))
+
     if (Result.isFailure(held))
       return {
         _tag: 'Doubt',
@@ -162,6 +163,7 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
       ({ project, entry }): Effect.Effect<StaleWorkspace> =>
         Effect.gen(function* () {
           const inspection = yield* inspect(deps, project, entry)
+
           const base = { project, name: entry.name, root: entry.root }
           // A JJ workspace no thread record owns names no thread: its owner is the pid that made it (left unknown here).
           const ownership = { thread: null, by: null, test: false, pid: null, since: entry.at ?? 0 }
@@ -247,6 +249,7 @@ const deleteFolder = (deps: { readonly fs: FileSystem.FileSystem; readonly path:
     const isWorkspace = yield* deps.fs.exists(deps.path.join(root, '.jj')).pipe(Effect.orElseSucceed(() => false))
     if (!isWorkspace) return false
     yield* deps.fs.remove(root, { recursive: true, force: true })
+
     return true
   })
 

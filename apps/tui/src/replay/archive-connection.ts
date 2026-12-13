@@ -242,6 +242,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
               record => (record.kind === 'item' || record.kind === 'end' || record.kind === 'cancel') && record.call === claimed.call,
             )
             const cursor = yield* Ref.make(0)
+
             const next = Effect.gen(function* () {
               const at = yield* Ref.getAndUpdate(cursor, current => current + 1)
               const record = deliveries[at]
@@ -258,6 +259,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
                       }),
                     )
               yield* markRead(record.seq)
+
               if (record.kind !== 'item') return { _tag: 'stop' as const }
               return { _tag: 'item' as const, output: yield* decodeAs(operation.id, operation.output, record.item) }
             })
@@ -281,6 +283,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
               if (answer === undefined) return yield* unanswered(claimed)
               yield* markRead(answer.seq)
               if (answer.kind === 'fail') return yield* recordedEncodedFailure(operationId, answer.error)
+
               return answer.output
             }),
       streamEncoded: (operationId, input) =>
@@ -296,6 +299,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
               record => (record.kind === 'item' || record.kind === 'end' || record.kind === 'cancel') && record.call === claimed.call,
             )
             const cursor = yield* Ref.make(0)
+
             return Stream.fromEffectRepeat(
               Effect.gen(function* () {
                 const at = yield* Ref.getAndUpdate(cursor, current => current + 1)
@@ -313,6 +317,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
                         }),
                       )
                 yield* markRead(record.seq)
+
                 if (record.kind !== 'item') return { _tag: 'stop' as const }
                 return { _tag: 'item' as const, value: record.item }
               }),
@@ -331,6 +336,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
       ended: Ref.get(ended),
       unreadItems: Effect.gen(function* () {
         const readSeqs = yield* Ref.get(read)
+
         return options.records.filter(record => record.kind === 'item' && !readSeqs.has(record.seq))
       }),
     }

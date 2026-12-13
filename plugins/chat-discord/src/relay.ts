@@ -227,6 +227,7 @@ const relayStatus = Effect.fn('chat-bridge relay status read')(function* (option
       'Redeploy the chat-bridge Worker (packages/chat-bridge-worker/README.md), then run `notre chat-bridge status` again.',
     )
   const read = yield* response.value.json.pipe(Effect.flatMap(decodeRelayStatus), Effect.option)
+
   if (read._tag === 'None')
     return unread(
       'the relay sent a status this server cannot read',

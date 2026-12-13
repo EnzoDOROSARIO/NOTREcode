@@ -17,6 +17,7 @@ const tree = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(one, '.tmp'), { recursive: true })
   yield* fs.makeDirectory(path.join(one, 'dist'), { recursive: true })
   yield* fs.makeDirectory(two, { recursive: true })
+
   return { base, one, two, fs, path }
 })
 

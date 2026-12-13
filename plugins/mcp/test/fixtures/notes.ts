@@ -23,6 +23,7 @@ export const notesPlugin = definePlugin({
   setup: Effect.gen(function* () {
     const notes: Array<typeof Note.Type> = []
     const changes = yield* PubSub.unbounded<void>()
+
     return [
       contribute(notesList).impl({ name: 'memory', run: () => Effect.sync(() => [...notes]) }),
       contribute(notesAdd).impl({
@@ -32,6 +33,7 @@ export const notesPlugin = definePlugin({
             const note = { id: `n${notes.length + 1}`, text: input.text }
             notes.push(note)
             yield* PubSub.publish(changes, undefined)
+
             return note
           }),
       }),

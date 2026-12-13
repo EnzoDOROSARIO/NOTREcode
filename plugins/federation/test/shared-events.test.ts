@@ -57,11 +57,13 @@ const watchShared = (
       Effect.catch(error => Queue.fail(queue, error)),
       Effect.forkScoped,
     )
+
     const until = (count: number) =>
       Effect.gen(function* () {
         const seen: Array<SharedEvent> = []
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- reads the stream in delivery order
         while (seen.length < count) seen.push(yield* Queue.take(queue))
+
         return seen
       })
     return { take: Queue.take(queue), until, close: Fiber.interrupt(fiber) }
@@ -82,6 +84,7 @@ const temporaryDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-shared-events-' })
+
   return { path, directory }
 })
 
@@ -103,6 +106,7 @@ const startSharedTrio = (options: Parameters<typeof SharedEvents.plugin>[0] = {}
     const a = yield* start('a')
     const b = yield* start('b')
     const c = yield* start('c')
+
     return { a, b, c }
   })
 

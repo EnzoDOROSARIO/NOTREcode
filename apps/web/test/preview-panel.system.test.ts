@@ -39,9 +39,11 @@ const serveApp = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       if (request.url.startsWith('/deny')) return HttpServerResponse.text('no frames', { headers: { 'x-frame-options': 'DENY' } })
       if (request.method === 'GET' && request.headers['sec-fetch-dest'] === 'iframe') yield* Ref.update(hits, count => count + 1)
+
       return HttpServerResponse.text(appPage, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
     }),
   )
+
   return { url: HttpServer.formatAddress(server.address), hits }
 })
 

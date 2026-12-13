@@ -37,6 +37,7 @@ const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
           hint: 'Run it in a git checkout.',
         })
       }
+
       return stdout
     }),
   ).pipe(
@@ -72,6 +73,7 @@ const worktreeIds = (input: { readonly cwd: string; readonly paths: ReadonlyArra
       const batch = input.paths.slice(start, start + 200)
       yield* git({ cwd: input.cwd, args: ['add', '--', ...batch], env: { GIT_INDEX_FILE: input.index, GIT_LITERAL_PATHSPECS: '1' } })
     }
+
     return staged(yield* git({ cwd: input.cwd, args: ['ls-files', '-s', '-z'], env: { GIT_INDEX_FILE: input.index } }))
   })
 
@@ -96,6 +98,7 @@ export const readTree = Effect.fn('cache inputs read')((cwd: string) =>
         const scratch = yield* fs.makeTempDirectoryScoped()
         for (const [file, id] of yield* worktreeIds({ cwd, paths: changed, index: path.join(scratch, 'index') })) tree.set(file, id)
       }
+
       return tree satisfies Tree
     }),
   ),
@@ -115,6 +118,7 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
 /** sha256 of the parts, each length-prefixed so two different part lists never hash the same. */
 export const digest = Effect.fn('cache inputs digest')(function* (parts: ReadonlyArray<string>) {
   const service = yield* Digest.Digest
+
   const text = parts.map(part => `${part.length}:${part}`).join('\n')
   return hex(yield* service.digest(Digest.sha256, encoder.encode(text)))
 })

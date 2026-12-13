@@ -97,6 +97,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
         hint: `Sign the account in with \`notre accounts login ${account.id}\` (check it with \`notre accounts status ${account.id}\`), then list the models by hand in that profile: ${ShellCommands.line({ environment, command: [binary, ...args] })}`,
       })
     yield* Effect.annotateCurrentSpan({ 'account.id': account.id, 'models.count': found.length })
+
     const rows: ReadonlyArray<AccountModel> = found.slice(0, maxModels).map(id => ({ id, agent: 'opencode' }))
     return rows
   })
@@ -115,6 +116,7 @@ export const modelsCaller: Effect.Effect<Verdict, never, Kernel> = Effect.gen(fu
   const grant = yield* CallerGrant
   if (grant !== undefined) return grant.has(accountsModels.id) ? Verdict.allow : Verdict.deny(refusal)
   const caller = yield* CurrentInvocation
+
   return caller.participant.kind === 'human' ? Verdict.allow : Verdict.deny(refusal)
 })
 

@@ -20,6 +20,7 @@ const dirOf = (parsed: Parsed) =>
         message: 'which scratch instance? pass --dir',
         hint: 'Use the --dir that `up` printed, or export NOTRECODE_VERIFY_DIR=<dir>.',
       })
+
     return given
   })
 
@@ -31,12 +32,14 @@ const positiveOf = Effect.fn('scratch positive flag')(function* (parsed: Parsed,
   if (raw === undefined) return undefined
   const value = Number(raw)
   if (!Number.isInteger(value) || value <= 0) return yield* new UsageError({ message: `${name} ${raw} is not a positive whole number`, hint: usage })
+
   return value
 })
 
 /** What `up` hands `Scratch.up` from its flags: the same for `up` and `smoke`. */
 const upOptions = Effect.fn('scratch up options')(function* (parsed: Parsed) {
   const leaseMinutes = yield* positiveOf(parsed, '--lease-minutes')
+
   return {
     evidence: parsed.flags.get('--evidence'),
     readyTimeoutMs: readyTimeoutOf(parsed),
@@ -75,6 +78,7 @@ const runGc = Effect.fn('scratch gc report')(function* (options: {
 const usedState = Effect.fn('scratch used state')(function* (parsed: Parsed) {
   const state = yield* Scratch.readState(yield* dirOf(parsed))
   yield* Scratch.renew({ dir: state.dir })
+
   return state
 })
 
@@ -162,6 +166,7 @@ const runDoctor = (dir: string, json: boolean) =>
     else for (const line of report.lines) yield* Console.log(`${line.ok ? '✓' : '✗'} ${line.what}${line.ok ? '' : `\n  → ${line.fix}`}`)
     const failed = report.lines.filter(line => !line.ok)
     if (failed.length > 0) return yield* new ScratchFailure({ message: `doctor: ${failed.length} problem(s)`, hint: failed.map(line => line.fix).join(' ') })
+
     return report.state
   })
 
@@ -325,6 +330,7 @@ const featureFiles = Effect.fn('scratch feature files')(function* (repoRoot: str
       break
     }
   }
+
   return [...found].sort()
 })
 
@@ -416,6 +422,7 @@ export const proofWrites = Effect.fn('scratch feature proof writes')(function* (
       })
     writes.push({ from, to })
   }
+
   return writes
 })
 
@@ -448,6 +455,7 @@ export const copyProofs = Effect.fn('scratch feature update')(function* (options
       ),
     )
   }
+
   return options.writes.map(write => write.to)
 })
 

@@ -152,6 +152,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
           message: `none of the ${template.name} template's routes can be called on this install`,
           hint: `Set up one of ${template.routes.map(route => (route.model === null ? `slot ${route.slot}` : route.account === null ? route.model : `${route.model} @ ${route.account}`)).join(', ')}: ${[...new Set(template.routes.map(route => route.reason))].join('; ')}`,
         })
+
       const draft: Omit<AgentDraft, 'handle'> = {
         name: template.name,
         glyph: template.glyph,
@@ -179,6 +180,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
   const handles = Effect.gen(function* () {
     const kernel = yield* Kernel
     const listed = yield* kernel.invoke(agentsList, {}).pipe(Effect.mapError(failure('agents.list')))
+
     return { taken: listed.map(agent => agent.id), native: listed.flatMap(agent => (agent.external === true ? [] : [agent.id])) }
   })
   const knownHandles = Effect.map(handles, known => known.native)
@@ -188,6 +190,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
     const read = yield* kernel
       .invokeEncoded('config.get', { key: defaultModelSetting, project: null })
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfigLayers)), Effect.mapError(failure(`reading ${defaultModelSetting}`)))
+
     return read.settings[0]?.layers.find(entry => entry.source === 'installation')?.value
   })
 
@@ -239,6 +242,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
     const at = yield* Clock.currentTimeMillis
     const created = input.create === true
     if (created || changed.length > 0) yield* store.record({ handle: agent.handle, at, kind: created ? 'created' : 'edited', detail: changed.join(', ') })
+
     return { handle: agent.handle, created, changed }
   })
 
@@ -254,6 +258,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
     yield* write(next)
     const at = yield* Clock.currentTimeMillis
     yield* store.record({ handle: input.handle, at, kind: input.enabled ? 'enabled' : 'disabled', detail: '' })
+
     return { handle: input.handle, enabled: input.enabled }
   })
 
@@ -271,6 +276,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
     yield* store.forget(input.handle)
     const at = yield* Clock.currentTimeMillis
     yield* store.record({ handle: input.handle, at, kind: 'removed', detail: '' })
+
     return { handle: input.handle, removed: true as const }
   })
 

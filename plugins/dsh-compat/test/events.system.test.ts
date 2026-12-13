@@ -108,6 +108,7 @@ const served = Layer.effect(
     const languages = yield* makeLanguageHost()
     const kernel = yield* makeKernel([eventHub, languages.plugin(spec)])
     const operations = yield* kernel.operations
+
     const served = operations.filter(each => each.id.startsWith(`${manifest.id}.`))
     assert.strictEqual(served.length, 1, `the fixture package serves one operation, not ${served.map(each => each.id).join(', ')}`)
     return { kernel, operation: served[0]!.id, report: imported.report, manifest }

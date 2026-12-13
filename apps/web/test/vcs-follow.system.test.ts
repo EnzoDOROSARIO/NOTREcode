@@ -35,6 +35,7 @@ const makeRepositories = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-follow-' }))
+
   const make = (name: string) =>
     Effect.gen(function* () {
       const folder = path.join(parent, name)
@@ -43,6 +44,7 @@ const makeRepositories = Effect.gen(function* () {
       yield* fs.writeFileString(path.join(folder, 'README.md'), `${name}\n`)
       yield* git(folder, ['add', '-A'])
       yield* git(folder, ['commit', '--no-verify', '-m', `feat: the ${name} repository`])
+
       return folder
     })
   return { alpha: yield* make('alpha'), beta: yield* make('beta'), gamma: yield* make('gamma') }
@@ -74,6 +76,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 

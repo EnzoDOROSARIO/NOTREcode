@@ -48,6 +48,7 @@ export const notre = Effect.fn('scratch notre')(function* (options: {
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { args: options.args, exitCode: Number(exitCode), output: [stdout.trimEnd(), stderr.trimEnd()].filter(part => part !== '').join('\n') }
     }),
   ).pipe(
@@ -64,6 +65,7 @@ export const notre = Effect.fn('scratch notre')(function* (options: {
         error => new ScratchFailure({ message: `could not record to ${options.state.evidence}: ${error.message}`, hint: 'Check the --evidence directory.' }),
       ),
     )
+
   return recording
 })
 
@@ -509,5 +511,6 @@ export const shoot = Effect.fn('scratch shot')(function* (
     yield* writeScreenshotReported({ file, bytes })
     files.push(file)
   }
+
   return files
 }, Effect.scoped)

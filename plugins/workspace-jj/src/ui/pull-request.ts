@@ -71,6 +71,7 @@ export class LoadPullRequest extends Command.Service<LoadPullRequest>()('pull-re
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params['threadId'] ?? ''
       return () =>
         threadId === ''
@@ -97,6 +98,7 @@ export class OpenPullRequest extends Command.Service<OpenPullRequest>()('pull-re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, title, body }: { readonly thread: string; readonly title: string; readonly body: string }) =>
         client.invoke(threadPullRequestOpen, { thread, title, body, confirm: true }).pipe(
           Effect.match({

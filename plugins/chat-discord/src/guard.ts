@@ -81,6 +81,7 @@ export const makeGuard = Effect.fn('chat-bridge guard make')(function* (options:
     const me = yield* botId
     const recent = yield* options.rest.recentMessages(options.channelId)
     const pinned = yield* options.rest.pinnedMessages(options.channelId).pipe(Effect.orElseSucceed((): ReadonlyArray<ChannelMessage> => []))
+
     const byId = new Map<string, LockHolder>()
     for (const message of [...recent, ...pinned]) {
       const holder = holderOf(message, me)
@@ -134,6 +135,7 @@ export const makeGuard = Effect.fn('chat-bridge guard make')(function* (options:
         return { _tag: 'Held', messageId: posted.id } satisfies GuardVerdict
       }
       yield* options.rest.remove({ channelId: options.channelId, messageId: posted.id }).pipe(Effect.ignore)
+
       return { _tag: 'Standby', holder: rival } satisfies GuardVerdict
     })
 
@@ -150,6 +152,7 @@ export const makeGuard = Effect.fn('chat-bridge guard make')(function* (options:
       if (mine !== undefined && !sameServer(mine, options.instance)) return { _tag: 'Standby', holder: mine } satisfies GuardVerdict
       if (mine === undefined) return yield* acquire(false)
       yield* write(messageId)
+
       return { _tag: 'Held', messageId } satisfies GuardVerdict
     })
 
@@ -167,6 +170,7 @@ export const makeGuard = Effect.fn('chat-bridge guard make')(function* (options:
   const takeover = Effect.gen(function* () {
     const previous = liveForeign(yield* locks, yield* Clock.currentTimeMillis)[0]
     const verdict = yield* acquire(true)
+
     return { previous: previous === undefined ? null : describeHolder(previous), verdict }
   })
 

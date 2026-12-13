@@ -55,6 +55,7 @@ const fixture = (
         const file = path.join(dir, name)
         yield* fs.writeFileString(file, content)
         if (mode !== undefined) yield* fs.chmod(file, mode)
+
         return file
       })
     const nodeA = yield* write('notre-a.mjs', nodeScript('A'))
@@ -68,6 +69,7 @@ const fixture = (
         onSuccess: plan => Effect.succeed(options.bootTrace === true ? { ...plan, bootTrace: true } : plan),
       },
     )
+
     return { dir, plan }
   })
 

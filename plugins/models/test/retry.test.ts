@@ -31,6 +31,7 @@ const retrying = (turn: ScriptedTurn, settings: ModelsSettings = {}) =>
     const kernel = yield* modelsKernelWith([scriptedModels({ turns: [turn, { text: ['ok'] }], onPrompt: seen.onPrompt })], settings)
     const call = yield* Effect.forkChild(collect(kernel, ask('scripted/default', 'hi')))
     yield* Deferred.await(first)
+
     return { call, seen }
   })
 

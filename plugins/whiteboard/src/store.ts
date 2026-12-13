@@ -125,12 +125,14 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
   const encodeBounded = Effect.fnUntraced(function* (scene: Scene) {
     const json = yield* encodeScene(scene)
     if (new TextEncoder().encode(json).byteLength > options.maxSceneBytes) return yield* tooLarge(options.maxSceneBytes)
+
     return json
   })
 
   const load = Effect.fnUntraced(function* (id: string) {
     const [row] = yield* decodeSceneRows(yield* sql`SELECT * FROM whiteboard_boards WHERE id = ${id}`)
     if (row === undefined) return yield* boardNotFound()
+
     return row
   })
 
@@ -155,6 +157,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
     const row = yield* load(id)
     if (row.deleted_at !== null) return yield* deleted()
     if (expectedRevision !== undefined && row.revision !== expectedRevision) return yield* stale(row.revision)
+
     return { row, scene: yield* decodeScene(row.scene_json) }
   })
 
@@ -176,6 +179,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
         ORDER BY updated_at DESC, id`,
     )
     yield* Effect.annotateCurrentSpan({ 'whiteboard.boards': rows.length })
+
     return { boards: yield* Effect.forEach(rows, summaryOf) }
   }, asStorageFailure)
 
@@ -183,6 +187,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
     const row = yield* load(input.boardId)
     const scene = yield* decodeScene(row.scene_json)
     const board: Board = { board: yield* summaryOf(row), scene, texts: SceneModel.texts(scene.elements) }
+
     return board
   }, asStorageFailure)
 
@@ -255,6 +260,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
           deletedAt: null,
         })
         yield* Effect.annotateCurrentSpan({ 'whiteboard.board': board.id, 'whiteboard.shapes': drawn.ids.length })
+
         return { board, ids: drawn.ids }
       }),
     )

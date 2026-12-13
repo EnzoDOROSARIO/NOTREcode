@@ -66,6 +66,7 @@ export const regionProvenance = Effect.fn('region provenance')(function* (input:
       { concurrency: 'unbounded' },
     ),
   )
+
   const described = items.map((item): ItemProvenance => {
     const loaded = generation.plugins.find(plugin => plugin.id === item.plugin)
     const step = steps.find(candidate => candidate.plugin === item.plugin && candidate.contribution.startsWith(`${item.plugin}/ui-${item.plugin}`))
@@ -113,5 +114,6 @@ export const hideItem = Effect.fn('region item hide')(function* (input: { readon
         }),
     ),
   )
+
   return { regionId: input.regionId, hidden }
 })

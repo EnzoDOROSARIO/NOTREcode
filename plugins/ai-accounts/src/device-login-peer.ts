@@ -322,6 +322,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `the grant to ${caller.installation} expired, so nothing was started`,
           "Ask this machine's owner to issue a new grant here, then retry.",
         )
+
       return caller
     })
 
@@ -364,6 +365,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `account ${account} is a ${found.kind} account, and the login said ${provider}`,
           'Start the login for the kind the account is, then retry.',
         )
+
       return found
     })
 
@@ -498,6 +500,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       yield* Ref.update(sessions, current => new Map([...current, [key, session]]))
       session.fiber = yield* run(session, binary.value, account.profileDir, options.spawner).pipe(Effect.forkDetach)
       yield* Effect.raceFirst(Deferred.await(awaiting), Effect.sleep(ackDeadline)).pipe(Effect.ignore)
+
       return viewOf(session, false)
     }).pipe(
       Effect.withSpan('accounts device login start', {
@@ -516,6 +519,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
           `no login for receipt ${input.receipt} waits here any more`,
           'A login lives in the target’s memory only: a restart loses it, so ask the owner to approve the provisioning again and start a new login.',
         )
+
       return viewOf(session)
     }).pipe(Effect.withSpan('accounts device login read', { attributes: { receipt: input.receipt } }))
 
@@ -534,6 +538,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       const fiber = session.fiber
       yield* finish(session, 'cancelled', null)
       if (fiber !== null) yield* Fiber.interrupt(fiber)
+
       return viewOf(session)
     }).pipe(Effect.withSpan('accounts device login cancel', { attributes: { receipt: input.receipt } }))
 
@@ -668,5 +673,6 @@ export const startRelayedDeviceLogin = Effect.fn('accounts device login relay')(
     account: input.ask.account,
     provider: String(input.ask.provider),
   })
+
   return { view, notified: true }
 })

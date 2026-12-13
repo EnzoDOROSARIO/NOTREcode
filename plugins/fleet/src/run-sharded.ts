@@ -240,6 +240,7 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
           : input.step === undefined
             ? yield* input.runLocally(leftoverFiles)
             : (yield* Effect.forEach(leftovers, shard => step(shard.index, input.runLocally(shard.files)))).flat()
+
       return {
         results: [...[...completed.values()].flat(), ...localResults],
         syncs: yield* Ref.get(synced),

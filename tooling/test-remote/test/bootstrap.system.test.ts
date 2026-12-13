@@ -45,6 +45,7 @@ const runBootstrap = (input: { readonly mode: 'run' | 'drain'; readonly closeStd
     if (input.closeStdin) yield* Queue.end(stdin)
     const exitCode = Number(yield* script.exitCode)
     const runs = yield* fs.readDirectory(path.join(cache, 'notrecode', 'test-remote', 'runs'))
+
     return { exitCode, runs }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

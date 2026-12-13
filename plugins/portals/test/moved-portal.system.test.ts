@@ -41,6 +41,7 @@ const outsider = human('outsider:inv_a:1', { correlationId: 'corr-outsider' })
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'portals.db')
 })
 
@@ -99,6 +100,7 @@ const appScript = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore))
   const file = path.join(directory, 'app.mjs')
   yield* fs.writeFileString(file, appSource)
+
   return { file, command: `'${globalThis.process.execPath}' '${file}'` }
 })
 

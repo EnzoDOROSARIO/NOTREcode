@@ -14,5 +14,6 @@ export class FederationMount extends Context.Service<FederationMount, Ref.Ref<Op
 
 export const makeFederationMount = Effect.gen(function* () {
   const current = yield* Ref.make<Option.Option<FederationAppFactory>>(Option.none())
+
   return FederationMount.of(current)
 })

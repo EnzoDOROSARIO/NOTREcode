@@ -41,6 +41,7 @@ describe('a one-shot boot behind a writer', () => {
           const threads = yield* kernel.invoke(threadsList, {})
           yield* kernel.invoke(installationDoctor, {})
           yield* kernel.invokeEncoded('plugins.list', {})
+
           return { settings: port.settings.length, threads: threads.threads.length, client: yield* SqlClient.SqlClient }
         })
         // First boot: migrations, the handle key and a thread, as a home that has been used.

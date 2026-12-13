@@ -102,6 +102,7 @@ export const makePipeline = (options: {
       const [run] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 })
       if (run === undefined) return none
       const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+
       return Option.getOrElse(decodeTurnInput(detail.input), () => none)
     }).pipe(Effect.orElseSucceed(() => none))
 
@@ -213,6 +214,7 @@ export const makePipeline = (options: {
             )
             outputs.push(output)
           }
+
           return {
             result: (skipped.length === 0 ? { steps: outputs } : { steps: outputs, skipped }) satisfies Json,
             skipped,
@@ -345,6 +347,7 @@ export const makePipeline = (options: {
             }
       const settled = yield* settle(fire)
       if (fire.outcome === 'fired' && trigger.once && mode === 'live') yield* options.disabled(trigger)
+
       return settled
     }).pipe(
       Effect.withSpan('trigger fire', { attributes: { triggerId: input.trigger.id, source: input.trigger.source.type } }),

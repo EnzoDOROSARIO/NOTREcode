@@ -31,5 +31,6 @@ export const thumbnailOf = Effect.fn('image thumbnail')(function* (input: { read
     catch: unavailable,
   })
   yield* Effect.annotateCurrentSpan({ 'image.thumbnail.bytes': resized.data.byteLength })
+
   return { bytes: new Uint8Array(resized.data), mediaType: 'image/webp', width: resized.info.width, height: resized.info.height }
 })

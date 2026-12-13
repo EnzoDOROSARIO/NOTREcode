@@ -50,6 +50,7 @@ const program = Effect.gen(function* () {
     perPass.push(counter.calls)
   }
   const ledger = yield* fs.readFileString(path.join(home, 'processes', 'attention.json'))
+
   return {
     processes,
     stopped,

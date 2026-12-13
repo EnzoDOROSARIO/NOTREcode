@@ -157,6 +157,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (promptChannels !== 'all' && !promptChannels.includes(channel)) return false
           if (prompters === 'all') return true
           if (prompters === 'owner') return (yield* adapter.owners).includes(authorId)
+
           return prompters.includes(authorId)
         })
 
@@ -166,6 +167,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         if (prompters !== 'owner')
           return { who: `${prompters.length} listed ${where} account${prompters.length === 1 ? '' : 's'} (chat-bridge.prompters)`, hint: null }
         const owners = yield* adapter.owners
+
         if (owners.length > 0) return { who: `the ${where} bot’s owner${owners.length > 1 ? ` (${owners.length} team members)` : ''}`, hint: null }
         return {
           who: 'nobody yet',
@@ -176,6 +178,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       /** The pauses that still hold now. */
       const pausesNow = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
+
         return (yield* store.pauses).filter(pause => ChatPauses.holds(pause, now))
       })
       /** Whether a pause holds this mirror's answers. */
@@ -193,6 +196,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.gen(function* () {
           const during = (pause: ChatPause, end: number | null) => ChatPauses.covers(pause, binding) && pause.pausedAt <= at && (end === null || at < end)
           if ((yield* store.pauses).some(pause => during(pause, pause.until))) return true
+
           return (yield* Ref.get(recentlyEnded)).some(ended => during(ended.pause, Math.min(ended.endedAt, ended.pause.until ?? ended.endedAt)))
         })
       /** One line in each of these mirrors; a mirror chat refuses is logged, the others are still told. */
@@ -220,6 +224,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const freed = (yield* store.all).filter(binding => ChatPauses.covers(pause, binding) && !remaining.some(other => ChatPauses.covers(other, binding)))
           yield* Effect.forEach(freed, recover, { discard: true })
           yield* tell(freed, ChatPauses.resumedLine(pause, resumedBy))
+
           return freed
         }).pipe(intake.withPermit)
 
@@ -305,6 +310,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ? `Mirroring the NOTREcode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`
               : `Mirroring the NOTREcode thread “${input.title}”.`,
           })
+
           return binding
         })
 
@@ -312,6 +318,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const listChannels = Effect.gen(function* () {
         const connection = yield* adapter.connection
         const rows = yield* store.channels
+
         const withFlag = (row: StoredChannel): ChatChannel => ({
           channel: row.channel,
           guild: row.guild,
@@ -349,6 +356,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const boundChannels = Effect.gen(function* () {
         const channels = new Set((yield* store.all).map(binding => binding.channel))
         for (const listed of yield* listChannels) channels.add(listed.channel)
+
         return channels
       })
 
@@ -388,6 +396,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             guild: inbound.guild,
             fromMessage: inbound.id,
           })
+
           return { binding, tracked }
         })
 
@@ -439,6 +448,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               }
               yield* store.putLink(link)
               yield* writeEntry(link)
+
               return link
             }),
           )
@@ -498,6 +508,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               if (input.deferred && allowed && offersEnabled) yield* store.addToOffer(input.binding.thread, input.inbound.id)
             }
             if (input.advance) yield* store.seen(input.binding, input.inbound.id)
+
             return added && allowed && !input.deferred
           }).pipe(sql.withTransaction)
         })
@@ -528,6 +539,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           after: binding.lastSeen ?? binding.place,
         }))
         const channels = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => ({ place: channel.channel, guild: channel.guild }))
+
         return [...mirrors, ...channels]
       })
 
@@ -565,6 +577,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 })
                 .pipe(withInvocation(invocationFor(target, `${inbound.id}:links`)))
             }
+
             return shouldRun ? target : undefined
           }).pipe(intake.withPermit)
           if (binding === undefined || (yield* isPaused(binding))) return
@@ -585,6 +598,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
           const detail = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.orElseSucceed(() => undefined))
+
           return { state: detail?.state ?? null, key: detail?.pendingApproval?.key ?? null, reason: detail?.pendingApproval?.reason ?? null }
         })
 
@@ -647,6 +661,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (!answered.recorded || answered.decision === null)
             return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
           yield* followResumed(binding, runId, answered.decision.at)
+
           const verdict = answer === 'approve' ? `✅ Approved by ${adapter.mention(press.authorId)}` : `❌ Denied by ${adapter.mention(press.authorId)}`
           return { _tag: 'Update', text: [verdict, ...quoted(pending.reason)].join('\n') } as const
         }).pipe(
@@ -664,6 +679,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         const kernel = yield* handle.ready
         const models = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
         const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+
         return {
           model: models.filter(model => model.available).map(modelIdOf),
           profile: agents.map(agent => agent.id),
@@ -695,6 +711,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const effort = efforts.find(each => each === effortValue) ?? null
           const route = { model, effort, agent }
           yield* store.setRoute(input.thread, route)
+
           return { ...binding, route }
         })
 
@@ -719,6 +736,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               : command.name === 'effort'
                 ? changed.route.effort
                 : (changed.route.agent ?? (yield* profileOf(binding.channel)))
+
           return { _tag: 'Reply', text: `Next turns here use ${set ?? 'the thread default'}.` } as const
         }).pipe(
           Effect.catchTag('ChatBridgeRefused', error => Effect.succeed({ _tag: 'Reply', text: `${error.message}. ${error.hint}` } as const)),
@@ -748,6 +766,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               .post({ place: binding.place, text: `This mirror moved to ${opened.url}; this thread keeps its history.` })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the move pointer was not posted: ${error.message}`)))
             yield* adapter.post({ place: opened.place, text: `Mirroring the NOTREcode thread “${binding.name}” here now (moved from ${binding.url}).` })
+
             return { binding: { ...binding, place: opened.place, channel: opened.channel, guild: opened.guild, url: opened.url }, moved: true }
           }),
       })
@@ -774,6 +793,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               channel: input.channel,
               guild: input.guild,
             })
+
             return { binding, created: true }
           }).pipe(
             Effect.catchTag('ThreadNotFound', error =>
@@ -802,6 +822,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             yield* adapter
               .post({ place: binding.place, text: 'This thread is no longer mirrored from NOTREcode; its history stays here.' })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the closing line was not posted: ${error.message}`)))
+
             return { binding, removed: true }
           }),
       })
@@ -852,6 +873,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             yield* Queue.offer(pausesChanged, undefined)
             const covered = (yield* store.all).filter(binding => ChatPauses.covers(paused, binding))
             yield* tell(covered, ChatPauses.pausedLine(paused))
+
             return { pause: paused, mirrors: covered.length }
           }).pipe(intake.withPermit),
       })
@@ -870,6 +892,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const found = (yield* store.pauses).find(each => each.scope === scope && each.target === target)
             if (found === undefined) return { resumed: null, mirrors: 0 }
             const freed = yield* endPause(found, (yield* CurrentInvocation).participant.id)
+
             return { resumed: found, mirrors: freed.length }
           }),
       })
@@ -881,6 +904,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const binding = yield* store.byThread(input.thread)
             if (binding === undefined) return { pause: null, offer: null }
             const pause = (yield* pausesNow).find(each => ChatPauses.covers(each, binding)) ?? null
+
             return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null }
           }),
       })
@@ -893,6 +917,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const binding = yield* Effect.gen(function* () {
               const current = yield* store.byThread(input.thread)
               if (current === undefined || (yield* isPaused(current))) return undefined
+
               return (yield* store.takeOffer(input.thread, input.through)) ? current : undefined
             }).pipe(intake.withPermit)
             if (binding === undefined) return { decided: false }
@@ -907,6 +932,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                     }),
                 ),
               )
+
             return { decided: true }
           }),
       })
@@ -927,6 +953,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.gen(function* () {
             if (input.confirm !== true) return { connection: yield* adapter.connection, taken: false, previous: null }
             const taken = yield* adapter.takeover
+
             return { connection: yield* adapter.connection, taken: true, previous: taken.previous }
           }),
       })
@@ -935,6 +962,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.gen(function* () {
           if (profile === undefined || profile === '') return undefined
           const profiles = (yield* routeChoices).profile
+
           if (profiles.includes(profile)) return undefined
           return new ChatBridgeRefused({
             message: `${profile} is not an agent profile here`,
@@ -972,6 +1000,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             }
             yield* store.putLink(next)
             yield* writeEntry(next)
+
             return { link: next }
           }),
       })
@@ -984,6 +1013,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.gen(function* () {
             const listed = new Set((yield* listChannels).map(each => each.channel))
             const visible = yield* adapter.channels
+
             return {
               channels: visible.map(each => ({
                 channel: each.channel,
@@ -1026,6 +1056,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               })),
             )
             yield* Effect.forEach(new Set(picked.map(each => each.guild)), adapter.admitGuild, { discard: true })
+
             return { channels: yield* listChannels, added }
           }),
       })
@@ -1049,6 +1080,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               })
             if (input.confirm !== true) return { channels: targets, removed: false }
             yield* store.removeChannels(input.channels)
+
             return { channels: targets, removed: true }
           }),
       })
@@ -1084,6 +1116,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               addedAt: current.addedAt,
             }
             yield* store.putChannel(next)
+
             return { channel: next }
           }),
       })
@@ -1229,6 +1262,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               const guilds = [...new Set([...mirrored, ...listed])]
               yield* adapter.listen({ guilds, places: watchedPlaces, ready: recoverAll, message: relayIn, command: answerCommand, press: answerPress })
               yield* Effect.forkScoped(pauseTimer)
+
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
             }),
           ),

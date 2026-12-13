@@ -31,6 +31,7 @@ export const carrierLanPlugin = (options: CarrierLanPluginOptions = {}) =>
       if (Option.isNone(registry))
         return yield* Effect.as(Effect.logDebug('carrier-lan has no RelayCarriers to register in: the relay is not part of this kernel'), [])
       yield* registry.value.register(lanDirectCarrier(carriers))
+
       return []
     }),
   })

@@ -30,6 +30,7 @@ const folderProject = Effect.gen(function* () {
   const api = yield* initRepoAt(path.join(project, 'api'))
   const web = yield* initRepoAt(path.join(project, 'web'))
   const cli = yield* initGitRepo(path.join(project, 'cli'))
+
   return { root, project, api, web, cli }
 })
 

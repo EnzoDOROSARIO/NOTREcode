@@ -56,6 +56,7 @@ const instance = (options: { readonly tmp: string; readonly ledger: string; read
     yield* fs.writeFileString(path.join(dir, 'state.json'), JSON.stringify(state))
     yield* Scratch.renew({ dir, now: now - options.leaseAgeMs })
     yield* Scratch.recordOwnership({ dir, devPid, home: options.ledger })
+
     return { dir, owner, ownerPid, devPid }
   })
 
@@ -76,6 +77,7 @@ const runGc = (options: { readonly tmp: string; readonly ledger: string }) =>
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 3 },
     )
+
     return { code: Number(code), stdout, stderr }
   }).pipe(Effect.scoped)
 
@@ -86,6 +88,7 @@ const fixture = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => fs.remove(root, { recursive: true }).pipe(Effect.ignore))
   const tmp = path.join(root, 'tmp')
   yield* fs.makeDirectory(tmp)
+
   return { tmp, ledger: path.join(root, 'installation') }
 })
 

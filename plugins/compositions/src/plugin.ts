@@ -114,6 +114,7 @@ const planLines = (path: string) => ({
 /** The package folder, so `ui.module` serves this plugin's own `ui/` files. */
 const uiRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
@@ -269,6 +270,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               if (Option.isNone(text))
                 return { _tag: 'Skipped' as const, source: { label: file, kind: 'file' as const, scope, loaded: false, why: 'unreadable' } }
               const parsed = yield* Effect.result(parseComposition({ text: text.value, file }))
+
               return parsed._tag === 'Failure'
                 ? {
                     _tag: 'Skipped' as const,
@@ -307,6 +309,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             else if (yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))
               unloaded.push({ label: directory, kind: 'file', scope: 'project', loaded: false, why: 'the project is not trusted: notre trust grant loads it' })
           }
+
           return { resolved: CompositionRules.resolve(layers, unloaded), version: storeVersion }
         })
 
@@ -331,6 +334,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             return []
           }
           const made = yield* Effect.result(block.make({ name: entry.use.name, phase: entry.use.phase, source: entry.source, params: entry.use.with }))
+
           if (made._tag === 'Failure') {
             warnings.push(made.failure.message)
             return []
@@ -379,6 +383,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               return [operation.id, { operation, phases }] as const
             }),
           )
+
           return new Map(entries)
         })
 
@@ -449,6 +454,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
             const operation: AnyOperation = entry.operation
             const before = yield* kernel.explain(operation).pipe(Effect.mapError(explainFailed(operationId)))
             const after = yield* kernel.explain(operation, undefined, undefined, { arrangement: next }).pipe(Effect.mapError(explainFailed(operationId)))
+
             const preview: OperationPreview = { operation: operationId, before: summaryOf(before), after: summaryOf(after) }
             return [preview]
           }),
@@ -474,6 +480,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
           const nextResolved = (yield* loadLayers({ version: null, document: next }).pipe(Effect.mapError(storeFailure('reading the composition layers'))))
             .resolved
           const preview = yield* previewOf(kernel, registry, touched(registry, base, next), CompositionRules.arrangementOf(nextResolved))
+
           return { preview, diff: CompositionRules.diff(base, next) }
         })
 
@@ -497,6 +504,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   'Fix the reported rule and configure again; operations.explain shows the current plan.',
                 )
               }
+
               return { version, generation: swapped.success.id }
             }),
           )
@@ -562,9 +570,11 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   const operation = registry.get(preview.operation)?.operation
                   if (operation === undefined) return preview
                   const plan = yield* kernel.explain(operation).pipe(Effect.mapError(explainFailed(preview.operation)))
+
                   return { ...preview, after: summaryOf(plan) }
                 }),
               )
+
               return { version: committed.version, generation: committed.generation, document: next, operations: after, changes: checked.diff }
             }).pipe(Effect.withSpan('operations configure', { attributes: { changes: input.changes.length, dryRun: input.dryRun === true } })),
         }),
@@ -587,6 +597,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
           run: input =>
             Effect.gen(function* () {
               const list = yield* versions.list(input.limit ?? 50)
+
               return {
                 active: list[0]?.version ?? null,
                 versions: list.map(each => ({
@@ -610,6 +621,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 if (input.at === undefined) return { version: null, author: '', message: 'no stored composition yet', createdAt: 0, document: emptyComposition }
                 return yield* failure(`no composition version ${input.at}`, 'notre compositions history lists the stored versions.')
               }
+
               return found.value
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('reading the composition'))),
         }),
@@ -634,6 +646,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                   Option.map(yield* versions.latest, each => each.version),
                   () => 0,
                 )
+
               return { from: input.from, to, changes: CompositionRules.diff(yield* documentAt(input.from), yield* documentAt(to)) }
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('reading the history'))),
         }),
@@ -649,6 +662,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               if (target === undefined) return yield* failure(`no composition version ${input.to}`, 'notre compositions history lists the stored versions.')
               const checked = yield* check(kernel, current.document, target)
               const committed = yield* commit(kernel, { document: target, message: `rollback to v${input.to}` })
+
               return { version: committed.version, restored: input.to, generation: committed.generation, changes: checked.diff }
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('rolling back'))),
         }),
@@ -676,6 +690,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 diff: checked.diff,
               }
               yield* proposals.put({ id: proposal.id, status: proposal.status, createdAt: proposal.createdAt, value: proposal })
+
               return proposal
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('saving the proposal'))),
         }),
@@ -713,6 +728,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 appliedVersion: committed.version,
               }
               yield* proposals.put({ id: decided.id, status: decided.status, createdAt: decided.createdAt, value: decided })
+
               return { proposal: decided, version: committed.version, generation: committed.generation }
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('approving the proposal'))),
         }),
@@ -734,6 +750,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
                 ...(input.reason === undefined ? {} : { decision: input.reason }),
               }
               yield* proposals.put({ id: decided.id, status: decided.status, createdAt: decided.createdAt, value: decided })
+
               return decided
             }).pipe(Effect.catchTag(['SqlError', 'SchemaError'], storeFailure('rejecting the proposal'))),
         }),

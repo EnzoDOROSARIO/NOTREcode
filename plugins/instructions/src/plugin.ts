@@ -34,6 +34,7 @@ const projectTrust = (): Effect.Effect<ProjectTrust, never, Kernel> =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return () => Effect.succeed(false)
+
     return () =>
       kernel.invokeEncoded('trust.status', {}).pipe(
         Effect.map(report =>
@@ -60,6 +61,7 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
       const home = options.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
       const settings = { ...defaults, ...options, home }
       const { discover } = yield* makeDiscovery(settings)
+
       /**
        * One discovery. `externalImports: 'trusted'` asks the runtime's trust floor first; the other policies never reach
        * the kernel, and discovery asks the thunk it gets at most once, only when an import leaves the workspace.

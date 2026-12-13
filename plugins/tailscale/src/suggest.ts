@@ -36,6 +36,7 @@ export const suggestMachines = (options: {
             })),
             Effect.catch(error => Effect.succeed({ machines: [], notes: [{ source: 'tailscale', message: `${error.message}. ${error.hint}` }] })),
           )
+
           return { machines: [...before.machines, ...found.machines], notes: [...before.notes, ...found.notes] }
         }),
     }),

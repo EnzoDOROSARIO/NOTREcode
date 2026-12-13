@@ -287,6 +287,7 @@ const program = Effect.gen(function* () {
         const rss = yield* spawner.string(ChildProcess.make('ps', ['-o', 'rss=', '-p', String(handle.pid)]))
         const footprint = yield* spawner.string(ChildProcess.make('footprint', ['-p', String(handle.pid)]))
         const readyMs = (yield* Clock.currentTimeMillis) - started
+
         return {
           readyMs,
           idleRssMiB: Number(rss.trim()) / 1024,
@@ -320,6 +321,7 @@ const program = Effect.gen(function* () {
       const files = yield* Effect.forEach(entries, entry =>
         fs.stat(path.join(bundleDir, entry)).pipe(Effect.map(info => (info.type === 'File' ? Number(info.size) : 0))),
       )
+
       return { variant: variant.name, artifactBytes: files.reduce((sum, value) => sum + value, 0) }
     }),
   )

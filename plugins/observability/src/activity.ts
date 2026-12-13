@@ -57,6 +57,7 @@ const scanDecisions = (input: ScanInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const { entries } = yield* kernel.invoke(decisionsRecent, { limit: input.limit })
+
     // decisions.recent answers oldest last: take the newest `limit` of the window.
     return inWindow(entries.toReversed(), input, entry => entry.at).map(decisionEntry)
   }).pipe(Effect.mapError(activityFailure))
@@ -77,6 +78,7 @@ const scanHealth = (input: ScanInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const { entries } = yield* kernel.invoke(healthList, { includeRecovered: true, limit: input.limit })
+
     return inWindow(entries, input, entry => entry.lastAt).map(healthEntry)
   }).pipe(Effect.mapError(activityFailure))
 
@@ -88,6 +90,7 @@ const scanTraces = (input: ScanInput) =>
     const kernel = yield* Kernel
     const query = { errors: true, limit: input.limit }
     const { traces } = yield* kernel.invoke(tracesList, input.since === null ? query : { ...query, since: input.since })
+
     return inWindow(traces, input, trace => trace.startedAt).map(traceEntry)
   }).pipe(Effect.mapError(activityFailure))
 

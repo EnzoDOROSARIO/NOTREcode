@@ -10,6 +10,7 @@ const checkoutAbove = (start: string): Effect.Effect<Option.Option<string>, unkn
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     if (yield* fs.exists(path.join(start, buildScript))) return Option.some(start)
+
     const parent = path.dirname(start)
     return parent === start ? Option.none() : yield* checkoutAbove(parent)
   })
@@ -24,6 +25,7 @@ const findCheckout = (explicit: Option.Option<string>) =>
     if (Option.isSome(explicit)) return yield* checkoutAbove(path.resolve(explicit.value))
     const here = yield* path.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
     const fromModule = Option.isSome(here) ? yield* checkoutAbove(here.value) : Option.none<string>()
+
     return Option.isSome(fromModule) ? fromModule : yield* checkoutAbove(path.resolve('.'))
   })
 
@@ -42,6 +44,7 @@ const describeCheckout = (directory: string) =>
     const [changeId, commitId] = jj.stdout.trim().split(' ')
     if (jj.exitCode === 0 && changeId !== undefined && commitId !== undefined) return { directory, vcs: 'jj', changeId, commitId } satisfies LkgSource
     const git = yield* capture({ command: 'git', args: ['rev-parse', 'HEAD'], cwd: directory, timeout: '10 seconds' })
+
     if (git.exitCode === 0) return { directory, vcs: 'git', changeId: null, commitId: git.stdout.trim() } satisfies LkgSource
     return { directory, vcs: null, changeId: null, commitId: null } satisfies LkgSource
   })

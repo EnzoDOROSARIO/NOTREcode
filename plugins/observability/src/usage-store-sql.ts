@@ -170,6 +170,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     yield* migrate({ plugin: 'observability', migrations })
+
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
     const findGroups = SqlSchema.findAll({
       Request: UsageQuery,

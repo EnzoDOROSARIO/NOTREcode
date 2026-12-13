@@ -123,6 +123,7 @@ const walk = (keys: ReadonlyArray<Terminal.UserInput>, options: { readonly resum
         }),
       ),
     )
+
     return {
       report,
       questions: questionsOf(yield* Ref.get(frames)),

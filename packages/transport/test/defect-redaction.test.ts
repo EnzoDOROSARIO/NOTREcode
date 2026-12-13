@@ -60,6 +60,7 @@ const start = Effect.gen(function* () {
     // The server's fibers inherit this context, so what it logs about a defect lands in `logged`.
     Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
   )
+
   const defectLogs = Effect.sync(() =>
     logged.filter(line => line.message[0] === 'http invoke defect' || line.message[0] === 'shared stream defect' || line.message[0] === 'socket invoke defect'),
   )

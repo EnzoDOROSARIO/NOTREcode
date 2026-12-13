@@ -85,6 +85,7 @@ export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       // A host without a process service (a Worker, a browser) has no toolchain to read or raise.
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+
       const project = settings.project
       return [
         contribute(toolchainRequirements).impl({ name: 'toolchain', run: () => Toolchain.table({ project }).pipe(Effect.provideContext(services)) }),

@@ -34,6 +34,7 @@ const emptyArchive = Codec.encodeArchive([manifest, { kind: 'footer', status: 'c
 const endedTerminal = Effect.gen(function* () {
   const input = yield* Queue.bounded<Terminal.UserInput, Cause.Done>(1)
   yield* Queue.end(input)
+
   return Terminal.make({
     columns: Effect.succeed(80),
     rows: Effect.succeed(24),

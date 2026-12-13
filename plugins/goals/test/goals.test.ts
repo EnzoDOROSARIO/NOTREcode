@@ -356,6 +356,7 @@ describe('goals', () => {
               const { events } = yield* kernel.invoke(goalsGet, { id: goal.id })
               const roundRun = /turn (\S+)$/.exec(events.at(-1)?.detail ?? '')?.[1] ?? ''
               yield* runEnded(kernel, roundRun)
+
               return thread.id
             }),
           })

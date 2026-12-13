@@ -29,6 +29,7 @@ const observed = (kernel: KernelShape, request: ModelRequest) =>
   Effect.gen(function* () {
     const audit = routeAttemptSink()
     const parts = yield* collect(kernel, request).pipe(Effect.provideService(ModelRouteAudit, audit.sink))
+
     return { parts, attempts: audit.attempts() }
   })
 
@@ -38,6 +39,7 @@ const driven = (kernel: KernelShape, request: ModelRequest) =>
     const audit = routeAttemptSink()
     const call = yield* Effect.forkChild(collect(kernel, request).pipe(Effect.provideService(ModelRouteAudit, audit.sink)))
     yield* TestClock.adjust('10 seconds')
+
     return { parts: yield* Fiber.join(call), attempts: audit.attempts() }
   })
 

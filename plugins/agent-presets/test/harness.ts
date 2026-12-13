@@ -30,6 +30,7 @@ export const scratch = Effect.gen(function* () {
   const workspace = path.join(root, 'workspace')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   const writeText = (file: string, text: string) => Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, text))
   return {
     home,
@@ -120,6 +121,7 @@ export const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -156,5 +158,6 @@ export const settled = (runId: string) =>
       Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
       Stream.runHead,
     )
+
     return Option.getOrThrow(event)
   })

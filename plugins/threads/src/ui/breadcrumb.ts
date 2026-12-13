@@ -91,6 +91,7 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         threadId === ''
           ? Effect.succeed(Message.Failed())

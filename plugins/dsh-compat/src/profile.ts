@@ -176,6 +176,7 @@ const compose = Effect.fn('dsh profile compose')(function* (profile: string) {
   const start = applyPatch([], base)
   const composed = applyPatch(start.rows, patch)
   yield* Effect.annotateCurrentSpan({ rows: composed.rows.length, unresolved: composed.unresolved.length })
+
   return { directory, rows: composed.rows, unresolved: [...start.unresolved, ...composed.unresolved] }
 })
 
@@ -183,6 +184,7 @@ const compose = Effect.fn('dsh profile compose')(function* (profile: string) {
 const packagePatch = Effect.fn('dsh package patch read')(function* (options: { readonly root: string; readonly packageName: string }) {
   const path = yield* Path.Path
   const rows = Option.match(yield* readText(path.join(options.root, 'cordis.patch.yml')), { onNone: () => [], onSome: parseRows })
+
   const inserted = applyPatch(
     [],
     rows.filter(row => row.insert !== undefined),
@@ -217,6 +219,7 @@ const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profil
       ),
     )
   })
+
   const patches: ReadonlyArray<SkippedRow> = composed.unresolved.map(id => ({
     kind: 'patch',
     name: id,
@@ -228,6 +231,7 @@ const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profil
 /** The profile row for one package: its id (the settings namespace), whether it is enabled, and the importable config. */
 const rowFor = Effect.fn('dsh profile row')(function* (options: { readonly profile: string; readonly packageName: string }) {
   const composed = yield* compose(options.profile)
+
   const row = composed.rows.find(each => each.name === options.packageName)
   if (row === undefined) return Option.none()
   return Option.some({

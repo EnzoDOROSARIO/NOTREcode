@@ -52,6 +52,7 @@ const session = (dirs: Scratch) => {
     run: (args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+
         // The dimmed second lines (`its thread … was archived on …`) go to stderr, so a transcript keeps both streams.
         const body = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(part => part !== '').join('\n')
         const rendered = result.failure === undefined ? body : `${body}\nerror: ${result.failure.message}\nhint: ${result.failure.hint}\n`

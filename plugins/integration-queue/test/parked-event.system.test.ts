@@ -42,6 +42,7 @@ const refusedEntry = (options: { readonly notify?: boolean | undefined }) =>
     const entry = [...outcome.latest.values()][0]
     assert.strictEqual(entry?.status, 'refused', 'the failing check refused the landing')
     yield* runSettled(kernel, entry?.runId ?? '')
+
     return { kernel, thread, entry }
   })
 

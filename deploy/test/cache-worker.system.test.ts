@@ -105,6 +105,7 @@ describe('cache Worker: Turborepo /v8/artifacts over R2 in workerd', () => {
               const post = yield* call(worker, '/v8/artifacts/broken', { method: 'POST', token: writeToken })
               assert.strictEqual(post.status, 405)
               const health = yield* call(worker, '/health', { method: 'GET' })
+
               assert.deepStrictEqual(health, { status: 200, body: '{"status":"ok"}' })
               return got.body
             }),

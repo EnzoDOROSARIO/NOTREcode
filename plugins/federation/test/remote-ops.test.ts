@@ -160,6 +160,7 @@ const startShared = (options: { readonly operations?: ReadonlyArray<string>; rea
 
     yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('write from-peer.txt')] }).pipe(as(alice))
     const run = yield* a.kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(as(alice))
+
     return {
       a,
       b,

@@ -268,6 +268,7 @@ const main = Effect.gen(function* () {
           unknown,
           unknown
         >
+
       if (tag === 'Completed') return { _tag: 'Completed', input, elements: Number(event['elements'] ?? 0) } satisfies ObserveEvent<unknown, unknown, unknown>
       if (tag === 'Denied' || tag === 'Asked')
         return { _tag: tag, input, reason: String(event['reason'] ?? ''), by: String(event['by'] ?? '') } satisfies ObserveEvent<unknown, unknown, unknown>
@@ -315,6 +316,7 @@ const main = Effect.gen(function* () {
       const failure = Cause.findErrorOption(exit.cause)
       if (Option.isSome(failure))
         return { _tag: 'Failure', error: yield* Codec.encodeFailure(definitionOf(operationIds[index] ?? '')?.error, failure.value) } satisfies RemoteExit
+
       return { _tag: 'Defect', message: messageOf(exit.cause) } satisfies RemoteExit
     })
 
@@ -374,6 +376,7 @@ const main = Effect.gen(function* () {
         Effect.gen(function* () {
           const inputSchema = yield* jsonSchemaOf(operation.input)
           const outputSchema = yield* jsonSchemaOf(operation.output)
+
           return {
             id: operation.id,
             kind: operation.kind,

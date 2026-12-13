@@ -45,6 +45,7 @@ const start = (mode: Mode, files: Record<string, string>) =>
   Effect.gen(function* () {
     const workspace = yield* testWorkspace({ files, codeIntel: settingsFor(mode) })
     yield* workspace.fs.writeFileString(`${workspace.root}/prepare-rename-server.mjs`, serverShim)
+
     return workspace
   })
 

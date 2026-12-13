@@ -58,6 +58,7 @@ export const runKernelProbe = Effect.gen(function* () {
       Effect.gen(function* () {
         const output = yield* kernel.invoke(echo, 'hi')
         const tapped = yield* Deferred.await(observed)
+
         return { ok: output === 'v1:hi' && tapped === 'v1:hi', detail: `${output} / observed ${tapped}` }
       }),
     ),
@@ -74,6 +75,7 @@ export const runKernelProbe = Effect.gen(function* () {
       Effect.gen(function* () {
         const started = Date.now()
         yield* Effect.sleep('20 millis')
+
         const elapsed = Date.now() - started
         return { ok: elapsed >= 15, detail: `Date.now advanced ${elapsed}ms` }
       }),
@@ -101,6 +103,7 @@ export const runKernelProbe = Effect.gen(function* () {
         const current = yield* kernel.invoke(echo, 'x')
         yield* pin.release
         const drift = yield* Effect.flip(kernel.invoke(echo, 'x', { pin }))
+
         return {
           ok: seen.join(',') === 'v1,v2' && pinned === 'v1:x' && current === 'v2:x' && drift instanceof PlanDrift,
           detail: `${seen.join(',')} pinned=${pinned} current=${current} released=${drift._tag}`,
@@ -115,5 +118,6 @@ export const runKernelProbe = Effect.gen(function* () {
       })),
     ),
   )
+
   return results
 }).pipe(Effect.scoped)

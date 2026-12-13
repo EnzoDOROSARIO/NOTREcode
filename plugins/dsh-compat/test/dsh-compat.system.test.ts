@@ -115,10 +115,12 @@ const served = Layer.effect(
         const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ManifestCommand))(
           yield* fs.readFileString(path.join(root, 'notrecode.plugin.json')),
         )
+
         return { id: manifest.id, version: manifest.version, kind: 'stdio', root, entry: manifest.command, grant: noGrant } satisfies LanguagePluginSpec
       }),
     )
     const imported = yield* makeKernel([base, ...specs.map(spec => languages.plugin(spec))])
+
     return { compat, imported, home, profile, reports: new Map(results) }
   }),
 ).pipe(Layer.provideMerge(platform))

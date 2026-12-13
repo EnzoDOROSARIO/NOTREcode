@@ -50,6 +50,7 @@ const makeFolders = Effect.gen(function* () {
   yield* fs.makeDirectory(server, { recursive: true })
   // A thread's worktree goes beside its project: remove it with the folders even when the test fails first.
   yield* Effect.addFinalizer(() => fs.remove(`${project}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
+
   return { project, server, tree }
 })
 

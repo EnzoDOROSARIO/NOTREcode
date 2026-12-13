@@ -54,6 +54,7 @@ export class LoadSessions extends Command.Service<LoadSessions>()('sessions-isla
     Effect.gen(function* () {
       const client = yield* KernelClient
       const session = yield* CurrentSession
+
       return () =>
         client.invoke(webSessions, {}).pipe(
           Effect.match({
@@ -74,6 +75,7 @@ export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id }: { readonly id: string }) =>
         askPerson<typeof SessionsMessage.Type>(dialogs, {
           plugin: 'web-auth',
@@ -96,6 +98,7 @@ export class SignOutThisDevice extends Command.Service<SignOutThisDevice>()('ses
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(webRevoke, { id, confirm: true }).pipe(
           Effect.match({

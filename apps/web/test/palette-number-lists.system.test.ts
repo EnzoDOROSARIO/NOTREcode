@@ -72,6 +72,7 @@ const writeScratch = (directory: string) =>
     const path = yield* Path.Path
     const file = path.join(directory, 'lab-number-lists.ts')
     yield* fs.writeFileString(file, scratchPlugin)
+
     return file
   })
 
@@ -115,6 +116,7 @@ const callsSoFar = (page: Page) =>
   Effect.gen(function* () {
     yield* runTool(page, 'lab.calls')
     yield* submit(page)
+
     return Schema.decodeUnknownSync(CallLog)(yield* resultOf(page)).calls
   })
 

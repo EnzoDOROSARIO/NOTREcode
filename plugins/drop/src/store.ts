@@ -157,6 +157,7 @@ const asStatus = (value: string) => (Schema.is(DropStatus)(value) ? Effect.succe
 const toStored = (raw: RawDrop): Effect.Effect<StoredDrop, DropFailure> =>
   Effect.gen(function* () {
     const envelope = raw.envelope === null ? null : yield* decodeSome(decodeEnvelope(raw.envelope), 'envelope')
+
     return {
       id: raw.id,
       recipient: raw.recipient,

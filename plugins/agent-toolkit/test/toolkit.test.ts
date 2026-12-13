@@ -30,6 +30,7 @@ const startThread = Effect.gen(function* () {
   const kernel = yield* Kernel
   const thread = yield* kernel.invoke(threadsCreate, { title: 'Toolkit' })
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'What can you use?' }] })
+
   return thread.id
 })
 

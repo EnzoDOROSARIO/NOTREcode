@@ -96,6 +96,7 @@ export class LoadOverview extends Command.Service<LoadOverview>()('watchtower-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const settled = <A, E>(read: Effect.Effect<A, E>) => read.pipe(Effect.result)
       return () =>
         Effect.gen(function* () {
@@ -103,6 +104,7 @@ export class LoadOverview extends Command.Service<LoadOverview>()('watchtower-is
             [settled(client.invoke(watchtowerSources, {})), settled(client.invoke(watchtowerFeaturemap, {})), settled(client.invoke(watchtowerDiff, {}))],
             { concurrency: 'unbounded' },
           )
+
           const failures = [sources, map, diff].flatMap(value => (value._tag === 'Failure' ? [describeError(value.failure)] : []))
           return WatchtowerMessage.Loaded({
             rows: sources._tag === 'Success' ? [...sources.success] : [],
@@ -125,6 +127,7 @@ export class ScanNow extends Command.Service<ScanNow>()('watchtower-island/ScanN
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(watchtowerScan, {}).pipe(
           Effect.match({

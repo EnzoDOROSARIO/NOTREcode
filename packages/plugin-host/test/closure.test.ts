@@ -9,6 +9,7 @@ const platform = Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto)
 /** The hash the host uses: sha256 of the text, so two runs of one graph agree. */
 const hashOf = Effect.gen(function* () {
   const digest = yield* Digest.Digest
+
   const encoder = new TextEncoder()
   return (text: string) => digest.digestHex(Digest.sha256, encoder.encode(text))
 })

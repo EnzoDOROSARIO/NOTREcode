@@ -93,6 +93,7 @@ const repository = (options: { readonly features: string; readonly files?: Reado
       yield* fs.makeDirectory(path.join(root, 'verification', 'features'), { recursive: true })
       yield* fs.writeFileString(path.join(root, 'verification', 'features', 'caps.json'), options.caps)
     }
+
     return root
   })
 

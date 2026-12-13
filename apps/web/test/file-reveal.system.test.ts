@@ -37,6 +37,7 @@ const spawnNotre = (options: { readonly bundle: string; readonly home: string; r
           { concurrency: 'unbounded' },
         )
         if (Number(exit) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${exit}: ${stderr}`))
+
         return stdout
       }),
     )

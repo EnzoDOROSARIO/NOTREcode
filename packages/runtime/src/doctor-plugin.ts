@@ -183,6 +183,7 @@ const exposures = exposeTools({
 const lkgRootOf = Effect.fn('doctor lkg root')(function* (home: string) {
   const path = yield* Path.Path
   const variable = yield* Config.option(Config.String('NOTRECODE_LKG_ROOT')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
   const configured = Option.filter(variable, value => value.length > 0)
   return Option.match(configured, { onNone: () => path.join(home, 'lkg'), onSome: value => path.resolve(value) })
 })
@@ -210,12 +211,14 @@ export const doctorPlugin = definePlugin({
     const homeCheck = Effect.fn('doctor home')(function* () {
       const probe = path.join(config.home, '.doctor-probe')
       const writable = yield* fs.writeFileString(probe, 'doctor').pipe(Effect.andThen(fs.remove(probe)), Effect.as(true), probeFalse)
+
       if (writable) return ok('home', `${config.home} is writable`)
       return fail('home', `${config.home} is not writable`, `Make ${config.home} writable or set NOTRECODE_HOME to a directory this user owns.`)
     })
 
     const databaseCheck = Effect.fn('doctor database')(function* () {
       const database = yield* sql`SELECT 1 AS one`.pipe(Effect.as(true), probeFalse)
+
       if (database) return ok('database', `${config.sqlite} opens and answers a query`)
       return fail(
         'database',
@@ -229,6 +232,7 @@ export const doctorPlugin = definePlugin({
       // A hand-edited file is not applied to the running process: the settings it booted with stay, so the next boot is
       // the first to see the edit. Load the saved documents the way a boot does and report what would fail there.
       const saved = yield* Effect.result(loadConfig({ project: config.project, includeProject: runtime.trust?.status === 'trusted' }))
+
       if (saved._tag === 'Failure') {
         const error = saved.failure
         const hint = Schema.is(InvalidConfig)(error)
@@ -270,6 +274,7 @@ export const doctorPlugin = definePlugin({
         return warn('plugins', `${unmet.length} plugin(s) have unmet requirements: ${unmet.map(plugin => plugin.id).join(', ')}`, described.join('\n'))
       }
       const history = yield* kernel.invoke(pluginsHistory, {}).pipe(Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)))
+
       if (history === undefined) return skipped('plugins', 'plugin-host is off')
       const rejected = history.filter(entry => entry.status === 'rejected')
       const reverted = history.filter(entry => entry.status === 'reverted')
@@ -304,6 +309,7 @@ export const doctorPlugin = definePlugin({
       const report = yield* kernel
         .invoke(trustStatus, {})
         .pipe(Effect.catchTag('TrustError', error => Effect.succeed({ status: 'untrusted' as const, hint: error.hint })))
+
       if (report.status === 'trusted') return ok('trust', `${runtime.project} is trusted`)
       return warn('trust', `${runtime.project} is ${report.status}, so its .notrecode/ does not load`, report.hint ?? '`notre trust` in the project directory.')
     })
@@ -311,6 +317,7 @@ export const doctorPlugin = definePlugin({
     const lkgCheck = Effect.fn('doctor lkg')(function* () {
       const current = path.join(yield* lkgRootOf(config.home), 'current')
       const pinned = yield* fs.exists(current).pipe(Effect.orElseSucceed(() => false))
+
       if (pinned) return ok('lkg', `last known good build pinned at ${current}`)
       return warn(
         'lkg',
@@ -341,6 +348,7 @@ export const doctorPlugin = definePlugin({
       // A profile declares the accounts a person expects; ai-accounts reconciles them on first use, so one still missing
       // here needs a person (an API key's models provider, a renamed id): say which, with the command that finishes it.
       const declared = Option.getOrElse(yield* Effect.serviceOption(RuntimeProfile), () => null)?.accounts ?? []
+
       const missing = declared.filter(account => !listed.accounts.some(view => view.account.id === account.name))
       if (signedOut.length === 0 && missing.length === 0 && unknown.length === 0)
         return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
@@ -374,6 +382,7 @@ export const doctorPlugin = definePlugin({
         Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
         Effect.catchCause(cause => Effect.succeed({ _tag: 'failed' as const, detail: failureText(Cause.squash(cause)) })),
       )
+
       if (listed._tag === 'off') return skipped('clis', 'ai-accounts is off')
       if (listed._tag === 'failed')
         return warn(
@@ -438,6 +447,7 @@ export const doctorPlugin = definePlugin({
         Effect.catchTag('ResolutionError', () => Effect.succeed({ _tag: 'off' as const })),
         Effect.catch(error => Effect.succeed({ _tag: 'failed' as const, detail: failureText(error) })),
       )
+
       if (picked._tag === 'off') return ok('model', 'models not loaded in this boot')
       if (picked._tag === 'failed')
         return fail(
@@ -466,6 +476,7 @@ export const doctorPlugin = definePlugin({
         Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)),
         Effect.catchTag('HealthStoreError', error => Effect.succeed({ entries: [], failure: error })),
       )
+
       if (listed === undefined) return skipped('health', 'observability is off')
       if ('failure' in listed) return warn('health', listed.failure.reason, listed.failure.hint)
       const failing = listed.entries.filter(entry => entry.state === 'failing')
@@ -483,6 +494,7 @@ export const doctorPlugin = definePlugin({
         Effect.map(file => Number(file.size)),
         Effect.orElseSucceed(() => 0),
       )
+
       const used = megabytes(size)
       if (used > limitMegabytes)
         return warn(
@@ -500,6 +512,7 @@ export const doctorPlugin = definePlugin({
      */
     const queriesCheck = Effect.fn('doctor queries')(function* () {
       const text = yield* fs.readFileString(path.join(config.home, ...lastQueryRouteFile)).pipe(Effect.option)
+
       const record = Option.flatMap(text, value => Schema.decodeUnknownOption(Schema.fromJsonString(LastQueryRoute))(value))
       if (Option.isNone(record)) return ok('queries', 'no one-shot query recorded yet')
       const { operation, route } = record.value
@@ -570,6 +583,7 @@ export const doctorPlugin = definePlugin({
         Effect.map(settled => settled.settings.cli?.aliases ?? {}),
         Effect.orElseSucceed((): Readonly<Record<string, string | null>> => ({})),
       )
+
       const keyOf = (clash: (typeof clashes)[number]) => {
         const level = aliasLevelOf(clash.at.split(' ').filter(word => word.length > 0))
         return level === '' ? clash.letter : `${level}.${clash.letter}`
@@ -596,6 +610,7 @@ export const doctorPlugin = definePlugin({
       const probed = yield* Effect.gen(function* () {
         const dns = yield* Dns.Dns
         const addresses = yield* dns.lookup(networkProbeHost)
+
         return { _tag: 'reachable' as const, addresses: addresses.map(NetAddress.formatIp) }
       }).pipe(
         Effect.provide(nodeDns),
@@ -603,6 +618,7 @@ export const doctorPlugin = definePlugin({
         Effect.map(Option.match({ onNone: () => unreachable(`no resolver answer within ${networkProbeBudget}`), onSome: view => view })),
         Effect.catchCause(cause => Effect.succeed(unreachable(failureText(Cause.squash(cause))))),
       )
+
       if (probed._tag === 'reachable') {
         const count = probed.addresses.length
         return ok('network', `the network answers: ${networkProbeHost} resolves to ${TextKit.plural({ count: count, one: 'address', many: 'addresses' })}`)
@@ -637,6 +653,7 @@ export const doctorPlugin = definePlugin({
               networkCheck(),
               aliasesCheck(),
             ])
+
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),
       }),

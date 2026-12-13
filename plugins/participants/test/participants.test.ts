@@ -35,6 +35,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'participants.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -43,6 +44,7 @@ const countRows = (table: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const rows = yield* sql<{ readonly rows: number }>`SELECT COUNT(*) AS rows FROM ${sql.literal(table)}`
+
     return rows[0]?.rows ?? -1
   })
 

@@ -61,6 +61,7 @@ const openWebkit = (turns: string) =>
       (each: Browser) => Effect.promise(() => each.close()),
     )
     const ready = yield* startDev({ root, dev: path.join(root, 'src', 'dev.ts'), home, scriptFile })
+
     const pageErrors: Array<string> = []
     /** One page, connected: the drawer's tap needs a touch screen, which only the phone viewport asks for. */
     const open = (viewport: Viewport) =>
@@ -131,6 +132,7 @@ const webkitInstalled = await Effect.runPromise(
     if (process.env['CI'] !== undefined) return true
     const browser = yield* Effect.tryPromise(() => webkit.launch())
     yield* Effect.promise(() => browser.close())
+
     return true
   }).pipe(
     Effect.orElseSucceed(() => false),

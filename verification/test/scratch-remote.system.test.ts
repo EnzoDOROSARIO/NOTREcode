@@ -53,6 +53,7 @@ const startServe = (options: { readonly home: string; readonly user: string }) =
       yield* host.signalGroup({ pid: Number(handle.pid), signal: 'SIGKILL' }).pipe(Effect.ignore)
       return yield* Effect.die('`notre serve` never printed its address')
     }
+
     return { url, pid: Number(handle.pid) }
   })
 
@@ -71,6 +72,7 @@ const stopServe = (pid: number) =>
     yield* host
       .isGroupAlive(pid)
       .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: running => !running }), Effect.timeoutOption('10 seconds'))
+
     return stopped
   })
 
@@ -100,6 +102,7 @@ const runScratch = (options: { readonly cwd: string; readonly env: Record<string
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -115,6 +118,7 @@ const install = Effect.gen(function* () {
   const evidence = path.join(dir, 'evidence')
   for (const directory of [home, user, project, evidence]) yield* fs.makeDirectory(directory, { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
+
   return { dir, home, user, project, evidence }
 })
 

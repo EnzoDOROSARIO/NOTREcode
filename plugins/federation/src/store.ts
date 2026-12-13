@@ -171,6 +171,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
     identityNamed: (name: string) =>
       Effect.gen(function* () {
         const seed = yield* decodeSeed(yield* failStorage(sql`SELECT seed FROM identities WHERE name = ${name}`))
+
         return seed === undefined ? undefined : yield* identities.restore(seed)
       }),
     /** The key name a did was created under here (`participant:agent:default`), if any. */
@@ -182,6 +183,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
     identityByDid: (did: string) =>
       Effect.gen(function* () {
         const seed = yield* decodeSeed(yield* failStorage(sql`SELECT seed FROM identities WHERE did = ${did}`))
+
         return seed === undefined ? undefined : yield* identities.restore(seed)
       }),
     hostRecord: (resource: string) =>
@@ -238,6 +240,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
           Effect.gen(function* () {
             const decoded = yield* Schema.decodeUnknownEffect(IssuedRow)(row).pipe(Effect.mapError(rowFailure))
             const signed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedCapability))(decoded.signed).pipe(Effect.mapError(signedFailure))
+
             return { signed, grantedAt: decoded.granted_at, revoked: decoded.revoked === 1 }
           }),
         )
@@ -272,6 +275,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
               const thread = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(row.thread).pipe(Effect.mapError(rowFailure))
               const run =
                 row.run === null ? null : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(CachedThreadRun))(row.run).pipe(Effect.mapError(rowFailure))
+
               return { resource: row.resource, thread, fetchedAt: row.fetched_at, run, team: row.team } satisfies CachedRemoteThread
             }),
           ),
@@ -307,6 +311,7 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
             ? sql`DELETE FROM federation_remote_threads WHERE grantee = ${options.grantee} AND team = ${options.team}`
             : sql`DELETE FROM federation_remote_threads WHERE grantee = ${options.grantee} AND team = ${options.team} AND NOT (${sql.in('resource', kept)})`,
         )
+
         return kept.length
       }),
     /** Every capability granted to a participant whose key lives here, in resource order. */

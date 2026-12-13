@@ -121,6 +121,7 @@ class LoadContext extends Command.Service<LoadContext>()('thread-context/LoadCon
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) => load(client, threadId)
     }),
   )
@@ -133,6 +134,7 @@ class SetAgentMode extends Command.Service<SetAgentMode>()('thread-context/SetAg
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, mode }) => client.invoke(agentMode, { threadId, mode }).pipe(Effect.andThen(load(client, threadId)), Effect.catch(failed))
     }),
   )
@@ -145,6 +147,7 @@ class ApprovePlan extends Command.Service<ApprovePlan>()('thread-context/Approve
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         client.invoke(agentPlanApprove, { threadId }).pipe(
           Effect.map(approved => ThreadContextMessage.Approved({ runId: approved.runId })),

@@ -566,6 +566,7 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
               result._tag === 'Failure'
                 ? describe(result.failure)
                 : resultText(subscription.format, yield* Schema.decodeUnknownEffect(Schema.Json)(result.success))
+
             return {
               _tag: 'ScreenActionDone',
               id: subscription.screen,

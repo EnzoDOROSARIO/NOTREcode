@@ -54,6 +54,7 @@ const registrations = Layer.effectDiscard(
         Effect.gen(function* () {
           const name = stringArg(payload, 'name')
           yield* addTool({ name, description: `Late tool ${name}`, properties: {}, readOnly: true, handle: () => Effect.succeed(textResult(`late: ${name}`)) })
+
           return textResult(`added ${name}`)
         }),
     })
@@ -65,6 +66,7 @@ const registrations = Layer.effectDiscard(
         Effect.gen(function* () {
           count++
           yield* server.notifications['notifications/resources/updated']({ uri: 'fake://counter' })
+
           return textResult(`count ${count}`)
         }),
     })

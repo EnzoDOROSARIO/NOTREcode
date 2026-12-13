@@ -26,6 +26,7 @@ export const agentsPlugin = (options: AgentsOptions = {}) =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'agents', migrations })
+
       const directory = makeDirectory(makeStore(sql), options)
       return [
         contribute(agentsSave).impl({ name: 'config', strength: 'default', run: directory.save }),

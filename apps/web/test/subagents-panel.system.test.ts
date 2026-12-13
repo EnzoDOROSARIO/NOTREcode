@@ -81,6 +81,7 @@ describe('Subagents panel', () => {
             const [apples, pears] = answer.children
             // One task, one child: the operation answers a child per task it started, in the order it was given them.
             if (apples === undefined || pears === undefined) return yield* Effect.die(new Error('agent.delegate answered fewer children than tasks'))
+
             return { coordinator, apples, pears }
           })
 

@@ -37,10 +37,12 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
     if (answer.exitCode !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} exited ${answer.exitCode}: ${answer.stderr}`))
+
     return answer.stdout.trim()
   })
 
@@ -57,6 +59,7 @@ const runTool = (args: ReadonlyArray<string>, cwd: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -71,6 +74,7 @@ const packetFor = (input: { readonly base: string; readonly landing: string; rea
     const packet = PlanOrders.packetOf(request)
     const digest = yield* Digest.Digest
     const digestHex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(PlanOrders.canonicalTextOf(packet)))
+
     return { ...packet, digest: digestHex }
   })
 
@@ -96,6 +100,7 @@ const packetFile = (packet: PreviewPacket) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-packet-' })
     const file = path.join(directory, 'packet.json')
     yield* fs.writeFileString(file, JSON.stringify(packet))
+
     return file
   })
 
@@ -126,6 +131,7 @@ const scratchWorkspace = (input: { readonly files?: Readonly<Record<string, stri
     yield* jj(['bookmark', 'create', landing, '-r', '@'], root)
     const baseline = yield* jj(['log', '--no-graph', '-r', `bookmarks(exact:"${landing}")`, '-T', 'commit_id'], root)
     yield* jj(['new'], root)
+
     return { root, landing, baseline } satisfies Workspace
   })
 
@@ -278,6 +284,7 @@ const repositoryState = (root: string, landing: string) =>
     const commits = yield* jj(['log', '--no-graph', '-r', 'all()', '-T', 'commit_id ++ "\\n"'], root)
     const summary = yield* jj(['diff', '--summary'], root)
     const tip = yield* jj(['log', '--no-graph', '-r', `bookmarks(exact:"${landing}")`, '-T', 'commit_id'], root)
+
     return { commits: commits.split('\n').sort(), summary, tip }
   })
 
@@ -557,6 +564,7 @@ const runProcess = (argv: ReadonlyArray<string>, options: { readonly cwd: string
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -569,6 +577,7 @@ const cli = (fleet: PilotFleet, args: ReadonlyArray<string>) =>
     const entry = yield* path.fromFileUrl(new URL('apps/cli/src/main.ts', repository))
     const answer = yield* runProcess([process.execPath, entry, ...args], { cwd: fleet.project, env: pilotEnv(fleet) })
     if (answer.exitCode !== 0) return yield* Effect.die(new Error(`notre ${args.join(' ')} exited ${answer.exitCode}: ${answer.stderr}`))
+
     return answer
   })
 
@@ -630,6 +639,7 @@ const scratchFleet = () =>
         },
       }),
     )
+
     return { root, home, project, origin, bin, landing, base } satisfies PilotFleet
   })
 
@@ -664,6 +674,7 @@ const startServe = (fleet: PilotFleet) =>
       }
       return yield* Effect.die(new Error('notre serve printed no URL'))
     })
+
     return ready
   })
 

@@ -58,6 +58,7 @@ const asked = (kernel: KernelShape, thread: string, question: string, runId: str
       const listed = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))
       found = listed.find(each => each.question === question)
     }
+
     return { asking, question: found }
   })
 

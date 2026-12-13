@@ -9,6 +9,7 @@ export const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-' })
   const home = path.join(root, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
+
   return {
     home,
     writeInstallation: (config: Schema.Json) => fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(config)),

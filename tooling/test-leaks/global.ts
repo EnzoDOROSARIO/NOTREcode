@@ -58,6 +58,7 @@ const claimRunRoot = () =>
       }
       const fs = yield* FileSystem.FileSystem
       const path = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'mtr-' }))
+
       shared[runRootKey] = { path, users: 1 }
       globalThis.process.env[runRootVariable] = path
       globalThis.process.env['TMPDIR'] = path
@@ -121,6 +122,7 @@ const leftoverHomes = (fresh: ReadonlyArray<string>, namedByLiveProcess: Readonl
               ),
         { concurrency: 8 },
       )
+
       return judged.filter(home => home.old && !namedByLiveProcess.has(home.path)).map(home => ({ path: home.path }))
     }).pipe(Effect.provide(NodeServices.layer)),
   )

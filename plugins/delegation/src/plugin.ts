@@ -230,6 +230,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+
         return Option.filter(run, detail => detail.kind === 'agent.turn')
       })
 
@@ -237,6 +238,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 50 })
+
           const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
           return answer === undefined ? null : textOf(answer)
         }).pipe(Effect.orElseSucceed(() => null))
@@ -246,6 +248,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 20 })
+
           return ChildOutcome.currentStep({ messages: page.messages, views })
         }).pipe(Effect.orElseSucceed(() => null))
 
@@ -256,6 +259,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const toolViews = Effect.gen(function* () {
         const kernel = yield* Kernel
         const entries = yield* kernel.invoke(uiContributions, {})
+
         return new Map(entries.flatMap(entry => (entry._tag === 'ToolView' ? [[entry.tool, entry] as const] : [])))
       }).pipe(Effect.orElseSucceed((): ReadonlyMap<string, ToolView> => new Map()))
 
@@ -446,6 +450,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.threadId, parentId, kind: 'delegation' }), {
               discard: true,
             }).pipe(Effect.mapError(failure('threads.link')))
+
           return {
             children,
             triggerId: trigger.id,
@@ -466,6 +471,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const settled = yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+
               return {
                 threadId: row.child_thread,
                 runId: row.run_id,
@@ -527,6 +533,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     // The row already names the new run: a resume that could not start is the child's last answer.
                     Effect.ignore,
                   )
+
                   return [child.runId]
                 }),
               // One nudge at a time: a resumed child reads the task restated after its own answer, in thread order.
@@ -614,6 +621,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   }),
               ),
             )
+
           return { messageId: message.id, runId: woken.runId, reported: reportedIds }
         }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
 
@@ -640,6 +648,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 result: Option.match(Option.fromNullishOr(yield* lastResult(row.child_thread)), { onNone: () => null, onSome: text => text.slice(0, 2_000) }),
                 triggerId: row.trigger_id,
               }
+
               return status
             }),
           )
@@ -666,6 +675,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (answer.next === null) break
             cursor = answer.next
           }
+
           return { toolCalls, lastMessage }
         }).pipe(Effect.orElseSucceed(() => ({ toolCalls: 0, lastMessage: null })))
 
@@ -683,6 +693,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
                 if (Option.isNone(run) || RunStates.isTerminal(run.value.state)) return []
                 const read = yield* reading(row.child_thread)
+
                 const child: ChildActivity = {
                   threadId: row.child_thread,
                   runId: row.run_id,
@@ -700,6 +711,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }),
             { concurrency: 4 },
           )
+
           return working.flat()
         }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
 
@@ -720,6 +732,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (answer.next === null || oldest === undefined || oldest.at < startedAt) break
             cursor = answer.next
           }
+
           return messages
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
 
@@ -752,6 +765,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Effect.map(found => found.current?.model ?? null),
             Effect.orElseSucceed(() => null),
           )
+
           const reason = Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
           const result =
             state === 'failed'
@@ -831,6 +845,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             now: yield* Clock.currentTimeMillis,
           })
           const account = cli.length === 0 ? null : yield* accountOfTurn(turn)
+
           const named = account === null ? cli : cli.map(child => ({ ...child, account }))
           return [...own, ...nested, ...named].toSorted((a, b) => a.startedAt - b.startedAt)
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
@@ -855,6 +870,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Effect.map(decodeAccountNames),
             Effect.orElseSucceed(() => Option.none()),
           )
+
           return Option.match(listed, { onNone: () => id, onSome: views => views.find(view => view.account.id === id)?.account.displayName ?? id })
         })
 
@@ -892,11 +908,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     ),
                   { concurrency: 2 },
                 )
+
                 const children = perTurn.flat()
                 return children.length === 0 ? [] : [{ threadId, runId: turn.runId, children }]
               }),
             { concurrency: 4 },
           )
+
           return rows.flat()
         }).pipe(
           Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),

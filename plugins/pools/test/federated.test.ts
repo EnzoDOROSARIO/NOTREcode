@@ -20,6 +20,7 @@ const startPair = Effect.gen(function* () {
     startInstallation({ databasePath: path.join(directory, `${name}.sqlite`), plugins: [memoryUsage, modelsPlugin(), scripted(name), poolsPlugin()] })
   const a = yield* start('A')
   const b = yield* start('B')
+
   return { a, b }
 })
 
@@ -34,6 +35,7 @@ const sharedPool = (options: { readonly reciprocity?: { readonly k: number; read
     const invite = yield* a.kernel.invoke(poolsInvite, { pool: 'team', grantee: bob.id }).pipe(as(alice))
     yield* b.kernel.invokeEncoded('capabilities.accept', invite.invitation).pipe(as(bob))
     const joined = yield* b.kernel.invoke(poolsJoin, { pool: resource }).pipe(as(bob))
+
     return { a, b, alice, bob, pool, resource, joined }
   })
 

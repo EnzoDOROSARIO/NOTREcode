@@ -114,6 +114,7 @@ const capture = (input: { readonly command: string; readonly args: ReadonlyArray
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr } satisfies Captured
     }),
   )
@@ -145,6 +146,7 @@ const vitestOf = (input: { readonly root: string; readonly checkout: string }) =
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     const own = path.join(input.root, 'node_modules/.bin/vitest')
     return (yield* fs.exists(own)) ? own : path.join(input.checkout, 'node_modules/.bin/vitest')
   })

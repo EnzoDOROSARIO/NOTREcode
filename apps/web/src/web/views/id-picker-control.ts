@@ -62,6 +62,7 @@ class LoadControlParams extends Command.Service<LoadControlParams>()('setting-co
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = Option.getOrElse(yield* Effect.serviceOption(IslandParams), (): Readonly<Record<string, string>> => ({}))
+
       const requires = jsonOf(params['requires'])
       const read = {
         id: params['id'] ?? '',

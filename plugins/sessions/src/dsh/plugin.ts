@@ -124,6 +124,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           const cache = decodeProjCache(raw.value)
           if (Option.isNone(cache)) return Option.none<DshSession>()
           const info = yield* fs.stat(file).pipe(Effect.option)
+
           const record = cache.value.record
           const createdAt = Math.trunc(record.identity.createdAt)
           const firstPrompt = record.rows.turnOutline?.val.turns[0]?.prompt ?? ''
@@ -164,6 +165,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           )
           const newest = stamped.toSorted((left, right) => right.at - left.at).slice(0, limit)
           const rows = yield* Effect.forEach(newest, entry => summaryOf(entry.session), { concurrency: 8 })
+
           return { sessions: rows.flatMap(row => Option.toArray(row)) }
         }).pipe(Effect.withSpan('dsh sessions list', { attributes: { limit } }))
 
@@ -178,6 +180,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           const found = yield* Effect.findFirst(folders, folder =>
             fs.exists(path.join(sessionsDir, folder, session, logName)).pipe(Effect.orElseSucceed(() => false)),
           )
+
           return Option.map(found, folder => path.join(sessionsDir, folder, session, logName))
         })
 
@@ -187,6 +190,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
             if (to <= from) return new Uint8Array(0)
             const handle = yield* fs.open(file, { flag: 'r' })
             const bytes = yield* handle.readAlloc(to - from, { position: BigInt(from) })
+
             return Option.getOrElse(bytes, () => new Uint8Array(0))
           }),
         ).pipe(Effect.mapError(error => storageFailure(`reading DSH’s session log failed: ${error.message}`)))
@@ -198,6 +202,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           const last = span.at(-1)
           if (first === undefined || last === undefined) return []
           const bytes = yield* readBytes(state.path, first[0], last[1])
+
           return decodeFrames(
             bytes,
             span.map(([start, end]) => [start - first[0], end - first[0]] as const),
@@ -253,11 +258,13 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           const state: LogState = cached ?? { path: file.value, complete: 0, frames: [], low: 0, lines: [] }
           yield* Ref.update(logs, all => [state, ...all.filter(other => other !== state)].slice(0, cachedLogs))
           yield* refresh(state)
+
           return state
         })
 
       const authorsOf = Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
+
         const me: ParticipantRef = {
           id: invocation.participant.id,
           kind: invocation.participant.kind,
@@ -278,6 +285,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
         Effect.gen(function* () {
           const authors = yield* authorsOf
           yield* decodeBackwards(state, lines => messagesOf({ thread, authors, lines }).length > count)
+
           const messages = messagesOf({ thread, authors, lines: state.lines })
           const page = messages.slice(-count)
           const more = messages.length > count || state.low > 0
@@ -290,6 +298,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
           const authors = yield* authorsOf
           const older = (lines: ReadonlyArray<DshLine>) => messagesOf({ thread, authors, lines }).filter(message => message.seq < cursor)
           yield* decodeBackwards(state, lines => older(lines).length > limit)
+
           const found = older(state.lines).toReversed()
           const page = found.slice(0, limit)
           return { messages: page, next: found.length > limit || state.low > 0 ? (page.at(-1)?.seq ?? null) : null }
@@ -299,6 +308,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
         Effect.gen(function* () {
           const authors = yield* authorsOf
           yield* decodeBackwards(state, lines => (lines[0]?.seq ?? 0) <= cursor)
+
           return messagesOf({ thread, authors, lines: state.lines }).filter(message => message.seq > cursor)
         })
 
@@ -325,6 +335,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
               Stream.mapError(error => storageFailure(`watching DSH’s session log failed: ${error.message}`)),
             )
             const sent = yield* Ref.make<number | undefined>(undefined)
+
             const read = Effect.gen(function* () {
               yield* refresh(state)
               const cursor = yield* Ref.get(sent)
@@ -345,6 +356,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
               const fresh = (yield* messagesFrom(thread, state)).filter(message => message.seq > cursor)
               const last = fresh.at(-1)
               if (last !== undefined) yield* Ref.set(sent, last.seq)
+
               return fresh.map((message): MessagesEvent => ({ _tag: 'Delta', message, cursor: message.seq }))
             })
             // The snapshot is read as soon as the watcher is installed, so a write after it is always seen; later writes
@@ -368,6 +380,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
         Stream.unwrap(
           Effect.gen(function* () {
             const installed = yield* Deferred.make<void>()
+
             const file = Option.map(input.session, session => `${session}.json`)
             const changes = fs.watch(projDir, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
               Stream.filter(event => Option.match(file, { onNone: () => true, onSome: name => path.basename(event.path) === name })),
@@ -442,6 +455,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
                     const limit = input.limit ?? 100
                     if (input.order === 'desc') return yield* before(input.thread, state, input.cursor ?? Number.MAX_SAFE_INTEGER, limit)
                     const all = yield* after(input.thread, state, input.cursor ?? 0)
+
                     const page: ReadonlyArray<Message> = all.slice(0, limit)
                     return { messages: page, next: all.length > limit ? (page.at(-1)?.seq ?? null) : null }
                   }),

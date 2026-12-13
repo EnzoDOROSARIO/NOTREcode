@@ -16,6 +16,7 @@ import { asThread, boot, collect, database, initRepo, jj, platform, preparedThre
 const markerPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-requeue-' }), 'marker')
 })
 
@@ -25,6 +26,7 @@ const moveCommit = (command: string, root: string, message: string) =>
     yield* jj(command, ['new', 'main', '-m', message], root)
     const change = yield* jj(command, ['log', '--no-graph', '-r', '@', '-T', 'change_id.shortest(12)'], root)
     yield* jj(command, ['new'], root)
+
     return change.trim()
   })
 

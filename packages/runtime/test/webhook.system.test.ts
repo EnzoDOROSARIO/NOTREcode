@@ -14,6 +14,7 @@ const deliver = (url: string, body: string, headers: Record<string, string>) =>
     const response = yield* client.execute(
       HttpClientRequest.post(url).pipe(HttpClientRequest.bodyText(body, 'application/json'), HttpClientRequest.setHeaders(headers)),
     )
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 

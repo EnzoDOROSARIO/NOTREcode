@@ -23,6 +23,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: text })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 

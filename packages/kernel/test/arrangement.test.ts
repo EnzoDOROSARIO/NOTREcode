@@ -33,6 +33,7 @@ const arranger = (id: string, current: Ref.Ref<ArrangementSpec | undefined>, off
         const accepted = yield* arrangeContributions(spec)
         if (offered) yield* Ref.set(offered, accepted)
       }
+
       return []
     }),
   })

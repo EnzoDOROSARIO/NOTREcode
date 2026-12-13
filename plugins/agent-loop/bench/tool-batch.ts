@@ -97,6 +97,7 @@ const step = (options: { readonly file: string; readonly calls: number; readonly
     if (committed.length !== expected.length) return yield* Effect.die(new Error(`the step committed ${committed.length} of ${expected.length} reads`))
     const size = bytes[0]
     if (bytes.some(count => count !== size)) return yield* Effect.die(new Error(`the reads returned different sizes: ${bytes.join(', ')}`))
+
     return { wallMs, readMs, committed, bytes } satisfies Run
   })
 
@@ -104,6 +105,7 @@ const step = (options: { readonly file: string; readonly calls: number; readonly
 const loadAverage = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const status = yield* fs.readFileString('/proc/loadavg').pipe(Effect.option)
+
   return status._tag === 'Some' ? status.value.trim().split(' ').slice(0, 3).join(' ') : 'not recorded'
 })
 
@@ -123,6 +125,7 @@ const program = Effect.gen(function* () {
   const plain = Effect.gen(function* () {
     const start = yield* Clock.currentTimeNanos
     for (let call = 0; call < calls; call++) yield* fs.readFile(file)
+
     return Number((yield* Clock.currentTimeNanos) - start) / 1e6
   })
 

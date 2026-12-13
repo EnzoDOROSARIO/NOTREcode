@@ -20,6 +20,7 @@ const lifetime = (options: { readonly db: string; readonly maxRedrives?: number 
     const runs = options.maxRedrives === undefined ? runsPlugin() : runsPlugin({ maxRedrives: options.maxRedrives })
     const plugins: ReadonlyArray<Plugin<Services>> = [runs, linesPlugin(), crash]
     const kernel = yield* makeKernel(plugins).pipe(Effect.provideContext(context))
+
     return { kernel, paused: Deferred.await(paused) }
   })
 

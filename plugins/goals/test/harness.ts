@@ -89,6 +89,7 @@ export const supervise = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const fires = yield* Queue.unbounded<Fire>()
     yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+
     return fires
   })
 

@@ -126,6 +126,7 @@ describe('universal operations', () => {
           trace.length = 0
           const kernel = yield* makeKernel(plugins)
           yield* kernel.invoke(threadsCreate, { title: 'x', project: 'p1' })
+
           return { trace: [...trace], plan: yield* kernel.explain(threadsCreate) }
         })
       const forward = yield* run([coreThreads, p1, p2])
@@ -282,6 +283,7 @@ describe('generations', () => {
           'slow',
           Effect.gen(function* () {
             yield* Effect.addFinalizer(() => Effect.sync(() => events.push(`close ${version}`)))
+
             return [
               contribute(threadsList).impl({
                 name: 'impl',

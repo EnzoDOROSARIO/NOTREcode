@@ -14,10 +14,12 @@ const recorder = (answers: ReadonlyArray<SessionProblem>) =>
   Effect.gen(function* () {
     const times = yield* Ref.make<ReadonlyArray<number>>([])
     const answer = yield* Ref.make(0)
+
     const check = Effect.gen(function* () {
       const index = yield* Ref.getAndUpdate(answer, current => current + 1)
       const now = yield* Clock.currentTimeMillis
       yield* Ref.update(times, seen => [...seen, now])
+
       return answers[Math.min(index, answers.length - 1)] ?? 'served'
     })
     return { times, check }

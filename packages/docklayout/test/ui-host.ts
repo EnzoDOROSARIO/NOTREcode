@@ -63,6 +63,7 @@ export const mounted = <R>(
     )
     const { Host } = layoutHost(options, inputs, heard)
     yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
+
     return element
   })
 

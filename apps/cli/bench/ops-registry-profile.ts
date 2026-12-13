@@ -236,6 +236,7 @@ const runChild = (command: string, args: ReadonlyArray<string>, options: { reado
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     )
@@ -276,6 +277,7 @@ const sampleOnce = (options: {
       options.profileDir === undefined
         ? undefined
         : attributeProfile(decodeProfile(yield* fs.readFileString(path.join(options.profileDir, 'profile.cpuprofile'))))
+
     return { rows, wallMs, attribution } satisfies Sample
   })
 
@@ -323,6 +325,7 @@ const countContracts = (passes: number) =>
       Effect.gen(function* () {
         const kernel = yield* makeKernel([yield* contractsPlugin])
         const operations = yield* kernel.operations
+
         return [...operations].length
       }),
     )

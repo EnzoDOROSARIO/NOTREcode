@@ -52,6 +52,7 @@ const sagaBody = (input: typeof SagaInput.Type) =>
       done++
       if (step === input.approvalAfter) yield* awaitApproval(`continue after ${step}?`)
     }
+
     return { done }
   })
 
@@ -97,6 +98,7 @@ const sagaPlugin = (attempts: Ref.Ref<number>) =>
             yield* activity('parent:done', ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line: 'parent:done', idempotencyKey }), {
               output: AppendResult,
             })
+
             return { childAppended: child.appended }
           }),
       }),
@@ -110,6 +112,7 @@ const sagaPlugin = (attempts: Ref.Ref<number>) =>
           Effect.gen(function* () {
             const child = yield* runChild('fixture.saga', { path: input.path, steps: input.lines }, { input: SagaInput, output: Done })
             if (input.failAfterChild === true) yield* new StepFailed({ message: 'parent broke after its child' })
+
             return child
           }),
       }),
@@ -125,6 +128,7 @@ const sagaPlugin = (attempts: Ref.Ref<number>) =>
               const attempt = yield* Ref.updateAndGet(attempts, count => count + 1)
               if (attempt === 1 && input.hangFirst === true) return yield* Effect.never
               if (attempt <= input.failures) return yield* new StepFailed({ message: `attempt ${attempt} failed` })
+
               return { attempt }
             }),
             { output: Schema.Struct({ attempt: Schema.Number }), timeout: '1 second', retry: Schedule.recurs(2) },
@@ -138,6 +142,7 @@ const gate = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const plugin = definePlugin({
       id: 'gate',
       version: '1.0.0',
@@ -221,6 +226,7 @@ describe('sagas: compensation of committed activities', () => {
           Effect.gen(function* () {
             const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
             const run = yield* session.kernel.invoke(runsGet, { runId: 'saga-2' })
+
             return { report, run, appended: session.appended() }
           }),
       })
@@ -288,6 +294,7 @@ describe('nested runs', () => {
               runId: 'parent-1',
             })
             const children = yield* session.kernel.invoke(runsChildren, { runId: 'parent-1' })
+
             return { parent, children }
           }),
       })
@@ -306,6 +313,7 @@ describe('nested runs', () => {
             yield* session.kernel.invoke(runsApprove, { runId: 'parent-1/child:1' })
             const parent = yield* session.kernel.invoke(runsGet, { runId: 'parent-1' })
             const timeline = yield* session.kernel.invoke(runsTimeline, { runId: 'parent-1' })
+
             return { parent, timeline, appended: session.appended() }
           }),
       })
@@ -351,6 +359,7 @@ describe('nested runs', () => {
           Effect.gen(function* () {
             const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
             const parent = yield* session.kernel.invoke(runsGet, { runId: 'parent-6' })
+
             return { report, parent }
           }),
       })

@@ -33,6 +33,7 @@ export const nextPing = (input: { readonly armed: number; readonly sent: number;
 /** Pings run in the plugin's scope: closing the plugin interrupts them all. */
 export const makeCacheWarmer = Effect.gen(function* () {
   const loops = yield* FiberMap.make<string>()
+
   const warm = (input: Parameters<CacheWarmer['arm']>[0]) =>
     Effect.gen(function* () {
       const armed = yield* Clock.currentTimeMillis

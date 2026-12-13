@@ -25,6 +25,7 @@ const allInOneOf = (storePath: string) =>
       const candidate = path.join(storePath, 'bin', name)
       if (yield* Commands.asCheck(fs.exists(candidate), `could not look for ${candidate}`)) return candidate
     }
+
     return undefined
   })
 
@@ -58,6 +59,7 @@ const resolveJaeger = (context: CheckContext) =>
       }
     const storePath = built.stdout.trim().split('\n').at(-1) ?? ''
     const binary = storePath === '' ? undefined : yield* allInOneOf(storePath)
+
     if (binary === undefined)
       return { _tag: 'Missing' as const, reason: `\`nix build nixpkgs#jaeger\` printed ${storePath || 'nothing'}, which holds no jaeger-all-in-one` }
     return { _tag: 'Found' as const, binary, from: 'nix build nixpkgs#jaeger' }
@@ -94,6 +96,7 @@ export const otlpCollector: Check = {
         })
       }
       yield* Checks.requireThat(/\b1 passed\b/u.test(result.stdout), 'the run did not report the collector test passing', Checks.quote(result.stdout, 12))
+
       return Checks.passed(
         `one scripted turn's spans reached Jaeger all-in-one (${found.from}) and Jaeger answered the store's trace id with op agent.run, model call and shell run`,
         Checks.quote(result.stdout, 6),

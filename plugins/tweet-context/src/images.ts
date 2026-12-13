@@ -43,5 +43,6 @@ export const storeImages = Effect.fn('tweet context store images')(function* (im
     )
   })
   yield* Effect.annotateCurrentSpan({ 'tweet_context.images': stored.length })
+
   return stored
 })

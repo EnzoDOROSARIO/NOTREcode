@@ -179,6 +179,7 @@ export const makeShareUntil = (options: ShareUntilOptions) =>
             discard: true,
           }),
         )
+
         return rows.length
       })
 
@@ -215,6 +216,7 @@ export const makeShareUntil = (options: ShareUntilOptions) =>
         }
         // A sweep racing this read deletes the same rows; deleting a row twice deletes nothing the second time.
         yield* take(expired)
+
         return { ...state, threads }
       })
 

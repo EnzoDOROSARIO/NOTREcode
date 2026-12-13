@@ -44,6 +44,7 @@ export const cachePlugin = (options: CacheOptionsType = {}) =>
       yield* migrate({ plugin: 'cache', migrations })
       const store = makeStore({ sql, maxEntries: boundOf(settings.maxEntries) })
       const enroller = yield* makeEnroller({ sql })
+
       const limit = settings.maxEntryCharacters ?? contractMaxCharacters
       return [
         contribute(cacheGet).impl({

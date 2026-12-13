@@ -609,6 +609,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
             const client = yield* KernelClient
             const tools = yield* loadPaletteTools
             const answer = yield* tools.answer(client, request)
+
             return answer._tag === 'Failed' ? ShellMessage.PaletteFailed({ message: answer.message }) : ShellMessage.PaletteAnswered({ state: '' })
           }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
         )
@@ -653,6 +654,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
                     ],
                 { concurrency: 'unbounded' },
               )
+
               return ShellMessage.PickerCatalog({ agents, models, accounts: accounts.map(view => Picker.account(view, now)) })
             })
           return Stream.concat(

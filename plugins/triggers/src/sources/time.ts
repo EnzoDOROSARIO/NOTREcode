@@ -46,6 +46,7 @@ const schedule = (options: { readonly first: number; readonly next: (due: number
           let due = initial
           for (let next = options.next(due); next !== undefined && next <= now; next = options.next(due)) due = next
           const event = yield* fired(due, options.summary(due))
+
           return [[event], Option.some(Option.fromUndefinedOr(options.next(due)))] as const
         }),
     }),

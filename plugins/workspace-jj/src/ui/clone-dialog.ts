@@ -82,6 +82,7 @@ export class Clone extends Command.Service<Clone>()('clone-dialog/Clone', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ host, source, destination, vcs }) =>
         HostCall.typed(client, host, projectsClone, { source, destination, vcs }).pipe(
           Effect.map(cloned => CloneDialogMessage.Cloned({ path: cloned.project.path })),

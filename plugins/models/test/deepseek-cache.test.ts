@@ -34,11 +34,13 @@ const deepseekServer = (body: string) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
           received.push(yield* request.json)
+
           return HttpServerResponse.text(body, { contentType: 'text/event-stream' })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, received }
   })
 

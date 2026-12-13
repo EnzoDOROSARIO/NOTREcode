@@ -201,6 +201,7 @@ export const hasPending = (input: { readonly threadId: string; readonly seenThro
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
+
     return page.messages.some(
       message => StoredContextInjection.recipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
     )
@@ -229,6 +230,7 @@ const viaEnvelope = (call: ToolCallRecord, as: Invocation) =>
     const admission = decodeAdmission(
       yield* kernel.invokeEncoded('envelopes.invoke', { operationId: call.operationId, input: call.input }).pipe(withInvocation(as)),
     )
+
     if (admission._tag === 'None' || admission.value._tag === 'Outside' || admission.value.outcome._tag === 'Asked') return undefined
     return { _tag: 'Done', output: admission.value.outcome.output, isError: admission.value.outcome.isError } satisfies ToolOutcome
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the approval envelope check failed; the call asks as usual', cause), undefined)))
@@ -282,10 +284,12 @@ const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mod
           if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
           if (error._tag === 'SchemaError') return yield* Effect.die(error)
           const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
+
           return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
         }),
       ),
     )
+
     return withFeedback(outcome, yield* Ref.get(notes))
   })
 
@@ -302,6 +306,7 @@ const toolTitle = (operationId: string) =>
     if (!(yield* registered(toolsExposed.id))) return undefined
     const kernel = yield* Kernel
     const exposed = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<Exposure> => []))
+
     for (const entry of exposed) if (entry._tag === 'Tool' && entry.operation === operationId) return entry.title
     return undefined
   })
@@ -328,6 +333,7 @@ const callDirectory = Effect.fn('agent approval directory')(function* (input: ty
 const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly operation: AnyOperation; readonly reason: string }) =>
   Effect.gen(function* () {
     const title = yield* toolTitle(options.operation.id)
+
     const what = title === undefined ? `run ${options.operation.id}` : midSentence(title)
     const who = options.agent.isDefault ? 'The agent' : `The ${options.agent.id} agent`
     return `${who} wants to ${what} — ${options.reason}`
@@ -403,6 +409,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const change =
           next?.reason === 'initial' ? { ...next, via: { machine: (yield* (yield* Host).hostname) ?? 'this machine', account: finish.account } } : next
         yield* Ref.set(lastModel, change ?? last)
+
         return change
       })
     // The journal takes a JSON value: a step with no configured cap records `maxSteps: null`, never undefined.
@@ -578,6 +585,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           finishReason: answer.finishReason ?? (answer.steered ? 'steered' : 'interrupted'),
           messageSeq: posted?.seq ?? null,
         })
+
         return {
           interrupted: answer.interrupted,
           toolCalls,
@@ -623,6 +631,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             yield* slot.ready(tried._tag === 'NeedsApproval')
             const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
             if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
+
             return outcome
           }),
           { output: ToolOutcome },
@@ -662,6 +671,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
         const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
         const second = yield* activity(`${name}:approved`, runTool(call, as, agent, mode).pipe(withApproval(grant)), { output: ToolOutcome })
+
         return second._tag === 'Done'
           ? second
           : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }
@@ -827,6 +837,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               Effect.map(operation => operation.kind === 'query' && operation.approval !== true),
               Effect.catchTag('ResolutionError', () => Effect.succeed(false)),
             )
+
             return read && (yield* kernel.generation).id === generation.id
           }),
         run: (call, index, slot) =>

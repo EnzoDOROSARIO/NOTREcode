@@ -37,6 +37,7 @@ export const providerTemplateFiles = (options: { readonly id: string; readonly d
     const id = options.id
     const description = options.description
     const adapterSource = yield* fs.readFileString(yield* path.fromFileUrl(new URL('./protocol.ts', import.meta.url)))
+
     return {
       'notrecode.plugin.json': `${JSON.stringify(
         {

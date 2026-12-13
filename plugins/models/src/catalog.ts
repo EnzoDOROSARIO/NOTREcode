@@ -163,6 +163,7 @@ const storedRows = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     yield* createTable(sql)
     const rows = yield* sql<StoredRow>`SELECT id, context_window, max_output, input_pm, output_pm, cached_pm FROM models_catalog`
+
     const catalog = new Map<string, CatalogRow>()
     for (const raw of rows) {
       const row = Schema.decodeUnknownOption(StoredRow)(raw)
@@ -228,6 +229,7 @@ const create = (options: CatalogOptions) =>
         const snapshot = rowsOfSnapshot([...publishedRows, ...generated])
         if (Option.isNone(options.sql)) return snapshot
         const stored = yield* storedRows(options.sql.value)
+
         return stored.size === 0 ? snapshot : new Map([...snapshot, ...stored])
       }),
     )
@@ -264,6 +266,7 @@ const create = (options: CatalogOptions) =>
         // The next read merges the stored rows over the snapshot again, so a second refresh never stacks.
         yield* Ref.set(cache, load)
       }
+
       return {
         models: decoded.rows.length,
         skipped: decoded.skipped,

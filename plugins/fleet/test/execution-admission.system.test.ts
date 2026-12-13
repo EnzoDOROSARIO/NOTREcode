@@ -126,6 +126,7 @@ const startAdmission = (options: { readonly minFreeDiskBytes?: number | undefine
     const services = yield* Layer.build(Layer.merge(Workspace.layer('/admission-installation'), ShellJobs.layer))
     const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(services))
     const enrollment = yield* kernel.invoke(fleetEnroll, {})
+
     const connect = (input: { readonly workerId?: string | undefined; readonly reading?: HostReading | undefined; readonly holdPrepare?: boolean }) =>
       Effect.gen(function* () {
         const frames = yield* Ref.make<ReadonlyArray<string>>([])
@@ -136,6 +137,7 @@ const startAdmission = (options: { readonly minFreeDiskBytes?: number | undefine
         // The Hello is written, but the coordinator enrolls it on its own read loop: wait for the join so no call races it.
         const joinedLive = yield* coordinator.awaitWorker(measured.workerId).pipe(Effect.timeoutOption('5 seconds'))
         if (Option.isNone(joinedLive)) return yield* Effect.die(new Error(`${measured.workerId} did not join within 5 s`))
+
         return { frames, preparing, connection }
       })
     return { coordinator, kernel, enrollment, connect }

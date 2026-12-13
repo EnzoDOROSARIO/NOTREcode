@@ -51,6 +51,7 @@ export class CallDrafts extends Command.Service<CallDrafts>()('annotations/CallD
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const call = (input: {
         readonly threadId: string
         readonly action: typeof Action.Type
@@ -109,6 +110,7 @@ export class RestoreDrafts extends Command.Service<RestoreDrafts>()('annotations
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, quotes }) =>
         Effect.forEach(quotes, quote => client.invoke(annotationsAdd, restoredDraft(threadId, quote)), { concurrency: 1, discard: true }).pipe(
           Effect.match({
@@ -130,6 +132,7 @@ export class RestoreDrafts extends Command.Service<RestoreDrafts>()('annotations
 const pastedCopies = Stream.unwrap(
   Effect.gen(function* () {
     const threadId = (yield* IslandParams)['threadId'] ?? ''
+
     if (threadId === '' || typeof document === 'undefined') return Stream.empty
     return Stream.callback<typeof DraftsMessage.Type>(queue =>
       Effect.acquireRelease(
@@ -155,6 +158,7 @@ const watched = Stream.unwrap(
   Effect.gen(function* () {
     const client = yield* KernelClient
     const threadId = (yield* IslandParams)['threadId'] ?? ''
+
     if (threadId === '') return Stream.make(DraftsMessage.Watched({ threadId, event: { _tag: 'Drafts', annotations: [] } }))
     return client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => DraftsMessage.Watched({ threadId, event })))
   }),

@@ -11,6 +11,7 @@ import { workspaceKernel } from './harness.ts'
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return decodeGitHubPulls(yield* fs.readFileString(path.join(import.meta.dirname, 'fixtures', 'github-pulls.json')))
 })
 
@@ -39,6 +40,7 @@ const publishable = (options: { readonly secret?: string; readonly http?: HttpCl
     yield* jj.text(['describe', '-m', 'Publish the thread change'], { cwd: workspace.path })
     yield* jj.text(['new'], { cwd: workspace.path })
     yield* jj.text(['bookmark', 'create', 'topic', '-r', '@-'], { cwd: workspace.path })
+
     return { kernel, workspace }
   })
 

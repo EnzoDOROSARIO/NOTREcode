@@ -171,6 +171,7 @@ const unit = (input: { readonly root: string; readonly environment: Readonly<Rec
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       ).pipe(Effect.timeoutOption('1800 seconds'))
+
       return Option.match(finished, {
         onNone: () => ({ code: -1, stdout: '', stderr: 'the unit run did not finish within 30 minutes' }),
         onSome: ([code, stdout, stderr]) => ({ code: Number(code), stdout, stderr }),
@@ -225,6 +226,7 @@ export const workerRun = (input: {
     // nothing, which is what `openCache` answers `None` for.
     const cache = input.cache ?? Option.getOrUndefined(yield* openCache({ cwd: input.root }))
     const outcome = yield* Gates.runGate({ gate, cwd: input.root, env: environment, cache })
+
     return {
       task: input.task,
       sha: input.sha,

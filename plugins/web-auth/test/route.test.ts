@@ -22,6 +22,7 @@ const answer = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpCl
   Effect.gen(function* () {
     const response = yield* client.execute(request)
     const body = yield* response.text
+
     return { status: response.status, headers: response.headers, body }
   })
 

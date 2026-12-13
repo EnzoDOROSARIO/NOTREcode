@@ -39,6 +39,7 @@ export class RememberDismissed extends Command.Service<RememberDismissed>()('cat
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const threadId = (yield* IslandParams)['threadId'] ?? ''
+
       return ({ after }) =>
         Effect.sync(() => {
           globalThis.localStorage?.setItem(dismissedKey(threadId), String(after))
@@ -54,6 +55,7 @@ export class ReadRecap extends Command.Service<ReadRecap>()('catch-up/ReadRecap'
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams)['threadId'] ?? ''
+
       return ({ after }) =>
         threadId === ''
           ? Effect.succeed(BarMessage.RecapFailed({ message: 'no thread' }))

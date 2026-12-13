@@ -26,6 +26,7 @@ export const committedProblems = (root: string) =>
     for (const entry of quarantineEntries) {
       if (!(yield* fs.exists(path.join(root, entry.file)))) found.push({ entry: labelOf(entry), problem: 'names a file that does not exist' })
     }
+
     return found
   })
 

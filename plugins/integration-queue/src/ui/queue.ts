@@ -86,6 +86,7 @@ export class LoadQueue extends Command.Service<LoadQueue>()('queue-island/LoadQu
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(integrationsList, { limit: listLimit }).pipe(
           Effect.flatMap(entries =>
@@ -111,6 +112,7 @@ export class LoadTitle extends Command.Service<LoadTitle>()('queue-island/LoadTi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) => Effect.map(titlesOf(client, [thread]), titles => QueueMessage.TitlesSeen({ titles }))
     }),
   )
@@ -125,6 +127,7 @@ export class AskCancel extends Command.Service<AskCancel>()('queue-island/AskCan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id }: { readonly id: string }) =>
         askPerson<typeof QueueMessage.Type>(dialogs, {
           plugin: 'integration-queue',
@@ -147,6 +150,7 @@ export class CancelIntegration extends Command.Service<CancelIntegration>()('que
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(integrationsCancel, { id }).pipe(
           Effect.match({
@@ -165,6 +169,7 @@ export class RetryIntegration extends Command.Service<RetryIntegration>()('queue
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(integrationsRetry, { id }).pipe(
           Effect.match({
@@ -183,6 +188,7 @@ export class MoveIntegration extends Command.Service<MoveIntegration>()('queue-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, before }: { readonly id: string; readonly before: string }) =>
         client.invoke(integrationsMove, before === '' ? { id } : { id, before }).pipe(
           Effect.match({
@@ -202,6 +208,7 @@ export class LoadGateLog extends Command.Service<LoadGateLog>()('queue-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, runId, thread }: { readonly id: string; readonly runId: string; readonly thread: string }) =>
         client.invoke(checksGet, { runId, threadId: thread }).pipe(
           Effect.map(receipt => {

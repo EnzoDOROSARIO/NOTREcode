@@ -26,5 +26,6 @@ export const runUpdate = (options: { readonly installation: Installation; readon
     const result = yield* capture({ command: program, args, cwd: options.cwd, timeout: '15 minutes' }).pipe(
       Effect.withSpan('installation update', { attributes: { kind: options.installation.kind } }),
     )
+
     return { command, ran: true, exitCode: result.exitCode, output: `${result.stdout}${result.stderr}`.slice(-4000) } satisfies UpdateRun
   })

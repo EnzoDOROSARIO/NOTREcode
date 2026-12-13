@@ -78,6 +78,7 @@ describe('the scheduled index', () => {
         Effect.gen(function* () {
           const seen = yield* Queue.unbounded<Run>()
           const done = yield* Queue.unbounded<Run>()
+
           return { seen, done }
         }),
         ({ seen, done }) =>
@@ -136,6 +137,7 @@ describe('the scheduled index', () => {
         Effect.gen(function* () {
           const seen = yield* Queue.unbounded<Run>()
           const done = yield* Queue.unbounded<Run>()
+
           return { seen, done }
         }),
         ({ seen, done }) =>

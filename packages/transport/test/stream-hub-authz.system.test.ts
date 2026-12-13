@@ -37,6 +37,7 @@ const start = (options: { readonly tokens: ReadonlyMap<string, Authenticated>; r
       Effect.provideService(Kernel, kernel),
       Effect.provide(layerStaticTokens(options.tokens)),
     )
+
     return { ...fixtures, server }
   })
 

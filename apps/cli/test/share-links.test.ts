@@ -42,6 +42,7 @@ describe('notre share-links: read-only public links', () => {
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${withoutToken(result.failure?.message ?? '')}`)
             beforeRecord(result)
             yield* record(name, args, result)
+
             return result
           })
 
@@ -93,6 +94,7 @@ describe('notre share-links: read-only public links', () => {
         const step = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* notre(...args)
+
             assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${result.failure?.message ?? ''}`)
             transcript.push(
               `$ notre ${args

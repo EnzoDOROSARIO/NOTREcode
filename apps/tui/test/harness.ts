@@ -48,6 +48,7 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
     let current = size
     const output: Array<string> = []
     const raw = yield* Queue.unbounded<string>()
+
     const terminal = Terminal.make({
       columns: Effect.sync(() => current.columns),
       rows: Effect.sync(() => current.rows),
@@ -55,6 +56,7 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
         const queue = yield* Queue.sliding<Terminal.Size, Cause.Done>(1)
         sizeQueues.add(queue)
         yield* Effect.addFinalizer(() => Effect.sync(() => sizeQueues.delete(queue)))
+
         Queue.offerUnsafe(queue, current)
         return queue
       }),
@@ -124,6 +126,7 @@ export const foldMachine = (model: Model): Model | undefined => {
 export const makeFrames = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<Seen | null>(null)
   const live = yield* Deferred.make<void>()
+
   const textOf = (frame: Frame, model: Model) => {
     const folded = foldMachine(model)
     return maskFrameText(Canvas.toPlainText((folded === undefined ? frame : view(folded, darkTheme)).screen))
@@ -237,6 +240,7 @@ export const scratchHome = (config: Schema.Json) =>
     const home = path.join(root, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(config))
+
     return home
   })
 

@@ -48,6 +48,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -71,6 +72,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   const pair = (input: { readonly confirm?: boolean } = {}) =>
     Effect.gen(function* () {
       const pairing = yield* kernel.invoke(devicesPair, { expose: ['@default'], ...input })

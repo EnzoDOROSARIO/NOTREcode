@@ -184,6 +184,7 @@ export class LoadCard extends Command.Service<LoadCard>()('checks-card/Load', { 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params['threadId'] ?? ''
       const callId = params['callId'] ?? ''
       return () =>
@@ -203,6 +204,7 @@ export class AskRerun extends Command.Service<AskRerun>()('checks-card/AskRerun'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return () =>
         askPerson<typeof ChecksCardMessage.Type>(dialogs, {
           plugin: 'project-checks',
@@ -223,6 +225,7 @@ export class RerunChecks extends Command.Service<RerunChecks>()('checks-card/Rer
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params['threadId'] ?? ''
       return () =>
         client.invoke(checksRun, threadId === '' ? {} : { threadId }).pipe(
@@ -244,6 +247,7 @@ export class AskToFix extends Command.Service<AskToFix>()('checks-card/AskToFix'
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params['threadId'] ?? ''
       return ({ key, text }: { readonly key: string; readonly text: string }) =>
         Effect.andThen(

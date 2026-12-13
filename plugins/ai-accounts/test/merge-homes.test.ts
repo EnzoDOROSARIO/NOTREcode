@@ -44,6 +44,7 @@ const sharedHome = Effect.gen(function* () {
   yield* sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id, pinned) VALUES ('t1', 'claude', 'claude-dsh', 1)`
   yield* sql`CREATE TABLE runs (run_id TEXT PRIMARY KEY, input TEXT)`
   yield* sql`INSERT INTO runs (run_id, input) VALUES ('r1', '{"account":"claude-dsh"}'), ('r2', '{"account":"codex-alone"}')`
+
   return { kernel, sql, home: kept.profileDir ?? '' }
 })
 

@@ -39,6 +39,7 @@ const scratch = Effect.gen(function* () {
     path.join(harness, '.claude', 'skills', 'draft', 'SKILL.md'),
     skillMd('Draft a changelog entry from the merged changes.', '# Draft\n\nWrite the entry.'),
   )
+
   return { root, installed, harness }
 })
 

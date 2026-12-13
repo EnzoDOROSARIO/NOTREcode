@@ -22,6 +22,7 @@ const list = Locator.attr('data-part', 'queue-list')
 const loadedQueue = (busy: boolean, stopped = false) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(Queue, { threadId: 't1', version: 'v1', busy, stopped })
+
     assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('queue', ['t1', 'v1'])])
     s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three })).expectMount(DragQueued({}))
     return s

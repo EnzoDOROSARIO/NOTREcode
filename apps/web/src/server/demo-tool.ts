@@ -47,6 +47,7 @@ export const demoToolsPlugin = definePlugin({
             ...(thread === undefined ? {} : { thread }),
             notifications: [{ title: input.title, body: input.body }],
           }).pipe(Effect.orDie)
+
           return { recorded: recorded.items.length }
         }),
     }),

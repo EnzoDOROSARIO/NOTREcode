@@ -79,6 +79,7 @@ export class LoadPlugin extends Command.Service<LoadPlugin>()('plugin-panel/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const id = (yield* IslandParams)['plugin'] ?? ''
+
       return () =>
         id === ''
           ? Effect.succeed(PluginPanelMessage.Failed({ message: 'This panel names no plugin: open it from Settings › Plugins.' }))
@@ -108,6 +109,7 @@ export class LoadShot extends Command.Service<LoadShot>()('plugin-panel/LoadShot
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, file }: { readonly id: string; readonly file: string }) =>
         client.invoke(pluginsAsset, { id, file }).pipe(
           Effect.match({
@@ -136,6 +138,7 @@ export class LoadVersions extends Command.Service<LoadVersions>()('plugin-panel/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, hot }: { readonly id: string; readonly hot: boolean }) =>
         Effect.all(
           [
@@ -167,6 +170,7 @@ export class AskRevertVersion extends Command.Service<AskRevertVersion>()('plugi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, to }: { readonly id: string; readonly to: number }) =>
         askPerson<PluginPanelMessage>(dialogs, {
           plugin: 'plugin-manager',
@@ -190,6 +194,7 @@ export class RevertVersion extends Command.Service<RevertVersion>()('plugin-pane
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ to }: { readonly to: number }) =>
         client.invoke(pluginsRevert, { to, restoreFiles: true }).pipe(
           Effect.match({

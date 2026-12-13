@@ -86,6 +86,7 @@ export const makeModuleGraph = (options: ModuleGraphOptions): Effect.Effect<Modu
         }),
     })
     yield* Effect.addFinalizer(() => Effect.promise(() => server.close()).pipe(Effect.ignore))
+
     const runner = vite.createServerModuleRunner(server.environments.ssr)
     const modules = server.environments.ssr.moduleGraph
     return {

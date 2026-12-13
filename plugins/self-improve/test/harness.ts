@@ -64,6 +64,7 @@ export const demoPlugin = definePlugin({
         Effect.gen(function* () {
           if (input.waitMs !== undefined) yield* Effect.sleep(input.waitMs)
           if (input.fail) return yield* new DemoFailure({ message: 'disk /tmp/x1234 is full', hint: 'free space and retry' })
+
           return { ok: true }
         }),
     }),

@@ -96,6 +96,7 @@ export class ThreadsMirror {
     Effect.gen(function* () {
       const rows = yield* run(options.sql`SELECT ${options.sql.literal(threadColumns)} FROM threads WHERE id = ${options.thread}`)
       const [thread] = (yield* decodeThreads(rows)).map(toThread)
+
       return thread
     })
 
@@ -105,6 +106,7 @@ export class ThreadsMirror {
   }): Effect.Effect<ReadonlyArray<Message>, FederationStorageFailure> =>
     Effect.gen(function* () {
       const rows = yield* run(options.sql`SELECT ${options.sql.literal(messageColumns)} FROM messages WHERE thread_id = ${options.thread} ORDER BY seq ASC`)
+
       return (yield* decodeMessages(rows)).map(toMessage)
     })
 

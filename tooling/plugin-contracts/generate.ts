@@ -228,6 +228,7 @@ export const validateContractModules = Effect.fn('plugin contracts validate')(fu
     Effect.gen(function* () {
       const file = path.join(plugins, directory, 'package.json')
       if (!(yield* fs.exists(file))) return undefined
+
       return { directory, manifest: yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest)))) }
     }),
   )

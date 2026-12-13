@@ -82,5 +82,6 @@ export const servedConformance = (options: {
     const base = { exposures: yield* exposuresOf(options.kernel), skip: ['isolated-setup', 'hot-reload'] as const }
     const report: ConformanceReport =
       options.isolation === undefined ? yield* runConformance(served, base) : yield* runConformance(served, { ...base, isolation: options.isolation })
+
     return [report]
   }).pipe(Effect.withSpan('plugins conformance', { attributes: { plugin: options.id, kind: 'served' } }))

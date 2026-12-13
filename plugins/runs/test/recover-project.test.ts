@@ -27,6 +27,7 @@ const runtime = (options: { readonly db: string; readonly plugins?: ReadonlyArra
 const holdAt = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
+
     const plugin = crashPoints({
       emit: event => (event.type === 'paused' && event.key === line ? Deferred.succeed(reached, undefined) : Effect.void),
       pauseBefore: line,

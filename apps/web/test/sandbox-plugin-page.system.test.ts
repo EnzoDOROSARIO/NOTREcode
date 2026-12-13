@@ -46,6 +46,7 @@ const serveViewer = Effect.gen(function* () {
     Stream.runHead,
   )
   if (Option.isNone(line)) return yield* Effect.die(new Error(`the viewer exited with ${yield* child.exitCode} before it served a page`))
+
   return line.value.slice(ready.length).trim()
 })
 

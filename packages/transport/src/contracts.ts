@@ -48,12 +48,14 @@ const fingerprintHex = (text: string): Effect.Effect<string> =>
 
 const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof Schema.JsonObject.Type) {
   const digestHex = yield* fingerprintHex(JSON.stringify(parts))
+
   return digestHex.slice(0, 16)
 })
 
 const contractOf = Effect.fn('contract export')(function* (operation: AnyOperation) {
   // Compile the same canonical JSON AST as Schema.toJsonSchemaDocument without pulling the compiler into browser boot.
   const documents = yield* Effect.promise(() => import('./contract-documents.ts'))
+
   const standalone = (schema: Schema.Top) => jsonObject(documents.standaloneDocument(Schema.toCodecJson(schema).ast))
   const input = standalone(operation.input)
   const output = standalone(operation.output)

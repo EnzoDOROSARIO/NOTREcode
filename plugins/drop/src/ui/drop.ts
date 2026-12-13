@@ -124,6 +124,7 @@ export class LoadDrops extends Command.Service<LoadDrops>()('drop-island/LoadDro
         onNone: () => 'drop',
         onSome: found => found.id.replace(/[^\w-]/gu, '-'),
       })
+
       return ({ box }: { readonly box: 'inbox' | 'outbox' }) =>
         client.invoke(dropList, { box, limit: listLimit }).pipe(
           Effect.match({
@@ -143,6 +144,7 @@ export class RegisterDropKey extends Command.Service<RegisterDropKey>()('drop-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const stored = globalThis.localStorage?.getItem(keyStorage) ?? ''
@@ -155,6 +157,7 @@ export class RegisterDropKey extends Command.Service<RegisterDropKey>()('drop-is
           const privateKey = Base64Url.encode(yield* KeyAgreement.toBytes(pair.privateKey))
           const publicKey = Base64Url.encode(yield* KeyAgreement.toBytes(pair.publicKey))
           const registered = yield* client.invoke(dropKeysRegister, { key: publicKey })
+
           // Keep the private key only after the server accepted the public one, and never log either.
           globalThis.localStorage?.setItem(keyStorage, privateKey)
           return DropMessage.KeyReady({ key: registered.key })
@@ -177,6 +180,7 @@ export class OpenDrop extends Command.Service<OpenDrop>()('drop-island/OpenDrop'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(dropOpen, { id }).pipe(
           Effect.match({
@@ -204,6 +208,7 @@ export class RevealSecret extends Command.Service<RevealSecret>()('drop-island/R
                 message: 'This browser has no drop key, so it cannot open the secret: reload the panel, then ask the sender to send it again.',
               })
             const plaintext = yield* openEnvelope({ privateKey, envelope })
+
             return DropMessage.Revealed({ id, text: new TextDecoder().decode(plaintext) })
           }).pipe(
             Effect.provide(DropCryptoLayer),
@@ -224,6 +229,7 @@ export class AcceptDrop extends Command.Service<AcceptDrop>()('drop-island/Accep
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(dropAccept, { id, confirm: true }).pipe(
           Effect.match({
@@ -243,6 +249,7 @@ export class DeclineDrop extends Command.Service<DeclineDrop>()('drop-island/Dec
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(dropDecline, { id }).pipe(
           Effect.match({
@@ -262,6 +269,7 @@ export class RevokeDrop extends Command.Service<RevokeDrop>()('drop-island/Revok
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(dropRevoke, { id, confirm: true }).pipe(
           Effect.match({
@@ -286,6 +294,7 @@ export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/D
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ artifact, name }: { readonly artifact: string; readonly name: string }) =>
         client.invokeById('artifacts.get', { id: artifact, include: 'base64' }).pipe(
           Effect.map(answered => {
@@ -314,6 +323,7 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('drop-island/LoadT
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ wanted }: { readonly wanted: ReadonlyArray<{ readonly id: string; readonly artifact: string }> }) =>
         Effect.forEach(
           wanted,
@@ -351,6 +361,7 @@ export class LoadPicture extends Command.Service<LoadPicture>()('drop-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, artifact }: { readonly id: string; readonly artifact: string }) =>
         client.invokeById('artifacts.get', { id: artifact, include: 'base64' }).pipe(
           Effect.map(answered => {
@@ -400,6 +411,7 @@ export class LoadTargets extends Command.Service<LoadTargets>()('drop-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(dropTargets, {}).pipe(
           Effect.match({
@@ -419,6 +431,7 @@ export class SendFile extends Command.Service<SendFile>()('drop-island/SendFile'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ target, label, file }: { readonly target: Target; readonly label: string; readonly file: SendableFile }) =>
         client.invoke(dropSend, { target, payload: { kind: 'file', base64: file.base64, name: file.name, mediaType: file.mediaType } }).pipe(
           Effect.match({

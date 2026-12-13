@@ -90,6 +90,7 @@ const ancestorsOf = (threadId: string) =>
           hint: 'Check the threads plugin, then run the turn again.',
         }),
     )
+
     if (tree === null) return []
     const focus = tree.nodes.find(node => node.thread.id === threadId)
     const chain: Array<{ readonly threadId: string; readonly title: string }> = []

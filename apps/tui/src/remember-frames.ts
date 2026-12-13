@@ -18,6 +18,7 @@ export const rememberFrames = (options: {
     // Captured here: the loop calls `onFrame` with no requirements.
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     let remembered: string | undefined
     return (_frame: Frame, model: Model): Effect.Effect<void> =>
       Effect.gen(function* () {

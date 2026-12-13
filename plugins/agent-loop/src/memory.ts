@@ -33,6 +33,7 @@ export const memoryForPrompt = (input: {
     const digest = yield* kernel
       .invoke(memoryDigest, request)
       .pipe(Effect.catch(error => Effect.logWarning('memory digest could not be built; continuing without it', error).pipe(Effect.as(undefined))))
+
     if (digest === undefined || digest.text.length === 0) return undefined
     return { text: digest.text, notes: digest.notes, bytes: digest.bytes, truncated: digest.truncated } satisfies MemoryPrompt
   })

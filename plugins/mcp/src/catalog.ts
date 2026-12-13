@@ -159,6 +159,7 @@ const selectTools = (input: ToolsListInput) =>
     const kernel = yield* Kernel
     const registry = new Map((yield* kernel.operations).map(operation => [operation.id, operation]))
     const marked = yield* kernel.invoke(toolsExposed, {})
+
     const excluded = (id: string) => (input.exclude ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id))
     const wanted = (id: string) => (input.operations === undefined || input.operations.includes(id)) && !excluded(id)
     // Two entries for one operation merge, the later one's fields winning: a plugin may add a `render` to a default entry.
@@ -203,6 +204,7 @@ export const listTools = (input: ToolsListInput) =>
   Effect.gen(function* () {
     const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
     const selected = yield* selectTools(input)
+
     return {
       // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
       tools: selected.entries.map(entry => {
@@ -220,6 +222,7 @@ const listToolIds = Effect.fn('tool ids list')(function* (input: ToolsListInput)
   const served = new Set((yield* kernel.operations).map(operation => operation.id))
   // A plugin's own views' operations: reached by a client granted `@tools`, never listed as tools.
   const views = (yield* kernel.invoke(toolsExposed, {})).flatMap(entry => (entry._tag === 'View' && served.has(entry.operation) ? [entry.operation] : []))
+
   return { operations: selected.entries.map(entry => entry.operation.id), views: [...new Set(views)].sort() }
 })
 

@@ -72,6 +72,7 @@ class LoadReview extends Command.Service<LoadReview>()('LoadReview', { args: { t
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         Effect.flatMap(client.invoke(reviewsList, { threadId, limit: 1 }), ([newest]) =>
           newest === undefined ? Effect.succeed(null) : client.invoke(reviewsGet, { reviewId: newest.id }),
@@ -90,6 +91,7 @@ class AddReviewComment extends Command.Service<AddReviewComment>()('AddReviewCom
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ reviewId, draft }) =>
         Effect.andThen(
           client.invoke(reviewsComment, { reviewId, file: draft.file, line: draft.line, side: draft.side, body: draft.text }),
@@ -109,6 +111,7 @@ class DecideReview extends Command.Service<DecideReview>()('DecideReview', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ reviewId, decision, text, correlationId }) => {
         const options = correlationId === '' ? undefined : { correlationId }
         const said = text.trim()

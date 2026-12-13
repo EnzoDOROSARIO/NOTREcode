@@ -159,6 +159,7 @@ const build = Effect.gen(function* () {
   yield* jj(['describe', '-m', 'base'])
   // The base change holds the whole fixture; every case opens a new change on top of it, so `@-` is the base.
   yield* jj(['new'])
+
   const next = jj(['new'])
   // The `unit` project, all of it or only the files named: any run refreshes the record, and one file's run is what a
   // reader does between two selections of the same change.

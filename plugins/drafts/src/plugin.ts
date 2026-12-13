@@ -90,6 +90,7 @@ const busFor = (sql: SqlClient.SqlClient) =>
     const existing = buses.get(sql)
     if (existing !== undefined) return existing
     const created = yield* EventBus
+
     const bus = buses.get(sql) ?? created
     buses.set(sql, bus)
     return bus
@@ -221,6 +222,7 @@ export const makeFollower = (options: { readonly id: string; readonly store: Dra
     let local = crdt.empty()
     const restored = crdt.apply(local, state)
     if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
+
     let title = initial.summary.title
     let ended = false
     const replace = (current: { readonly summary: DraftSummary; readonly doc: Doc }) => {
@@ -268,6 +270,7 @@ export const makeFollower = (options: { readonly id: string; readonly store: Dra
           }
           rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
         }
+
         return events
       })
     return { opened, catchUp }
@@ -289,6 +292,7 @@ const follow = (options: {
       const subscription = yield* options.bus.subscribe(draftsTopic)
       const cursorSubscription = yield* options.bus.subscribe(draftsCursorsTopic)
       const follower = yield* makeFollower({ id: options.id, store: options.store })
+
       const notices = subscription.pipe(
         Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.draft === options.id),
         Stream.mapEffect(() => follower.catchUp()),
@@ -385,6 +389,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
             Effect.gen(function* () {
               const crdt = yield* DraftDocuments.load()
               const { summary, doc } = yield* store.get(input.draftId)
+
               return { draft: summary, text: crdt.text(doc), state: crdt.state(doc), seq: summary.seq }
             }),
         }),
@@ -411,6 +416,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                     })
                     // Announcing only a creation keeps an open of an existing composer draft off the feed.
                     if (opened.created) yield* announce({ draft: opened.summary.id, seq: opened.summary.seq, removed: false })
+
                     return { draft: opened.summary, text: opened.text, state: opened.state, seq: opened.summary.seq }
                   }),
                 ),
@@ -482,6 +488,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                   at,
                 })
                 yield* announce({ draft: created.summary.id, seq: created.summary.seq, removed: false })
+
                 return {
                   draft: created.summary,
                   text: input.text ?? '',
@@ -500,6 +507,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 const at = yield* Clock.currentTimeMillis
                 const applied = yield* store.applyUpdate({ id: input.draftId, update: input.update, at })
                 yield* announce({ draft: input.draftId, seq: applied.seq, removed: false })
+
                 return { draft: applied.summary, seq: applied.seq, compacted: applied.compacted }
               }),
             ),
@@ -523,6 +531,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 const compacted = yield* store.snapshot({ id: input.draftId })
                 // A lagging watcher has to learn that its cursor fell into the folded range, or it would stay stale.
                 yield* announce({ draft: input.draftId, seq: compacted.summary.seq, removed: false })
+
                 return {
                   draft: compacted.summary,
                   text: compacted.text,
@@ -542,6 +551,7 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
               Effect.gen(function* () {
                 const removed = yield* store.remove({ id: input.draftId })
                 yield* announce({ draft: removed.id, seq: removed.seq, removed: true })
+
                 return { removed }
               }),
             ),

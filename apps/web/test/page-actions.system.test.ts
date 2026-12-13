@@ -45,6 +45,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
                 const values = yield* Effect.promise(() =>
                   page.locator('#palette-list [data-value^="action:"]').evaluateAll(rows => rows.map(row => row.getAttribute('data-value') ?? '')),
                 )
+
                 return values.map(value => value.split(':')[1] ?? '')
               })
             const resting = yield* rowNames('')

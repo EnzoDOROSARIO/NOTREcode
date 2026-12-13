@@ -132,6 +132,7 @@ const applies = (installed: string | null, note: ChangeNote) => installed === nu
 const notesDirectory = Effect.gen(function* () {
   const path = yield* Path.Path
   const override = yield* Effect.orElseSucceed(Config.option(Config.String(notesDirectoryVariable)), () => Option.none<string>())
+
   return Option.getOrElse(override, () => path.join(import.meta.dirname, '..', '..', '..', 'docs', 'catalog', 'changes'))
 })
 
@@ -149,6 +150,7 @@ const readNotes = (directory: string) =>
         return [plugin, yield* parseChangeNotes({ plugin, file, text: yield* fs.readFileString(file) })] as const
       }),
     )
+
     return new Map(parsed)
   })
 
@@ -205,6 +207,7 @@ export const makeWhatsNew = <Requirements = never>(options: {
           const installed = yield* options.plugins()
           const notes = yield* readNotes(yield* notesDirectory)
           const own = (yield* readCursors(cursorsFile)).participants[localParticipant] ?? {}
+
           const unreadNotes: Array<ChangeNote> = []
           const read: Array<NoteCursor> = []
           for (const plugin of installed) {

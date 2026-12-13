@@ -73,6 +73,7 @@ const setup = () =>
       }),
     )
     const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, projectTrusted: Effect.succeed(true) })])
+
     return { kernel, project }
   })
 
@@ -104,6 +105,7 @@ describe('external hooks: SessionEnd, PostCompact and the WebFetch matcher', () 
         const read = (name: string) =>
           Effect.gen(function* () {
             yield* eventually(fs.exists(at(name)), held => held, `${name} was never written by the hook`)
+
             return JSON.parse(yield* fs.readFileString(at(name)))
           })
 

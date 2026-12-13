@@ -41,6 +41,7 @@ const trustPeer = (verdict: Ref.Ref<Verdict | undefined>) =>
           Effect.gen(function* () {
             const status = yield* Ref.get(verdict)
             if (status === undefined) return yield* Effect.fail(new TrustUnreadable({ reason: 'the trust store is unreadable' }))
+
             return { project: input.project ?? '', status }
           }),
       }),
@@ -57,6 +58,7 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'recipe-trust-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
+
   const writeRecipe = (recipe: unknown) => fs.writeFileString(path.join(project, '.notrecode', 'workspace.json'), JSON.stringify(recipe))
   return { fs, path, project, writeRecipe }
 })

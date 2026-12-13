@@ -154,6 +154,7 @@ const typesFor = (operation: AnyOperation, method: string, taken: Set<string>) =
   Result.gen(function* () {
     const input = yield* documentOf(operation.input)
     const output = yield* documentOf(operation.output)
+
     let typeName = pascal(method)
     while (taken.has(typeName)) typeName = `${typeName}_`
     taken.add(typeName)

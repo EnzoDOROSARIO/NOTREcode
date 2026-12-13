@@ -98,6 +98,7 @@ export const startTuiRecording = (options: TuiRecordingOptions): Effect.Effect<T
     const answer = (call: string) => SubscriptionRef.update(inflight, calls => calls.filter(current => current !== call))
     // The size the session starts at is the first thing a replay needs: no manifest field carries a viewport.
     yield* sink.writer.input({ _tag: 'Resized', width: options.size.columns, height: options.size.rows })
+
     return {
       connection: live =>
         recordingConnection({

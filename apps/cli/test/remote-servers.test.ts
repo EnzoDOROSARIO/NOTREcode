@@ -34,6 +34,7 @@ const clientHome = Effect.gen(function* () {
       2,
     ),
   )
+
   return dirs
 })
 
@@ -224,6 +225,7 @@ describe('an address a pairing already holds is reachable advice, not a config e
           2,
         ),
       )
+
       return dirs
     })
 
@@ -327,6 +329,7 @@ describe('two names for one address are shown as two, and the list says which fl
         2,
       ),
     )
+
     return dirs
   })
 

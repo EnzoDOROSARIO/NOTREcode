@@ -92,6 +92,7 @@ const scratch = Effect.gen(function* () {
   const plugin = path.join(root, 'plugins', 'fixture')
   yield* fs.makeDirectory(bin, { recursive: true })
   yield* fs.makeDirectory(plugin, { recursive: true })
+
   const executable = (name: string, body: string) => fs.writeFileString(path.join(bin, name), body).pipe(Effect.andThen(fs.chmod(path.join(bin, name), 0o755)))
   const manifest = (requires: FixtureRequires) => fs.writeFileString(path.join(plugin, 'notrecode.plugin.json'), JSON.stringify({ id: 'fixture', requires }))
   return { root, bin, plugin, executable, manifest, searchPath: `${bin}:/usr/bin:/bin` }

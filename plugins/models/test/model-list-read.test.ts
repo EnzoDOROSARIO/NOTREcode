@@ -22,12 +22,14 @@ const modelListServer = (answer: { readonly status: number; readonly body: unkno
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
+
           received.push({ path: new URL(request.url, 'http://server.invalid').pathname, authorization: request.headers['authorization'] })
           return HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, received }
   })
 

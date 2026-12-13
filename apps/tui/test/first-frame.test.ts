@@ -99,6 +99,7 @@ describe('the first frame', () => {
             Effect.gen(function* () {
               const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
               yield* FirstFrame.paint({ home, env: {}, color: 'none', mouse: false, target }).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
+
               return term.output.join('')
             })
           // A fresh installation has no cache: the frame still comes, and it carries no row it was never given.

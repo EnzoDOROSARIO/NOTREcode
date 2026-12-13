@@ -79,6 +79,7 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
         ]
       const driver = yield* makeSidecarDriver({ profileRoot: settings.profileRoot })
       yield* Effect.addFinalizer(() => driver.closeAll)
+
       return [
         contribute(browserNavigate).impl({
           name: 'sidecar',

@@ -102,6 +102,7 @@ export class LoadProposals extends Command.Service<LoadProposals>()('improve-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(improveProposals, { status: 'open', limit: 50 }).pipe(
           Effect.match({
@@ -122,6 +123,7 @@ export class RunReview extends Command.Service<RunReview>()('improve-island/RunR
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(improveReview, {}).pipe(
           Effect.match({
@@ -141,6 +143,7 @@ export class ApplyProposal extends Command.Service<ApplyProposal>()('improve-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(improveApply, { id, confirm: true }).pipe(
           Effect.match({
@@ -160,6 +163,7 @@ export class DismissProposal extends Command.Service<DismissProposal>()('improve
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, reason }: { readonly id: string; readonly reason: string }) =>
         client.invoke(improveDismiss, { id, reason }).pipe(
           Effect.match({
@@ -182,6 +186,7 @@ export class StartThread extends Command.Service<StartThread>()('improve-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, title, prompt }: { readonly id: string; readonly title: string; readonly prompt: string }) =>
         client.invokeById('threads.create', { title }).pipe(
           Effect.flatMap(output =>

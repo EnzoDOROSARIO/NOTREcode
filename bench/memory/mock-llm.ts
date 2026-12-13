@@ -170,8 +170,10 @@ export const startMockLlm = (options: MockLlmOptions = {}) =>
         const request = yield* HttpServerRequest.HttpServerRequest
         // `GET /models` and a body-less probe carry no JSON: an empty input is a valid `Request` (both fields optional).
         const raw = yield* request.json.pipe(Effect.orElseSucceed(() => ({})))
+
         return answer(settings, { method: request.method, url: request.url, body: Result.getOrElse(Schema.decodeUnknownResult(Request)(raw), () => ({})) })
       }),
     )
+
     return { url: HttpServer.formatAddress(server.address) } satisfies MockLlm
   })

@@ -110,6 +110,7 @@ const carrierOf = (options: {
   Effect.gen(function* () {
     const path = yield* pathOf(options.connection)
     const openedStream = yield* Effect.cached(options.stream)
+
     const reading = Semaphore.makeUnsafe(1)
     const writing = Semaphore.makeUnsafe(1)
     const readExactly = (size: number) =>
@@ -165,6 +166,7 @@ export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers 
   const required = Effect.gen(function* () {
     const iroh = yield* binding
     if (iroh === undefined) return yield* unavailable
+
     return iroh
   })
 
@@ -178,6 +180,7 @@ export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers 
       Effect.gen(function* () {
         const iroh = yield* required
         const bound = yield* IrohEndpoints.bind({ iroh, identity: input.identity, settings: options.settings ?? {} })
+
         const reach: IrohReach = {
           did: input.identity.did,
           endpoint: bound.endpoint.id().toString(),

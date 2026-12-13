@@ -27,6 +27,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -45,9 +46,11 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   const pair = (expose?: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const pairing = yield* kernel.invoke(devicesPair, expose === undefined ? {} : { expose })
+
       const link = PairingLinks.parse(pairing.link)
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return { pairing, link: link.value }

@@ -105,6 +105,7 @@ const startDev = (options: {
       yield* Fiber.join(stderr).pipe(Effect.timeoutOption('5 seconds'))
       return yield* Effect.die(new Error(`the dev server exited with ${code} before READY; its last output:\n${tail.join('\n')}`))
     }
+
     return { ...(yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))), pid }
   })
 
@@ -206,6 +207,7 @@ export const devServer = (script: string, options: DevServerOptions = {}) =>
     yield* fs.makeDirectory(userHome, { recursive: true })
     const env = { ...sealedEnv(userHome), NOTRECODE_WEB_SETTINGS_OPENS_IN: 'overlay', NOTRECODE_WEB_SETUP_OPENS: 'never', ...options.env }
     const ready = yield* startDev({ paths, home, scriptFile, viteCacheDir: sessionViteCacheDir({ path, scratch }), args: options.devArgs ?? [], env })
+
     return { ready, paths, home, scratch }
   })
 
@@ -233,6 +235,7 @@ export const openSession = (
       browser => Effect.promise(() => browser.close()),
     )
     const [{ ready, paths, home }, browser] = yield* Effect.all([devServer(script, options), launch], { concurrency: 'unbounded' })
+
     const pageErrors: Array<string> = []
     const devArgs = options.devArgs ?? []
     const projectAt = devArgs.indexOf('--project')
@@ -462,6 +465,7 @@ export const notreCli = (home: string, args: ReadonlyArray<string>) =>
         )
         const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
         if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${args.join(' ')} exited ${code}: ${output}`))
+
         return output
       }),
     )

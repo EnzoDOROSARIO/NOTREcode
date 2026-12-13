@@ -101,6 +101,7 @@ const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>
     case 'Env':
       return Effect.gen(function* () {
         const values = yield* Effect.forEach(rule.names, name => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+
         const compiled = literalRule(
           'env',
           values.flatMap(value => (Option.isSome(value) ? [value.value] : [])),
@@ -154,6 +155,7 @@ export const makeRedactor = (settings: RedactionSettings | undefined): Effect.Ef
     ]
     const rules = [...(settings?.rules ?? defaults), ...(settings?.extraRules ?? [])]
     const compiled = (yield* Effect.forEach(rules, compile)).flat()
+
     const text = (input: string) => {
       let current = input
       let redactions = 0

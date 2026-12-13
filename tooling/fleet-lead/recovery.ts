@@ -148,6 +148,7 @@ const walkInto: (fs: FileSystem.FileSystem, paths: Path.Path, root: string, pref
     if (type === 'Directory') found.push(...(yield* walkInto(fs, paths, root, relative)))
     else found.push({ path: relative, type })
   }
+
   return found
 })
 

@@ -31,6 +31,7 @@ describe('a review held across a restart', () => {
           yield* untilState(Option.getOrThrow(run).runId, 'waiting')
           const [review] = yield* kernel.invoke(reviewsList, { threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
+
           return { threadId, runId: review.runId, reviewId: review.id }
         }),
       )

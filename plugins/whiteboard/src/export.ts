@@ -154,5 +154,6 @@ export const renderPng = Effect.fn('whiteboard png render')(function* (input: { 
     catch: cause => unavailable(String(cause)),
   })
   yield* Effect.annotateCurrentSpan({ 'whiteboard.png.bytes': bytes.data.byteLength })
+
   return { data: Base64.encode(bytes.data), width: bytes.info.width, height: bytes.info.height }
 })

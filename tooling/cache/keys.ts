@@ -57,6 +57,7 @@ export const readSignerFile = (file: string) =>
           }),
       ),
     )
+
     return Option.some(decoded)
   })
 
@@ -73,6 +74,7 @@ export const writeSignerFile = (input: { readonly file: string; readonly signer:
     const temporary = `${input.file}.${Math.random().toString(36).slice(2)}.tmp`
     yield* fs.writeFileString(temporary, `${encodeSignerFile(input.signer)}\n`, { mode: 0o600 })
     yield* fs.rename(temporary, input.file)
+
     return input.file
   })
 

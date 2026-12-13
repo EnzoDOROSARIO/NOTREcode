@@ -11,6 +11,7 @@ const workspaceWith = (files: Record<string, string>) =>
     const path = yield* Path.Path
     const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'evals-scorers-' })
     for (const [file, content] of Object.entries(files)) yield* fs.writeFileString(path.join(workspace, file), content)
+
     return workspace
   })
 

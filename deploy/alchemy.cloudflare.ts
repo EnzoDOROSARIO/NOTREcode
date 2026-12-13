@@ -31,6 +31,7 @@ export default Alchemy.Stack(
   { providers: Cloudflare.providers(), state: Cloudflare.state() },
   Effect.gen(function* () {
     const worker = yield* ThreadsWorker
+
     return { url: worker.url }
   }),
 )

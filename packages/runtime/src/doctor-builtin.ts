@@ -45,6 +45,7 @@ export const doctorBuiltin = (): BuiltinPlugin =>
             const plugin = toolchainPlugin({ upgrades: settings.toolchainUpgrade ?? false, project: config.project })
             // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
             const mcp = (yield* (yield* PluginControl).active).builtin.includes('mcp')
+
             return [...(yield* plugin.setup), ...(mcp ? [toolchainExposures] : [])]
           }),
         }),

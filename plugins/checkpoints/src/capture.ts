@@ -75,6 +75,7 @@ const captureRepo = (deps: Pick<RecorderDeps, 'jj' | 'git'>, repo: WorkspaceRepo
       }
     }
     const state = yield* deps.jj.state(repo.path)
+
     return {
       name: repo.name,
       project: repo.project,
@@ -185,6 +186,7 @@ export const makeRecorder = (deps: RecorderDeps) => {
       }
       const files: ReadonlyArray<StoredFile> = tree.files.map(file => ({ path: file.path, hash: file.hash, size: file.size }))
       yield* deps.store.insert({ checkpoint, files, blobs: blobsOf(tree.files) })
+
       return checkpoint
     }).pipe(Effect.withSpan('checkpoint capture', { attributes: { 'thread.id': input.threadId } }))
 
@@ -195,6 +197,7 @@ export const makeRecorder = (deps: RecorderDeps) => {
       const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 })
       const messageSeq = page.messages[0]?.seq ?? 0
       if (yield* deps.store.has(threadId, messageSeq)) return Option.none()
+
       return Option.some(yield* record({ threadId, label: undefined, runId }, true))
     })
 

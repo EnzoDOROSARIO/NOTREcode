@@ -35,6 +35,7 @@ const measured = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     printed.spawns = 0
     printed.bytes = 0
     const value = yield* effect
+
     return { value, spawns: printed.spawns, bytes: printed.bytes }
   })
 
@@ -70,6 +71,7 @@ const scratchRepository = (commits = 24) =>
             { concurrency: 2 },
           )
           assert.strictEqual(Number(yield* handle.exitCode), 0, `jj ${args.join(' ')}: ${stderr}`)
+
           return stdout.trim()
         }),
       )
@@ -88,6 +90,7 @@ const scratchRepository = (commits = 24) =>
       yield* jjAt(past, 'commit', '-m', `feat(board): item ${String(index)}\n\nWork-w${String(index % 4)}-board\nChangelog: board item ${String(index)}`)
     }
     yield* jj('bookmark', 'set', 'main', '-r', '@-')
+
     return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), jj, board }
   })
 

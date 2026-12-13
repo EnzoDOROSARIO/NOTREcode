@@ -85,6 +85,7 @@ const relayOptionsOf = (caller: CallerShape) =>
   Effect.gen(function* () {
     const url = yield* settingOf(caller, 'relay.url')
     const appUrl = yield* settingOf(caller, 'relay.appUrl')
+
     return Schema.decodeUnknownOption(RelayOptions)({ url, appUrl })
   })
 
@@ -103,6 +104,7 @@ const requireRelay = (caller: CallerShape) =>
         'relay.url and relay.appUrl are not set',
         'Set them with `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
       )
+
     return { url, appUrl }
   })
 
@@ -138,6 +140,7 @@ const consent = (options: SessionOptions, auditPath: string) =>
     // A piped `notre get-help` must never read EOF as "yes": it says which flag starts the session unattended.
     if (!(yield* stdio.stdinIsTerminal)) return 'unattended' as const
     yield* out.status('Allow a helper to join this session? [Y/n]')
+
     // The prompt's default answers a closed terminal too; nothing is admitted before the match code is compared below.
     return Option.match(yield* readTerminalLine, {
       onNone: () => 'allowed' as const,
@@ -163,6 +166,7 @@ const compareAndAsk = (name: string, sas: string, scope: AssistScope) =>
       `helper ${name} is joining (${scope}) and shows code ${sas}; its screen printed the same code before you answer. Compare the two, then answer: a different code means someone is between you, so answer n.`,
     )
     const answered = yield* readTerminalLine
+
     return Option.map(answered, answer => answer === '' || answer === 'y' || answer === 'yes')
   })
 
@@ -176,6 +180,7 @@ const deviceById = (caller: CallerShape, id: string) =>
         `device ${id} vanished after confirmation`,
         'Run `notre devices list` to see the devices this installation holds, then start again.',
       )
+
     return device
   })
 
@@ -239,6 +244,7 @@ const awaitHelper = (args: {
       return Option.none<Device>()
     }
     yield* args.caller.invoke(devicesConfirm, { id: helper.deviceId, code: helper.sas })
+
     return Option.some(yield* deviceById(args.caller, helper.deviceId))
   })
 
@@ -440,6 +446,7 @@ const admitCode = (args: { readonly caller: CallerShape; readonly options: Sessi
         'the pairing decision created no device',
         'Ask the helper for a fresh join (`notre join <code>`), then answer again on this screen.',
       )
+
     return Option.some(yield* deviceById(args.caller, decided.deviceId))
   })
 
@@ -607,6 +614,7 @@ const prepareHelp = (requested: GetHelpOptions): Effect.Effect<CliPreparation<Pr
     yield* out.status(`this session runs in a temporary installation at ${home}; it is deleted when the session ends`)
     const environment = { NOTRECODE_HOME: home }
     yield* joined.pipe(Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(environment), { asPrimary: true })))
+
     return { plugins, environment, value: { admitted: true, session, options, auditPath, invite } }
   })
 

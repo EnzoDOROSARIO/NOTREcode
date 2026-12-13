@@ -27,6 +27,7 @@ export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Pat
       const digest = yield* Digest.Digest
       return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(path.resolve(home)))
     }).pipe(Effect.provide(Digest.layerWebCrypto))
+
     return `${standardNamespace}-${hex.slice(0, 8)}`
   }).pipe(Effect.withSpan('secret store namespace'))
 
@@ -51,5 +52,6 @@ export const defaultBackends = (options: {
         : options.platform === 'linux'
           ? [yield* secretServiceBackend({ namespace, environment: yield* host.env })]
           : [wincredBackend]
+
     return [...os, file]
   })

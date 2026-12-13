@@ -27,11 +27,13 @@ const gateway = (status: number, headers: Readonly<Record<string, string>>, body
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
           yield* HttpServerRequest.HttpServerRequest
+
           return HttpServerResponse.text(body, { status, headers: { 'content-type': 'text/html', ...headers } })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return baseUrl
   })
 

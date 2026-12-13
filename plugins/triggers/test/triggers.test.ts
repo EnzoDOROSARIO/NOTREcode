@@ -31,6 +31,7 @@ const sourceEvents = (kernel: Effect.Success<ReturnType<typeof boot>>, type: str
         Queue.offer(queue, event),
       ),
     )
+
     return { next: Queue.take(queue) }
   })
 

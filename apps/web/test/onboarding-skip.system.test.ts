@@ -31,6 +31,7 @@ const skippedInHome = (home: string) =>
     const file = path.join(home, 'onboarding.json')
     if (!(yield* fs.exists(file))) return []
     const state = yield* Schema.decodeUnknownEffect(OnboardingState)(yield* fs.readFileString(file))
+
     return state.skipped
   })
 

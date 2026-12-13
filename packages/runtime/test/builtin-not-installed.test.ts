@@ -24,6 +24,7 @@ const fixture = (options: { readonly id: string; readonly requires?: ReadonlyArr
 const boot = (options: { readonly home: string; readonly profile: ProfileOptions }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
   }).pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 

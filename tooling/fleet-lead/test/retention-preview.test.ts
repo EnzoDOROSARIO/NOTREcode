@@ -241,6 +241,7 @@ const runTool = (input: string, home: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -256,6 +257,7 @@ const inputFile = (home: string, body: ObservationFile) =>
     const path = yield* Path.Path
     const file = path.join(home, 'observations.json')
     yield* fs.writeFileString(file, JSON.stringify(body))
+
     return file
   })
 

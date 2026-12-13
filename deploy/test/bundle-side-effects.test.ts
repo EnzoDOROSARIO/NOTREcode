@@ -46,6 +46,7 @@ describe('Worker bundle: which modules keep their side effects', () => {
           const file = path.join(directory, relative)
           yield* fs.makeDirectory(path.dirname(file), { recursive: true })
           yield* fs.writeFileString(file, source)
+
           return file
         })
 

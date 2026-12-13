@@ -36,6 +36,7 @@ const scratchRepository = Effect.gen(function* () {
     '- [ ] Popover, again ^a4b5c6d7 state:open dupe:^k7f2m9qa owner:person',
   ]
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), body.join('\n'))
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 

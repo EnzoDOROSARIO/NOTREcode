@@ -257,6 +257,7 @@ const ownedRows = Effect.fn('scratch memory listing')(function* (procRoot: strin
     const row = yield* readStat(procRoot, pid)
     if (row !== undefined) rows.push(row)
   }
+
   return rows
 })
 
@@ -272,6 +273,7 @@ const readMemory = (procRoot: string, stat: ProcStat): Effect.Effect<ProcessMemo
       Effect.map(parseSmapsRollup),
       Effect.orElseSucceed(() => parseSmapsRollup('')),
     )
+
     const rssBytes = rollup.rssBytes ?? status?.rssBytes ?? null
     return { stat, rssBytes, pssBytes: rollup.pssBytes }
   })
@@ -281,6 +283,7 @@ export const sample = Effect.fn('scratch memory sample')(function* ({ root, proc
   const rows = yield* ownedRows(procRoot)
   const selected = selectOwned(root, rows)
   const memories = yield* Effect.forEach(selected, row => readMemory(procRoot, row))
+
   return { memories, totals: totalsOf(memories), pids: selected.map(row => row.pid) }
 })
 
@@ -295,6 +298,7 @@ const banner = (procRoot: string, name: string) =>
 
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..')
 })
 
@@ -361,6 +365,7 @@ const run = Effect.gen(function* () {
   // The identity is read once, right after the spawn: every later sample compares against this start time.
   const identity = yield* Effect.gen(function* () {
     const row = yield* readStat(procRoot, pid)
+
     if (row === undefined) return undefined
     return { pid: row.pid, startTime: row.startTime }
   })
@@ -408,6 +413,7 @@ const run = Effect.gen(function* () {
       yield* client.invokeById('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Answer in one line.' }] })
       const started = yield* client.invokeById('agent.run', { threadId: thread.id, wait: true })
       const run = yield* Schema.decodeUnknownEffect(Schema.Struct({ runId: Schema.String }))(started)
+
       return `${run.runId} (thread ${thread.id})`
     }),
   ).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
@@ -417,6 +423,7 @@ const run = Effect.gen(function* () {
   yield* handle.exitCode.pipe(Effect.ignore)
   const gone = yield* Effect.gen(function* () {
     const still = yield* sample({ root: identity, procRoot })
+
     return still.pids.length === 0
   })
   const afterPhase = yield* sample({ root: identity, procRoot })

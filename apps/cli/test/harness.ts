@@ -118,6 +118,7 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
       if (!stopped.success) return yield* Effect.die(new Error(`the scratch supervisor did not stop: ${stopped.output}`))
     }),
   )
+
   return {
     root,
     home,
@@ -138,6 +139,7 @@ export const withScript = (dirs: Pick<Scratch, 'file' | 'writeFile'>, turns: Rea
   Effect.gen(function* () {
     const file = dirs.file(name)
     yield* dirs.writeFile(file, typeof turns === 'string' ? turns : JSON.stringify(turns))
+
     return { NOTRECODE_SCRIPTED_MODEL: file }
   })
 
@@ -182,6 +184,7 @@ export const fixtureClis = (options: { readonly root: string; readonly home: str
         }),
       { discard: true },
     )
+
     return bin
   })
 
@@ -257,6 +260,7 @@ const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false, live?:
         for (const line of lines) yield* Queue.offer(queue, line)
         if (!keepOpen) yield* Queue.fail(queue, new Terminal.QuitError({}))
       }
+
       return Terminal.make({
         columns: Effect.succeed(columns),
         rows: Effect.succeed(24),
@@ -317,6 +321,7 @@ export const runCliIn = (options: CliRunOptions): Effect.Effect<CliResult> =>
       ),
       Effect.provide(layer),
     )
+
     const exitCode = failure === undefined ? 0 : cliErrors.exitCodeOf(failure)
     return {
       output: yield* buffered.text,
@@ -391,6 +396,7 @@ export const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never
     const fiber = yield* Effect.forkScoped(
       Effect.exit(runCli(options.args)).pipe(Effect.provide(Layer.mergeAll(Layer.succeed(Output, output), environment({ ...options, input })))),
     )
+
     return {
       nextLine: Queue.take(lines),
       send: line => Queue.offer(input, line),
@@ -414,5 +420,6 @@ export const runMainIn = (options: CliRunOptions) =>
   Effect.gen(function* () {
     const buffered = yield* bufferedOutput
     const exitCode = yield* runMain(options.args).pipe(Effect.provide(Layer.mergeAll(buffered.layer, environment(options))))
+
     return { exitCode, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr, output: yield* buffered.text }
   })

@@ -188,6 +188,7 @@ const filePayload = (options: { readonly kernel: KernelShape; readonly row: Stor
     const stored = yield* decodeSome(ArtifactGet(answer), 'artifacts.get')
     if (stored.base64 === null)
       return yield* failure('not-found', `the bytes of drop ${options.row.id} were pruned before they could be delivered`, 'Send the file again.')
+
     return { kind: 'file', base64: stored.base64, mediaType: stored.artifact.mediaType }
   })
 
@@ -254,6 +255,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         }
       yield* store.setStatus({ id: row.id, status: 'delivered', clearPayload: false })
       yield* store.appendEvent({ drop: row.id, at: options.now, event: 'delivered', actor: row.sender, targetKind: 'peer' })
+
       return { status: 'delivered' as const }
     }).pipe(Effect.withSpan('drop outbox deliver', { attributes: { drop: options.id } }))
 
@@ -269,6 +271,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
           outcome => ({ drop: row.id, outcome }),
         ),
       )
+
       const withStatus = (status: DeliverOutcome['status']) => outcomes.filter(each => each.outcome.status === status).map(each => each.drop)
       return {
         delivered: withStatus('delivered'),
@@ -376,6 +379,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         thread: stored.thread,
         drop: stored.id,
       })
+
       return { drop: viewOf(stored) }
     }).pipe(Effect.withSpan('drop peer receive', { attributes: { drop: input.id } }))
 

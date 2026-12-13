@@ -49,6 +49,7 @@ const read = Effect.gen(function* () {
   const manifest = yield* Schema.decodeUnknownEffect(
     Schema.fromJsonString(Schema.Struct({ scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })),
   )(yield* fs.readFileString(path.join(root, 'package.json')))
+
   return {
     scripts: manifest.scripts ?? {},
     sentence: checkSentence(yield* fs.readFileString(path.join(root, 'AGENTS.md'))),

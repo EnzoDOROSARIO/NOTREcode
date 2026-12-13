@@ -46,6 +46,7 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(leftoversList, {}).pipe(
           Effect.match({
@@ -69,6 +70,7 @@ export class AskRemove extends Command.Service<AskRemove>()('leftovers/AskRemove
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ body }: { readonly body: string }) =>
         askPerson<typeof LeftoversMessage.Type>(dialogs, {
           plugin: 'leftovers',
@@ -92,6 +94,7 @@ export class RemoveLeftovers extends Command.Service<RemoveLeftovers>()('leftove
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ids }) =>
         client.invoke(leftoversRemove, { ids: [...ids], confirm: true }).pipe(
           Effect.match({

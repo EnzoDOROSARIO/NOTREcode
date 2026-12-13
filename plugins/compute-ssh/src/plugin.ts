@@ -121,6 +121,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
                 message: `no ssh host in region ${input.spec.region ?? ''}`,
                 hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a host with that region.`,
               })
+
             // The handle is the whole of `create`: the host is reached in `start`, so a failure there has a handle the
             // provisioning saga can compensate by. `home` is derived from the machine id, so a replay decodes the same one.
             return encodeHandle({ host: host.name, home: `${host.homeRoot ?? '.notrecode-compute'}/${input.machineId}` })

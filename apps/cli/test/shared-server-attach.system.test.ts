@@ -42,6 +42,7 @@ const attachTest = (
   Effect.gen(function* () {
     const buffered = yield* bufferedOutput
     yield* body().pipe(Effect.scoped, Effect.provide(Layer.mergeAll(platform, buffered.layer)))
+
     return buffered
   })
 
@@ -50,6 +51,7 @@ const fakeServer = (answer: () => Effect.Effect<HttpServerResponse.HttpServerRes
   Effect.gen(function* () {
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
     yield* server.serve(Effect.flatMap(HttpServerRequest.HttpServerRequest, () => answer()))
+
     return HttpServer.formatAddress(server.address)
   })
 
@@ -61,6 +63,7 @@ const writeSlot = (options: { readonly home: string; readonly build: string; rea
     yield* fs.makeDirectory(paths.directory, { recursive: true, mode: 0o700 })
     yield* fs.writeFileString(paths.token, options.token, { mode: 0o600 })
     yield* fs.writeFileString(paths.serverFile, JSON.stringify(options.server), { mode: 0o600 })
+
     return paths
   })
 
@@ -316,6 +319,7 @@ describe('the shared server a terminal attaches to', () => {
               const run = yield* client.invoke(agentRun, { threadId: thread.id, wait: false })
               // The session records the run it starts: closing the terminal interrupts exactly those, and no other.
               yield* client.invoke(serverBind, { sessionId, thread: thread.id, runId: run.runId })
+
               return { client, sessionId, runId: run.runId }
             })
 

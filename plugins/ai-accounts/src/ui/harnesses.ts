@@ -326,6 +326,7 @@ export class AskHarnesses extends Command.Service<AskHarnesses>()('harnesses/Ask
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return (input: { readonly kind: 'cli' | 'fleet'; readonly title: string; readonly body: string; readonly confirmLabel: string }) =>
         askPerson<HarnessesMessage>(dialogs, {
           plugin: 'harnesses',
@@ -365,6 +366,7 @@ export class LoadHarnesses extends Command.Service<LoadHarnesses>()('harnesses/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ refresh }: { readonly refresh: boolean }) => readPanel(client, { refresh })
     }),
   )
@@ -378,6 +380,7 @@ export class RunFleetUpdate extends Command.Service<RunFleetUpdate>()('harnesses
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ planId }: { readonly planId: string }) =>
         client.invoke(harnessFleetUpdate, { planId, confirm: true as const }).pipe(
           Effect.flatMap(report => client.invoke(harnessFleetPlan, {}).pipe(Effect.map(fleet => HarnessesMessage.FleetUpdated({ report, fleet })))),
@@ -395,6 +398,7 @@ export class RunUpdate extends Command.Service<RunUpdate>()('harnesses/RunUpdate
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ planId, providers }: { readonly planId: string; readonly providers: ReadonlyArray<typeof VersionProvider.Type> | null }) =>
         Effect.gen(function* () {
           // `null` is every ready row the plan printed: the one confirmation of "Update all".
@@ -405,6 +409,7 @@ export class RunUpdate extends Command.Service<RunUpdate>()('harnesses/RunUpdate
           // An update that landed changed what the rows are: read the plan and the machines again before drawing them.
           const [plan, fleet] = yield* Effect.all([client.invoke(harnessUpdatePlan, {}), client.invoke(harnessFleetPlan, {})])
           yield* Effect.logDebug(`harness update: ${outcomeLine(report)}`)
+
           return HarnessesMessage.Updated({ report, plan, fleet })
         }).pipe(Effect.catch(error => failed(error)))
     }),

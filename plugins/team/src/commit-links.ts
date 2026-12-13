@@ -30,6 +30,7 @@ export class CommitLinks {
       const fromEnv = yield* Config.option(Config.String(noTrailersEnv)).pipe(Effect.catchTag('ConfigError', () => Effect.succeed(Option.none<string>())))
       if (Option.isSome(fromEnv) && noTrailersRequested(fromEnv.value)) return false
       const resolved = yield* resolveSetting({ key: commitTrailersSetting, threadId: options.threadId, schema: Schema.Boolean })
+
       return Option.getOrElse(resolved, () => true)
     })
 

@@ -176,6 +176,7 @@ const program = Effect.gen(function* () {
         `streamed delta ${result.deltaMs} ms · keystroke mid-stream ${result.keystrokeMs} ms · ${result.heapPerFrameBytes} B of heap kept per frame`,
       ].join('\n'),
     )
+
   return result
 })
 

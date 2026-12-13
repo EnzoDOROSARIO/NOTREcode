@@ -177,6 +177,7 @@ export const readCatalog = (input: CatalogRead): Effect.Effect<CatalogReading, n
         // One span per catalog read, with the kind and no payload: the read names its profile only through the environment.
         .pipe(Effect.withSpan('account catalog run', { attributes: { kind: input.kind } }), Effect.option)
     )
+
     if (Option.isNone(output)) return configuredReading(`${input.binary} did not answer its model list.`)
     const answer: CliOutput = output.value
     if (answer.exitCode !== 0 && answer.stdout.length === 0)

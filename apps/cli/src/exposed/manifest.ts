@@ -40,6 +40,7 @@ const originsOf = (options: {
     // Lazily: `--help` and completion read a cached manifest and must not load the plugin manager's contract.
     const { pluginsList } = yield* Effect.promise(() => import('@notrecode/plugin-manager/contracts'))
     const kinds = new Map((yield* options.kernel.invoke(pluginsList, {})).map(plugin => [plugin.id, plugin.kind] as const))
+
     const origins = new Map<string, Origin>()
     for (const id of options.operations) {
       const plan = options.explained.get(id)
@@ -87,6 +88,7 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
     const control = yield* Effect.serviceOption(PluginControl)
     if (Option.isNone(control)) return undefined
     const active = yield* control.value.active
+
     const entryOf = new Map(Object.entries(active.members).flatMap(([entry, plugins]) => plugins.map(plugin => [plugin, entry] as const)))
     const plans = new Map<string, Set<string>>()
     const servedBy = new Map<string, string | undefined>()
@@ -145,6 +147,7 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
 const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
   const { toolsList } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
   const catalog = yield* caller.invoke(toolsList, operations === undefined ? {} : { operations })
+
   return catalog.tools.map(tool => tool.operation)
 })
 
@@ -222,6 +225,7 @@ const write = (kernel: KernelShape) =>
     const temporary = `${where.file}.${generation.id}-${WallClock.randomFloat().toString(36).slice(2)}.tmp`
     yield* fs.writeFileString(temporary, yield* Schema.encodeEffect(ManifestJson)(manifest))
     yield* fs.rename(temporary, where.file)
+
     return manifest.operations
   }).pipe(Effect.withSpan('cli manifest write'))
 

@@ -39,6 +39,7 @@ const fixtureHost = (options: { readonly brewFails?: boolean; readonly aptOwnsGi
           process.env.PATH = hostPath
         }),
     )
+
     return { bin, gitVersion: Effect.map(fs.readFileString(versionFile), text => text.trim()) }
   })
 

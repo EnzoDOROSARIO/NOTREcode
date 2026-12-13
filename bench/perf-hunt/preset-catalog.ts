@@ -42,6 +42,7 @@ const program = Effect.gen(function* () {
     samples.push(performance.now() - start)
     if (load === 0) yield* Effect.sync(() => void loaded)
   }
+
   return { presets, loads, medianMsPerLoad: round(median(samples)), minMs: round(Math.min(...samples)) }
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

@@ -70,6 +70,7 @@ const storeRenderThenFly = (kernel: KernelShape) =>
       kind: 'feedback',
       text: 'Deploys use Fly now, not Render; the release bot pushes to it after green.',
     })
+
     return { render, fly }
   })
 

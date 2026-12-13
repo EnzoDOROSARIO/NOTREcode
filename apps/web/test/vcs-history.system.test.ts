@@ -71,6 +71,7 @@ const makeProject = Effect.gen(function* () {
   for (const name of ['web-ux', 'agent-web-ux-c8-views']) {
     yield* jj({ args: ['workspace', 'add', '--name', name, '-r', 'main', path.join(parent, name)], cwd: project })
   }
+
   return project
 })
 
@@ -100,6 +101,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 

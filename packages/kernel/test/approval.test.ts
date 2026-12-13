@@ -98,6 +98,7 @@ const claimer = (id: string, claims: Claims, ended: Deferred.Deferred<void>) =>
           yield* Deferred.succeed(claims, { setup: Option.isSome(during), late: Option.isSome(late) })
         }),
       )
+
       return []
     }),
   })
@@ -138,6 +139,7 @@ describe('the approval issuer is a setup capability of trusted plugins only', ()
         setup: Effect.gen(function* () {
           const claimed = yield* claimApprovalIssuer
           if (Option.isSome(claimed)) yield* Deferred.succeed(issuer, claimed.value)
+
           return []
         }),
       })

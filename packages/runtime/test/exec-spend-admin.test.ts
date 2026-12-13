@@ -84,6 +84,7 @@ describe('running, spending and pairing this installation away', () => {
           const exposed = yield* kernel.invoke(toolsExposed, {})
           const tools = new Set(exposed.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
           const listed = yield* kernel.invoke(operationsList, {})
+
           return listed.operations.filter(row => tools.has(row.id) && row.description.includes('Spends money')).map(row => row.id)
         }).pipe(
           Effect.provide(

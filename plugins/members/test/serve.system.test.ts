@@ -20,6 +20,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
         HttpClientRequest.setHeader('authorization', `Bearer ${options.token}`),
       ),
     )
+
     return { status: response.status, text: yield* response.text }
   }).pipe(Effect.orDie)
 

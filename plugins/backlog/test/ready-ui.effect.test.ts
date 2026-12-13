@@ -59,6 +59,7 @@ const row = (id: string) => Locator.attr('data-ready-row', id)
 const opened = (entries: ReadonlyArray<Readiness>) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ReadyNoDeps, {})
+
     return s.resolve(LoadReady, ReadyMessage.Loaded({ entries: [...entries] }))
   })
 

@@ -267,6 +267,7 @@ const program = Effect.gen(function* () {
     heapAfterMb: megabytes(heapAfter),
   }
   yield* Console.log(JSON.stringify(result))
+
   return result
 })
 

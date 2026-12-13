@@ -69,6 +69,7 @@ const daemonCall = (options: { readonly target: DaemonTarget; readonly operation
     )
     const response = yield* client.execute(request)
     const body = yield* response.json.pipe(Effect.catch(() => Effect.succeed(undefined)))
+
     return { status: response.status, body }
   }).pipe(
     // A probe answers "it is not there" by failing; the caller decides what that means, so nothing here fails.
@@ -80,6 +81,7 @@ const daemonCall = (options: { readonly target: DaemonTarget; readonly operation
 const daemonInfo = (target: DaemonTarget): Effect.Effect<Option.Option<ServerInfo>, never> =>
   Effect.gen(function* () {
     const answered = yield* daemonCall({ target, operation: 'server.info', input: {} }).pipe(Effect.timeoutOption('2 seconds'))
+
     if (Option.isNone(answered) || answered.value.status !== 200) return Option.none<ServerInfo>()
     return Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
   })
@@ -107,6 +109,7 @@ const probe = (candidate: { readonly server: ServerFile; readonly paths: SlotPat
     const answered = yield* daemonCall({ target: { url: candidate.server.url, token: token.value }, operation: 'server.info', input: {} }).pipe(
       Effect.timeoutOption('2 seconds'),
     )
+
     if (Option.isNone(answered)) return { _tag: 'unreachable', reason: 'server.info did not answer in 2 s' }
     if (answered.value.status >= 500) return { _tag: 'failed', reason: `server.info answered HTTP ${answered.value.status}` }
     if (answered.value.status !== 200) return { _tag: 'unreachable', reason: `server.info answered HTTP ${answered.value.status}` }
@@ -136,6 +139,7 @@ const allSlots = (
       name =>
         Effect.gen(function* () {
           const text = yield* fs.readFileString(path.join(directory, name, 'server.json')).pipe(Effect.option)
+
           if (Option.isNone(text)) return undefined
           const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text.value)
           if (Option.isNone(parsed)) return undefined
@@ -145,6 +149,7 @@ const allSlots = (
         }),
       { concurrency: 8 },
     )
+
     return slots.filter((slot): slot is { readonly paths: SlotPaths; readonly server: ServerFile } => slot !== undefined)
   }).pipe(
     // A slot whose file cannot be parsed is left alone: another terminal may be writing it right now.
@@ -206,6 +211,7 @@ const capLog = (file: string): Effect.Effect<void, never, FileSystem.FileSystem>
       Effect.gen(function* () {
         const handle = yield* fs.open(file, { flag: 'r' })
         yield* handle.seek(size - keep, 'start')
+
         return Option.getOrElse(yield* handle.readAlloc(maxLogBytes), () => new Uint8Array())
       }),
     )
@@ -224,6 +230,7 @@ const daemonCommand = Effect.gen(function* () {
   const entry = yield* path.fromFileUrl(new URL('../main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(entry) && (yield* fs.exists(entry.value).pipe(Effect.orElseSucceed(() => false))))
     return [host.execPath, entry.value, 'server', 'run'] as const
+
   if (host.script !== undefined && /\.[cm]?[jt]s$/u.test(host.script) && !host.script.includes('/$bunfs/'))
     return [host.execPath, host.script, 'server', 'run'] as const
   return [host.execPath, 'server', 'run'] as const
@@ -305,6 +312,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
         const outcome = yield* Effect.exit(resolve())
         if (outcome._tag === 'Success') return outcome.value
         yield* warn(Cause.pretty(outcome.cause), 'Set cli.sharedServer off to always run in-process, or run `notre server status` to see the slot.')
+
         return Option.none()
       })
 
@@ -437,6 +445,7 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
             warn('the shared server it started does not answer', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
+
         return Option.some(attached({ server: serving.self.server, paths: serving.self.paths, token: serving.token, project: project.value, reconnect }))
       })
     return yield* safely()

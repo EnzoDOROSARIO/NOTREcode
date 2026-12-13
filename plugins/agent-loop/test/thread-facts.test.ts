@@ -33,6 +33,7 @@ describe('threads.facts', () => {
               const thread = yield* kernel.invoke(threadsCreate, { title })
               const sent = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: title }] })
               yield* kernel.invoke(threadsSee, { thread: thread.id, seq: sent.seq })
+
               return { id: thread.id, run: yield* kernel.invoke(agentRun, { threadId: thread.id }) }
             })
           const quick = yield* start('quick')

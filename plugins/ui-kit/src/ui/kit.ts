@@ -65,6 +65,7 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('ui-kit/LoadCata
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(kitCatalog, {}).pipe(
           Effect.map(catalog => KitMessage.Loaded({ catalog })),

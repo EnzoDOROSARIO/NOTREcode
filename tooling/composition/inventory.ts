@@ -116,6 +116,7 @@ const graphOf = (root: string) =>
           hint: 'Fix the import or syntax error rolldown names in the message, then rerun node tooling/composition/inventory.ts.',
         }),
     })
+
     const chunks = output.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
     const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
     const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length

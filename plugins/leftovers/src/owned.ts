@@ -89,6 +89,7 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
     const cutoff = now - criteria.olderThanDays * dayMillis
     const records = yield* deps.owners.list
     const judged = yield* Effect.forEach(records, record => Effect.map(ownerStateOf(record.owner), state => ({ record, state })), { concurrency: 8 })
+
     return judged
       .filter(({ record, state }) => state.state === 'gone' && record.startedAt <= cutoff)
       .map(({ record, state }): Leftover => ({
@@ -114,9 +115,11 @@ const liveCommand = Effect.fn('leftovers owned live command')(function* (spawner
         ChildProcess.make('ps', ['-p', String(pid), '-ww', '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
       )
       const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
       return { code: Number(code), text: (text ?? '').trim() }
     }),
   ).pipe(Effect.option)
+
   if (Option.isNone(output)) return Option.none<string>()
   if (output.value.code !== 0 || output.value.text === '') return Option.none<string>()
   return Option.some(output.value.text)
@@ -159,6 +162,7 @@ const stopRecordedPid = (deps: OwnedDeps, record: { readonly id: string; readonl
     if (!(yield* wait())) yield* host.signalGroup({ pid: record.pid, signal: 'SIGKILL' })
     yield* Effect.sleep('50 millis')
     if (yield* host.isAlive(record.pid)) return { removed: false, message: `Pid ${record.pid} ignored SIGTERM and SIGKILL; stop it yourself.` }
+
     return { removed: true, message: 'Stopped.' }
   }).pipe(
     Effect.catch((error): Effect.Effect<{ removed: boolean; message: string }> =>
@@ -187,6 +191,7 @@ const removeRecordedPath = (deps: OwnedDeps, record: { readonly id: string; read
       }
     yield* fs.remove(root, { recursive: true })
     const gone = !(yield* fs.exists(root).pipe(Effect.orElseSucceed(() => true)))
+
     return gone ? { removed: true, message: 'Deleted.' } : { removed: false, message: `${root} still exists after the delete; check its permissions.` }
   }).pipe(
     Effect.catch((error): Effect.Effect<{ removed: boolean; message: string }> =>
@@ -226,6 +231,7 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
                   }
           if (!proof.removed) return { id, removed: false, message: proof.message }
           yield* deps.owners.forget(id).pipe(Effect.ignore)
+
           return { id, removed: true, message: proof.message }
         }).pipe(Effect.catch((error): Effect.Effect<Outcome> => Effect.succeed({ id, removed: false, message: leftoverFailure(error).message }))),
       { concurrency: 2 },

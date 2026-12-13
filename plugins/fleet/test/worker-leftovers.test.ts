@@ -42,6 +42,7 @@ const awaitCacheReports = (coordinator: Coordinator, done: (workers: ReadonlyArr
           const event = yield* PubSub.take(events)
           if (event._tag === 'CacheReported') workers = yield* coordinator.liveWorkers
         }
+
         return workers
       })
       return yield* Effect.timeout(settled, '10 seconds')
@@ -70,6 +71,7 @@ const makeWorkspaceRoot = Effect.fn('worker leftovers fixture')(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-leftovers-' })
   yield* fs.makeDirectory(path.join(root, 'tests'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'tests', 'one.test.mjs'), "console.log('ok one')\n")
+
   return root
 })
 

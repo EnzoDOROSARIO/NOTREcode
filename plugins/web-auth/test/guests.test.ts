@@ -48,6 +48,7 @@ const inviteB = 'guest:inv_ab'
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'web-guests.db')
 })
 
@@ -349,6 +350,7 @@ const servedGuest = (kernel: KernelShape, server: RunningServer) =>
     const minted = yield* guestLink(kernel, { prefix: inviteA, thread: invited.id })
     const redeemed = yield* redeem(kernel, codeOf(minted.link))
     const guest = yield* connect(server.wsUrl, { token: redeemed.token })
+
     return { invited, other, guest }
   })
 

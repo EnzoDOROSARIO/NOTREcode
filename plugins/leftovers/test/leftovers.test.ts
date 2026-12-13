@@ -62,6 +62,7 @@ const fixturePlugin = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
                 const fresh = yield* scan()
                 const removable = input.ids.filter(id => fresh.some(entry => entry.id === id && entry.removable))
                 yield* Ref.update(reaped, previous => [...previous, ...removable])
+
                 return input.ids.map((id): Outcome =>
                   removable.includes(id)
                     ? { id, removed: true, message: 'Removed.' }

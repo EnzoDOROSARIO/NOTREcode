@@ -60,6 +60,7 @@ export class LoadSubagentRows extends Command.Service<LoadSubagentRows>()('subag
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params.threadId ?? ''
       // On the Working line: the running turn the slot names.
       const turn = params['runId'] ?? ''

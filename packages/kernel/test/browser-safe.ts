@@ -64,6 +64,7 @@ export const repositoryRootOf = (importMetaUrl: string): Effect.Effect<string, P
   Effect.gen(function* () {
     const path = yield* Path.Path
     const file = yield* path.fromFileUrl(new URL(importMetaUrl))
+
     return path.dirname(path.dirname(path.dirname(path.dirname(file))))
   })
 
@@ -98,6 +99,7 @@ const workspaceIndex = (root: string) =>
         index.set(manifest.name, { directory, exports })
       }
     }
+
     return index
   })
 
@@ -121,6 +123,7 @@ const browserSafeGraph = (options: {
     const firstExisting = (candidates: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         for (const candidate of candidates) if (yield* fs.exists(candidate)) return candidate
+
         return candidates[0] ?? ''
       })
     const modules = new Set<string>()
@@ -155,6 +158,7 @@ const browserSafeGraph = (options: {
         queue.push(path.join(workspace.directory, target))
       }
     }
+
     return { modules: [...modules].sort(), specifiers, externals: [...externals].sort() } satisfies ImportGraph
   })
 
@@ -201,5 +205,6 @@ export const assertBrowserSafe = (
         `${path.relative(repository, module)} uses a Node global a browser does not have`,
       )
     }
+
     return graph
   })

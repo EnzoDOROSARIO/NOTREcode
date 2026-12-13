@@ -47,6 +47,7 @@ describe('notre compute over notre serve', () => {
               { concurrency: 'unbounded' },
             )
             if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${args.join(' ')} exited ${code}: ${stderr}`))
+
             const lines = [...stdout.split('\n'), ...stderr.split('\n').map(line => `! ${line}`)]
             return lines.filter(line => line !== '' && line !== '! ').join('\n')
           })

@@ -47,6 +47,7 @@ const OwnerInfo = Schema.decodeUnknownOption(Schema.Struct({ participant: Schema
 /** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
 const uiRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
@@ -124,6 +125,7 @@ const renamesOf = (options: { readonly handle: KernelHandleShape; readonly known
     Effect.gen(function* () {
       const kernel = yield* options.handle.current
       if (Option.isNone(yield* Effect.option(kernel.operation('threads.watch')))) return Stream.empty
+
       return kernel.streamEncoded('threads.watch', {}).pipe(
         Stream.map(event =>
           Option.match(WatchedThreads(event), {
@@ -178,6 +180,7 @@ const titlesOf = (options: {
       { concurrency: 8 },
     )
     const all = yield* Ref.updateAndGet(options.known, before => new Map([...before, ...asked]))
+
     return Object.fromEntries(
       ids.flatMap(id => {
         const title = all.get(id)
@@ -225,6 +228,7 @@ const makeWriter = (options: {
     const found = yield* Effect.option(kernel.operation('runtime.info'))
     if (Option.isNone(found)) return Option.none<string>()
     const info = yield* kernel.invokeEncoded('runtime.info', {})
+
     return Option.map(OwnerInfo(info), each => each.participant.id)
   })
 
@@ -312,6 +316,7 @@ const personOnly = Effect.fn('clients caller check')(function* (options: { reado
  */
 const makeNames = Effect.fn('clients names open')(function* (store: SessionStore) {
   const held = yield* Ref.make<Names | null>(null)
+
   const current = Effect.gen(function* () {
     const known = yield* Ref.get(held)
     if (known !== null) return known
@@ -351,6 +356,7 @@ const clientActions = (options: {
           message: `no open session ${session}`,
           hint: 'It may have closed already: notre server clients lists the sessions open now.',
         })
+
       return { registry: options.registry, record }
     })
 
@@ -388,6 +394,7 @@ const clientActions = (options: {
   const loaded = (operation: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
+
       return Option.isSome(yield* Effect.option(kernel.operation(operation)))
     })
 
@@ -453,6 +460,7 @@ const clientActions = (options: {
         input: { id: found.target, confirm: true },
         hint: 'notre web sessions lists the browser logins; revoke it there.',
       })
+
       // The login's every socket would be refused on its next call; closing them now makes the revoke visible at once.
       for (const record of open.registry.snapshot()) if (record.login === found.target) open.registry.disconnect(record.id)
       return { ...answer, revoked: true }
@@ -477,6 +485,7 @@ const clientActions = (options: {
       const kept = keptKeyOf(record)
       if (kept !== undefined) yield* options.store.setName({ key: kept, name, at: yield* Clock.currentTimeMillis })
       yield* options.names.set({ key: keyOf(record), name })
+
       return { session: record.id, name, kept: kept !== undefined }
     })
 
@@ -641,8 +650,10 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
         Effect.gen(function* () {
           const correlationId = (yield* CurrentInvocation).correlationId
           const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+
           const titled = Effect.gen(function* () {
             const view = viewOf(registry.value, correlationId, yield* names.current)
+
             return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
           })
           const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
@@ -668,6 +679,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
             Effect.gen(function* () {
               const view = viewOf(registry.value, (yield* CurrentInvocation).correlationId, yield* names.current)
               const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+
               return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
             }),
         }),

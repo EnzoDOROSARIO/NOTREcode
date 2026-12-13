@@ -14,6 +14,7 @@ const keys = Effect.gen(function* () {
   const signature = yield* Signature.Signature
   const pair = yield* signature.generateKeyPair(Signature.ed25519)
   const raw = yield* Signature.toBytes(pair.publicKey)
+
   const sign = (body: string, at = timestamp) => Effect.map(signature.sign(pair.privateKey, utf8.encode(`${at}${body}`)), Hex.encode)
   return { publicKey: Hex.encode(raw), sign }
 })

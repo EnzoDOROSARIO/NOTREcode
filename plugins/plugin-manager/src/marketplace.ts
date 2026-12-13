@@ -163,11 +163,13 @@ const updatedDates = (options: { readonly root: string; readonly ids: ReadonlyAr
             }),
           )
           const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.decodeText(handle.stdout).pipe(Stream.mkString)], { concurrency: 'unbounded' })
+
           const seconds = Number(stdout.trim())
           return Number(code) === 0 && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null
         }),
       ).pipe(Effect.orElseSucceed(() => null))
     const dates = yield* Effect.forEach(options.ids, id => Effect.map(dateOf(id), at => [id, at] as const), { concurrency: 8 })
+
     return new Map(dates.filter((entry): entry is readonly [string, number] => entry[1] !== null))
   }).pipe(Effect.withSpan('marketplace updated dates'))
 
@@ -194,6 +196,7 @@ const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (
   const real = yield* fs.realPath(path.join(root, input.file)).pipe(Effect.mapError(() => Store.failed(`${input.file} is not in this build`, notInBuildHint)))
   if (!real.startsWith(`${root}${path.sep}`))
     return yield* Store.failed(`${input.file} leads outside the checkout`, 'Name a screenshot file inside the repository in the catalog page or features.json.')
+
   return real
 })
 

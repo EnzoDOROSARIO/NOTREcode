@@ -105,6 +105,7 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
+
       return () =>
         thread === ''
           ? Effect.succeed(Message.Loaded({ thread, route: null }))
@@ -152,6 +153,7 @@ export class LoadRoutes extends Command.Service<LoadRoutes>()('ai-accounts-route
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         Effect.all([client.invoke(usageThreadRoutes, { threadId }), accountNames(client)]).pipe(
           Effect.match({

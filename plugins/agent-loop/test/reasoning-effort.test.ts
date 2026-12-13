@@ -27,6 +27,7 @@ describe('a thread’s reasoning effort', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'say one word' }] })
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+
             assert.deepInclude(run, { started: true, state: 'completed' })
             return thread.id
           })

@@ -239,6 +239,7 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
         const line = text.trim().split('\n')[0]?.slice(0, 160) ?? ''
         if (line === '') return Option.none<string>()
         yield* sql`INSERT OR REPLACE INTO turn_summaries (run_id, model, line, created_at) VALUES (${run.runId}, ${model}, ${line}, ${run.updatedAt})`
+
         return Option.some(line)
       }).pipe(
         Effect.withSpan('turn summarize', { attributes: { runId: run.runId } }),
@@ -250,6 +251,7 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
     const summary = (input: typeof turnsSummary.input.Type) =>
       Effect.gen(function* () {
         const turns = yield* turnsOf(input)
+
         return {
           turns: yield* Effect.forEach(turns, turn =>
             Effect.gen(function* () {
@@ -258,6 +260,7 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
               const durationMs = done ? Math.max(0, turn.run.updatedAt - turn.run.createdAt) : null
               const fallback = lineOf(counts, durationMs)
               const written = settings.model !== undefined && done ? yield* modelLine(settings.model, turn.run, counts, fallback) : Option.none<string>()
+
               return {
                 runId: turn.run.runId,
                 threadId: input.threadId,

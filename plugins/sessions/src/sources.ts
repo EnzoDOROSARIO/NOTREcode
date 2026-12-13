@@ -117,6 +117,7 @@ export const makeDiscovery = Effect.gen(function* () {
           }),
         { concurrency: 16 },
       )
+
       return { candidates: found.flat(), unsupported } satisfies Discovered
     })
 
@@ -129,6 +130,7 @@ export const makeDiscovery = Effect.gen(function* () {
       const messagesDir = path.join(root, 'message', id)
       const messageFiles = (yield* walk(messagesDir)).filter(entry => entry.endsWith('.json')).sort()
       const directoryTime = Option.match(yield* statOf(messagesDir), { onNone: () => 0, onSome: value => value.mtime })
+
       const stat = info.value
       const candidate: Candidate = {
         path: file,
@@ -141,9 +143,11 @@ export const makeDiscovery = Effect.gen(function* () {
               const message = yield* fs.readFileString(messageFile).pipe(Effect.mapError(error => ({ message: error.message })))
               const partFiles = (yield* walk(path.join(root, 'part', path.basename(messageFile, '.json')))).filter(entry => entry.endsWith('.json')).sort()
               const parts = yield* Effect.forEach(partFiles, part => fs.readFileString(part).pipe(Effect.orElseSucceed(() => '')))
+
               return { message, parts }
             }),
           )
+
           return SessionFormats.opencode({ session, messages }, id)
         }),
       }
@@ -164,6 +168,7 @@ export const makeDiscovery = Effect.gen(function* () {
           ),
         { concurrency: 4 },
       )
+
       return { candidates: found.flat(2), unsupported: 0 } satisfies Discovered
     })
 
@@ -195,6 +200,7 @@ export const makeDiscovery = Effect.gen(function* () {
       const info = yield* statOf(file)
       if (Option.isNone(info)) return yield* Effect.fail({ message: `${file} is gone` })
       const raw = yield* readText(file, info.value.size)
+
       if (source === 'dsh') return SessionFormats.dsh(raw, path.basename(file, '.json'))
       const fallbackId = path.basename(file, '.jsonl')
       return source === 'claude'

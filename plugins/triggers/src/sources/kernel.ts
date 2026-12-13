@@ -27,6 +27,7 @@ const runData = (runId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const run = yield* kernel.invoke(runsGet, { runId })
+
     return {
       runId: run.runId,
       kind: run.kind,
@@ -84,6 +85,7 @@ export const runSource = triggerSource({
             settled: Object.fromEntries(Object.entries(settledBefore).filter(([, value]) => typeof value === 'string')),
             emitted: previous['emitted'] === true,
           })
+
           const cursorOf = Effect.map(Ref.get(state), current => ({ after: current.after, settled: current.settled, emitted: current.emitted }) satisfies Json)
           const perRun = (runId: string) =>
             Stream.unwrap(
@@ -110,6 +112,7 @@ export const runSource = triggerSource({
                         return Option.some<SourceEvent>({ key: null, subject: null, summary: '', data: null, cursor: yield* cursorOf, checkpoint: true })
                       yield* Ref.update(state, current => ({ ...current, emitted: true }))
                       const runs = yield* Effect.forEach(runIds, runData)
+
                       const counts = runs.reduce<Record<string, number>>((tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }), {})
                       return Option.some<SourceEvent>({
                         key: `runs:all:${runIds.toSorted().join(',')}`,
@@ -140,6 +143,7 @@ export const runSource = triggerSource({
           const cursor = { after: event.cursor }
           if (event.event._tag !== 'Lifecycle' || !watched(event.event.state)) return Option.none<SourceEvent>()
           const data = yield* runData(event.runId)
+
           if ((config.kind !== undefined && data.kind !== config.kind) || (config.threadId !== undefined && data.threadId !== config.threadId))
             return Option.some<SourceEvent>({ key: null, subject: null, summary: '', data: null, cursor, checkpoint: true })
           return Option.some<SourceEvent>({
@@ -414,6 +418,7 @@ const historyBefore = (createdAt: number) =>
       // A kernel without the plugin host has no outcomes either: the stream below is where that shows.
       Effect.orElseSucceed((): ReadonlyArray<{ readonly id: number; readonly at: number }> => []),
     )
+
     return {
       old: new Set(entries.filter(entry => entry.at < createdAt).map(entry => entry.id)),
       quiet: entries.every(entry => entry.at < createdAt),
@@ -461,6 +466,7 @@ export const pluginSource = triggerSource({
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const history = yield* historyBefore(context.createdAt)
+
         const old = (outcome: ReloadOutcome) => (outcome.entry === undefined ? history.quiet : history.old.has(outcome.entry))
         return kernel.streamEncoded('plugins.outcomes', {}).pipe(
           Stream.mapEffect(encoded =>

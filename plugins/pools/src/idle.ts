@@ -80,6 +80,7 @@ export class IdleSharing {
       if (options.share === 'always') return undefined
       const threshold = options.threshold ?? defaultIdleThreshold
       const host = yield* (yield* HostReadings).read
+
       const reason = PoolPolicy.idleBlock({ share: options.share, threshold, load: host.load, ownerRuns: host.ownerRuns })
       if (reason === undefined) return undefined
       return {
@@ -139,6 +140,7 @@ export class IdleSharing {
     Effect.gen(function* () {
       if (options.share === 'always') return []
       const host = yield* (yield* HostReadings).read
+
       if (!PoolPolicy.preempts({ share: options.share, ownerRuns: host.ownerRuns })) return []
       const preemptions: Array<Preemption> = []
       for (const request of options.requests) {

@@ -76,6 +76,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
         const migrations = [{ id: '001-items', run: createTable(sql) }]
         const first = yield* migrate({ plugin: 'conformance', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         const second = yield* migrate({ plugin: 'conformance', migrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+
         return { first, second }
       }),
   },
@@ -111,6 +112,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
           `a batch already applied ran again on retry (${retries.flat().join(', ') || 'nothing'})`,
         )
         const recorded = yield* sql`SELECT id FROM _migrations WHERE plugin = ${'conformance-batch'}`
+
         return {
           failed: Exit.isFailure(failed),
           table: Exit.isSuccess(table),
@@ -131,6 +133,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
         yield* sql`INSERT INTO conformance_items (id, label, amount, bytes) VALUES (${9_007_199_254_740_991}, ${'héllo ✓ 日本'}, ${1.5}, ${bytes})`
         yield* sql`INSERT INTO conformance_items (id, label, amount, bytes) VALUES (${2}, ${null}, ${null}, ${null})`
         const rows = yield* decodeRows(yield* sql`SELECT id, label, amount, bytes FROM conformance_items ORDER BY id`)
+
         return rows.map(row => ({ id: row.id, label: row.label, amount: row.amount, bytes: row.bytes === null ? null : [...row.bytes] }))
       }),
   },
@@ -145,6 +148,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
           ),
         )
         yield* expect(Exit.isFailure(exit), 'the transaction did not fail')
+
         return (yield* sql`SELECT id FROM conformance_items`).length
       }),
   },
@@ -154,6 +158,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
       Effect.gen(function* () {
         yield* createTable(sql)
         const rows = yield* sql`INSERT INTO conformance_items (label) VALUES (${'returned'}) RETURNING id, label`
+
         return rows.length
       }),
   },
@@ -164,6 +169,7 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
         yield* sql`CREATE TABLE IF NOT EXISTS conformance_parents (id INTEGER PRIMARY KEY)`
         yield* sql`CREATE TABLE IF NOT EXISTS conformance_children (id INTEGER PRIMARY KEY, parent INTEGER NOT NULL REFERENCES conformance_parents(id))`
         const exit = yield* Effect.exit(sql`INSERT INTO conformance_children (id, parent) VALUES (${1}, ${42})`)
+
         return Exit.isFailure(exit)
       }),
   },

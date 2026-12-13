@@ -33,6 +33,7 @@ const pairedHome = (options: { readonly url: string; readonly token: string }) =
         2,
       ),
     )
+
     return { ...dirs, env: { [`NOTRECODE_SECRET_${alias}`]: options.token } }
   })
 

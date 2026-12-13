@@ -23,6 +23,7 @@ import { workspace } from './update-workspace.ts'
 const registry = (version: string) =>
   Effect.gen(function* () {
     const underlying = yield* HttpClient.HttpClient
+
     return underlying.pipe(
       HttpClient.mapRequest(request => HttpClientRequest.setUrl(request, `data:application/json,${encodeURIComponent(JSON.stringify({ version }))}`)),
     )
@@ -48,6 +49,7 @@ const kernelOf = (options: { readonly registryVersion: string }) =>
         }),
       ],
     })
+
     return kernel
   })
 

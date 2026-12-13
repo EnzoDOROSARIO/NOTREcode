@@ -61,6 +61,7 @@ const run = (input: Command) =>
           hint: `Run the same command in ${input.cwd ?? input.context.cwd} to see the full error.`,
         })
       }
+
       return stdout
     }),
   ).pipe(
@@ -100,6 +101,7 @@ const locate = (context: Context) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const root = (yield* jj(context, ['workspace', 'root'])).trim()
+
     return { root, parent: path.dirname(root) }
   })
 
@@ -138,6 +140,7 @@ const resolveBase = (input: { readonly context: Context; readonly base?: string 
         hint: 'Pass a single revision, for example `--base main@origin` or `--base <change id>`.',
       })
     }
+
     const [changeId = '', commitId = '', description = ''] = lines[0] ?? []
     return { revision, changeId, commitId, description }
   })
@@ -153,6 +156,7 @@ const heldChanges = (context: Context, input: { readonly name: string; readonly 
     // A folder deleted by hand cannot be snapshotted: read its last recorded state from the caller's workspace.
     const cwd = (yield* fs.exists(input.root)) ? input.root : undefined
     const output = yield* jj(context, ['log', '--no-graph', '-r', revset, '-T', heldTemplate], cwd)
+
     return parseLines(output).map(([changeId = '', commitId = '', description = '']): HeldChange => ({
       changeId,
       commitId,
@@ -198,6 +202,7 @@ const create = (input: { readonly context: Context; readonly name: string; reado
     const base = yield* resolveBase({ context: input.context, base: input.base })
     const [created] = yield* Effect.timed(jj(input.context, ['workspace', 'add', '--name', name, '--revision', base.revision, root]))
     const installMillis = input.install && (yield* fs.exists(path.join(root, 'pnpm-lock.yaml'))) ? yield* install(input.context, root) : undefined
+
     return {
       name,
       root,
@@ -249,6 +254,7 @@ const remove = (input: { readonly context: Context; readonly name: string }) =>
         )
       return { name, root: workspace.root, deleted: true }
     }
+
     return { name, root: workspace.root, deleted: false }
   })
 

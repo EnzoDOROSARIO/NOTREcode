@@ -39,6 +39,7 @@ const session = (options: { readonly vaults?: SecretVaultsOptions; readonly prob
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))))
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
+
     return { fake, home, kernel, secrets } satisfies Session
   }).pipe(Effect.provide(NodeServices.layer))
 

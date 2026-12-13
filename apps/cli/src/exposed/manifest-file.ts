@@ -108,6 +108,7 @@ const signature = (where: { readonly home: string; readonly project: string }) =
       { concurrency: 'unbounded' },
     )
     const profile = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
+
     return [...files, ...directories.flat(), `build:${yield* buildKey}`, `profile:${profile}`].join('\n')
   })
 
@@ -137,6 +138,7 @@ const inspect = Effect.gen(function* () {
   const where = yield* locate
   const cached = yield* read(where.file)
   const key = yield* signature(where)
+
   return {
     file: where.file,
     fresh: Option.isSome(cached) && cached.value.key === key,
@@ -183,6 +185,7 @@ const snapshotIsTheTable = (bundled: boolean): Effect.Effect<boolean, never, Fil
         ),
       { concurrency: 'unbounded' },
     )
+
     return !holdings.some(Boolean)
   }).pipe(Effect.orElseSucceed(() => false))
 
@@ -199,6 +202,7 @@ const currentBootSets = (bundled: boolean): Effect.Effect<ReadonlyArray<ExposedO
     if (yield* snapshotIsTheTable(bundled)) return yield* builtinSnapshot
     if (!bundled) return undefined
     const manifest = yield* inspect
+
     return manifest.fresh ? manifest.operations : undefined
   }).pipe(Effect.orElseSucceed(() => undefined))
 

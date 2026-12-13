@@ -188,6 +188,7 @@ export const accountQuotaSource = triggerSource({
         const listed = yield* Effect.mapError(kernel.invoke(accountsList, {}), failed)
         const views = config.account === undefined ? listed : listed.filter(view => view.account.id === config.account)
         const now = yield* Clock.currentTimeMillis
+
         if (state.levels === null) {
           const { levels } = observed(views, {}, belowPercent, now)
           return [[checkpoint(levels)], Option.some({ levels })] as const

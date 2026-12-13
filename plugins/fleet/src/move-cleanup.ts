@@ -146,9 +146,11 @@ const liveCommand = (spawner: Effect.Success<typeof ChildProcessSpawner.ChildPro
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid), '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }))
         const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
         return { code: Number(code), text: (text ?? '').trim() }
       }),
     ).pipe(Effect.option)
+
     if (Option.isNone(output)) return Option.none<string>()
     if (output.value.code !== 0 || output.value.text === '') return Option.none<string>()
     return Option.some(output.value.text)
@@ -272,6 +274,7 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
         if (!(yield* wait())) yield* host.signalGroup({ pid, signal: 'SIGKILL' })
         yield* Effect.sleep('50 millis')
         if (yield* host.isAlive(pid)) return receipt(entry, 'refused', `Pid ${pid} ignored SIGTERM and SIGKILL; stop it yourself, then run the worker again.`)
+
         return receipt(entry, 'reaped', 'Stopped.')
       }).pipe(Effect.catch(error => Effect.succeed(receipt(entry, 'refused', `Stopping pid ${pid} failed: ${error.message}`))))
 
@@ -299,6 +302,7 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
         const gone = !(yield* deps.fs.exists(resolved).pipe(Effect.orElseSucceed(() => true)))
         if (!gone) return receipt(entry, 'refused', `${resolved} still exists after the delete; check its permissions.`)
         yield* deps.fs.remove(marker, { force: true }).pipe(Effect.ignore)
+
         return receipt(entry, 'reaped', 'Deleted.')
       }).pipe(Effect.catch(error => Effect.succeed(receipt(entry, 'refused', `Deleting ${recorded} failed: ${error.message}`))))
 
@@ -330,6 +334,7 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
               : entry.path !== null && entry.marker !== null
                 ? yield* removeRecorded(entry, entry.path, entry.marker)
                 : receipt(entry, 'refused', 'This record has neither a pid nor a marked path: it cannot prove what to remove. A person has to look at it.')
+
           return { receipt: reaped, kept: reaped.state !== 'reaped' }
         })
 
@@ -367,6 +372,7 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
         }
         const current = yield* readLedger
         yield* writeLedger([entry, ...current.filter(existing => existing.id !== id)])
+
         return entry
       }).pipe(Effect.withSpan('fleet move cleanup acquire'))
 
@@ -377,6 +383,7 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
         if (existing === undefined) return { id, released: false }
         yield* writeLedger(current.filter(entry => entry.id !== id))
         if (existing.marker !== null) yield* deps.fs.remove(existing.marker, { force: true }).pipe(Effect.ignore)
+
         return { id, released: true }
       })
 
@@ -391,6 +398,7 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
         const reapedIds = new Set(judged.filter(item => !item.kept).map(item => item.receipt.id))
         // A record the bounded pass did not reach stays owned by its epoch: the next pass visits it.
         yield* writeLedger(current.filter(entry => !reapedIds.has(entry.id)))
+
         const receipts = judged.map(item => item.receipt)
         const unresolved = current.filter(entry => entry.epoch !== epoch && !isPin(entry) && !reapedIds.has(entry.id))
         const state = receipts.some(item => item.state === 'refused')

@@ -87,6 +87,7 @@ const invocationOf = (options: McpServeOptions) =>
     const authenticated: Authenticated = yield* authenticate
       .authenticate(token)
       .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
+
     return {
       invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
       // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
@@ -258,6 +259,7 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
     const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(payload ?? {}).pipe(Effect.orDie)
     const by = invocation.participant.onBehalfOf?.id ?? invocation.participant.id
     const approved = yield* Effect.result(call.pipe(withApproval(issuer.issue({ operationId: tool.operation, input: decoded, by }))))
+
     return approved._tag === 'Success'
       ? toolResult(Option.getOrElse(jsonOf(approved.success), () => null))
       : errorResult(approved.failure, deferred, elicitation)
@@ -273,6 +275,7 @@ const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
       withInvocation(invocation),
       Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
     )
+
     return McpSchema.ReadResourceResult.make({
       contents: [McpSchema.TextResourceContents.make({ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(output, null, 2) })],
     })
@@ -502,6 +505,7 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
       registrations: registrations({ ...options, authenticate }),
     }),
   )
+
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const token = bearer(request.headers['authorization'])

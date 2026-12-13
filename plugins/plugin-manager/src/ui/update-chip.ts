@@ -55,6 +55,7 @@ export class LoadBehind extends Command.Service<LoadBehind>()('update-chip/LoadB
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(installationUpdates, {}).pipe(
           Effect.match({
@@ -71,6 +72,7 @@ export class LoadSummary extends Command.Service<LoadSummary>()('update-chip/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => UpdateCalls.read(client).pipe(Effect.flatMap(summaryOf), Effect.catch(failed))
     }),
   )
@@ -81,6 +83,7 @@ export class CheckSummary extends Command.Service<CheckSummary>()('update-chip/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => UpdateCalls.check(client).pipe(Effect.flatMap(summaryOf), Effect.catch(failed))
     }),
   )
@@ -94,6 +97,7 @@ export class AskApply extends Command.Service<AskApply>()('update-chip/AskApply'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ behind, branch }: { readonly behind: number; readonly branch: string }) =>
         UpdateCalls.ask<Message>(dialogs, {
           behind,
@@ -111,6 +115,7 @@ export class ApplyFromChip extends Command.Service<ApplyFromChip>()('update-chip
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.apply(client).pipe(
           Effect.map(applied => UpdateChipMessage.Applied({ applied })),

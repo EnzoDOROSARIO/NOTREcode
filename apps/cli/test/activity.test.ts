@@ -45,6 +45,7 @@ const session = () => {
     run: (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
       Effect.gen(function* () {
         const result = yield* runCliIn(options)
+
         const body = [result.stdout.trimEnd(), result.stderr.trimEnd()].filter(part => part !== '').join('\n')
         const rendered = result.failure === undefined ? body : `${body}\nerror: ${result.failure.message}\nhint: ${result.failure.hint}\n`
         lines.push(`$ notre ${options.args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered.trimEnd()}`)

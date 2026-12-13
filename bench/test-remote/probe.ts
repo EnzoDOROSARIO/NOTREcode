@@ -60,6 +60,7 @@ const ssh = (target: string, script: string) =>
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode }
   })
 
@@ -115,6 +116,7 @@ const notLocal = (worker: Worker) =>
     const local = yield* ChildProcess.make('hostname', [], { stdout: 'pipe', stderr: 'ignore' })
     const localName = (yield* Stream.mkString(Stream.decodeText(local.stdout))).trim()
     const remote = yield* ssh(worker.sshTarget, 'hostname')
+
     if (remote.exitCode !== 0) return failed(`cannot read its hostname (${remote.exitCode})`, 'Fix step 1 first: the same SSH connection answers both.')
     const remoteName = answer(remote)
     if (remoteName !== '' && (remoteName === localName || remoteName.split('.')[0] === localName.split('.')[0]))
@@ -172,6 +174,7 @@ const program = Effect.gen(function* () {
   yield* Console.log(
     `\n${failedSteps === 0 ? 'every worker is ready for `pnpm run test:remote`' : `${failedSteps} failing step${failedSteps === 1 ? '' : 's'} before a run can start`}`,
   )
+
   return failedSteps === 0 ? 0 : 1
 })
 

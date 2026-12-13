@@ -45,6 +45,7 @@ export const makeRecordWriter = (options: { readonly capture: Capture; readonly 
     const written = yield* Ref.make(0)
     const calls = yield* Ref.make(0)
     const stopped = yield* Ref.make<Option.Option<string>>(Option.none())
+
     const stepNanos = options.stepNanos ?? 1_000_000
     const write = (build: (position: { readonly seq: number; readonly offsetNanos: number }) => ReplayRecord): Effect.Effect<void> =>
       Effect.gen(function* () {

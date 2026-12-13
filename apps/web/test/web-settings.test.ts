@@ -43,6 +43,7 @@ const configFixture = Effect.gen(function* () {
   )
   const changes = yield* PubSub.unbounded<ConfigChange>()
   const subscribed = yield* Deferred.make<void>()
+
   const plugin = definePlugin({
     id: 'config-fixture',
     version: '1.0.0',
@@ -116,6 +117,7 @@ describe("the page's web settings", () => {
           yield* Effect.forkScoped(
             Stream.runForEach(followWebSettings(keys), value => Queue.offer(values, value)).pipe(Effect.provideService(KernelClient, client)),
           )
+
           return values
         })
 

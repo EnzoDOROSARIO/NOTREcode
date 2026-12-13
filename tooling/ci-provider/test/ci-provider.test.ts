@@ -76,6 +76,7 @@ const commitWith = (input: { readonly dir: string; readonly message: string }) =
           }),
         )
         const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
         assert.strictEqual(Number(code), 0, `git ${args.join(' ')} must succeed`)
         return stdout
       })
@@ -93,6 +94,7 @@ const commitWith = (input: { readonly dir: string; readonly message: string }) =
       '-m',
       input.message,
     ])
+
     return (yield* run(['rev-parse', 'HEAD'])).trim()
   })
 
@@ -150,6 +152,7 @@ const select = (input: {
           .filter(line => line.includes('='))
           .map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
       )
+
       return { code: Number(code), stdout, outputs }
     }),
   ).pipe(Effect.provide(NodeServices.layer))

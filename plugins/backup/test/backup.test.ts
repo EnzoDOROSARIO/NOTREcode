@@ -16,6 +16,7 @@ const session = <A, E>(options: { readonly home: string; readonly use: Effect.Ef
 
 const titles = Effect.gen(function* () {
   const kernel = yield* Kernel
+
   return (yield* kernel.invoke(threadsList, {})).threads.map(thread => thread.title).sort()
 })
 
@@ -31,6 +32,7 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
   yield* dirs.writeText(path.join(dirs.home, 'artifacts', 'blob.txt'), 'large attachment')
   yield* dirs.writeText(path.join(dirs.home, 'ai-accounts', 'profiles', 'claude', '.credentials.json'), '{"token":"never copied"}')
+
   return dirs
 })
 
@@ -78,6 +80,7 @@ const archiveFrom = (
         { path: 'home/config.json', bytes: config },
       ],
     })
+
     return archive
   })
 
@@ -88,6 +91,7 @@ const absoluteHome = Effect.gen(function* () {
   const store = path.join(dirs.home, 'store')
   const sqlite = path.join(store, 'notrecode.sqlite')
   yield* dirs.writeJson(dirs.installationFile, { secrets: { openai: 'MY_OPENAI_KEY' }, dataDir: store, sqlite })
+
   return { dirs, store, sqlite }
 })
 
@@ -267,6 +271,7 @@ describe('installation backup and restore', () => {
             const applied = yield* refusalOf(yield* Effect.flip(kernel.invoke(installationRestore, { archive, home: other, confirm: true })))
             assert.include(applied.message, planned.message, 'the applied restore is refused for the same reason')
             assert.strictEqual(yield* hashOf(fs, sqlite), before, 'the source database is untouched')
+
             return planned
           }),
         })

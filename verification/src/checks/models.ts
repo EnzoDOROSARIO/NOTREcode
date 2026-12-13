@@ -147,6 +147,7 @@ const providerSmoke = (options: ProviderSmokeOptions): Check => ({
         env: { SMOKE_MODEL: options.model },
         timeoutMs: 180_000,
       })
+
       const judged = ModelSmoke.turn({ model: options.model, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr })
       return judged.ok ? judged.result : yield* Effect.fail(judged.failure)
     }),
@@ -171,6 +172,7 @@ const providerCacheSmoke = (options: ProviderSmokeOptions): Check => ({
         env: { SMOKE_MODEL: options.model },
         timeoutMs: 180_000,
       })
+
       const judged = ModelSmoke.cache({ model: options.model, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr })
       return judged.ok ? judged.result : yield* Effect.fail(judged.failure)
     }),

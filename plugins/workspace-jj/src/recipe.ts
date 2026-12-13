@@ -97,6 +97,7 @@ const projectTrust = (project: string): Effect.Effect<TrustRead, never, Kernel> 
     const kernel = yield* Kernel
     if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return 'trusted' satisfies TrustRead
     const report = yield* kernel.invokeEncoded('trust.status', { project }).pipe(Effect.option)
+
     if (Option.isNone(report)) return 'failed' satisfies TrustRead
     return Option.match(decodeTrustVerdict(report.value), {
       onNone: (): TrustRead => 'failed',
@@ -137,6 +138,7 @@ const gateRecipe = (options: { readonly project: string; readonly definition: Re
     if (status === 'trusted') return undefined
     const refusal = refusalOf({ project: options.project, status, definition })
     yield* Effect.logWarning(`${refusal.reason}: ${refusal.hint}`)
+
     return refusal
   })
 
@@ -159,11 +161,13 @@ const loadRecipe = (options: {
       if (!(yield* fs.exists(recipeFile).pipe(Effect.orElseSucceed(() => false)))) return { source: undefined, recipe: emptyRecipe }
       const text = yield* fs.readFileString(recipeFile).pipe(Effect.mapError(error => recipeFailure(recipeFile, error.message)))
       const decoded = yield* decodeRecipe(text, { onExcessProperty: 'error' }).pipe(Effect.mapError(error => recipeFailure(recipeFile, error.message)))
+
       return { source: recipeFile, recipe: decoded }
     })
     const includes = yield* Effect.gen(function* () {
       if (!(yield* fs.exists(includeFile).pipe(Effect.orElseSucceed(() => false)))) return []
       const text = yield* fs.readFileString(includeFile).pipe(Effect.orElseSucceed(() => ''))
+
       return readLines(text)
     })
     const recipe = parsed.recipe
@@ -175,6 +179,7 @@ const loadRecipe = (options: {
       allowSecrets: recipe.allowSecrets ?? false,
     }
     const refusal = yield* gateRecipe({ project, definition })
+
     if (refusal === undefined) return { source: parsed.source, definition }
     // The workspace is still created: only the commands and the exported variables are withheld, and the row says why.
     return {
@@ -324,6 +329,7 @@ const matchCopy = (options: {
         ),
       { concurrency: 8 },
     )
+
     const found = eligible.filter(file => file !== undefined)
     if (allowSecrets) return { files: found.slice(0, maxCopiedFiles), withheld: [] } satisfies CopyMatches
     const secrets = found.filter(isSecretFile)
@@ -357,6 +363,7 @@ const copyInto = (options: {
         }),
       { concurrency: 8, discard: true },
     )
+
     return files
   })
 

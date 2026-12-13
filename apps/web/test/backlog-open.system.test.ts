@@ -26,6 +26,7 @@ const startViewer = () =>
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`the scene viewer exited with ${yield* child.exitCode} before printing its address`))
+
     return line.value.slice('ui scenes viewer: '.length).trim()
   })
 

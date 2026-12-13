@@ -19,6 +19,7 @@ const parkingReader = () =>
     const calls = yield* Ref.make(0)
     const entered = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const readFileString = (options: { readonly body: string }) =>
       Effect.gen(function* () {
         const index = yield* Ref.getAndUpdate(calls, current => current + 1)
@@ -26,6 +27,7 @@ const parkingReader = () =>
           yield* Deferred.succeed(entered, undefined)
           yield* Deferred.await(release)
         }
+
         return options.body
       })
     return { entered, release, readFileString }

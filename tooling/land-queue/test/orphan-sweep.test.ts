@@ -53,6 +53,7 @@ const execute = (
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

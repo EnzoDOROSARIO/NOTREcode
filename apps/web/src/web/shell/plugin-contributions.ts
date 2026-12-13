@@ -40,6 +40,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
           concurrency: 'unbounded',
         },
       )
+
       const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
       // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
       // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.

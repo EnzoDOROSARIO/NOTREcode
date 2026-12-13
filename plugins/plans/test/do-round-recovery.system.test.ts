@@ -36,6 +36,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plan-round-' })
+
   return { root, home: path.join(root, 'home') }
 })
 
@@ -97,6 +98,7 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
                 .pipe(Effect.orDie)
             )
             if (fault === 'die-after-turn-row') return yield* Effect.die('crashed after the turn row, before the round committed')
+
             return { runId: started.runId, started: true, state: started.state }
           }),
       }),

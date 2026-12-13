@@ -34,6 +34,7 @@ describe('notre replay: the CLI player', () => {
         const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* at(args)
+
             recorded.push(line(`notre ${args.map(arg => arg.replace(dirs.root, '<scratch>')).join(' ')}`, result))
             return result
           })

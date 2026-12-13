@@ -54,6 +54,7 @@ const canonicalProject = (requested: string) =>
     const resolved = yield* fs.realPath(requested).pipe(Effect.mapError(() => refuse(`${requested} does not exist`)))
     const info = yield* fs.stat(resolved).pipe(Effect.mapError(() => refuse(`${requested} cannot be read`)))
     if (info.type !== 'Directory') return yield* refuse(`${requested} is a ${info.type}, not a directory`)
+
     return resolved
   })
 
@@ -128,6 +129,7 @@ const daemonRequest = (options: SharedServerRouterOptions & { readonly request: 
     const input = Schema.decodeUnknownOption(UnloadInput)(body.value)
     if (Option.isNone(input)) return invalidBody(operation)
     const unloaded = yield* Effect.exit(options.runtimes.unload(input.value.project))
+
     return Exit.isFailure(unloaded) ? refusal(unloaded.cause) : respond(200, {})
   })
 

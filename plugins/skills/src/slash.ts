@@ -45,6 +45,7 @@ export const slashSkills = Effect.fn('skills slash')(function* (get: (input: { r
         ),
       ].slice(0, maxLoaded)
       const skills = yield* Effect.forEach(names, name => Effect.option(get({ name })))
+
       return skills.flatMap((skill): ReadonlyArray<SkillLoaded> =>
         Option.isNone(skill)
           ? []

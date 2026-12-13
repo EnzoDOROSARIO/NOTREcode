@@ -276,6 +276,7 @@ export const makeWorkspacePlacements = (options: {
               input: call.input,
             })
             .pipe(Effect.mapError(error => asDenied(call.operation, error)))
+
           return result
         }),
       placements: Effect.sync(() => [...byWorkspace.values()]),
@@ -310,6 +311,7 @@ export const makeWorkspacePlacements = (options: {
           if (placement.thread !== undefined) byThread.set(placement.thread, placement)
           if (previous !== undefined && previous.workerId !== placement.workerId)
             yield* options.coordinator.releaseWorkspace(previous.workerId, input.workspaceId)
+
           return {
             placement,
             root: activated.root,

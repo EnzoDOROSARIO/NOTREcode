@@ -16,6 +16,7 @@ const firstServeLine = (command: ReadonlyArray<string>, env: Record<string, stri
       const line = yield* child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.timeout(Duration.seconds(60)))
       if (Option.isSome(line)) return line.value
       yield* child.exitCode
+
       return `exited without a URL: ${yield* Fiber.join(stderr)}`
     }),
   )
@@ -44,6 +45,7 @@ const stoppedBy = (options: {
       const url = yield* Deferred.await(bound).pipe(Effect.timeoutOption(Duration.seconds(60)))
       if (Option.isNone(url)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
       yield* child.kill({ killSignal: options.signal })
+
       return { code: Number(yield* child.exitCode), stderr: yield* Fiber.join(stderr), stdout: yield* Ref.get(lines) }
     }),
   )

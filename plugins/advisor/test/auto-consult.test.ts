@@ -97,6 +97,7 @@ const repeated = (tool: string, count: number, reason: string | null): FailureGr
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'advisor.db')
 })
 

@@ -54,12 +54,14 @@ const releaseServer = () =>
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
+
           assert.include(request.url, '/SHA256SUMS')
           return HttpServerResponse.text(sums)
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl }
   })
 
@@ -108,6 +110,7 @@ const openSession = (scope: 'read' | 'files' | 'shell', options: { readonly temp
     })
     yield* awaitStatus(helped, 'helper alex is joining')
     yield* awaitStatus(assisting, 'session live')
+
     return { helper, host, assisting, helped, line, blob, invite } satisfies Opened
   })
 
@@ -285,6 +288,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
             const requests = `${calls.map(call => JSON.stringify(call)).join('\n')}\n`
             yield* Stream.run(Stream.encodeText(Stream.make(requests)), handle.stdin)
             const [exitCode, stdout] = yield* Effect.all([handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 2 })
+
             return { exitCode: Number(exitCode), stdout }
           }),
         )

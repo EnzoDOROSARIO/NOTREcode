@@ -44,12 +44,14 @@ const instance = (options: InstructionsOptions, verdict: Verdict | undefined) =>
             Effect.gen(function* () {
               yield* Ref.update(asked, count => count + 1)
               if (verdict === undefined) return yield* Effect.fail(new TrustUnreadable({ reason: 'the trust store is unreadable' }))
+
               return { project: input.project ?? '', status: verdict }
             }),
         }),
       ]),
     })
     const kernel = yield* makeKernel([instructionsPlugin({ home: '/nonexistent-home', ...options }), peer])
+
     return {
       asked: Ref.get(asked),
       resolve: (cwd: string) => kernel.invoke(instructionsResolve, { cwd }),
@@ -66,6 +68,7 @@ const project = {
 
 const setup = Effect.gen(function* () {
   const root = yield* tree(project)
+
   return { root, repo: `${root}/repo` }
 })
 

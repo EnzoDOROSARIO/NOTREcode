@@ -230,6 +230,7 @@ export const parsePlan = (argv: ReadonlyArray<string>, node: string): Result.Res
         )
       resolved.push(mode)
     }
+
     const markerFlag = argv.indexOf('--marker')
     const rawMarker = markerFlag === -1 ? undefined : argv[markerFlag + 1]
     const runtimeFlag = argv.indexOf('--node')
@@ -286,6 +287,7 @@ const terminalOf = (options: { readonly plan: BenchPlan; readonly project: strin
         yield* Ref.update(frames, all => [...all, { atMs: Number(at - started) / 1_000_000, text }])
       })
     for (const stream of [handle.stdout, handle.stderr]) yield* stream.pipe(Stream.decodeText(), Stream.runForEach(record), Effect.forkScoped)
+
     return { handle, frames, type: (text: string) => Queue.offer(keys, encoder.encode(text)) }
   }).pipe(Effect.mapError(error => refused(`the terminal could not start: ${String(error)}`)))
 
@@ -305,6 +307,7 @@ const slotOf = (home: string) =>
         ),
       { concurrency: 'unbounded' },
     )
+
     return decoded.flatMap(Option.toArray)[0]
   })
 
@@ -380,10 +383,12 @@ const startDaemon = (options: { readonly plan: BenchPlan; readonly project: stri
           return yield* Effect.fail(
             refused(`the daemon never answered server.info, so it was never ready; it printed: ${JSON.stringify(yield* Ref.get(printed))}`),
           )
+
         return { handle, target }
       }),
       'the shared daemon could not be readied',
     ).pipe(Effect.onError(() => stop(handle)))
+
     return adopted
   })
 
@@ -483,6 +488,7 @@ const sampleOf = (
                 ),
               )
           }
+
           return { mode: options.mode, promptMs, echoMs, resultMs, sessions }
         }),
       )
@@ -538,6 +544,7 @@ export const measure = (options: {
     const samples: Array<Sample> = []
     for (const mode of options.plan.modes)
       for (let run = 0; run < options.plan.runs; run++) samples.push(yield* sampleOf({ plan: options.plan, home: options.home, temp, mode }))
+
     return samples
   })
 

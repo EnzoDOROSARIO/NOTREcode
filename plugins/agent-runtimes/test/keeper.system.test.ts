@@ -44,6 +44,7 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?:
     })
     // A case that fails leaves no keeper behind (golden rule 13); one that passed already saw it exit.
     yield* Effect.addFinalizer(() => host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore))
+
     return { home, marker, record, recordPath: KeeperClient.recordOf({ path, home, runId: 'run-keeper-test' }) }
   })
 
@@ -420,6 +421,7 @@ describe('a turn that asks, under a keeper', () => {
               Stream.take(1),
               Stream.runDrain,
             )
+
             // The old server hands its turns over and stops: the keeper and its waiting CLI stay.
             KeeperTurns.handOver()
             return { threadId: thread.id, runId: started.runId }
@@ -442,6 +444,7 @@ describe('a turn that asks, under a keeper', () => {
               Stream.runHead,
               Effect.timeout('15 seconds'),
             )
+
             return { run: yield* kernel.invoke(runsGet, { runId: asked.runId }), messages: yield* messagesOf(asked.threadId) }
           }).pipe(Effect.scoped),
         )
@@ -481,6 +484,7 @@ describe('a turn that asks, under a keeper', () => {
               Stream.take(1),
               Stream.runDrain,
             )
+
             // The old server hands its turns over and stops: the grant is all the next server gets.
             KeeperTurns.handOver()
             return { threadId: thread.id }
@@ -498,6 +502,7 @@ describe('a turn that asks, under a keeper', () => {
               // A bound for a loaded shared host: an answer the new server already holds settles the turn at once.
               Effect.timeout('20 seconds'),
             )
+
             return { settled, run: yield* kernel.invoke(runsGet, { runId: started.runId }), messages: yield* messagesOf(allowed.threadId) }
           }).pipe(Effect.scoped),
         )
@@ -522,5 +527,6 @@ const keeperRecordOf = (home: string, runId: string) =>
         Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
         Effect.timeout('15 seconds'),
       )
+
     return Option.getOrThrow(read)
   })

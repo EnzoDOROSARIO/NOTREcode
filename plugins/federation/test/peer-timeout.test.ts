@@ -21,6 +21,7 @@ const wedgedPeer = Effect.gen(function* () {
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: 0 })
   const answered = yield* Deferred.make<void>()
   yield* Effect.forkScoped(server.serve(Effect.flatMap(Deferred.await(answered), () => Effect.succeed(HttpServerResponse.text('too late')))))
+
   return { url: HttpServer.formatAddress(server.address), answer: Deferred.succeed(answered, undefined) }
 })
 
@@ -42,6 +43,7 @@ const localDb = (name: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-peer-timeout-' })
+
     return path.join(directory, `${name}.sqlite`)
   })
 

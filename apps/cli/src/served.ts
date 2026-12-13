@@ -47,6 +47,7 @@ export type ServedAddress = typeof ServedAddress.Type
 const recordFile = (home: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return path.join(home, 'servers', 'served.json')
   })
 
@@ -165,6 +166,7 @@ const answers = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(`${url}/health`)).pipe(Effect.timeoutOption('1 second'))
+
     return Option.isSome(response) && response.value.status === 200
   }).pipe(
     Effect.provide(FetchHttpClient.layer),
@@ -175,6 +177,7 @@ const answers = (url: string) =>
 const recorded = Effect.fn('served record read')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(yield* recordFile(home)).pipe(Effect.option)
+
   return Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServedAddress))(body))
 })
 
@@ -204,6 +207,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
     if (!(yield* answers(url))) return Option.none<LiveServer>()
+
     return Option.some({
       pid: address.value.pid,
       url,
@@ -248,6 +252,7 @@ const quoted = (name: string) => (/^[\w.-]+$/u.test(name) ? name : `'${name.repl
 const pairedNames: Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
   const disk = yield* diskConfig({ project: yield* projectPath })
   const servers = yield* serversOf(disk.config)
+
   return servers.map(server => server.name)
 }).pipe(Effect.catchCause(() => Effect.succeed([] satisfies ReadonlyArray<string>)))
 
@@ -263,6 +268,7 @@ const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem
   const live = yield* origin(home)
   if (Option.isSome(live)) return `looked in ${home}, whose \`notre serve\` at ${live.value} records every request its page sends.`
   const paired = yield* pairedNames
+
   /** The command that reads another installation's requests, which is where a page's requests live. */
   const theirs = 'NOTRECODE_HOME=<its home> notre web requests'
   if (paired.length === 0)
@@ -279,6 +285,7 @@ const ServeLock = Schema.Struct({ pid: Schema.Int })
 const holder = Effect.fn('served lock holder')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(yield* lockFile(home)).pipe(Effect.option)
+
   return Option.map(
     Option.flatMap(text, body => Schema.decodeUnknownOption(Schema.fromJsonString(ServeLock))(body)),
     lock => lock.pid,
@@ -288,6 +295,7 @@ const holder = Effect.fn('served lock holder')(function* (home: string) {
 const lockFile = (home: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return path.join(home, 'servers', 'serve.lock')
   })
 
@@ -307,6 +315,7 @@ const writeLock = (file: string) =>
 const heldBy = (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) =>
   Effect.gen(function* () {
     const live = yield* origin(options.home)
+
     const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
     if (Option.isSome(live))
       return cliErrors.failure(
@@ -405,6 +414,7 @@ const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid:
     const live = yield* Effect.forEach(slots, slot =>
       Effect.map(host.isAlive(slot.server.pid), alive => (alive && slot.server.pid !== host.pid ? { pid: slot.server.pid, url: slot.server.url } : undefined)),
     )
+
     return live.filter((entry): entry is { readonly pid: number; readonly url: string } => entry !== undefined)
   }).pipe(Effect.catchCause(() => Effect.succeed([])))
 

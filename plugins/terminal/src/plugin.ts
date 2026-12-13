@@ -153,6 +153,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
               return yield* loop
             })
             yield* loop.pipe(Effect.matchEffect({ onFailure: error => Queue.fail(queue, error), onSuccess: () => Queue.end(queue) }), Effect.forkScoped)
+
             return Stream.fromQueue(queue)
           }).pipe(Effect.withSpan('terminal follow')),
         ).pipe(Stream.scoped)
@@ -182,6 +183,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
                 cwd,
                 terminal: input.size,
               }).pipe(withInvocation(asThread))
+
               return terminalOf(started)
             }).pipe(Effect.withSpan('terminal open')),
         }),

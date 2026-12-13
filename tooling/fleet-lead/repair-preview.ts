@@ -266,6 +266,7 @@ const provedPlan = Effect.fn('repair plan prove')(function* (plan: PlanDefinitio
     repair.rollback !== undefined ||
     repair.loop?.maxRounds !== 1
   if (refuses) return yield* toolBug('the proposal plan is not the two steps this tool builds: one owner gate, then one repair round judged by the checks')
+
   return plan
 })
 
@@ -276,6 +277,7 @@ export const proposalOf = Effect.fn('repair proposal build')(function* (request:
   const instruction = instructionOf(request)
   if (instruction instanceof RepairRefused) return yield* instruction
   const plan = yield* provedPlan(planOf(request, instruction))
+
   return {
     version: 1,
     key: proposalKeyOf(request.entry.id),

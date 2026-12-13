@@ -13,6 +13,7 @@ const databaseWith = (synchronous?: SqliteSynchronous) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped()
+
       return SqlitePlatform.node({ filename: path.join(directory, 'test.db'), synchronous })
     }),
   ).pipe(Layer.provide(NodeServices.layer))

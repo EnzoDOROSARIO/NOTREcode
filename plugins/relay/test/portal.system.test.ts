@@ -45,6 +45,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -63,6 +64,7 @@ const serving = (options: { readonly relay: { readonly wsUrl: string }; readonly
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
+
     return kernel
   })
 
@@ -74,6 +76,7 @@ const pairedDevice = (kernel: Effect.Success<ReturnType<typeof serving>>, name: 
     const pairing = yield* kernel.invoke(devicesPair, { peer: true })
     const link = Option.getOrThrowWith(PairingLinks.parse(pairing.link), () => new Error('devices.pair returned an unparseable link'))
     yield* pairDevice({ link, name, device })
+
     return { device, pairing }
   })
 
@@ -91,6 +94,7 @@ const installationWithPortal = (options: {
         ? yield* serving({ relay: options.relay })
         : yield* serving({ relay: options.relay }).pipe(Effect.provideService(RelayPortals, registry))
     const { device, pairing } = yield* pairedDevice(kernel, options.name ?? 'viewer')
+
     return { kernel, device, pairing }
   })
 
@@ -120,6 +124,7 @@ const openPortal = (options: {
       }),
     )
     const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
+
     return { channel, answer }
   })
 
@@ -128,6 +133,7 @@ const readRecords = <E>(channel: { readonly next: Effect.Effect<Uint8Array, E> }
   Effect.gen(function* () {
     const records: Array<Uint8Array> = []
     while (records.length < count) records.push(yield* channel.next)
+
     return records
   })
 

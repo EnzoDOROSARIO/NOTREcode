@@ -75,10 +75,12 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
     if (result.exitCode !== 0) return yield* Effect.die(new Error(`${command} ${args.join(' ')}: ${result.stdout}`))
+
     return result.stdout
   })
 
@@ -97,6 +99,7 @@ export const initRepo = Effect.gen(function* () {
   yield* run(root, jj, ['describe', '-m', 'base'])
   yield* run(root, jj, ['bookmark', 'create', 'main', '-r', '@'])
   yield* run(root, jj, ['new'])
+
   return {
     root,
     /** The full description of a revision, as the commit carries it (`jj log -r <rev> -T description`). */
@@ -140,5 +143,6 @@ export const makeTeamKernel = (options: { readonly workspaces?: boolean; readonl
     const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin, ...workspaces, ...(options.extraPlugins ?? [])]).pipe(
       Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }),
     )
+
     return { kernel, did: identity.did }
   })

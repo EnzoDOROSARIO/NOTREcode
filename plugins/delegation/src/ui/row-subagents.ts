@@ -39,6 +39,7 @@ export class LoadRowSubagents extends Command.Service<LoadRowSubagents>()('row-s
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params.threadId ?? ''
       const working = params['working'] === 'true'
       return () =>

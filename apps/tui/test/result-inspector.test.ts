@@ -103,6 +103,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, logs: Ref.Ref<number>) => 
           Effect.gen(function* () {
             yield* record('processes.logs', input)
             const read = yield* Ref.updateAndGet(logs, count => count + 1)
+
             return {
               process: process(input.name),
               text: Array.from({ length: Math.min(read, 30) }, (_, index) => `step ${index + 1}: compiling`).join('\n'),

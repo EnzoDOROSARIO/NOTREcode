@@ -106,6 +106,7 @@ export const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handoff-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     home: path.join(root, 'home'),
     workspace,
@@ -117,6 +118,7 @@ export const threadWith = (kernel: KernelShape, text: string) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the login bug' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread
   })
 

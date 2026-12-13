@@ -322,6 +322,7 @@ const advise = (input: {
           const feature = features.get(id)
           if (feature === undefined) return undefined
           const answer = yield* Effect.option(input.judge(advisoryQuestion(feature, detection)))
+
           if (Option.isNone(answer)) return undefined
           const advice: Advice = {
             status: answer.value.verdict === 'pass' ? 'yes' : 'no',
@@ -332,6 +333,7 @@ const advise = (input: {
         }),
       { concurrency: 1 },
     )
+
     const advised = new Map(input.detections)
     for (const answer of answers) if (answer !== undefined) advised.set(answer[0], answer[1])
     return advised

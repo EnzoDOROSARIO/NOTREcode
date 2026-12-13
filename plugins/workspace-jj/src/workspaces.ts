@@ -272,6 +272,7 @@ export const workspaceContributions = ({
   const load = (thread: string): Effect.Effect<Workspace, WorkspaceNotFound | WorkspaceStorageFailure> =>
     Effect.gen(function* () {
       const workspace = yield* store.get(thread)
+
       if (workspace.vcs !== 'multi') return workspace
       return { ...workspace, repos: yield* store.repos(thread) }
     })
@@ -291,6 +292,7 @@ export const workspaceContributions = ({
         })
       if (workspace.repos.length > 0 || repo === undefined) return yield* Effect.fail(unsupported(`${workspace.project} is a multi-repo project`))
       if (repo.vcs !== 'jj') return yield* Effect.fail(unsupported(`${repo.project} is a git repository, whose branch has no scratch bookmark`))
+
       return repo
     })
 
@@ -319,6 +321,7 @@ export const workspaceContributions = ({
       if (isGit(repo)) return Option.none<string>()
       const link = path.join(repo.path, '.jj', 'repo')
       const repository = (yield* fs.stat(link)).type === 'Directory' ? link : path.resolve(path.join(repo.path, '.jj'), (yield* fs.readFileString(link)).trim())
+
       return Option.some((yield* fs.readDirectory(path.join(repository, 'op_heads', 'heads'))).toSorted().join(','))
     }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
@@ -349,6 +352,7 @@ export const workspaceContributions = ({
               ignoreWorkingCopy: options.ignoreWorkingCopy === true,
             }),
           )
+
       return files.map(file => ({ ...file, additions: null, deletions: null }))
     })
 
@@ -367,6 +371,7 @@ export const workspaceContributions = ({
             .filter(path => path.trim() !== '')
             .map(path => ({ path, previousPath: null, status: FileChanges.statusOf('A') })),
         ]
+
       return FileChanges.exactFromJjSummary(yield* jj.text(['diff', '--summary', '--from', from, '--to', '@'], { cwd: repo.path }))
     })
 
@@ -440,6 +445,7 @@ export const workspaceContributions = ({
             hint: `The recipe's copy rules cannot be checked in ${root} while the listing is cut short. Remove \`copy\` from the workspace recipe (or narrow it) and call workspaces.create again, or run \`${repo.vcs === 'jj' ? 'jj file list -r @' : 'git ls-files'}\` there to see the whole list.`,
           }),
         )
+
       return { root, tracked: new Set(listed) }
     })
 
@@ -497,10 +503,12 @@ export const workspaceContributions = ({
                     tracked,
                     allowSecrets: loaded.definition.allowSecrets,
                   })
+
                   return { repo, root, files: matched.files, withheld: matched.withheld } satisfies RepoCopyPlan
                 }),
               { concurrency: 1 },
             )
+
       const display = (file: string, copy: RepoCopyPlan) => (multi ? `${copy.repo.name}/${file}` : file)
       const files = copies.flatMap(copy => copy.files.map(file => display(file, copy)))
       const withheld = copies.flatMap(copy => copy.withheld.map(file => display(file, copy)))
@@ -541,6 +549,7 @@ export const workspaceContributions = ({
               superproject === undefined
                 ? null
                 : yield* git.pinnedCommit({ project: superproject.project, path: repo.relative }).pipe(Effect.orElseSucceed(() => null))
+
             return { repo, directory, base: pinned ?? requestedBase, from: repo.from } satisfies PlannedRepo
           }),
         { concurrency: 1 },
@@ -604,6 +613,7 @@ export const workspaceContributions = ({
         withheld: plan.withheld,
         createdAt: yield* Clock.currentTimeMillis,
       })
+
       return { ...workspace, slot: plan.slot, definition: plan.definition, files: plan.files }
     }).pipe(Effect.tapError(() => discard(workspace, created)))
 
@@ -725,6 +735,7 @@ export const workspaceContributions = ({
           }),
         { concurrency: 1 },
       )
+
       return { created, record, cleanup }
     })
     return create
@@ -742,6 +753,7 @@ export const workspaceContributions = ({
           )
           if (Option.isNone(workspace) || !(yield* directoryExists(workspace.value.path))) return output
           const pending = yield* pendingRevisions(workspace.value)
+
           const count = pending.reduce((total, entry) => total + entry.revisions.length, 0)
           if (count === 0) return output
           return {
@@ -806,6 +818,7 @@ export const workspaceContributions = ({
           ),
         { concurrency: 1 },
       )
+
       return new Map(entries)
     })
 
@@ -852,6 +865,7 @@ export const workspaceContributions = ({
         return false
       }
       yield* Effect.logInfo(`the stack repair resolved ${outcome.paths.join(', ')} for ${options.thread}`)
+
       return true
     })
 
@@ -875,6 +889,7 @@ export const workspaceContributions = ({
                     ? { thread: thread.id, project: autoWorkspace.projectRoot }
                     : { thread: thread.id, project: autoWorkspace.projectRoot, base: autoWorkspace.base }
                 yield* kernel.invoke(workspacesCreate, request).pipe(Effect.catch(error => compensateAutoWorkspace(error, thread.id)))
+
                 return thread
               }),
           }),
@@ -961,6 +976,7 @@ export const workspaceContributions = ({
           })
 
           yield* provision(workspace, plan, made.created)
+
           // The workspace exists and works; what the recipe withheld rides its output, so the caller sees the skipped
           // setup and the one command that loads it instead of a log line nobody reads.
           const { refusal } = plan
@@ -974,6 +990,7 @@ export const workspaceContributions = ({
       run: input =>
         Effect.gen(function* () {
           const workspace = yield* store.get(input.thread)
+
           if (workspace.vcs !== 'multi') return workspace
           return { ...workspace, repos: yield* store.repos(input.thread) }
         }),
@@ -997,6 +1014,7 @@ export const workspaceContributions = ({
             repo =>
               Effect.gen(function* () {
                 const status = isGit(repo) ? yield* git.status(repo.path) : yield* jj.text(['status'], { cwd: repo.path })
+
                 return {
                   name: repo.name,
                   vcs: repo.vcs,
@@ -1008,6 +1026,7 @@ export const workspaceContributions = ({
               }),
             { concurrency: 1 },
           )
+
           const multi = workspace.repos.length > 0
           return {
             workspace,
@@ -1036,6 +1055,7 @@ export const workspaceContributions = ({
             },
             { concurrency: 1 },
           )
+
           const multi = workspace.repos.length > 0
           return {
             thread: workspace.thread,
@@ -1075,6 +1095,7 @@ export const workspaceContributions = ({
                   },
                   { concurrency: 'unbounded' },
                 )
+
           if (Option.isSome(key)) lastChanges.set(input.thread, { key: key.value, files: rest.files, branch: rest.branch })
           return {
             workspace: workspace.name,
@@ -1100,10 +1121,12 @@ export const workspaceContributions = ({
               // Snapshots first: the file tools write without telling JJ, so without it the commit id is the one before the
               // turn's edits (plugins/agent-loop/test/workspace-revision.system.test.ts).
               const line = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], { cwd: repo.path })
+
               const [changeId = '', commitId = ''] = line.split('\t')
               return { name: repo.name, vcs: repo.vcs, changeId, commitId }
             })
           const perRepo = yield* Effect.forEach(workspaceRepos(workspace), revisionOf, { concurrency: 1 })
+
           const [first] = perRepo
           return {
             changeId: first?.changeId ?? '',
@@ -1128,10 +1151,12 @@ export const workspaceContributions = ({
                 const output = isGit(repo)
                   ? yield* git.diff({ cwd: repo.path, base: repo.base })
                   : yield* jj.text(['diff', '--git', '--from', repo.base, '--to', '@'], { cwd: repo.path })
+
                 return { name: repo.name, vcs: repo.vcs, base: repo.base, ...clipPatch(output, maxBytes) } satisfies WorkspaceRepoDiff
               }),
             { concurrency: 1 },
           )
+
           const multi = workspace.repos.length > 0
           const patch = multi ? perRepo.map(entry => `# ${entry.name}\n${entry.patch}`).join('\n') : (perRepo[0]?.patch ?? '')
           return {
@@ -1174,6 +1199,7 @@ export const workspaceContributions = ({
             yield* jj.text(['new'], { cwd: repo.path })
             snapshots.set(repo.name, { name: repo.name, changeId: current.changeId, description: message })
           }
+
           const perRepo = repos.flatMap(repo => {
             const entry = snapshots.get(repo.name)
             return entry === undefined ? [] : [entry]
@@ -1290,6 +1316,7 @@ export const workspaceContributions = ({
                   note: `\`${repo.base}\` is not a local bookmark, so only the rebase ran. Create the bookmark (\`jj bookmark create ${repo.base} -r <revision>\`) or use a base that is a bookmark, then integrate again.`,
                 } satisfies WorkspaceRepoIntegration
               yield* jj.text(['bookmark', 'set', repo.base, '-r', head], { cwd: repo.project })
+
               return { ...none, baseAdvanced: true, note: null } satisfies WorkspaceRepoIntegration
             })
           const integrateGit = (repo: WorkspaceRepo) =>
@@ -1317,6 +1344,7 @@ export const workspaceContributions = ({
                 land: input.land,
                 trailers: input.trailers,
               })
+
               return {
                 name: repo.name,
                 vcs: repo.vcs,
@@ -1357,6 +1385,7 @@ export const workspaceContributions = ({
               return yield* integrateJj(repo)
             })
           const perRepo = yield* Effect.forEach(workspaceRepos(workspace), integrateRepo, { concurrency: 1 })
+
           const notes = perRepo.flatMap(entry => (entry.note === null ? [] : [entry.note]))
           const multi = workspace.repos.length > 0
           return {
@@ -1436,6 +1465,7 @@ export const workspaceContributions = ({
                 const head = yield* jj.changeId('@', { cwd: entry.repo.path })
                 const expected = entry.unit.expectedSource
                 const source = expected === undefined ? '' : yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: entry.repo.path })
+
                 return {
                   head,
                   source,
@@ -1547,6 +1577,7 @@ export const workspaceContributions = ({
               upToDate: false,
             })
           }
+
           return {
             project: repo.project,
             base: repo.base,
@@ -1651,6 +1682,7 @@ export const workspaceContributions = ({
             .filter(line => line.length > 0)
           if (!bookmarks.includes(input.bookmark)) return { bookmark: input.bookmark, dropped: false }
           yield* jj.text(['bookmark', 'delete', input.bookmark], { cwd: repo.project })
+
           return { bookmark: input.bookmark, dropped: true }
         }),
     }),
@@ -1691,6 +1723,7 @@ export const workspaceContributions = ({
           yield* store.remove(workspace.thread)
           // The slot goes with the workspace: the next one of this project may reuse it.
           yield* recipes.remove(workspace.thread)
+
           return { thread: workspace.thread, name: workspace.name, path: workspace.path }
         }),
     }),
@@ -1735,6 +1768,7 @@ export const workspaceContributions = ({
           }
           const resolved = yield* resolve(project)
           const plan = yield* planRecipe(resolved)
+
           return {
             thread: input.thread,
             project: resolved.root,
@@ -1799,6 +1833,7 @@ export const workspaceContributions = ({
             const listed = yield* jj
               .text(['workspace', 'list', '-T', 'root ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true })
               .pipe(Effect.orElseSucceed(() => ''))
+
             const siblings = listed.split('\n').filter(folder => folder !== '' && folder !== root)
             return siblings.length === 0 ? answer : { roots: [...new Set([...answer.roots, ...siblings])] }
           }),

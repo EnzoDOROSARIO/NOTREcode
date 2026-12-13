@@ -157,6 +157,7 @@ const candidates = (options: {
       const extra = entry?.complete === undefined || path.length === 1 ? [] : yield* argumentCandidates(entry.complete)
       return matching([...words, ...extra])
     }
+
     const entry = commandEntry(path.slice(1).join(' '))
     if (entry?.complete === undefined || positional > 0) return []
     return matching(yield* argumentCandidates(entry.complete))

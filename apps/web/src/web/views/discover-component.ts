@@ -149,6 +149,7 @@ export class LoadCatalog extends Command.Service<LoadCatalog>()('discover/LoadCa
     Effect.gen(function* () {
       const client = yield* KernelClient
       const asked = Option.match(yield* Effect.serviceOption(IslandParams), { onNone: () => '', onSome: params => params['plugin'] ?? '' })
+
       return ({ refresh }: { readonly refresh: boolean }) =>
         client.invoke(pluginsCatalog, refresh ? { refresh } : {}).pipe(
           Effect.match({
@@ -178,6 +179,7 @@ export class ConfirmCatalog extends Command.Service<ConfirmCatalog>()('discover/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.sleep('400 millis').pipe(
           Effect.andThen(client.invoke(pluginsCatalog, {})),
@@ -195,6 +197,7 @@ export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(onboardingStatus, {}).pipe(
           Effect.match({
@@ -215,6 +218,7 @@ export class LoadAnatomy extends Command.Service<LoadAnatomy>()('discover/LoadAn
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsAnatomy, { id }).pipe(
           Effect.match({
@@ -235,6 +239,7 @@ export class LoadImpact extends Command.Service<LoadImpact>()('discover/LoadImpa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsImpact, { id }).pipe(
           Effect.match({
@@ -254,6 +259,7 @@ export class LoadShot extends Command.Service<LoadShot>()('discover/LoadShot', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, file }: { readonly id: string; readonly file: string }) =>
         client.invoke(pluginsAsset, { id, file }).pipe(
           Effect.match({
@@ -273,6 +279,7 @@ export class Toggle extends Command.Service<Toggle>()('discover/Toggle', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // What enabling put on screen, for the toast: a plugin whose anatomy cannot be read still says it is enabled.
       const addsOf = (id: string) =>
         client.invoke(pluginsAnatomy, { id }).pipe(
@@ -302,6 +309,7 @@ export class InstallFromIndex extends Command.Service<InstallFromIndex>()('disco
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: { readonly id: string; readonly source: string; readonly grant: ReadonlyArray<string> }) =>
         client.invoke(pluginsInstall, args.grant.length === 0 ? { source: args.source } : { source: args.source, grant: args.grant }).pipe(
           Effect.map(result =>

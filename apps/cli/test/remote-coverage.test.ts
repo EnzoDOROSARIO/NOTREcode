@@ -264,6 +264,7 @@ describe('remote coverage', () => {
                 HttpClientRequest.bodyJsonUnsafe(operation === 'config.get' ? { key: 'participant' } : { thread: 'none' }),
               ),
             )
+
             return { status: response.status, body: yield* response.json }
           })
         const read = yield* post('config.get')
@@ -332,6 +333,7 @@ describe('remote coverage', () => {
                 HttpClientRequest.bodyJsonUnsafe(body),
               ),
             )
+
             return { status: response.status, body: yield* response.json }
           })
         // These three were in no group, so a server that serves `@default` refused them from a local run instead of from a
@@ -375,6 +377,7 @@ describe('remote coverage', () => {
                 HttpClientRequest.bodyJsonUnsafe(body),
               ),
             )
+
             return { status: response.status, body: yield* response.json }
           })
         // Every owner-level call: revoking, pairing and confirming all change who may reach this installation. A token

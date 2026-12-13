@@ -40,6 +40,7 @@ const actions = (plan: { readonly items: PackPlan['items'] }) => plan.items.map(
 const agentsOf = Effect.gen(function* () {
   const kernel = yield* Kernel
   const config = (yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).config
+
   const agents = Schema.decodeUnknownOption(Schema.Struct({ agents: Schema.Array(Schema.Json) }))(config)
   return Option.match(agents, { onNone: () => [], onSome: each => each.agents })
 })
@@ -60,6 +61,7 @@ const realPlugins = await Effect.runPromise(
     const paperclip = path.join(references, 'paperclip', 'integrations', 'assistant-plugins', 'claude', 'paperclip')
     const privacy = path.join(references, 'claude-code', 'mods', 'privacy')
     const found = yield* Effect.forEach([joelclaw, paperclip, privacy], each => fs.exists(each).pipe(Effect.orElseSucceed(() => false)))
+
     return { joelclaw, paperclip, privacy, present: found.every(Boolean) }
   }).pipe(Effect.provide(NodeServices.layer)),
 )

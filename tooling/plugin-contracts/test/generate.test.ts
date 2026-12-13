@@ -23,6 +23,7 @@ const tree = Effect.gen(function* () {
     JSON.stringify({ name: '@notrecode/threads', exports: { '.': './src/index.ts', './contracts': './src/contracts.ts' } }),
   )
   yield* fs.writeFileString(path.join(scratch, 'plugins/threads/src/contracts.ts'), 'export const operations = []\n')
+
   return scratch
 })
 

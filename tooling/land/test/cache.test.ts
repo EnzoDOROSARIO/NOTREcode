@@ -50,6 +50,7 @@ const scenario = Effect.gen(function* () {
   const marker = path.join(outside, 'runs.txt')
   const pair = yield* generateSigner()
   const store = yield* fs.makeTempDirectoryScoped()
+
   const context: CacheContext = {
     cwd: root,
     stores: [localStore(store)],

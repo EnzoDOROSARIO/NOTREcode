@@ -32,6 +32,7 @@ const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   ).pipe(Effect.catchTag('PlatformError', error => Effect.succeed({ stdout: '', stderr: error.message, exitCode: 1 })))
@@ -83,6 +84,7 @@ const escapeProof = (input: { readonly file: string; readonly text: string; read
     const fs = yield* FileSystem.FileSystem
     yield* fs.writeFileString(mutated, unescaped)
     const rejected = yield* lint(mutated, input.cwd)
+
     assert.notStrictEqual(rejected.exitCode, 0, `plutil accepted an unescaped \`&\`, so the lint above proves nothing:\n${unescaped}`)
     return { accepted: accepted.stdout.trim(), rejected: `${rejected.stderr}${rejected.stdout}`.trim().split('\n')[0] ?? '', plist }
   })
@@ -94,6 +96,7 @@ const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number) =
       if (yield* probe) return true
       yield* Effect.sleep('250 millis')
     }
+
     return false
   })
 
@@ -109,6 +112,7 @@ const boundAddress = (logFile: string) =>
       }
       yield* Effect.sleep('250 millis')
     }
+
     return Option.none<string>()
   })
 
@@ -117,6 +121,7 @@ const get = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.provide(FetchHttpClient.layer))
 

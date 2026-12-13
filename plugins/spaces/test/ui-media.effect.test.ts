@@ -88,6 +88,7 @@ const bodyWith = (line: string, text = 'Ship the launch.') => `${text}\n\n${line
 const opened = (text: string, options: { readonly media?: ReadonlyArray<PageMedia>; readonly mediaMaxBytes?: number } = {}) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(SpacesNoDeps, {})
+
     return scene
       .resolve(
         LoadSpaces,

@@ -40,6 +40,7 @@ const rssMb = (pid: number) =>
   Effect.gen(function* () {
     const child = yield* ChildProcess.make('ps', ['-o', 'rss=', '-p', String(pid)], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })
     const text = yield* child.stdout.pipe(Stream.decodeText, Stream.mkString)
+
     return Math.round(Number(text.trim()) / 102.4) / 10
   }).pipe(Effect.scoped)
 
@@ -87,6 +88,7 @@ const serve = (options: { readonly hot: boolean }) =>
     const bound = yield* Deferred.await(address).pipe(Effect.timeoutOption('180 seconds'))
     if (Option.isNone(bound))
       return yield* new BenchStalled({ reason: `notre serve printed no address in 180 s; stderr:\n${(yield* Ref.get(lastLines)).join('\n')}` })
+
     return { pid: Number(child.pid), bootMs: bound.value - started, hotLines }
   })
 
@@ -97,6 +99,7 @@ const boots = (count: number, hot: boolean) =>
       Effect.gen(function* () {
         const server = yield* serve({ hot })
         yield* Effect.sleep('3 seconds')
+
         return { bootMs: server.bootMs, rssMb: yield* rssMb(server.pid) }
       }).pipe(Effect.scoped),
     { concurrency: 1 },
@@ -125,6 +128,7 @@ const reloads = (count: number) =>
         yield* Ref.update(rss, all => [...all, { after: index, rssMb: sample }])
       }
     }
+
     return { latencyMs: { median: median(latencies), first: latencies[0], max: Math.max(...latencies) }, rss: yield* Ref.get(rss), kept }
   }).pipe(Effect.scoped)
 

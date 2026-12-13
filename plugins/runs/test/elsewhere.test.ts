@@ -501,6 +501,7 @@ const trackedJob = (
     yield* Ref.update(state.max, highest => Math.max(highest, running))
     // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- TestClock-driven: the schedule's window is what ends it
     yield* Effect.sleep(delay)
+
     return { state: 'idle' as const }
   }).pipe(Effect.ensuring(Ref.update(state.inflight, seen => seen - 1))),
 })

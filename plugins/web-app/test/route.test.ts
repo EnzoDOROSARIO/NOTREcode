@@ -24,6 +24,7 @@ const builtDist = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(directory, 'index.html'), indexHtml)
   yield* fs.writeFileString(path.join(directory, 'assets', 'index-abc123.js'), bundleJs)
   yield* fs.writeFileString(path.join(directory, 'sw.js'), 'self.addEventListener("install", () => self.skipWaiting())\n')
+
   return directory
 })
 
@@ -59,6 +60,7 @@ const serving = (
     const routeOptions = { assets: Effect.succeed(assets) }
     yield* server.serve(webAppRoute(readUiFile === undefined ? routeOptions : Object.assign(routeOptions, { readUiFile })))
     const client = yield* HttpClient.HttpClient
+
     return { url: HttpServer.formatAddress(server.address), client } satisfies Served
   })
 
@@ -66,6 +68,7 @@ const answer = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpCl
   Effect.gen(function* () {
     const response = yield* client.execute(request)
     const body = yield* response.text
+
     return { status: response.status, headers: response.headers, body }
   })
 
@@ -73,6 +76,7 @@ const raw = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClien
   Effect.gen(function* () {
     const response = yield* client.execute(request)
     const bytes = new Uint8Array(yield* response.arrayBuffer)
+
     return { status: response.status, headers: response.headers, bytes }
   })
 

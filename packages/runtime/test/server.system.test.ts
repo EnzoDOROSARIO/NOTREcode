@@ -23,6 +23,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
     const response = yield* client.execute(
       options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
     )
+
     return response.status
   }).pipe(Effect.orDie)
 
@@ -30,6 +31,7 @@ const get = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 
@@ -37,6 +39,7 @@ const postFederation = (url: string, path: string, body: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.post(`${url}${path}`).pipe(HttpClientRequest.bodyText(body, 'application/json')))
+
     return response.status
   }).pipe(Effect.orDie)
 

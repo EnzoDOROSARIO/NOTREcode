@@ -82,6 +82,7 @@ export const serve = Effect.fn('transport serve')(function* (
   // upgrade, so it runs before the serve finalizer that closes upgraded sockets) waits for open connections forever.
   const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: { clientTracking: false } })
   yield* server.serve(app)
+
   const url = HttpServer.formatAddress(server.address)
   const running: RunningServer = { url, wsUrl: url.replace(/^http/, 'ws') }
   return running

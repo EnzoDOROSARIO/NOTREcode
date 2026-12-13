@@ -124,6 +124,7 @@ export const remoteEvents: Check = {
         resumed.value._tag !== 'Lagged' && resumed.value.cursor > delivery.cursor,
         `the resume did not start after cursor ${delivery.cursor}: ${JSON.stringify(resumed.value)}`,
       )
+
       return Checks.passed(
         `live ${event._tag} for thread ${thread.id} arrived over the socket at cursor ${delivery.cursor}, and a resume after it carried cursor ${resumed.value._tag === 'Lagged' ? 'a lag' : resumed.value.cursor}`,
         JSON.stringify({ first: delivery, resumed: resumed.value }),

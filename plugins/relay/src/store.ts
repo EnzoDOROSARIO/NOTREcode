@@ -223,6 +223,7 @@ const hashToken = (token: string) =>
 const mintToken = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom
   const token = `mrt_${Base64Url.encode(yield* random.randomBytes(32))}`
+
   return { token, hash: yield* hashToken(token) }
 })
 
@@ -256,6 +257,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     yield* run(
       sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0}, 'link')`,
     )
+
     return {
       id,
       secret: Base64Url.encode(secret),
@@ -277,6 +279,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const row = rows[0]
     if (row === undefined) return undefined
     yield* run(sql`UPDATE relay_pairings SET attempts = attempts + 1 WHERE id = ${id}`)
+
     return row.secret
   })
 
@@ -295,6 +298,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
     const expiresAt = options.grant.deviceTtlMs === null ? null : options.now + options.grant.deviceTtlMs
     yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at, pairing) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(options.grant.expose)}, ${expiresAt}, ${options.grant.approve ? 1 : 0}, ${options.confirmedAt}, ${options.sas}, ${options.now}, ${options.pairing})`
+
     return {
       device: {
         id,
@@ -347,6 +351,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         })
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+
     return device
   })
 
@@ -370,6 +375,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     yield* run(
       sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind) VALUES (${id}, ${new Uint8Array(0)}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, 0, 'code')`,
     )
+
     return { id, expiresAt, deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs, approve: options.approve }
   })
 
@@ -381,6 +387,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         Effect.flatMap(decodeDoors),
       ),
     )
+
     const row = rows[0]
     if (row === undefined) return undefined
     return { expose: row.expose, deviceTtlMs: row.device_ttl_ms, approve: row.approve === 1, expiresAt: row.expires_at }
@@ -413,6 +420,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         if (of('pending') >= maxPendingRequests) return undefined
         const id = yield* randomId('req_', 9)
         yield* sql`INSERT INTO relay_requests (id, door, did, name, code, status, created_at) VALUES (${id}, ${options.door}, ${options.did}, ${options.name}, ${options.sas}, 'pending', ${now})`
+
         return {
           id,
           door: options.door,
@@ -425,6 +433,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         } satisfies PairingRequestRow
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+
     return request
   })
 
@@ -433,6 +442,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const rows = yield* run(sql`${requestSelect} WHERE r.id = ${id}`.pipe(Effect.flatMap(decodeRequests)))
+
       const row = rows[0]
       return row === undefined ? undefined : requestOf(row, now)
     })
@@ -447,6 +457,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           : sql`${requestSelect} WHERE r.status = 'pending' AND r.door = ${options.door} ORDER BY r.created_at`
         ).pipe(Effect.flatMap(decodeRequests)),
       )
+
       return rows.map(row => requestOf(row, now)).filter(row => row.status === 'pending')
     })
 
@@ -495,9 +506,11 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           now,
         })
         yield* sql`UPDATE relay_requests SET status = 'allowed', device_id = ${device.device.id} WHERE id = ${id}`
+
         return { request: { ...requestOf(row, now), status: 'allowed' as const, deviceId: device.device.id }, device: device.device }
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+
     return approved
   })
 
@@ -523,9 +536,11 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         const deviceId = rows[0]?.device_id
         if (deviceId === undefined) return undefined
         const updated = yield* sql`UPDATE relay_devices SET token_hash = ${minted.hash} WHERE id = ${deviceId} AND revoked_at IS NULL RETURNING id`
+
         return updated.length === 0 ? undefined : { deviceId, token: minted.token }
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+
     return handed
   })
 
@@ -543,6 +558,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         Effect.flatMap(decodeDoors),
       ),
     )
+
     const row = rows[0]
     return row === undefined ? undefined : { expiresAt: row.expires_at }
   })
@@ -552,6 +568,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const rows = yield* run(sql`${requestSelect} WHERE r.door = ${door} ORDER BY r.created_at DESC`.pipe(Effect.flatMap(decodeRequests)))
+
       return rows.map(row => requestOf(row, now))
     })
 

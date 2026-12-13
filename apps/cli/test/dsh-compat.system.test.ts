@@ -44,6 +44,7 @@ describe.skipIf(!hasDshfiles)('notre dsh: DSH plugins loaded unmodified', () => 
             const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${result.output}${result.failure?.message ?? ''}`)
             yield* record(name, args, result)
+
             return result
           })
 

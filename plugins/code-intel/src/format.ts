@@ -78,6 +78,7 @@ const hasDependency = (input: FormatterDetection & { readonly name: string }): E
       absolute => WorkspacePaths.readSmallText({ fs: input.fs, absolute, limitBytes: manifestLimitBytes }),
       { concurrency: 'unbounded' },
     )
+
     return manifests.some(text => text !== undefined && WorkspacePaths.dependencyNames(WorkspacePaths.manifest(text)).includes(input.name))
   })
 
@@ -86,6 +87,7 @@ const firstExisting = (input: { readonly fs: FileSystem.FileSystem; readonly can
     const found = yield* Effect.forEach(input.candidates, absolute => input.fs.exists(absolute).pipe(Effect.orElseSucceed(() => false)), {
       concurrency: 'unbounded',
     })
+
     const index = found.findIndex(Boolean)
     return index === -1 ? Option.none() : Option.some(input.candidates[index] ?? '')
   })
@@ -112,6 +114,7 @@ const detectedFormatter = (
     const known = yield* input.known
     if (!known) return Option.none()
     const binary = yield* localBinary(input)
+
     return Option.some({
       name: input.name,
       extensions: input.extensions,
@@ -163,6 +166,7 @@ const attemptFormatter = (input: {
       const [exitCode] = completed.value
       if (Number(exitCode) === 0) return { ok: true, message: undefined }
       const tail = (yield* Ref.get(stderr)).trim()
+
       return { ok: false, message: `${input.formatter.name} exited ${Number(exitCode)}${tail === '' ? '' : `: ${tail}`}` }
     }),
   ).pipe(
@@ -231,6 +235,7 @@ export class Formatting {
           const configs = yield* Effect.forEach(['biome.json', 'biome.jsonc'], name => findFileUp({ ...input, name }), {
             concurrency: 'unbounded',
           })
+
           return anyOption(configs)
         }),
       })
@@ -261,9 +266,11 @@ export class Formatting {
           const pyproject = yield* findFileUp({ ...input, name: 'pyproject.toml' })
           if (Option.isNone(pyproject)) return false
           const text = yield* WorkspacePaths.readSmallText({ fs: input.fs, absolute: pyproject.value, limitBytes: manifestLimitBytes })
+
           return text !== undefined && (text.includes('[tool.ruff]') || text.includes('"ruff"') || text.includes('ruff=='))
         }),
       })
+
       return [oxfmt, prettier, biome, gofmt, rustfmt, ruff].flatMap(Option.toArray)
     })
   }
@@ -278,6 +285,7 @@ export class Formatting {
       if (configured.length > 0) return configured
       if (!input.detect) return []
       const detected = yield* Formatting.detect(input)
+
       return detected.filter(formatter => formatter.extensions.includes(extension))
     })
   }
@@ -334,6 +342,7 @@ export class Formatting {
           }),
         { concurrency: 1 },
       )
+
       return {
         formatted: outcomes.some(outcome => outcome.formatted),
         error: outcomes.map(outcome => outcome.error).find(error => error !== undefined),

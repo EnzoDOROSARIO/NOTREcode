@@ -51,6 +51,7 @@ const scratchWithFakeCli = (dirs: { readonly root: string; readonly home: string
         plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false } } } },
       }),
     )
+
     return { bin, env: { PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` } }
   })
 
@@ -75,6 +76,7 @@ const repl = (options: { readonly project: string; readonly env: Readonly<Record
     yield* Stream.fromQueue(lines).pipe(Stream.encodeText, Stream.run(handle.stdin), Effect.forkScoped)
     yield* handle.stdout.pipe(Stream.decodeText(), Stream.runForEach(append), Effect.forkScoped)
     yield* handle.stderr.pipe(Stream.decodeText(), Stream.runForEach(append), Effect.forkScoped)
+
     return { handle, lines, text: () => Ref.get(output) }
   })
 
@@ -183,6 +185,7 @@ describe('notre repl, first message, subscription CLI agent', () => {
             Effect.gen(function* () {
               const client = yield* dial(ws(slot.file, dirs.project), token)
               const info = yield* client.invoke(serverInfo, {})
+
               return info.sessions === 0 ? info : undefined
             }),
           ).pipe(Effect.orElseSucceed(() => undefined)),

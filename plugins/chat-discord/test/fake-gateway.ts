@@ -15,6 +15,7 @@ const decodeClientFrame = Schema.decodeUnknownSync(Schema.fromJsonString(ClientF
 export const fakeGateway = Effect.gen(function* () {
   const toClient = yield* Queue.unbounded<ServerFrame>()
   const fromClient = yield* Queue.unbounded<typeof ClientFrame.Type>()
+
   const socket = Socket.make({
     reader: Effect.succeed({
       pull: Effect.flatMap(Queue.take(toClient), frame =>

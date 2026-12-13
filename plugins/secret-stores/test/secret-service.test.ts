@@ -33,6 +33,7 @@ const session = Effect.gen(function* () {
   // backend is created): without it the probe cannot see the session bus and reports `unsupported` on a working keyring.
   const backend = yield* secretServiceBackend({ namespace, environment: globalThis.process.env })
   const written = yield* Ref.make<ReadonlyArray<string>>([])
+
   const remove = backend.remove
   const store = (alias: string, secret: string) =>
     Effect.gen(function* () {

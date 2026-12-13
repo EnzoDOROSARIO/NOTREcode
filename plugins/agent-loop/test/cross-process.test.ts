@@ -17,6 +17,7 @@ const collect = <A, E>(stream: Stream.Stream<A, E>) =>
       Stream.runForEach(event => Queue.offer(events, event)),
       Effect.forkScoped,
     )
+
     return events
   })
 

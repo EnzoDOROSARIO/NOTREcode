@@ -44,6 +44,7 @@ const fakeProgram = (options: {
       ].join('\n'),
     )
     yield* fs.chmod(binary, 0o755)
+
     return binary
   })
 
@@ -109,6 +110,7 @@ const scene = (options: {
       runtimeFixture({ serving: options.serving ?? true, signIn: options.signIn ?? true }),
       makeTunnelPlugin({ tailscaleBinary, cloudflaredBinary, readySeconds: 5, provider: options.provider ?? 'auto' }),
     ])
+
     const calls = fs.readFileString(path.join(dir, 'calls.log')).pipe(
       Effect.orElseSucceed(() => ''),
       Effect.map(text => text.split('\n').filter(line => line !== '')),
@@ -119,6 +121,7 @@ const scene = (options: {
 const failureOf = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(effect)
+
     const decoded = Schema.decodeUnknownOption(TunnelFailed)(failure)
     return Option.isSome(decoded) ? decoded.value : yield* Effect.die(`expected TunnelFailed, got ${String(failure)}`)
   })

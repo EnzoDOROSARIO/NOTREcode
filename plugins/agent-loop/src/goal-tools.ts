@@ -19,5 +19,6 @@ export const activeGoalTools = (threadId: string) =>
     if (!(yield* registered('goals.get'))) return []
     const kernel = yield* Kernel
     const read = decodeGoal(yield* kernel.invokeEncoded('goals.get', { threadId }))
+
     return Option.isSome(read) && read.value.goal?.phase === 'active' ? [...goalTools] : []
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug('goals.get failed; goal tools stay deferred', cause), [])))

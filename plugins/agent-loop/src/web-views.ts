@@ -129,6 +129,7 @@ const webUi = Layer.effect(
     // This package's own folder, next to `src/`. A `file:` URL from `import.meta.url` always parses, so a bad one is a
     // packaging bug, not a runtime input.
     const root = path.resolve(yield* Effect.orDie(path.fromFileUrl(new URL('..', import.meta.url))))
+
     const context = Context.make(FileSystem.FileSystem, fileSystem).pipe(Context.add(Path.Path, path), Context.add(Scope.Scope, scope))
     return { entries: uiEntries, root, views: (loaded: TimelineViews) => Effect.provide(timelineViews(loaded), context) }
   }),

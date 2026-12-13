@@ -28,6 +28,7 @@ const notes = (store: Ref.Ref<ReadonlyArray<string>>, gate?: Deferred.Deferred<v
             if (gate !== undefined) yield* Deferred.await(gate)
             if (failFirst !== undefined && (yield* Ref.getAndSet(failFirst, false))) return yield* Effect.fail('the store was busy')
             const next = yield* Ref.updateAndGet(store, all => [...all, input.text])
+
             return next.length
           }),
       }),

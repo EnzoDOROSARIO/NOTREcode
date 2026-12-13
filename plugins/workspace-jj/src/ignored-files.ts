@@ -46,6 +46,7 @@ const walk = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Pa
       entry => walk(deps, deps.path.join(directory, entry.name), relative(prefix, entry.name)),
       { concurrency: 8 },
     )
+
     const unreadable = nested.find(entry => entry._tag === 'Unreadable')
     if (unreadable !== undefined) return unreadable
     const files = entries.filter(entry => entry.type !== 'Directory').map(entry => relative(prefix, entry.name))
@@ -70,6 +71,7 @@ export const ignoredFilesIn = (
         reason: `${walked.reason}, so leftovers.list cannot tell what deleting ${root} would lose. Fix that permission or move the folder, then run leftovers.list again.`,
       } satisfies IgnoredFiles
     const tracked = yield* Effect.result(deps.jj.files('@', { cwd: root, maxOutputBytes: fileListLimit }))
+
     if (Result.isFailure(tracked))
       return {
         _tag: 'Doubt',

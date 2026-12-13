@@ -143,10 +143,12 @@ const load = (options: {
             Effect.flatMap(Fiber.await(fiber), exit => (Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.never)),
           )
           yield* Ref.set(booted, shared)
+
           return shared.operations
         }),
     })
     const runtime = (yield* Ref.get(booted))?.shared
+
     if (options.placed === true) return { commands: exposedPlan.placed({ operations }), runtime } satisfies Generated
     const grouped = options.group === undefined ? [] : exposedPlan.commands({ operations, group: options.group })
     return { commands: grouped.length > 0 ? grouped : exposedPlan.commands({ operations }), runtime } satisfies Generated

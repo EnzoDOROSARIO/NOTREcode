@@ -49,6 +49,7 @@ export class LoadInfo extends Command.Service<LoadInfo>()('instructions-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const raw = yield* client.invokeById('runtime.info', {})
@@ -56,6 +57,7 @@ export class LoadInfo extends Command.Service<LoadInfo>()('instructions-island/L
           if (project === null) return InstructionsMessage.Loaded({ project: null, workspaceRoot: '', documents: [] })
           const resolved = yield* client.invoke(instructionsResolve, { cwd: project })
           const listed = yield* client.invoke(instructionsList, { cwd: project })
+
           return InstructionsMessage.Loaded({
             project,
             workspaceRoot: resolved.workspaceRoot,

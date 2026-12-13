@@ -59,6 +59,7 @@ const startOwned = (options: {
     yield* child.stderr.pipe(Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.filter(options.ready), Stream.runHead)
     if (Option.isNone(line)) return yield* Effect.die(new Error(`${options.args.join(' ')} exited ${yield* child.exitCode} before it was ready`))
+
     return child
   })
 

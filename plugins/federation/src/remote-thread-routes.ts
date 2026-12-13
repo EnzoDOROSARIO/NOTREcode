@@ -260,6 +260,7 @@ export const remoteThreadContributions = (options: {
           hint: `use a run of the shared thread (${runsList.id} on ${call.thread})`,
         })
       }
+
       return { operation: call.operation, input: fields.value }
     })
 
@@ -277,6 +278,7 @@ export const remoteThreadContributions = (options: {
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const ready = yield* prepared(call)
+
         return OwnWork.stream(kernel.streamEncoded(ready.operation, ready.input)).pipe(Stream.mapError(failedWire(ready.operation)), Stream.mapEffect(asJson))
       }),
     )
@@ -289,6 +291,7 @@ export const remoteThreadContributions = (options: {
       if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
       // A storage failure falls back to the owner check, like thread routing does: the call fails at the host either way.
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
       return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
     })
@@ -412,6 +415,7 @@ export const remoteThreadContributions = (options: {
         Effect.mapError(asThreadFailure({ operation: args.operation.id, error: args.operation.error })),
       )
       const managed = yield* decodeAnswer(args.operation.output, answer).pipe(Effect.mapError(unreadableThread(args.operation.id)))
+
       return { ...managed, id: args.resource }
     })
 
@@ -419,6 +423,7 @@ export const remoteThreadContributions = (options: {
     Stream.unwrap(
       Effect.gen(function* () {
         const stream = yield* watchPeer({ thread: args.resource, operation: runsWatch.id, input: encodeInput(runsWatch.input, args.input) })
+
         return stream.pipe(
           Stream.mapError(asRunFailure({ operation: runsWatch.id, error: runsWatch.error })),
           Stream.map(json => qualified(json, args.resource)),
@@ -452,6 +457,7 @@ export const remoteThreadContributions = (options: {
       if (fromRun !== undefined && (yield* routeOf(fromRun.resource)) === 'remote') return fromRun.resource
       const threadId = input.threadId
       if (threadId === undefined || (yield* routeOf(threadId)) !== 'remote') return undefined
+
       return threadId
     })
 
@@ -465,6 +471,7 @@ export const remoteThreadContributions = (options: {
     return Stream.unwrap(
       Effect.gen(function* () {
         const stream = yield* watchPeer({ thread: resource, operation: agentEvents.id, input: encodeInput(agentEvents.input, forwardedInput) })
+
         const decoded: Stream.Stream<typeof agentEvents.output.Type, PeerError | OperationDenied, Kernel> = stream.pipe(
           Stream.map(json => qualified(json, resource)),
           Stream.map(json => decodeOptional(agentEvents.output, json)),
@@ -507,6 +514,7 @@ export const remoteThreadContributions = (options: {
           yield* Effect.logWarning('a shared thread was listed from this installation only; its host did not answer', {
             cause: remote.failure,
           })
+
           return local
         }),
     }),
@@ -530,6 +538,7 @@ export const remoteThreadContributions = (options: {
           Effect.gen(function* () {
             const remote = input.runId === undefined ? undefined : RemoteRunIds.parse(input.runId)
             if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return next(input)
+
             return runsWatchRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
           }),
         ),
@@ -586,6 +595,7 @@ export const remoteThreadContributions = (options: {
         Stream.unwrap(
           Effect.gen(function* () {
             const resource = yield* eventsResourceOf(input)
+
             if (resource === undefined) return next(input)
             return agentEventsRemote(input, resource)
           }),
@@ -640,6 +650,7 @@ export const remoteThreadContributions = (options: {
       wrap: next => input =>
         Effect.gen(function* () {
           if ((yield* routeOf(input.threadId)) !== 'remote') return yield* next(input)
+
           return sharedExport(yield* exportRemote({ resource: input.threadId, input }), input.threadId)
         }),
     }),
@@ -650,6 +661,7 @@ export const remoteThreadContributions = (options: {
       wrap: next => input =>
         Effect.gen(function* () {
           if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
+
           return sharedPresence(yield* presenceRemote({ resource: input.thread, input }), input.thread)
         }),
     }),

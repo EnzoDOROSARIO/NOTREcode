@@ -52,6 +52,7 @@ const setup = (fixture: Fixture = {}) =>
       env: (name: string) => fixture.env?.[name],
     }
     const config = yield* makeConfigService({ ...options, secretExists: () => Effect.succeed(false), installedPlugins: Effect.succeed(null) })
+
     const profiles = makeProfileService({ ...options, config, packs: Effect.succeed(null) })
     /** The runtime's own boot merge for this home and project (what `local` loads). */
     const boot = (env: Readonly<Record<string, string>> = {}, options: { readonly safe?: boolean } = {}) =>
@@ -217,6 +218,7 @@ describe('user profiles: file store', () => {
         const waiting = yield* Effect.forkScoped(Stream.runHead(store.changes), { startImmediately: true })
         const target = yield* Effect.gen(function* () {
           yield* fs.writeFileString(file, JSON.stringify(profile('alex', { config: { approvals: { mode: 'ask' } } })))
+
           return Option.getOrThrow(yield* Fiber.join(waiting).pipe(Effect.timeout('3 seconds')))
         }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
         assert.deepStrictEqual(target, { scope: 'profile', name: 'alex', project: null })
@@ -732,6 +734,7 @@ describe('user profiles in a runtime', () => {
           const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
           const applied = yield* Effect.gen(function* () {
             yield* fs.writeFileString(profileFile, JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })))
+
             return Option.getOrThrow(yield* Fiber.join(waiting).pipe(Effect.timeout('3 seconds')))
           }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
           assert.include(applied.changed, 'plugins.builtin.backlog')

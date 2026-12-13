@@ -328,6 +328,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
               yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key)
               VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null})
               RETURNING run_id`
+
             return rows.length > 0
           }),
         ),
@@ -410,6 +411,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             const free = options.respectLease ? sql`(lease_until IS NULL OR lease_until <= ${at} OR owner = ${options.owner})` : sql`1 = 1`
             const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis}
               WHERE run_id = ${options.runId} AND ${free} RETURNING epoch`
+
             if (rows.length === 0) return Option.none<number>()
             return Option.some((yield* decodeEpoch(rows))[0].epoch)
           }),
@@ -440,6 +442,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             const rows = yield* sql`UPDATE runs SET redrives = redrives + 1 WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING redrives`
             const counted = yield* decodeRedrives(rows)
             yield* fenced(options.runId, options.epoch)(counted)
+
             return counted[0].redrives
           }),
         ),
@@ -562,6 +565,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             const payload = yield* encodePayload(options.payload)
             const rows = yield* sql`INSERT OR IGNORE INTO run_signals (run_id, signal_id, kind, payload, received_at)
               VALUES (${options.runId}, ${options.signalId}, ${options.kind}, ${payload}, ${at}) RETURNING signal_id`
+
             return rows.length > 0
           }),
         ),

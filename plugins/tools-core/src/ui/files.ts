@@ -435,6 +435,7 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.map(filesUrl.open, url => {
           const thread = params['threadId'] ?? ''
@@ -464,6 +465,7 @@ export class ListFolder extends Command.Service<ListFolder>()('files-island/List
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path }) =>
         client.invoke(fsList, path === '' ? { thread } : { thread, path }).pipe(
           Effect.match({
@@ -484,6 +486,7 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path }) =>
         isImage(path)
           ? client.invoke(fsReadImage, { thread, path }).pipe(
@@ -515,6 +518,7 @@ export class OpenPath extends Command.Service<OpenPath>()('files-island/OpenPath
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path }) =>
         client.invoke(fsOpen, thread === '' ? { path } : { path, thread }).pipe(
           Effect.match({
@@ -550,6 +554,7 @@ export class LoadRoots extends Command.Service<LoadRoots>()('files-island/LoadRo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(fsBrowseRoots, {}).pipe(
           Effect.match({
@@ -572,6 +577,7 @@ export class SaveFile extends Command.Service<SaveFile>()('files-island/SaveFile
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, path, text, overwrite }) =>
         (overwrite ? client.invoke(fsReadText, { thread, path }).pipe(Effect.ignore) : Effect.void).pipe(
           Effect.andThen(client.invoke(fsWrite, { thread, path, content: text })),
@@ -597,6 +603,7 @@ const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null
   Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const watched = String(path)
       return client
         .stream(fsWatch, watched === '' ? { thread: String(thread) } : { thread: String(thread), path: watched })
@@ -616,6 +623,7 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }) =>
         client.invokeById('reviews.threadDiff', { threadId: thread }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ThreadChanges)),
@@ -637,6 +645,7 @@ export class LoadDrafts extends Command.Service<LoadDrafts>()('files-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }) =>
         client.invokeById('annotations.list', { threadId: thread }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
@@ -667,6 +676,7 @@ export class WriteComments extends Command.Service<WriteComments>()('files-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const drafts = (answer: Schema.Json) =>
         Effect.map(Schema.decodeUnknownEffect(DraftsAnswer)(answer), decoded =>
           FilesMessage.LoadedDrafts({ drafts: decoded.annotations.filter(draft => draft.path !== '') }),
@@ -706,6 +716,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('files-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invokeById('threads.list', { limit: 30 }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ThreadsAnswer)),
@@ -730,6 +741,7 @@ export class SearchFiles extends Command.Service<SearchFiles>()('files-island/Se
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, query }) =>
         client.invoke(fsMentions, { query, thread, limit: resultLimit }).pipe(
           Effect.match({

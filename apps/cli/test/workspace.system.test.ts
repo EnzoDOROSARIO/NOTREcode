@@ -30,6 +30,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -46,6 +47,7 @@ const initRepo = (root: string) =>
     yield* jj(['describe', '-m', 'base'], root)
     yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
     yield* jj(['new'], root)
+
     return { notes: path.join(root, 'notes.txt') }
   })
 

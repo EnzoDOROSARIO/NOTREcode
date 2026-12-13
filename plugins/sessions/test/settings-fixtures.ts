@@ -116,6 +116,7 @@ export const writeSettingsHome = (input: { readonly home: string; readonly proje
       [paths.piSettings, json({ defaultProvider: 'anthropic', defaultModel: 'claude-sonnet-4-5' })],
     ]
     yield* Effect.forEach(files, entry => write(entry[0], entry[1]), { discard: true })
+
     return { home: input.home, project: input.project, paths } satisfies SettingsFixtureHome
   })
 

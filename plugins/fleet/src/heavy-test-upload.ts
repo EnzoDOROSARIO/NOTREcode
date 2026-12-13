@@ -223,6 +223,7 @@ const makeHeavyTestUploads = Effect.fn('fleet heavy test uploads')(function* (op
         yield* expire(entry)
         return yield* unavailable(receipt)
       }
+
       return entry
     })
 
@@ -284,6 +285,7 @@ const makeHeavyTestUploads = Effect.fn('fleet heavy test uploads')(function* (op
         held.set(receipt, entry)
         reserved += entry.size
         entry.expiry = yield* Effect.forkIn(Effect.sleep(Duration.millis(limits.expiryMs)).pipe(Effect.andThen(exclusive(expire(entry)))), scope)
+
         return viewOf(entry)
       }),
     )
@@ -325,6 +327,7 @@ const makeHeavyTestUploads = Effect.fn('fleet heavy test uploads')(function* (op
         )
         if (written === 'unavailable') return yield* unavailable(input.receipt)
         if (written !== undefined) return yield* refused(input.receipt, 'staging', `the staging file refused this chunk (${written})`, stagingHint(written))
+
         entry.offset += input.chunk.byteLength
         return viewOf(entry)
       }),
@@ -356,6 +359,7 @@ const makeHeavyTestUploads = Effect.fn('fleet heavy test uploads')(function* (op
             'the staged bytes do not hash to the advertised sha256',
             'Send the file again with a new receipt: the wire disagreed with the digest, so these bytes are discarded rather than run.',
           )
+
         return read
       }),
     )

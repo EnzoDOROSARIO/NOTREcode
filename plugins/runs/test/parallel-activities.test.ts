@@ -31,13 +31,16 @@ const parallelPlugin = definePlugin({
                   yield* Deferred.succeed(mine, undefined)
                   yield* Deferred.await(other)
                   yield* invoke(fixtureAppend, { path: input.path, line: `${name}:${approved.by}`, idempotencyKey: `${name}` })
+
                   return { idempotencyKey: name, outcome: 'appended' as const }
                 }),
                 { output: AppendResult },
               )
+
               return name
             })
           const steps = yield* Effect.all([step('alpha', alphaIn, betaIn), step('beta', betaIn, alphaIn)], { concurrency: 2 })
+
           return { steps }
         }),
     }),
@@ -86,6 +89,7 @@ describe('parallel activities in one run body', () => {
           Effect.gen(function* () {
             const approved = yield* approve(session, 'par-1', secondKey, `reviewer-${stepOf(secondKey)}`)
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'par-1' })
+
             return { approved, detail }
           }),
       })

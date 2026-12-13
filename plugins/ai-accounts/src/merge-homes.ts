@@ -50,6 +50,7 @@ export const mergeHomes = Effect.fn('accounts merge homes')(function* (input: {
     ),
   )
   yield* Effect.annotateCurrentSpan({ groups: groups.length, files: swept.files })
+
   return { applied: true, groups, files: swept.files }
 })
 

@@ -71,6 +71,7 @@ const gateway = (answer: (request: HttpServerRequest.HttpServerRequest) => Effec
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     const fixture: Fixture = { baseUrl, received }
     return fixture
   })

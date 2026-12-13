@@ -93,6 +93,7 @@ const liveFeed = (feed: Feed) =>
       const subscription = yield* PubSub.subscribe(feed.bus)
       yield* Ref.update(feed.runs, runs => runs + 1)
       yield* Deferred.succeed(feed.started, undefined)
+
       return Stream.fromSubscription(subscription)
     }),
   )
@@ -127,6 +128,7 @@ export const makeFixtures = Effect.gen(function* () {
       Effect.gen(function* () {
         // Subscribe before slicing the log: append and publish happen in one synchronous step, so nothing falls between.
         const live = yield* PubSub.subscribe(log)
+
         const after = Number(cursor ?? '0')
         const backlog = items.filter(item => Number(item.cursor) > after)
         const last = Number(backlog.at(-1)?.cursor ?? after)
@@ -138,6 +140,7 @@ export const makeFixtures = Effect.gen(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         const live = yield* PubSub.subscribe(seqLog)
+
         const cursor = after ?? 0
         const backlog = seqItems.filter(item => item.seq > cursor)
         const last = backlog.at(-1)?.seq ?? cursor

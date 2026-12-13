@@ -89,5 +89,6 @@ export const hotSource = (
     const candidates = yield* Queue.unbounded<HotCandidate>()
     const stop = channel.subscribe(published => Queue.offerUnsafe(candidates, { ...published, label: labelOf({ path, root, changed }) }))
     yield* Effect.addFinalizer(() => Effect.sync(stop))
+
     return Stream.fromQueue(candidates)
   })

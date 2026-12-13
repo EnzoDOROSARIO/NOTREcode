@@ -61,6 +61,7 @@ const listProjects = (sql: SqlClient.SqlClient) =>
     const rows = yield* sql`SELECT path, added_at, removed_at, position FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
     const usage = yield* sql`SELECT project AS path, max(updated_at) AS last_used, sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS open
       FROM threads WHERE project LIKE '/%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
+
     const used = new Map(usage.map(row => [row.path, row]))
     const marked = new Map(rows.map(row => [row.path, row]))
     const projects: Array<KnownProject> = []
@@ -93,6 +94,7 @@ export interface ProjectsContext {
 const remoteCaller = Effect.fn('projects remote caller')(function* (installation: Participant) {
   if (yield* CallerOwner) return false
   const caller = (yield* CurrentInvocation).participant
+
   if (caller.id === installation.id && caller.kind === installation.kind) return false
   return (yield* CallerGrant) !== undefined
 })
@@ -113,6 +115,7 @@ const filesOf = Effect.fn('projects files')(function* (localFolders: boolean) {
   if (!localFolders) return Option.none<Files>()
   const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
   const path = yield* Effect.serviceOption(Path.Path)
+
   if (Option.isNone(fs) || Option.isNone(path)) return Option.none<Files>()
   return Option.some<Files>({ fs: fs.value, path: path.value, home: yield* homeOf })
 })
@@ -164,6 +167,7 @@ const directoryAt = Effect.fn('projects directory')(function* (files: Files, typ
       message: Option.isNone(info) ? `${named} does not exist on the server` : `${named} is not a folder`,
       hint: 'Pick an existing folder on the server: browse from ~ or type its full path.',
     })
+
   const trimmed = named.length > 1 && named.endsWith('/') ? named.slice(0, -1) : named
   return { named: trimmed, real: Option.getOrElse(real, () => trimmed) }
 })
@@ -218,9 +222,11 @@ const browse = Effect.fn('projects browse')(function* (context: ProjectsContext,
         if (Option.isNone(target) || target.value.type !== 'Directory') return Option.none<BrowsedFolder>()
       }
       const repository = (yield* exists(files.value.path.join(full, '.git'))) || (yield* exists(files.value.path.join(full, '.jj')))
+
       return Option.some<BrowsedFolder>({ name: entry.name, path: full, repository })
     })
   const listed = (yield* Effect.forEach(candidates.slice(0, maxFolders), inspect, { concurrency: 8 })).flatMap(row => (Option.isSome(row) ? [row.value] : []))
+
   const parent = files.value.path.dirname(directory.named)
   return {
     directory: directory.named,
@@ -241,6 +247,7 @@ const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed
   yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${directory.named}, ${at}, NULL)
       ON CONFLICT (path) DO UPDATE SET added_at = ${at}, removed_at = NULL`.pipe(Effect.mapError(storageFailure))
   const known = yield* listProjects(context.sql)
+
   const project = known.find(each => each.path === directory.named)
   return project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0, position: null }
 })
@@ -253,6 +260,7 @@ const remove = Effect.fn('projects remove')(function* (context: ProjectsContext,
   const at = yield* Clock.currentTimeMillis
   yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${path}, NULL, ${at})
       ON CONFLICT (path) DO UPDATE SET added_at = NULL, removed_at = ${at}`.pipe(Effect.mapError(storageFailure))
+
   return { path, removed: true }
 })
 
@@ -281,6 +289,7 @@ const move = Effect.fn('projects move')(function* (context: ProjectsContext, pat
       ),
     )
     .pipe(Effect.mapError(storageFailure))
+
   return { path, order }
 })
 

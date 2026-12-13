@@ -17,6 +17,7 @@ export const lazyDns = (inner: () => Promise<Layer.Layer<Dns.Dns>>) =>
           Effect.map(context => Context.get(context, Dns.Dns)),
         ),
       )
+
       return Dns.Dns.of({
         lookup: (host: Parameters<Dns.Dns['Service']['lookup']>[0], options?: Dns.LookupOptions) => Effect.flatMap(service, dns => dns.lookup(host, options)),
         resolve: (name, type) => Effect.flatMap(service, dns => dns.resolve(name, type)),

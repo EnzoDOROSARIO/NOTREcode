@@ -16,6 +16,7 @@ const script = (dir: Scratch, name: string, body: string) =>
     const file = path.join(dir.root, name)
     yield* fs.writeFileString(file, `#!/bin/sh\n${body}\n`)
     yield* fs.chmod(file, 0o755)
+
     return file
   })
 

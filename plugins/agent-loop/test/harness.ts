@@ -31,6 +31,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     home,
     workspace,
@@ -194,6 +195,7 @@ export const fixtureApproval = (calls: Ref.Ref<ReadonlyArray<RecordedCall>>) =>
                 ? { participant: invocation.participant.id, kind: invocation.participant.kind }
                 : { participant: invocation.participant.id, kind: invocation.participant.kind, onBehalfOf: onBehalfOf.id }
             yield* Ref.update(calls, previous => [...previous, call])
+
             return call
           }),
       }),
@@ -247,5 +249,6 @@ export const settled = (runId: string) =>
       Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
       Stream.runHead,
     )
+
     return Option.getOrThrow(event)
   })

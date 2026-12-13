@@ -46,6 +46,7 @@ const heldTargets = Effect.gen(function* () {
       error._tag === 'ResolutionError' && error.kind === 'UnknownOperation' ? Effect.succeed<ReadonlyArray<HeldCapability>>([]) : Effect.fail(error),
     ),
   )
+
   const unique = new Map(held.map(entry => [entry.resource, entry] as const))
   return [...unique.values()].slice(0, maxAnnounceHosts)
 })

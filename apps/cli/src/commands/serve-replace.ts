@@ -21,6 +21,7 @@ import { CliSettings } from '../settings.ts'
  */
 const readyWithin = Effect.gen(function* () {
   const disk = yield* diskConfig({ project: yield* projectPath })
+
   return Duration.millis(disk.config.server.restartReadyMs)
 }).pipe(Effect.catchCause(() => Effect.succeed(Duration.minutes(2))))
 
@@ -34,6 +35,7 @@ const nextServer = Effect.fn('serve replace ready')(function* (options: {
   readonly nextPid: number | undefined
 }) {
   const live = yield* served.liveServer(options.home)
+
   const next = options.nextPid
   if (Option.isSome(live) && (next === undefined ? live.value.pid !== options.previousPid : live.value.pid === next)) return live.value
   if (next === undefined) return 'booting' as const
@@ -75,6 +77,7 @@ const serverVersion = Effect.fn('serve restart version')(function* (server: Live
       return yield* ServerHttp.post(target.value, 'installation.version', {})
     }),
   )
+
   return Option.getOrNull(found)
 })
 

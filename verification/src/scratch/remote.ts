@@ -55,6 +55,7 @@ const normalizeRemoteUrl = (raw: string) =>
       return yield* invalid('is not a URL')
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return yield* invalid('is not http(s)')
+
     return trimmed
   })
 
@@ -83,6 +84,7 @@ const resolveToken = (options: { readonly flag: string | undefined; readonly env
         message: `--token secret:${alias} needs ${variable}, which is not set`,
         hint: `export ${variable}=<a token from the remote server’s server.tokens>, then retry; the value stays in the environment.`,
       })
+
     return Option.some(Redacted.make(value))
   })
 
@@ -98,6 +100,7 @@ const httpProbe = (url: string) =>
         Effect.flatMap(Option.match({ onNone: () => Effect.fail(reachFailure(url)({ message: 'no answer within 10 s' })), onSome: Effect.succeed })),
       )
     const body = yield* response.text.pipe(Effect.mapError(reachFailure(url)))
+
     return Remote.classify({ status: response.status, contentType: response.headers['content-type'], body })
   }).pipe(Effect.provide(FetchHttpClient.layer))
 
@@ -109,6 +112,7 @@ const verifyToken = (options: { readonly url: string; readonly token: Redacted.R
         message: `${options.url} answered runtime.info with a value this verifier cannot read`,
         hint: 'The server and this verifier must run the same version; restart `notre serve` there and retry.',
       })
+
     return info.profile
   })
 
@@ -182,6 +186,7 @@ export class Remote {
           message: `${options.operation} on ${options.url} answered HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}`,
           hint: 'Check that token against the remote server’s server.tokens, and that the remote serves that operation in server.expose.',
         })
+
       return body
     }).pipe(Effect.provide(FetchHttpClient.layer))
 
@@ -226,6 +231,7 @@ export class Remote {
         })
       const origin = new URL(url).origin
       yield* options.verify ?? verifyToken({ url: origin, token: token.value }).pipe(Effect.asVoid)
+
       return { url: origin, wsUrl: wsUrlOf(origin), webUrl: undefined, token, pageConnected: false } satisfies RemoteTarget
     })
 
@@ -278,6 +284,7 @@ export class Remote {
   static readonly evidenceDirectory = (resultsRoot: string) =>
     Effect.gen(function* () {
       const path = yield* Path.Path
+
       return path.join(resultsRoot, new Date().toISOString().replace(/[:.]/gu, '-'))
     })
 
@@ -294,6 +301,7 @@ export class Remote {
             }),
         ),
       )
+
       return directory
     })
 }

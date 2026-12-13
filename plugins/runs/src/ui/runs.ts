@@ -127,6 +127,7 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
         Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
         Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
@@ -168,6 +169,7 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const tracesOf = (query: Schema.Json) =>
         client.invokeById('traces.list', query).pipe(
           Effect.flatMap(value => Schema.decodeUnknownEffect(RunTraces)(value)),
@@ -183,6 +185,7 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
           if (own !== undefined) return RunsMessage.OpenedTrace({ traceId: own.traceId })
           // Nothing of this run: which truth it is depends on whether the store holds spans at all.
           const [any] = yield* tracesOf({ limit: 1 })
+
           return any === undefined ? RunsMessage.TraceAbsent({ runId: input.runId }) : RunsMessage.TraceMissing({ runId: input.runId })
         })
       return (input: { readonly runId: string; readonly threadId: string | null; readonly since: number; readonly until: number }) =>

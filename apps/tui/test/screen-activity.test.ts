@@ -52,6 +52,7 @@ const fixture = (seeds: Ref.Ref<ReadonlyArray<Seed>>) => {
         run: input =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
+
             return (yield* Ref.get(seeds))
               .map(({ ageMs, ...seed }): ActivityEntry => ({ ...seed, at: now - ageMs }))
               .filter(row => row.kind === kind && (input.since === null || row.at >= input.since))

@@ -39,6 +39,7 @@ const exitWithin = (child: { readonly exitCode: Effect.Effect<number, unknown> }
   Effect.gen(function* () {
     const code = yield* child.exitCode.pipe(Effect.orDie, Effect.timeoutOption('60 seconds'))
     if (Option.isNone(code)) return yield* Effect.die(new Error(`${what} was still running 60 s later`))
+
     return code.value
   })
 
@@ -58,6 +59,7 @@ describe('web: a built scratch server dies with the test that launched it', () =
               const home = path.join(scratch, name, 'home')
               const outside = path.join(scratch, name, 'outside')
               for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+
               return { home, outside }
             })
           const bundle = path.join(yield* servedBundle, 'notre.mjs')

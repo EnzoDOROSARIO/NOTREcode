@@ -106,6 +106,7 @@ const renderedCard = (threadId: 't-1' | 't-2') =>
       phone: false,
       answering: false,
     })
+
     scene.subscription(Subscription.keyOf('read', [threadId, since]), ContextColumnMessage.Refresh())
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId, cards: card === null ? [] : [card] }))
     return scene

@@ -217,6 +217,7 @@ export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboardin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => readReport(client)
     }),
   )
@@ -233,6 +234,7 @@ export class RunOnboardingAction extends Command.Service<RunOnboardingAction>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ operation, input }: { readonly operation: string; readonly input: Schema.Json }) =>
         client.invokeById(operation, input).pipe(
           Effect.map(output => OnboardingMessage.ActionDone({ output: Option.getOrNull(Schema.decodeUnknownOption(Schema.Json)(output)) })),
@@ -254,6 +256,7 @@ export class PlaceSetupScreen extends Command.Service<PlaceSetupScreen>()('onboa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ screen }: { readonly screen: string }) =>
         Effect.sync(() => {
           PageUrl.write({ setup: screen }, 'push')
@@ -280,6 +283,7 @@ export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/Resu
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ screen }: { readonly screen: string }) =>
         Effect.sync(() => PageUrl.write({ setup: screen }, 'replace')).pipe(
           Effect.andThen(client.invokeById('accounts.refresh', {}).pipe(Effect.ignore)),
@@ -300,6 +304,7 @@ export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboardin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (asked: { readonly mode?: (typeof themeModes)[number] | undefined; readonly name?: string | undefined }) => {
         const stored = PageTheme.stored()
         const theme = { ...stored, mode: asked.mode ?? stored.mode, name: asked.name ?? stored.name }
@@ -328,6 +333,7 @@ export class LeaveSetup extends Command.Service<LeaveSetup>()('onboarding/LeaveS
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, screen }: { readonly thread: string; readonly screen: string }) =>
         SetupFirstVisit.settle(client).pipe(
           Effect.ignore,
@@ -351,6 +357,7 @@ export class SkipOnboardingStep extends Command.Service<SkipOnboardingStep>()('o
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ plugin, step, skipped }: { readonly plugin: string; readonly step: string; readonly skipped: boolean }) =>
         client.invoke(onboardingSkip, { plugin, id: step, skipped }).pipe(
           Effect.as(OnboardingMessage.Done()),

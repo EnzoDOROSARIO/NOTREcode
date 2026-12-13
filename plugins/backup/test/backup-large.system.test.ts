@@ -61,6 +61,7 @@ const run = (options: { readonly args: ReadonlyArray<string> }) =>
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 3 },
       )
+
       return { stdout, stderr, code: Number(code) }
     }),
   )
@@ -75,6 +76,7 @@ const home = Effect.gen(function* () {
   // A sparse file: the size is what a streamed backup has to survive, and the test pays no disk for it.
   yield* fs.writeFileString(bulk, '')
   yield* fs.truncate(bulk, bulkBytes)
+
   return { ...dirs, bulk, archive: path.join(dirs.home, '..', 'out', 'large.tar.gz'), target: path.join(dirs.home, '..', 'restored') }
 })
 

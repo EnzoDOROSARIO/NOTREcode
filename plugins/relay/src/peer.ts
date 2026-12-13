@@ -95,6 +95,7 @@ const openPeerChannel = Effect.fn('relay peer channel open')(function* (target: 
   const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
   if (answer._tag === 'Refused') return yield* channelError('refused', answer.reason)
   if (answer._tag !== 'Resumed') return yield* channelError('handshake', 'unexpected answer to Resume')
+
   return channel
 })
 
@@ -160,6 +161,7 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
         Scope.provide(scope),
         Effect.onError(cause => Scope.close(scope, Exit.failCause(cause))),
       )
+
       return { channel, scope, idleSince: 0 } satisfies Pooled
     })
 
@@ -186,6 +188,7 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
       const reply = Effect.flatMap(pooled.channel.next, ChannelMessages.decode(TunnelReply))
       const head = yield* reply
       if (head._tag !== 'Head') return yield* channelError('handshake', `expected the response head, got ${head._tag}`)
+
       return { head, reply }
     }).pipe(Effect.onError(() => close(pooled)))
 
@@ -208,6 +211,7 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
                 Effect.flatMap(open(target), fresh => Effect.map(exchange(fresh, request, target, body), result => ({ pooled: fresh, ...result }))),
               ),
             )
+
       let ended = false
       const chunks = Stream.fromEffectRepeat(started.reply).pipe(
         Stream.takeWhile((message): message is Extract<TunnelReply, { readonly _tag: 'Chunk' }> => {

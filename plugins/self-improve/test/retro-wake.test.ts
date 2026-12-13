@@ -75,6 +75,7 @@ const heldWakeRecorder = (wakes: Array<Woke>, arrived: Deferred.Deferred<void>, 
               yield* Deferred.succeed(arrived, void 0)
               yield* Deferred.await(release)
             }
+
             return { summary: 'recorded' }
           }),
       }),

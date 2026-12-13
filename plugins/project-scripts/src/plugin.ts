@@ -59,6 +59,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
               const start = thread === undefined ? { name, command: script.command } : { name, command: script.command, thread }
               const process = yield* kernel.invoke(processesStart, start).pipe(withInvocation(scope))
               yield* Effect.annotateCurrentSpan({ script: script.id })
+
               return { process, previewUrl: script.previewUrl ?? null }
             }).pipe(Effect.withSpan('script run')),
         }),
@@ -69,6 +70,7 @@ export const makeProjectScriptsPlugin = (options: ProjectScriptsOptions = {}) =>
             Effect.gen(function* () {
               const script = yield* find(input.id)
               const kernel = yield* Kernel
+
               return { process: yield* kernel.invoke(processesStop, { name: processOf(script) }) }
             }).pipe(Effect.withSpan('script stop')),
         }),

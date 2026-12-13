@@ -69,6 +69,7 @@ const build = Effect.fn('research index build')(function* (root: string) {
   const dir = path.join(root, 'docs/research')
   const files = (yield* fs.readDirectory(dir)).filter(file => file.endsWith('.md') && file !== 'README.md')
   const notes = yield* Effect.forEach(files, file => Effect.map(fs.readFileString(path.join(dir, file)), text => ({ file, text })))
+
   return render(notes)
 })
 

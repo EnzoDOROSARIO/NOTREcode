@@ -397,6 +397,7 @@ const load = Effect.fn('mentions load')(function* (input: { readonly draft: stri
     { concurrency: 'unbounded' },
   )
   const now = yield* Clock.currentTimeMillis
+
   const rows = rank({ query, threadId: input.threadId, now, sources: answers })
   return { query, rows, error: notes.join(' · ') }
 })

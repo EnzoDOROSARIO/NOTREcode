@@ -135,6 +135,7 @@ export const installSetupBinary = (options: {
           }),
       ),
     )
+
     return binary
   })
 
@@ -165,6 +166,7 @@ const settings = Effect.gen(function* () {
   const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SETUP_CACHE')))
   const xdg = Option.getOrUndefined(yield* Config.option(Config.String('XDG_CACHE_HOME')))
   const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '.')
+
   const root = explicit !== undefined && explicit !== '' ? explicit : xdg !== undefined && xdg !== '' ? `${xdg}/notrecode` : `${home}/.cache/notrecode`
   return { asset: asset.value, base, cache: path.join(root, 'setup') }
 })

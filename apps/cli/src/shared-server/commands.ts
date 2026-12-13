@@ -42,6 +42,7 @@ const installation = Effect.gen(function* () {
   // The home a command acts on is this invocation's (`NOTRECODE_HOME` from the environment or a config file). The daemon a
   // `restart` starts receives it explicitly: a starter's environment is not the authority on which home it serves.
   const fromEnvironment = yield* Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
   const home = installationHomeOf({ env, path, home: Option.getOrUndefined(fromEnvironment) })
   return { host, path, env, home }
 })
@@ -65,10 +66,12 @@ const targetsOf = (home: string) =>
       slot =>
         Effect.gen(function* () {
           const token = yield* tokenOf(slot.paths.token)
+
           return Option.isNone(token) ? undefined : ({ ...slot, token: token.value } satisfies SlotEntry)
         }),
       { concurrency: 8 },
     )
+
     return entries.filter((entry): entry is SlotEntry => entry !== undefined)
   })
 
@@ -82,11 +85,13 @@ const hostedDaemons = (home: string) =>
         Effect.gen(function* () {
           const target = { url: entry.server.url, token: entry.token }
           const info = yield* sharedServerSlots.daemonInfo(target)
+
           if (Option.isNone(info)) return undefined
           return { target, info: info.value, log: entry.paths.log, pid: entry.server.pid } satisfies HostedDaemon
         }),
       { concurrency: 8 },
     )
+
     return daemons.filter((daemon): daemon is HostedDaemon => daemon !== undefined)
   })
 
@@ -176,6 +181,7 @@ const status = (): Effect.Effect<void, never, CliRequirements> =>
         Effect.gen(function* () {
           const token = yield* tokenOf(slot.paths.token)
           const info = Option.isNone(token) ? Option.none<ServerInfo>() : yield* sharedServerSlots.daemonInfo({ url: slot.server.url, token: token.value })
+
           return {
             pid: slot.server.pid,
             build: slot.server.build,
@@ -364,6 +370,7 @@ const answerInfo = (attached: SharedServerAttached) =>
       .daemonInfo({ url: attached.server.url, token: attached.token })
       .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: Option.isSome }), Effect.timeoutOption('15 seconds'))
     if (Option.isNone(found) || Option.isNone(found.value)) return yield* noStart()
+
     return found.value.value
   })
 
@@ -394,6 +401,7 @@ const namedProject = (given: string | undefined) =>
     const resolved = yield* fs.realPath(path.resolve(requested)).pipe(Effect.option)
     if (Option.isNone(resolved))
       return yield* cliErrors.failure(`${requested} does not exist`, 'Pass the directory of a project the shared server may host.', 'not_found')
+
     return resolved.value
   })
 

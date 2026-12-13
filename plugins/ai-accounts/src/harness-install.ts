@@ -151,6 +151,7 @@ const seal = (target: Omit<HarnessInstallTarget, 'fingerprint'>): HarnessInstall
 const installerEnv = Effect.gen(function* () {
   const read = (name: string) => Effect.orElseSucceed(Config.option(Config.String(name)), () => Option.none<string>())
   const [searchPath, home, temp] = yield* Effect.all([read('PATH'), read('HOME'), read('TMPDIR')])
+
   const entries: Array<readonly [string, string]> = [
     ['CI', '1'],
     ['NO_COLOR', '1'],
@@ -214,6 +215,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
     const candidates = deps.path.sep === '\\' ? [] : ['/bin/sh', '/usr/bin/sh']
     // A candidate that cannot be stat'ed is simply not there: no shell is a plan notrecode cannot drive, not a failure.
     const found = yield* Effect.findFirst(candidates, candidate => deps.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
+
     return Option.getOrUndefined(found)
   })
 
@@ -233,6 +235,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
     const script = recipe.script
     if (script === undefined) return undefined
     const shell = yield* shellOf
+
     if (shell === undefined) return undefined
     return { manager: 'script', argv: [shell, '-c', script.line], pipesScript: true, documentedAt: script.documentedAt }
   })
@@ -241,6 +244,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
     const recipe = input.recipe
     const signIn = { argv: [...recipe.signIn], note: signInNote(recipe.label) }
     const command = input.installed === undefined ? yield* commandFor(recipe) : undefined
+
     if (input.installed !== undefined)
       return seal({
         runtime: recipe.runtime,
@@ -288,6 +292,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
     const recipe = recipeOf(input.runtime)
     const installed = Option.getOrUndefined(yield* findOnPath(recipe.executable))
     const target = yield* decide({ recipe, installed })
+
     return { planId: target.fingerprint, createdAt: yield* Clock.currentTimeMillis, targets: [target] }
   })
 
@@ -316,6 +321,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
           { exitCode: child.exitCode, stdout: boundedText(child.stdout, options.limit), stderr: boundedText(child.stderr, options.limit) },
           { concurrency: 'unbounded' },
         )
+
         return { kind: 'exit', ...captured } as const
       }).pipe(Effect.scoped)
       return yield* Effect.timeoutOrElse(capture, {
@@ -342,6 +348,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         limit: 4_096,
         timeoutMs: 20_000,
       })
+
       return answer.kind === 'exit' && answer.exitCode === 0
     }).pipe(Effect.scoped)
     // A probe that cannot even make its temporary home did not prove the CLI answers.

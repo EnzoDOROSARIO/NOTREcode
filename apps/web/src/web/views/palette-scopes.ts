@@ -77,6 +77,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
   const factRows = facts === undefined || factsAnswer === null ? [] : listAt(factsAnswer, facts.list)
   const factsOf = (target: string) => factRows.find(row => facts !== undefined && textOf(fieldOf(row, facts.match)) === target)
   const now = yield* Clock.currentTimeMillis
+
   return listed.flatMap((row): ReadonlyArray<ScopeRow> => {
     const target = targetOf(row)
     if (target === '') return []
@@ -120,6 +121,7 @@ const read = Effect.fn('palette scopes read')(function* (input: { readonly query
       concurrency: 'unbounded',
     },
   )
+
   return { scopes, rows: Object.fromEntries(rows), error: notes.join(' · ') } satisfies ScopesRead
 })
 

@@ -305,6 +305,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
                 })
           if (pattern !== undefined) yield* store.putPattern({ event: recorded, kind: pattern, runId: event.runId ?? null })
           if (retroWake !== undefined) yield* Effect.asVoid(retroWake.onRecorded(recorded.key))
+
           return recorded
         })
 
@@ -432,6 +433,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               maxOutputTokens,
             }),
           )
+
           return Array.from(parts)
             .flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : []))
             .join('')
@@ -450,6 +452,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         Effect.gen(function* () {
           if (Option.isNone(workspace) || Option.isNone(fileSystem)) return undefined
           const read = yield* Effect.exit(fileSystem.value.readFileString(`${workspace.value.root}/AGENTS.md`))
+
           if (Exit.isFailure(read)) return undefined
           if (!Friction.duplicateRuleOf({ existing: Friction.numberedRulesOf(read.value), candidate: input.rule })) return undefined
           return `the patch proposed for ${input.key} restates an AGENTS.md rule that already exists; amend that rule with \`deletes\` instead of adding a duplicate.`
@@ -489,6 +492,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const report = yield* Effect.result(kernel.invokeEncoded('usage.report', { groupBy: 'participant', from, participant: retroParticipant.id }))
+
           if (report._tag === 'Failure') return 0
           const decoded = decodeRetroUsage(report.success)
           if (Option.isNone(decoded)) return 0
@@ -508,6 +512,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               if (prior === undefined || prior.status === 'open') return [{ signal, prior }]
               // No new evidence, no new attempt: a resolved key needs a recurring amount of fresh events first.
               const fresh = yield* store.countSince({ key: signal.key, at: prior.updatedAt })
+
               return fresh < thresholds.hits ? [] : [{ signal, prior: undefined }]
             }),
           )
@@ -634,6 +639,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
                 `no signal is recurring yet: ${below.signals.length} key(s) were seen in fewer than ${thresholds.threads} threads and fewer than ${thresholds.hits} times. \`improve.signals\` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.`,
               )
           }
+
           return { proposals: stored, model: usedModel, skipped, warnings }
         }).pipe(Effect.withSpan('self-improve review'))
 
@@ -645,6 +651,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const read = yield* Effect.result(kernel.invokeEncoded('budgets.status', { id }))
+
           if (read._tag === 'Failure') {
             const failure = read.failure
             if (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
@@ -677,6 +684,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
                 model: input.model,
               }
               yield* store.putRetro(row)
+
               return row
             })
           const skip = (reason: string) => record({ outcome: 'skipped', reason, proposals: 0, model: null })
@@ -711,6 +719,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               status: proposal.status,
               hint: 'only open proposals change; run improve.review to refresh proposals from new evidence',
             })
+
           return proposal
         })
 
@@ -756,6 +765,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             updatedAt: now,
           }
           yield* store.putProposal(applied)
+
           return applied
         })
 
@@ -767,6 +777,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           const recorded = yield* Effect.result(
             kernel.invokeEncoded('memory.note', { scope: 'project', kind: 'feedback', text, tags: ['self-improve', proposal.target] }),
           )
+
           if (recorded._tag === 'Success') return []
           const failure = recorded.failure
           if (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
@@ -799,6 +810,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           }
           yield* store.putProposal(recorded)
           const warnings = yield* noteVerdict(recorded, verdictInput)
+
           return { proposal: recorded, warnings }
         }).pipe(Effect.withSpan('self-improve verdict'))
 
@@ -807,6 +819,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           const proposal = yield* openProposal(store, dismissInput.id)
           const dismissed: Proposal = { ...proposal, status: 'dismissed', resolution: dismissInput.reason, updatedAt: yield* Clock.currentTimeMillis }
           yield* store.putProposal(dismissed)
+
           return dismissed
         })
 
@@ -850,6 +863,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           run: query =>
             Effect.gen(function* () {
               yield* requirePerson
+
               return { patterns: yield* store.patterns({ kind: query.kind, since: query.since, limit: query.limit ?? 20 }) }
             }),
         }),

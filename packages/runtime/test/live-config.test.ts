@@ -13,6 +13,7 @@ const recorder = (seen: Ref.Ref<ReadonlyArray<string>>) =>
     setup: Effect.gen(function* () {
       const config = yield* RuntimeConfig
       yield* Ref.update(seen, list => [...list, config.approvals.mode])
+
       return []
     }),
   })
@@ -36,6 +37,7 @@ const echoFixture = definePlugin({
 const hasOperation = (id: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return (yield* kernel.operations).some(operation => operation.id === id)
   })
 
@@ -45,6 +47,7 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     const live = yield* LiveConfig
     const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
     yield* trigger
+
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 

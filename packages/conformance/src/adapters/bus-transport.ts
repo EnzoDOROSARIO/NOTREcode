@@ -24,6 +24,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
     run: shared =>
       Effect.gen(function* () {
         const transport = yield* shared.forBus
+
         return { head: yield* transport.head, records: (yield* transport.readAfter(0, 10)).length }
       }),
   },
@@ -44,6 +45,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
           read.every((record, index) => record.offset === offsets[index]),
           'readAfter returned other offsets than append assigned',
         )
+
         return read.map(record => ({ topic: record.topic, payload: record.payload }))
       }),
   },
@@ -53,6 +55,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
       Effect.gen(function* () {
         const transport = yield* shared.forBus
         const offsets = yield* Effect.forEach(records, record => transport.append(record))
+
         const first = offsets[0] ?? 0
         return {
           limited: (yield* transport.readAfter(first - 1, 2)).map(record => record.payload),
@@ -68,6 +71,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
         const writer = yield* shared.forBus
         const reader = yield* shared.forBus
         yield* Effect.forEach(records, record => writer.append(record))
+
         return { head: (yield* reader.head) === (yield* writer.head), records: (yield* reader.readAfter(0, 10)).map(record => record.payload) }
       }),
   },
@@ -82,6 +86,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
         yield* publisher.publish(topic, 'hello')
         yield* publisher.publish(topic, 'again')
         const received = yield* Stream.runCollect(Stream.take(deliveries, 2))
+
         return [...received].map(delivery => (delivery._tag === 'Event' ? delivery.value : 'Lagged'))
       }),
   },
@@ -91,6 +96,7 @@ const busTransportCases: ReadonlyArray<AdapterCase<SharedTransport>> = [
       Effect.gen(function* () {
         const transport = yield* shared.forBus
         yield* transport.append({ topic: 'a', payload: '1' })
+
         return { pruned: yield* transport.prune, left: (yield* transport.readAfter(0, 10)).length }
       }),
   },

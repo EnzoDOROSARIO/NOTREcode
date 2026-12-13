@@ -66,6 +66,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
     const endpoints = yield* Schema.decodeUnknownEffect(Endpoints)(line.value)
+
     return { child, url: endpoints.url }
   })
 
@@ -76,12 +77,14 @@ const shell = (command: string) =>
     const child = yield* spawner.spawn(ChildProcess.make('sh', ['-c', command], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
     const text = yield* child.stdout.pipe(Stream.decodeText, Stream.mkString)
     yield* child.exitCode
+
     return text.trim()
   })
 
 /** The address this machine answers on, so the CLI's call reaches the server from a non-loopback one: the point. */
 const localAddress = Effect.gen(function* () {
   const host = yield* Host
+
   return (yield* host.networkAddresses).find(entry => entry.family === 'IPv4' && !entry.internal)?.address ?? ''
 })
 
@@ -91,6 +94,7 @@ const watchServer = (options: { readonly home: string; readonly url: string; rea
     const child = yield* runIn({ home: options.home, args: [cliMain, 'ops', 'watch', 'server.activity', '--remote-url', options.url], env: options.env })
     yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+
     return child
   })
 

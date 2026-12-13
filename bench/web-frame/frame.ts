@@ -299,6 +299,7 @@ const program = Effect.gen(function* () {
         const stopped = yield* Effect.promise(() => cdp.send('Profiler.stop'))
         yield* fs.makeDirectory(profileDir, { recursive: true })
         yield* fs.writeFileString(path.join(profileDir, `${name}.cpuprofile`), JSON.stringify(stopped.profile))
+
         return topSelf(stopped.profile, 12)
       })
       const per = (metric: string) => round(delta(metric) / actions)
@@ -320,6 +321,7 @@ const program = Effect.gen(function* () {
         topSelfMs: top,
       }
       yield* Console.log(JSON.stringify(line))
+
       return line
     })
 

@@ -24,6 +24,7 @@ const check = (args: ReadonlyArray<string>) =>
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 2,
       })
+
       return { code: Number(yield* handle.exitCode), output: `${stdout}${stderr}` }
     }),
   )
@@ -90,6 +91,7 @@ const fixture = (input: {
       )
     }
     yield* writeAllow(root, input.allow)
+
     return root
   })
 

@@ -135,6 +135,7 @@ const exec = (input: { readonly command: string; readonly args: ReadonlyArray<st
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { exitCode: Number(exitCode), stdout, stderr } satisfies Run
     }),
   )
@@ -192,6 +193,7 @@ const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(root, 'vitest.config.ts'), configFile(path.relative(root, reporter)))
   yield* fs.writeFileString(path.join(root, 'red.test.ts'), redFile)
   yield* fs.writeFileString(path.join(root, 'many.test.ts'), manyFile)
+
   const vitest = path.join(install, 'node_modules/vitest/vitest.mjs')
   const run = (extra: ReadonlyArray<string>, env: Record<string, string>) =>
     exec({

@@ -122,6 +122,7 @@ export const makeKeepAwake = (options: KeepAwakeOptions) =>
     const status = Effect.gen(function* () {
       const current = yield* Ref.get(held)
       const unavailable = yield* options.inhibitor.unavailable
+
       return {
         enabled: options.enabled,
         inhibited: Option.isSome(yield* Ref.get(handle)),

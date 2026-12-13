@@ -41,6 +41,7 @@ const repository = Effect.gen(function* () {
   yield* jj.text(['bookmark', 'create', 'main', '-r', '@'], { cwd: root })
   const base = (yield* jj.text(['log', '-r', '@', '--no-graph', '-T', 'commit_id'], { cwd: root })).trim()
   yield* jj.text(['new'], { cwd: root })
+
   return { root, base }
 })
 
@@ -76,6 +77,7 @@ const scenario = <A, E>(use: (kernel: KernelShape, scratch: { readonly root: str
 const refused = (kernel: KernelShape, input: SwarmPacket) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(kernel.invoke(swarmPlan, input))
+
     if (!(failure instanceof SwarmRefused)) throw new Error(`expected a SwarmRefused, got ${failure._tag}`)
     return failure
   })

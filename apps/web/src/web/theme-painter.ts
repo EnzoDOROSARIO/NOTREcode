@@ -77,6 +77,7 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
     const stop = yield* Effect.try(() =>
       decorate({ host: host(), name: decoration.name, scheme: request.scheme, moving: request.moving, frameRate: request.frameRate }),
     )
+
     shown = { key, stop }
     document.documentElement.dataset['decorated'] = ''
     return true
@@ -89,6 +90,7 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
       }),
     ),
   )
+
   return drawn
 })
 

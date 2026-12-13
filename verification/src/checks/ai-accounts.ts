@@ -205,6 +205,7 @@ const runSmoke = (context: CheckContext, env: Readonly<Record<string, string>>) 
       `the accounts smoke exited ${result.exitCode}`,
       `${Checks.tail(result.stdout, result.stderr)}\n→ run: NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts`,
     )
+
     return result.stdout
   })
 

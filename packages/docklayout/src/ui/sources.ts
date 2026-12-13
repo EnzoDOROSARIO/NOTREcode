@@ -183,6 +183,7 @@ const islandBody = <R>(options: { readonly id: string; readonly island: IslandMo
     IslandParams,
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return IslandParams.of({ ...carried, ...params })
     }),
   )

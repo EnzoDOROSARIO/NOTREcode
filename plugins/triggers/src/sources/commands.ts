@@ -55,6 +55,7 @@ const changes = (options: {
         yield* Effect.logWarning(`${options.label}: ${observed.failure}; it is observed again in ${Durations.describe(options.everyMs)}`)
         return [[], Option.some({ previous: state.previous, first: false })] as const
       }
+
       const current = observed.success
       const next = Option.some({ previous: current, first: false })
       if (JSON.stringify(current) === JSON.stringify(state.previous)) return [[], next] as const
@@ -198,6 +199,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
               const output = yield* kernel
                 .invokeEncoded(config.operation ?? '', config.input ?? {})
                 .pipe(Effect.mapError(error => `${config.operation}: ${error._tag}`))
+
               return select(yield* Effect.mapError(toJson(output), error => error.message))
             })
           : Effect.gen(function* () {
@@ -205,6 +207,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
                 Effect.mapError(error => `\`${config.command}\` failed: ${String(error)}`),
               )
               if (result.exitCode !== 0) return yield* Effect.fail(`\`${config.command}\` exited ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`)
+
               const text = result.stdout.trim()
               return select(Option.getOrElse(decodeJson(text), (): Json => text))
             })
@@ -301,6 +304,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
         if (result.exitCode !== 0) return yield* Effect.fail(`gh pr view exited ${result.exitCode}: ${result.stderr.trim().slice(0, 300)}`)
         const view = Option.flatMap(decodeJson(result.stdout), decodePrView)
         if (Option.isNone(view)) return yield* Effect.fail('gh pr view returned no readable PR JSON')
+
         return prSnapshot(view.value)
       })
       const previous = Template.objectOf(context.cursor)['last'] ?? null
@@ -350,6 +354,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
           .filter(line => line.length > 0)
         if (commits.length === 0) return yield* Effect.fail(`${config.ref} names no revision`)
         if (commits.length > 1) return yield* Effect.fail(`${config.ref} names ${commits.length} revisions; give a revset that names one`)
+
         return { commit: commits[0] ?? '' }
       })
       const previous = Template.objectOf(context.cursor)['last'] ?? null

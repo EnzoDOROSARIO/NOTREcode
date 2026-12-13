@@ -8,6 +8,7 @@ import { decodeGitHubPulls, replayGitHub } from './github-replay.ts'
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return decodeGitHubPulls(yield* fs.readFileString(path.join(import.meta.dirname, 'fixtures', 'github-pulls.json')))
 })
 

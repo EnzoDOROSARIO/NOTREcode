@@ -85,6 +85,7 @@ const readHomeSecret = (directory: string, alias: string) =>
     const path = yield* Effect.serviceOption(Path.Path)
     const file = Option.isSome(path) ? path.value.join(directory, alias) : homeSecretFile({ directory, alias })
     const text = yield* Effect.option(fs.value.readFileString(file))
+
     return Option.map(text, value => value.replace(/\r?\n$/u, ''))
   }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
@@ -142,6 +143,7 @@ export const layerEnvSecrets = (
             const recorded = (value: Redacted.Redacted<string>) =>
               Effect.gen(function* () {
                 if (onResolved !== undefined && !(yield* SecretCheckOnly)) yield* onResolved(alias)
+
                 return value
               })
             return Config.Redacted(variable)

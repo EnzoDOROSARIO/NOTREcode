@@ -180,6 +180,7 @@ const heldChild = (options: {
     }
     // The child outlives this call: a fiber waits for it to exit, then closes its scope.
     yield* spawned.value.exitCode.pipe(Effect.ensuring(Scope.close(childScope, Exit.void)), Effect.forkIn(options.lifetime))
+
     return { release: Scope.close(childScope, Exit.void).pipe(Effect.asVoid) }
   })
 

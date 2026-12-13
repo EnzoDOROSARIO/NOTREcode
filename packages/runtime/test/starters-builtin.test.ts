@@ -22,6 +22,7 @@ describe('the starters built-in', () => {
         const dirs = yield* scratch
         const present = Effect.gen(function* () {
           const kernel = yield* Kernel
+
           return Option.isSome(yield* Effect.option(kernel.operation('starters.list')))
         })
         yield* session({

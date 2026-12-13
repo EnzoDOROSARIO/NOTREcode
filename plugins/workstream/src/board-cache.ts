@@ -134,6 +134,7 @@ export const readCachedBoardRevisions = Effect.fn('workstream board revisions re
   // The answer is the same either way; the cache only decides whether jj walks the trunk's whole life or not.
   const bounded = yield* Effect.option(WorkstreamRepo.boardBounded({ root: input.root, revs: input.revs, since: input.since }))
   if (bounded._tag === 'None') return yield* rememberFull({ store: input.store, root: input.root, revs: input.revs, since: input.since, head, key })
+
   const merged = new Map<string, BoardRevision>(cachedRows.map(row => [row.commit, row]))
   for (const row of bounded.value) merged.set(row.commit, row)
   return [...merged.values()]
@@ -156,5 +157,6 @@ const rememberFull = Effect.fn('workstream board cache fill')(function* (input: 
       input.store.settle({ roots: input.key, head: input.head, commits: trunkRows.map(row => row.commit) }),
     ),
   )
+
   return rows
 })

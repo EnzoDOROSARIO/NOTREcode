@@ -39,6 +39,7 @@ const paint = (theme: WebTheme) =>
     // A built-in theme first takes the last decoration down, so the same request again draws anew.
     yield* painted({ mode: 'light', name: 'default' })
     yield* painted(theme)
+
     return drawn.at(-1)
   })
 

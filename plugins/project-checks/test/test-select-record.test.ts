@@ -72,6 +72,7 @@ const onlyRecord = Effect.gen(function* () {
   const [record] = found
   if (found.length !== 1 || record === undefined)
     return yield* Effect.die(new Error(`the recording run wrote ${found.length} records under ${directory}, not one`))
+
   return record
 })
 

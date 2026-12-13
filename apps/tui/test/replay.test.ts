@@ -72,6 +72,7 @@ const maskedMachine = Layer.effect(
   Host,
   Effect.gen(function* () {
     const host = yield* Host
+
     return { ...host, hostname: Effect.succeed<string | undefined>('<machine>') }
   }),
 )
@@ -137,6 +138,7 @@ const recordSession = Effect.gen(function* () {
   const outcome = yield* recording.finish({ durationMillis: 0 })
   assert.strictEqual(outcome.kind, 'written', 'the capture finished')
   if (outcome.kind !== 'written') return yield* Effect.die(new Error('the capture was refused'))
+
   return { bytes: outcome.bytes, gaps: yield* recording.gaps, lastFrame: recorded.at(-1)?.text ?? '' }
 })
 
@@ -216,6 +218,7 @@ const recordInterruption = Effect.gen(function* () {
   const outcome = yield* recording.finish({ durationMillis: 0 })
   assert.strictEqual(outcome.kind, 'written', 'the capture finished')
   if (outcome.kind !== 'written') return yield* Effect.die(new Error('the capture was refused'))
+
   return { bytes: outcome.bytes, gaps: yield* recording.gaps }
 })
 

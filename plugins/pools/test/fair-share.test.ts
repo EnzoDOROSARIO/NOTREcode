@@ -63,6 +63,7 @@ describe('fair-share allocation', () => {
           const aliceRow = ledger.rows.find(row => row.member === 'alice')
           assert.isAbove(aliceRow?.given ?? 0, 0, 'the use was credited to alice, so she has given in this pool')
           const second = yield* kernel.invoke(poolsLease, { pool: id, need: modelNeed }).pipe(as(carol))
+
           return { cheaper: cheaper.id, dearer: dearer.id, second: second.offer }
         })
       const fair = yield* secondLeaseOf('fair', 'fair-share')

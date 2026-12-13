@@ -30,6 +30,7 @@ export const buildBundle = (options: { readonly repoRoot: string; readonly direc
         concurrency: 'unbounded',
       })
       if (Number(code) !== 0) return yield* Effect.die(new Error(`apps/cli/build.ts exited ${code}: ${stderr.slice(-2000)}`))
+
       return { bundle: path.join(out, 'notre.mjs') } satisfies Binaries
     }),
   )

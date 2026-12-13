@@ -86,9 +86,11 @@ const plan = Effect.fn('plugin publish plan')(function* (options: { readonly pat
             cwd: directory,
             hint: 'Check your access to the GitHub repository (gh auth status) and retry.',
           })
+
           return true
         }).pipe(Effect.withSpan('plugin publish', { attributes: { plugin: manifest.id, tag } }))
       : false
+
   const firstFix = blocking[0]?.fix
   const next =
     firstFix !== undefined && firstFix !== null

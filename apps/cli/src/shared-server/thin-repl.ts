@@ -138,6 +138,7 @@ export const runThinRepl = (options: {
         }).pipe(Effect.ensuring(Effect.flatten(Ref.get(close))))
         const failed = Effect.flatMap(ready, current => current.failed)
         yield* Effect.raceFirst(loop, failed)
+
         return true
       }),
     )

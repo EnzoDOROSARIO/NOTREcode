@@ -155,6 +155,7 @@ const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachC
         ...(decided.reason === undefined ? {} : { reason: decided.reason }),
       })
       if (decided.outcome === 'error') yield* Effect.logWarning(`hook ${hook.id} (${hook.source}) failed and did not block: ${decided.reason ?? ''}`)
+
       return decided.verdict
     })
   const rewrite = (operation: AnyOperation) => (input: (typeof operation)['input']['Type']) =>
@@ -169,6 +170,7 @@ const preToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachC
         yield* Effect.logWarning(`hook ${hook.id} returned an updatedInput ${operation.id} does not accept; the call keeps its input`)
         return input
       }
+
       // The guard re-runs on the rewritten input (admit after prepare); mark it admitted so the hook does not run again.
       runtime.rewrites.set(keyOf(hook, invocation, next), { _tag: 'Admitted' })
       return decoded.value
@@ -290,6 +292,7 @@ const userPromptSubmit = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray
               by: `external-hooks/${hook.id}-prompt`,
               hint: `The UserPromptSubmit hook ${hook.id} (${hook.source}) refused the message; change the message, or notre hooks revoke ${hook.id}.`,
             })
+
           const context = run.exitCode === 0 ? (output?.hookSpecificOutput?.additionalContext ?? (output === undefined ? run.stdout.trim() : '')) : ''
           // The input is the operation's own (erased at the registry); its parts are kept whole, only a text part is added.
           return context === '' ? input : { ...input, parts: [...input.parts, { _tag: 'Text', text: context }] }
@@ -332,6 +335,7 @@ const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContrib
             correlationId: invocation.correlationId,
             ...(reason === undefined ? {} : { reason }),
           })
+
           return reason === undefined ? output : { continue: true, reason }
         }),
     }),

@@ -107,6 +107,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -121,6 +122,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -131,6 +133,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -216,6 +219,7 @@ const bootServe = (options: { readonly prefix: string; readonly turns: ReadonlyA
       Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
       (instance: Browser) => Effect.promise(() => instance.close()),
     )
+
     const pageErrors: Array<string> = []
     const shoot = (page: Page, name: string) =>
       Effect.gen(function* () {
@@ -241,6 +245,7 @@ const bootServe = (options: { readonly prefix: string; readonly turns: ReadonlyA
           Effect.promise(() => context.newPage()),
           (current: Page) => Effect.promise(() => current.close()),
         )
+
         page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
         page.setDefaultTimeout(60_000)
         return page

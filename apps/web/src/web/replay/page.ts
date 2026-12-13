@@ -158,6 +158,7 @@ const waypointsOf = (archive: string) =>
   Effect.gen(function* () {
     const replay = yield* threadReplay({ archive, operations: webReplayOperations }).pipe(Effect.mapError(reasonOf))
     const full = yield* Effect.scoped(replay.run()).pipe(Effect.mapError(reasonOf))
+
     const waypoints = [
       ...full.markers.map(marker => ({ seq: marker.seq, tag: marker.tag, model: marker.model })),
       { seq: Number.MAX_SAFE_INTEGER, tag: 'end', model: full.model },

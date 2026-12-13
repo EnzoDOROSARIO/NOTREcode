@@ -22,6 +22,7 @@ const scan = (input: typeof activityScan.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const fires = yield* kernel.invoke(triggersHistory, { limit: input.limit })
+
     return fires
       .filter(fire => input.since === null || fire.at >= input.since)
       .map((fire): ActivityEntry => ({

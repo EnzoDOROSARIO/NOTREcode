@@ -78,6 +78,7 @@ const program = Effect.gen(function* () {
         return Effect.void
       }),
     )
+
     return usage
   })
   yield* Console.log(`→ ${chosen.model} ×2 over ${prefix.length} characters`)

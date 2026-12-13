@@ -35,6 +35,7 @@ const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root:
   const files = text.split('\0').filter(Boolean)
   if (code !== 0 || !files.includes('pnpm-lock.yaml') || !files.includes('tooling/test-remote/worker.sh'))
     return yield* new RemoteTestFailure({ message: 'cannot inventory the NOTREcode workspace', hint: 'Run this from the root of a notrecode jj workspace.' })
+
   return files
 })
 
@@ -95,6 +96,7 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
     ssh.exitCode.pipe(Effect.flatMap(code => new RemoteTestFailure({ message: `SSH ended before the worker joined (exit ${code})`, hint: sshHint }))),
   )
   if (!joined.labels.includes('heavy-tests')) return yield* new RemoteTestFailure({ message: 'the worker did not advertise heavy-tests', hint: sshHint })
+
   return ssh
 })
 
@@ -155,6 +157,7 @@ const runShard = Effect.fn('remote tests shard')(function* (input: {
       },
     }
   }
+
   return { _tag: 'Nothing ran', shard: input.assignment.shard, workerId: input.assignment.workerId, message }
 })
 
@@ -170,6 +173,7 @@ const runHere = Effect.fn('remote tests local fallback')(function* (input: { rea
     yield* Console.error(`[local] ${step.label} exited ${code}`)
     if (exitCode === 0) exitCode = code
   }
+
   return exitCode
 })
 
@@ -183,6 +187,7 @@ const selectChanged = Effect.fn('remote tests select')(function* (input: { reado
   )
   const chosen = fromSelection({ request: input.request, selection: answer.selection })
   yield* Console.error(chosen.note)
+
   return chosen.request
 })
 
@@ -303,6 +308,7 @@ const program = Effect.gen(function* () {
     if (worker.success.code !== 0)
       return yield* new RemoteTestFailure({ message: `SSH cleanup on ${worker.success.workerId} returned ${worker.success.code}`, hint: sshHint })
   }
+
   return exitCode
 })
 

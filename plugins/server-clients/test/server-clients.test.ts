@@ -85,6 +85,7 @@ const tokens = new Map([['root-token', { participant: person('root'), scope: {} 
 const socketPair = Effect.gen(function* () {
   const toServer = yield* Queue.unbounded<string, Cause.Done>()
   const toClient = yield* Queue.unbounded<string, Cause.Done>()
+
   const closed = new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) })
   const upgrade = () => Effect.fail(new Socket.SocketError({ reason: new Socket.SocketUpgradeError({}) }))
   const reader = (inbox: Queue.Queue<string, Cause.Done>) =>
@@ -127,6 +128,7 @@ const servePair = (options: { readonly exposure: ReadonlyArray<string>; readonly
     )
     yield* pair.send({ _tag: 'Hello', token: 'root-token' })
     assert.strictEqual((yield* pair.read())._tag, 'Welcome')
+
     return pair
   })
 

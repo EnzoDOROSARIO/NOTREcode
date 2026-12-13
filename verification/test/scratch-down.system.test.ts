@@ -51,6 +51,7 @@ const instance = Effect.gen(function* () {
     startedAt: '',
   }
   yield* fs.writeFileString(path.join(dir, 'state.json'), JSON.stringify(state))
+
   return { root, dir, ledger, spawnIdle, devPid: state.devPid }
 })
 
@@ -72,6 +73,7 @@ const runScratch = (options: { readonly args: ReadonlyArray<string>; readonly le
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 3 },
     )
+
     return { code: Number(code), stdout, stderr }
   }).pipe(Effect.scoped)
 
@@ -95,6 +97,7 @@ const downThroughBash = (options: { readonly dir: string; readonly ledger: strin
         concurrency: 3,
       },
     )
+
     return { code: Number(code), stdout, stderr }
   }).pipe(Effect.scoped)
 

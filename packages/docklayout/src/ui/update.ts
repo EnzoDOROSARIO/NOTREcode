@@ -93,6 +93,7 @@ export class LoadLayout extends Command.Service<LoadLayout>()('notrecode/docklay
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return () =>
         store.load.pipe(
           Effect.map(document => LayoutMessage.Restored({ document, notice: '' })),
@@ -109,6 +110,7 @@ export class SaveLayout extends Command.Service<SaveLayout>()('notrecode/docklay
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return ({ revision, document }: { readonly revision: number; readonly document: LayoutDocument }) =>
         store.save(document).pipe(
           Effect.as(LayoutMessage.Saved({ revision })),
@@ -130,6 +132,7 @@ export class LoadPresets extends Command.Service<LoadPresets>()('notrecode/dockl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return () => {
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.LoadedPresets({ presets: [] }))
         return store.presets.list.pipe(
@@ -154,6 +157,7 @@ export class SavePreset extends Command.Service<SavePreset>()('notrecode/docklay
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return ({ name, document }: { readonly name: string; readonly document: LayoutDocument }) => {
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
         return store.presets.save(name, document).pipe(
@@ -175,6 +179,7 @@ export class ApplyPreset extends Command.Service<ApplyPreset>()('notrecode/dockl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return (args: { readonly name: string; readonly index?: number; readonly leave?: typeof Leave.Type }) =>
         Effect.gen(function* () {
           const presets = store.presets
@@ -190,6 +195,7 @@ export class ApplyPreset extends Command.Service<ApplyPreset>()('notrecode/dockl
           }
           // By place: the nth saved layout in name order, or why there is none.
           const name = args.index === undefined ? args.name : (byName(yield* presets.list)[args.index - 1]?.name ?? '')
+
           if (name === '') return LayoutMessage.PresetDone({ notice: `No saved layout ${args.index ?? ''}: save one with the layout chip in the status bar.` })
           return LayoutMessage.AppliedDocument({ document: yield* presets.get(name), preset: name })
         }).pipe(Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetGet(error, args.name) }))))
@@ -205,6 +211,7 @@ export class RenamePreset extends Command.Service<RenamePreset>()('notrecode/doc
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return ({ from, to }: { readonly from: string; readonly to: string }) => {
         const presets = store.presets
         if (presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
@@ -226,6 +233,7 @@ export class RemovePreset extends Command.Service<RemovePreset>()('notrecode/doc
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
+
       return ({ name }: { readonly name: string }) => {
         if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
         return store.presets.remove(name).pipe(

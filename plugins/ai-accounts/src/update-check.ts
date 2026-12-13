@@ -70,6 +70,7 @@ export const checkHarnessUpdates = Effect.fn('harness update check')(function* (
         message: receipt.message,
       })
   }
+
   return { published: ready.map(target => ({ provider: target.provider, version: target.targetVersion ?? '' })) }
 })
 

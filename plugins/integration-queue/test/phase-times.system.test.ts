@@ -9,6 +9,7 @@ import { asThread, boot, collect, database, initRepo, platform, preparedThread }
 const entriesOf = (kernel: KernelShape, thread: string) =>
   Effect.gen(function* () {
     const entries = yield* kernel.invoke(integrationsList, { thread, limit: 10 })
+
     return entries satisfies ReadonlyArray<IntegrationEntry>
   })
 

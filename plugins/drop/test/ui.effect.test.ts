@@ -120,6 +120,7 @@ const inDrop = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Lo
 const opened = (message: typeof DropMessage.Type = loaded('inbox', [])) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(DropsNoDeps, {})
+
     return s.resolve(LoadDrops, message).resolve(RegisterDropKey, DropMessage.KeyReady({ key: 'bWFjb2Rl' }))
   })
 

@@ -28,6 +28,7 @@ const other = 'worker-b'
 const payload = (text: string) =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
+
     const bytes = new TextEncoder().encode(text)
     return { bytes, size: bytes.byteLength, sha256: yield* digest.digestHex(Digest.sha256, bytes) }
   })
@@ -37,6 +38,7 @@ const scratchRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const base = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upload-' })
+
   return { base, root: path.join(base, 'uploads') }
 })
 
@@ -79,6 +81,7 @@ describe('heavy test uploads', () => {
             const second = yield* refusal(uploads.claim({ owner, receipt: begun.receipt }))
             assert.strictEqual(second._tag, 'Failure', 'a receipt is consumed by the claim it served')
             assert.isFalse(yield* fs.exists(staged), 'a claimed upload leaves no file behind')
+
             return bytes
           }),
         )

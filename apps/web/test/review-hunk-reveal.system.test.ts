@@ -59,6 +59,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -70,6 +71,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -87,6 +89,7 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: options.title }] })
     const workspace = (yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: options.project }))).path
     yield* fs.writeFileString(path.join(workspace, 'app.ts'), editedFile)
+
     return { thread, workspace }
   })
 

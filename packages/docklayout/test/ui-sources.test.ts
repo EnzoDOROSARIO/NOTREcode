@@ -481,6 +481,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
       const layer = ReadParams.toLayer(
         Effect.gen(function* () {
           const params = yield* IslandParams
+
           return () => Effect.succeed(Message.Read({ text: `${params['tab'] ?? ''}/${params['topic'] ?? ''}` }))
         }),
       )
@@ -729,6 +730,7 @@ describe('a plugin frame on the Effect UI registry', () => {
       const frames = (element: HTMLElement) =>
         Effect.gen(function* () {
           yield* appeared(element, 'iframe[data-wb-frame="Ops"]')
+
           return [...element.querySelectorAll('iframe[data-wb-frame="Ops"]')].flatMap(frame => {
             if (!(frame instanceof HTMLIFrameElement)) return []
             frame.setAttribute('srcdoc', '<p>ops</p>')

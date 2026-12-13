@@ -82,5 +82,6 @@ export const testWorkspace = (options: TestWorkspaceOptions = {}) =>
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const issuer = makeApprovalIssuer()
     const kernel = yield* makeKernel(plugins, { approvalIssuer: issuer, approvalIssuers: options.issuers ?? ['code-intel'] }).pipe(Effect.provide(services))
+
     return { kernel, issuer, root, fs, path, formatter, lsp, execPath } satisfies TestWorkspace
   }).pipe(Effect.provide(NodeServices.layer))

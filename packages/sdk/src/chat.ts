@@ -45,6 +45,7 @@ const messagesAfter = (connection: Connection, thread: string, cursor: number) =
       collected.push(...page.messages)
       next = page.next
     }
+
     return collected
   })
 
@@ -66,6 +67,7 @@ export const chatEffect = (connection: Connection, target: string | 'new', text:
     })
     const messages = (yield* messagesAfter(connection, threadId, prompt.seq)).filter(message => message.author.id !== prompt.author.id)
     if (live !== undefined) yield* live.finish(messages.at(-1)?.seq ?? prompt.seq, options.drain ?? Duration.seconds(2))
+
     const reply = messages.findLast(message => textOf(message).length > 0)
     return { threadId, runId: run.runId, state: run.state, text: reply === undefined ? '' : textOf(reply), messages } satisfies ChatResult
   })
@@ -101,6 +103,7 @@ const follow = (connection: Connection, threadId: string, after: number, emit: (
       ),
       Effect.forkChild({ startImmediately: true }),
     )
+
     const finish = (lastSeq: number, drain: Duration.Input) =>
       Effect.gen(function* () {
         yield* Ref.set(target, lastSeq)

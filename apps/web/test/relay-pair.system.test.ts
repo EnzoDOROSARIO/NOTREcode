@@ -40,6 +40,7 @@ const installationBehindRelay = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /** The fragment of a fresh pairing link, to open on the dev server's page. */
   const fragment = Effect.map(kernel.invoke(devicesPair, {}), pairing => pairing.link.slice(pairing.link.indexOf('#')))
   return { kernel, fragment }

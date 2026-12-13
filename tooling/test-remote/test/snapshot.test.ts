@@ -15,6 +15,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>, stdin?: 
     const stdout = yield* Stream.mkString(Stream.decodeText(child.stdout))
     const code = yield* child.exitCode
     if (code !== 0) return yield* Effect.die(new Error(`${command} exited ${code} in ${cwd}`))
+
     return stdout
   })
 
@@ -38,6 +39,7 @@ const scratchRepo = Effect.gen(function* () {
   yield* run(project, 'git', ['init', '-q'])
   yield* run(project, 'git', ['add', '-A'])
   const listed = yield* run(project, 'git', ['ls-files', '-z'])
+
   return { project, tracked: listed.split('\0').filter(Boolean) }
 })
 

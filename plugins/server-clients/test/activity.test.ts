@@ -29,6 +29,7 @@ const seeded = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* seedSession(sql, { id: 's-old', openedAt: 1_000 })
   yield* seedSession(sql, { id: 's-new', openedAt: 2_000 })
+
   return kernel
 })
 

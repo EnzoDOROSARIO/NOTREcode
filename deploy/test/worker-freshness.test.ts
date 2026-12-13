@@ -34,6 +34,7 @@ interface Fixture {
 const fixture = (directory: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return {
       entry: path.join(directory, 'entry.ts'),
       label: path.join(directory, 'label.ts'),

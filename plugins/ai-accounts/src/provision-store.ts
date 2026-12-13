@@ -104,6 +104,7 @@ const fromRow = (row: Row) =>
       revokedAt: row.revoked_at,
       revokedReason: row.revoked_reason,
     })
+
     return receipt
   })
 

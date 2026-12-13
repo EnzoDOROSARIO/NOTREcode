@@ -15,6 +15,7 @@ const runtimeOn = (home: string) =>
   Effect.gen(function* () {
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
     const context = yield* Layer.build(local({ project: null, pluginLoad: 'off', builtins }).pipe(Layer.provide(environment)))
+
     return Context.get(context, Kernel)
   })
 
@@ -32,6 +33,7 @@ const twoRuntimes = Effect.gen(function* () {
       events: { backend: 'sqlite', pollIntervalMs: 10 },
     }),
   )
+
   return [yield* runtimeOn(home), yield* runtimeOn(home)] as const
 })
 

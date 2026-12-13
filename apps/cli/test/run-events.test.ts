@@ -86,6 +86,7 @@ describe('a turn prints every run event the journal holds', () => {
               Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
               Stream.runCollect,
             )
+
             return { run, journal: Array.from(journal) }
           }),
         ).pipe(Effect.provide(Layer.mergeAll(buffered.layer, environment({ home, project, script: scriptFile }))))
@@ -152,6 +153,7 @@ const follow = (
     const signal = options.stopWhen === undefined ? Deferred.await(stopped) : Effect.raceFirst(Deferred.await(stopped), Deferred.await(options.stopWhen))
     const ended = yield* Effect.raceFirst(signal.pipe(Effect.as('signal' as const)), Fiber.await(fiber).pipe(Effect.as('exit' as const)))
     yield* Fiber.interrupt(fiber)
+
     return { stdout: yield* Ref.get(stdout), stderr: yield* Ref.get(stderr), exited: ended === 'exit' }
   })
 

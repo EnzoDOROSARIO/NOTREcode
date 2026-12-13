@@ -32,6 +32,7 @@ const run = (input: { readonly command: string; readonly args: ReadonlyArray<str
         ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true, stdin: 'ignore' }),
       )
       const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+
       return { exitCode: Number(exitCode), output }
     }),
   )
@@ -84,6 +85,7 @@ const conflicted = () =>
       listing,
       `${JSON.stringify(['lanterns.light', 'threads.archive', 'threads.create', 'usage.record', 'usage.report'].map(id => ({ id })))}\n`,
     )
+
     const cli = path.resolve(import.meta.dirname, '..', 'src', 'scratch', 'main.ts')
     const fix = (extra: ReadonlyArray<string>) =>
       run({

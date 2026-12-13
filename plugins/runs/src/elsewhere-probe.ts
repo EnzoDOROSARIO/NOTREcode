@@ -61,6 +61,7 @@ const checkShare = (row: ElsewhereCacheRow): Effect.Effect<ElsewhereProbe, never
     // Decoded against the very states the query sent: an empty listing is idle and a listed run is running, while a state
     // this check did not ask for is a listing it cannot read — `unknown`, never a claim about that thread.
     const listed = yield* Schema.decodeUnknownEffect(ElsewhereListedRuns)(answer.success).pipe(Effect.result)
+
     if (listed._tag === 'Failure') return { state: 'unknown', hint: unexpectedHint }
     return { state: listed.success.length === 0 ? 'idle' : 'running' }
   })
@@ -123,6 +124,7 @@ export const scheduleElsewhereProbes = (input: {
       { concurrency: hosts, discard: true },
     )
     const seen = yield* Ref.get(answered)
+
     const probes: Record<string, ElsewhereProbe> = {}
     for (const job of input.jobs) probes[job.rowId] = seen.get(job.rowId) ?? { state: 'pending', hint: pendingHint }
     return probes

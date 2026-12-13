@@ -21,6 +21,7 @@ describe('notre runs record / replay / diff-records / fork / prune', () => {
         const notre = (args: ReadonlyArray<string>, record = true, script = scriptFile) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { NOTRECODE_SCRIPTED_MODEL: script } })
+
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
             if (record) transcript.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result

@@ -135,6 +135,7 @@ const mcpScenario = (samples: number, scratch: string) =>
       yield* waitForTool(operation)
       measured.push((yield* Clock.currentTimeMillis) - started)
     }
+
     return { entry: 'plugin save → MCP client lists the new tool (list_changed + tools/list)', samples: measured.length, ...stats(measured) }
   }).pipe(Effect.provide(mcpServices))
 
@@ -171,6 +172,7 @@ const tuiScenario = (samples: number, scratch: string) =>
       yield* waitForFrame(operation)
       measured.push((yield* Clock.currentTimeMillis) - started)
     }
+
     return { entry: 'plugin save → TUI palette frame lists the new tool', samples: measured.length, ...stats(measured) }
   }).pipe(Effect.provide(NodeServices.layer))
 

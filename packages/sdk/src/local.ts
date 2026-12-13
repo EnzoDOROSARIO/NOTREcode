@@ -139,6 +139,7 @@ export const localConnection = (options: LocalOptions = {}): Connection => {
         // Never race boot recovery: it would take this script's first run for a stranded one.
         yield* Effect.ignore(runtime.recovery)
         const info = yield* runtime.info
+
         return { context, kernel: Context.get(context, Kernel), participant: runtime.config.participant, project: info.project }
       }).pipe(Effect.orDie),
     ),

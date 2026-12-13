@@ -113,6 +113,7 @@ export const fixtures = (ledger: Ledger) =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             yield* Ref.update(ledger.records, records => [...records, invocation.participant.id])
+
             return { participant: invocation.participant.id, note: input.note }
           }),
       }),
@@ -137,6 +138,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     root,
     home,

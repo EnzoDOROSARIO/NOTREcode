@@ -123,6 +123,7 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
         cacheMillis: (settings.fetch?.cacheSeconds ?? 900) * 1_000,
         userAgent: settings.fetch?.userAgent ?? defaultUserAgent,
       }).pipe(Effect.provideContext(context))
+
       const search = makeSearch({ defaultLimit: settings.search?.maxResults ?? defaultSearchResults })
       const order = orderProviders({ order: (settings.search?.providers ?? []).map(each => each.id), builtins: builtinProviders.map(each => each.id) })
       const contributions = [

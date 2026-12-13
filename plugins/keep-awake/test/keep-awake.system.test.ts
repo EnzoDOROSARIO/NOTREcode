@@ -62,6 +62,7 @@ const gateKind = (gate: { readonly started: Deferred.Deferred<void>; readonly re
           Effect.gen(function* () {
             yield* Deferred.succeed(gate.started, undefined)
             yield* Deferred.await(gate.release)
+
             return {}
           }),
       }),

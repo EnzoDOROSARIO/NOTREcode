@@ -11,6 +11,7 @@ const workspace = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-edits-' })
   yield* fs.writeFileString(path.join(root, 'gone.md'), 'gone base\n')
   yield* fs.writeFileString(path.join(root, 'kept.md'), 'kept base\n')
+
   return root
 })
 

@@ -103,6 +103,7 @@ const artifactCases = (homes: Homes) => {
 
   const presenceSession = Effect.gen(function* () {
     const created = yield* presence(['threads', 'new', 'presence check'])
+
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.trim().split('\n')[0] ?? ''
     assert.match(thread, /^[0-9a-f-]{36}$/u, `threads new printed an id: ${created.output}`)
@@ -120,6 +121,7 @@ const artifactCases = (homes: Homes) => {
 
   const runsStorage = Effect.gen(function* () {
     const scripted = yield* withScript(homes.storage, [{ text: ['Recorded.'] }])
+
     return transcript([
       line('notre runs storage   # a fresh home', yield* storage(['runs', 'storage'])),
       line('notre runs storage --json   # a fresh home', yield* storage(['runs', 'storage', '--json'])),

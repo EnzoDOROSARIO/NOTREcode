@@ -60,6 +60,7 @@ const problemAt = (source: string, error: { readonly message: string; readonly h
 const documentUses = (store: ConfigStoreShape, target: ConfigTarget, source: string) =>
   Effect.gen(function* () {
     const document = yield* store.read(target)
+
     if (Option.isNone(document)) return noReferences
     const uses: Array<SecretUse> = []
     collectUses(document.value, '', source, uses)
@@ -87,6 +88,7 @@ const configUses = Effect.fn('secrets references')(function* (picked: string | u
   )
   for (const name of profiles.names) documents.push({ target: { scope: 'profile', name, project: null }, source: `profile:${name}` })
   const perDocument = yield* Effect.forEach(documents, document => documentUses(store, document.target, document.source), { concurrency: 4 })
+
   return merge([profiles.references, ...perDocument])
 })
 
@@ -121,6 +123,7 @@ const accountUses = Effect.gen(function* () {
       return Effect.succeed(unlisted([{ source: 'accounts', problem: `the accounts could not be listed: ${problem}`, hint }]))
     }),
   )
+
   const uses: Array<SecretUse> = []
   for (const view of listed.accounts) {
     const secret = view.account.secret
@@ -164,6 +167,7 @@ const ownerPersonOnly = Effect.gen(function* () {
     return Verdict.deny(`${participant.kind} ${participant.id} cannot reveal a secret; only the installation's owner can, from Settings › Secrets`)
   if (!(yield* callerRootedAtOwner))
     return Verdict.deny("only the installation's owner can reveal a secret; open Settings › Secrets on the owner's own page (`notre web`)")
+
   return Verdict.allow
 })
 
@@ -172,6 +176,7 @@ const revealSecret = Effect.fn('secret reveal')(function* (alias: string) {
   const secrets = yield* Secrets
   const kernel = yield* Kernel
   const value = yield* secrets.resolve(`secret:${alias}`)
+
   return { alias, value, store: (yield* storeOf(kernel, alias)) ?? 'env' }
 })
 
@@ -222,6 +227,7 @@ const listSecrets = Effect.fn('secrets list')(function* (options: {
         const time = times.get(alias)
         const named = uses.filter(use => use.alias === alias)
         const store = state === 'missing' ? null : yield* storeOf(kernel, alias)
+
         return {
           alias,
           variable: secretVariable(reference, mapping),
@@ -236,6 +242,7 @@ const listSecrets = Effect.fn('secrets list')(function* (options: {
       }),
     { concurrency: 4 },
   )
+
   const problems = references.problems.toSorted((left, right) => left.source.localeCompare(right.source))
   return { secrets: entries, problems }
 })
@@ -347,6 +354,7 @@ export const secretsPlugin = definePlugin({
     const { contributeUi } = yield* loadPluginEffect('@notrecode/runtime-contracts/ui', () => import('@notrecode/runtime-contracts/ui'))
     const { serveUiFolder } = yield* loadPluginEffect('@notrecode/docklayout/serve-ui', () => import('@notrecode/docklayout/serve-ui'))
     const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+
     return [
       ...contributions,
       ...exposed,

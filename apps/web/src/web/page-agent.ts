@@ -84,6 +84,7 @@ const diagnosticContext = Effect.gen(function* () {
   const native = WebMcpBridge.findModelContext()
   if (native !== undefined) return native
   yield* Effect.promise(() => import('@notrecode/webmcp/polyfill').then(module => module.installPolyfill()))
+
   return WebMcpBridge.findModelContext()
 })
 
@@ -155,6 +156,7 @@ export const pageAgent = (options: {
               Effect.timeoutOption(Duration.millis(input.timeoutMs)),
               Effect.ensuring(Effect.sync(() => void pending.delete(entry))),
             )
+
             return { waited: renderRevision > input.after, renderRevision }
           }),
         )
@@ -173,6 +175,7 @@ export const pageAgent = (options: {
         messages: options.messages,
         dispatch,
       })
+
       /**
        * What an agent reads: the page's summary, and the typed frame (`UiSnapshot`) the controller last published --
        * place, overlays, focus, rows, `composerLength` and the revision a command moved to, never the text on screen.
@@ -235,6 +238,7 @@ export const pageAgent = (options: {
           const tool = registered(access).find(tool => tool.name === dispatch.tool)
           if (tool === undefined) return refusal('This action is not available to automation. Use its in-page control, or list the paired tools again.')
           const answer = yield* Effect.promise(() => tool.execute(dispatch.input))
+
           if (!current()) return refusal('Pairing ended while the page was responding.')
           const text = answer.content.map(part => part.text).join('\n')
           if (answer.isError === true) return refusal(text.slice(0, 2048))

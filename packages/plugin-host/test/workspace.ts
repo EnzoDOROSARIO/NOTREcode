@@ -86,6 +86,7 @@ export const workspace = Effect.gen(function* () {
   ]
   yield* Effect.forEach(sources, source => fs.makeDirectory(source.directory, { recursive: true }), { discard: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+
   const fileOf = (source: 'installation' | 'project', name: string) => path.join(root, source, name)
   const write = (source: 'installation' | 'project', name: string, version: Version) => fs.writeFileString(fileOf(source, name), pluginSource(version))
   const read = (source: 'installation' | 'project', name: string) => fs.readFileString(fileOf(source, name))
@@ -96,6 +97,7 @@ export const workspace = Effect.gen(function* () {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([basePlugin])
       const host = yield* makePluginHost({ kernel, sources, historyDirectory: history, base: [basePlugin], ...options })
+
       return { kernel, host }
     })
   return { write, read, remove, fileOf, boot }

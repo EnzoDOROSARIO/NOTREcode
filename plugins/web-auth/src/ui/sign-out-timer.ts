@@ -69,6 +69,7 @@ export class LoadSession extends Command.Service<LoadSession>()('session-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       /** The hours `idleAt` is measured with, from the last authenticated call or from creation while there was none. */
       const windowOf = (id: string): Effect.Effect<{ readonly idle: Option.Option<SessionIdle> }> =>
         client.invoke(webSessions, {}).pipe(
@@ -86,6 +87,7 @@ export class LoadSession extends Command.Service<LoadSession>()('session-island/
           if (Option.isNone(kept)) return SessionMessage.Loaded({ id: '', who: '', expiresAt: 0 })
           const id = kept.value.sessionId ?? ''
           const { idle } = id === '' ? { idle: Option.none<SessionIdle>() } : yield* windowOf(id)
+
           const base = { id, who: kept.value.participant.id, expiresAt: kept.value.expiresAt ?? 0 }
           return Option.match(idle, {
             onNone: () => SessionMessage.Loaded(base),
@@ -104,6 +106,7 @@ export class ExtendSession extends Command.Service<ExtendSession>()('session-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, days }: { readonly id: string; readonly days: number }) =>
         client.invoke(webExtend, { id, days }).pipe(
           Effect.tap(session => Effect.sync(() => LoginStore.touch(session.expiresAt))),

@@ -35,6 +35,7 @@ const scratchRepository = Effect.gen(function* () {
           concurrency: 2,
         })
         assert.strictEqual(Number(yield* handle.exitCode), 0, `jj ${args.join(' ')}`)
+
         return stdout.trim()
       }),
     )
@@ -62,6 +63,7 @@ const scratchRepository = Effect.gen(function* () {
   const tidy = yield* jj('log', '--no-graph', '-r', 'main', '-T', 'commit_id')
   const highlight = yield* jj('log', '--no-graph', '-r', 'main--', '-T', 'commit_id')
   yield* jj('commit', '-m', 'feat: not landed\n\nWork-Item: zzzz0009')
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), linked, tidy, highlight }
 })
 

@@ -20,6 +20,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -120,6 +121,7 @@ describe('bun dist/notre.mjs serve', () => {
                 HttpClientRequest.bodyText('{}', 'application/json'),
               )
               const response = yield* client.execute(request)
+
               return { status: Number(response.status), body: yield* response.text }
             })
 

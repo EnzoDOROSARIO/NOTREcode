@@ -188,6 +188,7 @@ const run = (args: ReadonlyArray<string>) =>
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, [entry, ...args], { stdin: 'ignore' }))
       const [code, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+
       return { code: Number(code), output }
     }),
   )
@@ -201,6 +202,7 @@ const written = (text: string) =>
       const directory = yield* fs.makeTempDirectory({ prefix: 'notrecode-load-candidate-' })
       const file = path.join(directory, 'receipt.json')
       yield* fs.writeFileString(file, text)
+
       return { directory, file }
     }),
     removed =>

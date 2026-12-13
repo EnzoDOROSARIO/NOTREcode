@@ -19,6 +19,7 @@ export const replayApprovals = whenLoaded(
         const kernel = yield* Kernel
         const runs = yield* kernel.invoke(runsList, { threadId: replay.thread, limit: runLimit })
         const timelines = yield* Effect.forEach(runs, run => kernel.invoke(runsTimeline, { runId: run.runId }), { concurrency: 4 })
+
         const approvals = timelines.flatMap(timeline =>
           timeline.entries.flatMap((entry): ReadonlyArray<ReplayMarker> => {
             if (entry.kind !== 'approval') return []

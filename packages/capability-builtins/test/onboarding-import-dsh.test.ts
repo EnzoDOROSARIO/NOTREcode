@@ -14,6 +14,7 @@ import { capabilityBuiltins } from '../src/builtins.ts'
 const invokeJson = (id: string, input: Schema.Json = {}) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Schema.decodeUnknownSync(Schema.Json)(yield* kernel.invokeEncoded(id, input))
   })
 

@@ -154,6 +154,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
               yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
             }),
           )
+
           return {
             info: { threadId, pid: Number(handle.pid), profileDir } satisfies BrowserSessionInfo,
             outbox,
@@ -167,6 +168,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
           // interrupted closes the scope it was building, and with it the profile and the process it started.
           Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)),
         )
+
         const session: Session = { ...started, scope }
         return session
       })
@@ -185,6 +187,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
               if (again !== undefined) return again
               const opened = yield* restore(spawnSession(threadId))
               yield* Ref.update(sessions, map => new Map(map).set(threadId, opened))
+
               return opened
             }),
           ),
@@ -217,6 +220,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
             'Update the agent-browser plugin and restart it: a sidecar from another version talks a different wire.',
           )
         if (reply.value.id !== 0 && reply.value.id < id) return yield* answerTo(session, id)
+
         return reply.value
       })
 
@@ -241,6 +245,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
                   "Close this thread's browser with `browser.close` and retry: the sidecar lost its place.",
                 )
               if (!reply.ok) return yield* refused(reply.error, readHint)
+
               return reply.value
             }),
           )

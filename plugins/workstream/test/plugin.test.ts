@@ -45,6 +45,7 @@ const scratchRepository = Effect.gen(function* () {
     '- [ ] Highlight ^aaaa0001',
   ])
   yield* write('terminal.md', ['---', 'work: plan', 'id: pn000002', 'workstream: ws000001', '---', '# Terminal'])
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 

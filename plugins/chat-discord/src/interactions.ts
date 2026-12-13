@@ -212,6 +212,7 @@ const runCommand = (options: DiscordInteractionsOptions, payload: Interaction) =
     )
     // Forked, so Discord receives its acknowledgement inside the three seconds whatever the bridge does.
     yield* Effect.forkDetach(answer, { startImmediately: true })
+
     return json(isPrivate ? { type: deferredMessage, data: { flags: ephemeralFlag } } : { type: deferredMessage })
   })
 
@@ -247,6 +248,7 @@ const runButton = (options: DiscordInteractionsOptions, payload: Interaction) =>
       Effect.catchCause(cause => Effect.logWarning('an approval answer could not be delivered', { cause })),
     )
     yield* Effect.forkDetach(settled, { startImmediately: true })
+
     return json({ type: deferredUpdate })
   })
 

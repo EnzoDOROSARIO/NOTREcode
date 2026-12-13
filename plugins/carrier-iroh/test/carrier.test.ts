@@ -80,6 +80,7 @@ describe.skipIf(absent)('iroh carrier', () => {
             })
             const answer: HostAuth = { _tag: 'Paired', deviceId: 'dev_iroh', token: 'mrt_iroh', installation: installation.did, sas }
             yield* accepted.session.send(ChannelMessages.encode(HostAuth, answer), record => host.send(record))
+
             return { session: accepted.session, sas, proven }
           }),
         )

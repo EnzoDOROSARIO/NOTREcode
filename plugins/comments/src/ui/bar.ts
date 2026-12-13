@@ -31,6 +31,7 @@ export class ConfigureBar extends Command.Service<ConfigureBar>()('comments/Conf
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(BarMessage.Configured({ threadId: params['threadId'] ?? '' }))
     }),
   )
@@ -44,6 +45,7 @@ export class PostComment extends Command.Service<PostComment>()('comments/PostCo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, text }) =>
         client.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 }).pipe(
           Effect.flatMap(page => {

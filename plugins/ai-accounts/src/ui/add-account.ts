@@ -127,6 +127,7 @@ export class LoadProviders extends Command.Service<LoadProviders>()('add-account
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // An installation without the models plugin offers the subscriptions alone.
       return () =>
         client.invoke(modelsProviders, {}).pipe(
@@ -146,6 +147,7 @@ export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly kind: CliKind; readonly name: string; readonly profileDir: string; readonly replaces: string; readonly intent: string }) => {
         const idempotencyKey = input.intent === '' ? Intent.fresh() : input.intent
         return Effect.gen(function* () {
@@ -153,6 +155,7 @@ export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
           const fields = { kind: input.kind, enabled: false, displayName: input.name, idempotencyKey }
           const account = yield* client.invoke(accountsAdd, input.profileDir === '' ? fields : { ...fields, profileDir: input.profileDir })
           const login = yield* client.invoke(accountsLogin, { account: account.id })
+
           return AddAccountMessage.Prepared({ account: account.id, shell: login.shell, profileDir: input.profileDir })
           // The account it added stays (a failed sign-in line is read again), so a retry with the same key finds it.
         }).pipe(Effect.catch(error => Effect.succeed(AddAccountMessage.Failed({ message: describeError(error), intent: idempotencyKey }))))
@@ -169,6 +172,7 @@ export class Discard extends Command.Service<Discard>()('add-account/Discard', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account, close }: { readonly account: string; readonly close: boolean }) =>
         client.invoke(accountsRemove, { account, confirm: true, deleteProfile: true }).pipe(
           Effect.as(AddAccountMessage.Discarded({ close })),
@@ -187,10 +191,12 @@ export class Verify extends Command.Service<Verify>()('add-account/Verify', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account, name }: { readonly account: string; readonly name: string }) =>
         Effect.gen(function* () {
           yield* client.invoke(accountsUpdate, { account, displayName: name })
           yield* client.invoke(accountsEnable, { account, verify: true })
+
           return AddAccountMessage.Verified({ account })
         }).pipe(Effect.catch(failed))
     }),
@@ -205,6 +211,7 @@ export class AddKey extends Command.Service<AddKey>()('add-account/AddKey', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly provider: string; readonly name: string; readonly key: Redacted.Redacted<string>; readonly intent: string }) => {
         const idempotencyKey = input.intent === '' ? Intent.fresh() : input.intent
         return Effect.gen(function* () {
@@ -225,6 +232,7 @@ export class AddKey extends Command.Service<AddKey>()('add-account/AddKey', {
           yield* client
             .invoke(accountsEnable, { account: account.id, verify: true })
             .pipe(Effect.tapError(() => client.invoke(accountsRemove, { account: account.id, confirm: true }).pipe(Effect.ignore)))
+
           return AddAccountMessage.Verified({ account: account.id })
           // A key that did not verify removed its account: the next try is a new add, with a new key.
         }).pipe(Effect.catch(failed))

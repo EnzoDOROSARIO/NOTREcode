@@ -53,6 +53,7 @@ const cryptoLayer = KeyAgreement.layerWebCrypto.pipe(Layer.provideMerge(SecureRa
 const keyPair = Effect.gen(function* () {
   const agreement = yield* KeyAgreement.KeyAgreement
   const pair = yield* agreement.generateKeyPair(KeyAgreement.x25519)
+
   return {
     privateKey: Base64Url.encode(yield* KeyAgreement.toBytes(pair.privateKey)),
     publicKey: Base64Url.encode(yield* KeyAgreement.toBytes(pair.publicKey)),
@@ -84,6 +85,7 @@ const seeded = (options: { readonly connection: ReturnType<typeof localConnectio
       note: 'the deploy script',
     })
     yield* invoke('drop.send', { id: secretId, target, payload: { kind: 'secret', ref: 'secret:DROP_VALUE' }, note: 'the wifi password' })
+
     return me
   })
 
@@ -103,6 +105,7 @@ const boot = (options: { readonly drop: boolean; readonly columns: number; reado
       Effect.forkScoped,
     )
     yield* frameMatching(frames, settled, 'the ready runtime')
+
     return { connection, term, frames, tui }
   })
 

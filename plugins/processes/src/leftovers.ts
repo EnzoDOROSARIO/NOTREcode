@@ -46,6 +46,7 @@ export const processLeftovers = (options: { readonly owners: Owners; readonly cl
   const scan = () =>
     Effect.gen(function* () {
       const [processes, owners] = yield* Effect.all([listed, ledger], { concurrency: 'unbounded' })
+
       return processes
         .filter(record => record.status === 'orphaned')
         .map((record): Leftover => ({

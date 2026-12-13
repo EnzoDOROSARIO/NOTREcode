@@ -19,6 +19,7 @@ export const landBatches = (options: {
 }) => {
   const run = Effect.fn('fleet.command')(function* (command: Command, members: readonly string[] = []) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     return Number(yield* spawner.exitCode(ChildProcess.make(command[0], [...command.slice(1), ...members], { cwd: options.cwd, stdin: 'ignore' })))
   })
   return bisectLanding({
@@ -34,6 +35,7 @@ export const landBatches = (options: {
         const fetched = yield* run(options.fetch)
         if (fetched !== 0) return yield* new LandingCommandFailed({ phase: 'fetch', code: fetched })
       }
+
       return 'failed' as const
     }),
   })

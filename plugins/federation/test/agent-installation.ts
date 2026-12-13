@@ -74,6 +74,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
         installation: Context.get(services, LocalInstallation).identity,
         events: Context.get(services, FederationEvents),
       })
+
       return contributions
     }),
   })
@@ -119,6 +120,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
   const kernel = Context.get(context, Kernel)
   const services = yield* Deferred.await(hosted)
   yield* server.serve({ kernel, ...services })
+
   const participant = (name: string) =>
     Effect.map(kernel.invoke(identitiesEnsure, { name }), created => ({ id: created.did, kind: 'human' as const, installation: services.installation.did }))
   return {

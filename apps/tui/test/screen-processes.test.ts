@@ -78,6 +78,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, reads: Ref.Ref<number>, st
           Effect.gen(function* () {
             yield* record('processes.logs', input)
             const read = yield* Ref.updateAndGet(reads, count => count + 1)
+
             return logFor(input.name, read)
           }),
       }),

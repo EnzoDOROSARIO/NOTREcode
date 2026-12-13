@@ -26,6 +26,7 @@ const waitsPlugin = definePlugin({
           yield* append('before')
           const fired = yield* awaitTimer({ duration: `${input.minutes} minutes` })
           yield* append('after')
+
           return fired
         }),
     }),
@@ -71,6 +72,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
             assert.strictEqual(early.state, 'waiting', 'nothing fires before the deadline')
             yield* TestClock.adjust('30 minutes')
             const run = yield* settled(session.kernel, 'sleep-1')
+
             return { run, appended: session.appended() }
           }),
       })
@@ -128,6 +130,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
             const first = yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', data: { url: 'https://example.test' } })
             const again = yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', runId: 'event-1', data: 'late' })
             const run = yield* session.kernel.invoke(runsGet, { runId: 'event-1' })
+
             return { first, again, run }
           }),
       })
@@ -167,6 +170,7 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
             const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'cancel-1' })
             yield* TestClock.adjust('2 minutes')
             const after = yield* session.kernel.invoke(runsSignal, { event: 'unused' })
+
             assert.deepStrictEqual(after.delivered, [])
             return { cancelled, appended: session.appended() }
           }),

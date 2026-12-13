@@ -21,6 +21,7 @@ const assetTree = (entries: {
       else yield* fs.writeFile(absolute, contents)
     }
     for (const [relative, target] of entries.aliases ?? []) yield* fs.symlink(path.join(directory, target), path.join(directory, relative))
+
     return directory
   })
 

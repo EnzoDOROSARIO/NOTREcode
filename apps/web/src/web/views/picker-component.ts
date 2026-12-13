@@ -91,6 +91,7 @@ export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDeta
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all(
           [
@@ -117,6 +118,7 @@ export class SaveStartRoute extends Command.Service<SaveStartRoute>()('picker/Sa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ route }) =>
         client.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'installation' }).pipe(
           Effect.flatMap(() => readStartRoute(client)),
@@ -147,6 +149,7 @@ export class SaveChains extends Command.Service<SaveChains>()('picker/SaveChains
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ chains }) =>
         client.invoke(configSet, { key: 'models.fallbacks', value: chains.map(chain => [...chain]) }).pipe(
           Effect.as(PickerMessage.SavedChains({ error: '' })),

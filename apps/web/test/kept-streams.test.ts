@@ -12,6 +12,7 @@ const hotSource = (pubsub: PubSub.PubSub<number>, ready: Deferred.Deferred<void>
     Effect.gen(function* () {
       const subscription = yield* PubSub.subscribe(pubsub)
       yield* Deferred.succeed(ready, undefined)
+
       return Stream.fromSubscription(subscription)
     }),
   )
@@ -36,6 +37,7 @@ const restartAcross = (options: {
     const second = yield* read(secondReady).pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
     if (options.resubscribes) yield* Deferred.await(secondReady)
     yield* PubSub.publishAll(pubsub, [5, 6])
+
     return [...before, ...(yield* Fiber.join(second))]
   })
 

@@ -116,6 +116,7 @@ const program = Effect.gen(function* () {
 
     const parent = yield* kernel.invoke(agentContext, { threadId: thread.id, agent: 'worker' }).pipe(as)
     const child = yield* kernel.invoke(agentContext, { threadId: childId, agent: 'worker' }).pipe(as)
+
     const section = (report: typeof parent, name: string) => report.breakdown.find(part => part.section === name)?.tokens ?? 0
     const prefixBytes = (report: typeof parent) => JSON.stringify(report.tools).length + report.system.length + 1
     const lineageTokens = section(child, 'threads')

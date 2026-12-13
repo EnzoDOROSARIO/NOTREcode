@@ -111,6 +111,7 @@ const procFree = (options: { readonly root?: string } = {}) =>
     const limit = Option.flatMap(limits, text => Option.fromUndefinedOr(softLimit(text)))
     if (Option.isNone(limit)) return Option.none<number>()
     const open = yield* fs.readDirectory(path.join(root, 'fd')).pipe(Effect.option)
+
     if (Option.isNone(open)) return Option.none<number>()
     return Option.some(limit.value - open.value.length)
   })

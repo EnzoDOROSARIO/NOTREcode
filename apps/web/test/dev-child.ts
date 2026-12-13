@@ -67,5 +67,6 @@ export const startDevChild = (options: {
     })
     const pid = Number(child.pid)
     yield* Effect.addFinalizer(() => stopGroup(pid))
+
     return { child, pid }
   })

@@ -107,6 +107,7 @@ const makeSession = (webSocketDebuggerUrl: string) =>
     )
     const decoder = new TextDecoder()
     const semaphore = yield* Semaphore.make(1)
+
     let nextId = 0
     const request = (method: string, params: Schema.Json): Effect.Effect<Schema.Json, PageUnavailable> =>
       semaphore

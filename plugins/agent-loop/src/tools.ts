@@ -85,6 +85,7 @@ export const toolsetFor = (allowlist: ReadonlyArray<string>) =>
         hint: `Allow only one of them in the agent's tools.`,
       })
     const specs = yield* Effect.forEach(offered, entry => specOf(entry.operation, entry.toolName))
+
     const tools = resolved.map(entry => ({
       operationId: entry.operationId,
       toolName: entry.toolName,

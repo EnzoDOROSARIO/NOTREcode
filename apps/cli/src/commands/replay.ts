@@ -27,6 +27,7 @@ const sourceColor: Effect.Effect<ColorDepth> = Effect.gen(function* () {
   const values = yield* Effect.forEach(names, name =>
     Config.option(Config.String(name)).pipe(Effect.map(value => [name, Option.getOrUndefined(value)] as const)),
   )
+
   return detectColorDepth(Object.fromEntries(values))
 }).pipe(Effect.orElseSucceed(() => detectColorDepth({})))
 
@@ -41,6 +42,7 @@ const homeOf = Effect.gen(function* () {
   const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
   if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
   const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+
   return home === undefined || home === '' ? path.resolve('.notrecode') : path.join(home, '.notrecode')
 })
 
@@ -146,6 +148,7 @@ export const play = (options: ReplayPlayOptions) =>
       Effect.provide(rawTerminal),
     )
     yield* out.line(`${path.basename(file)}: ${TextKit.plural({ count: viewer.frames.length, one: 'frame' })} replayed offline`)
+
     return viewer
   })
 

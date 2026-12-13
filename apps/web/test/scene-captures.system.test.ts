@@ -34,6 +34,7 @@ const appRoot = (path: Effect.Success<typeof Path.Path>) => path.join(import.met
 
 const committedFile = Effect.fn('scene committed file')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
+
   return (yield* fs.exists(file)) ? file : file.replace(/\.webp$/u, '.png')
 })
 

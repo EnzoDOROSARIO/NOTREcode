@@ -61,6 +61,7 @@ describe('agent.run and a turn whose journal ended', () => {
             const texts = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.flatMap(message =>
               message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
             )
+
             return { first, second, texts }
           }),
         )

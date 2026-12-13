@@ -46,6 +46,7 @@ const instructionsFor = (threadId: string) =>
     const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread, Effect.option)
     if (Option.isNone(root)) return []
     const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root }).pipe(inThread)
+
     return resolved.documents.map(document => ({ path: document.path, content: document.content }))
   })
 
@@ -96,6 +97,7 @@ const withMentions = (input: { readonly messages: ReadonlyArray<ModelMessage>; r
     const target = input.messages[last]
     if (target === undefined || target.role !== 'user') return input.messages
     const block = yield* mentionsBlock({ threadId: input.threadId, text: target.content })
+
     if (block === '') return input.messages
     return input.messages.map((message, at): ModelMessage =>
       at === last && message.role === 'user' ? { ...message, content: `${message.content}\n\n${block}` } : message,
@@ -161,6 +163,7 @@ export const assemblePrompt = (input: {
     }
     const system = systemPromptOf(systemParts)
     const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
+
     const lineageMessage = PromptPrefix.threadsBlock(lineage)
     // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its
     // coordinator and pays only these lines uncached. It sits above the thread's first user turn and never moves: a new

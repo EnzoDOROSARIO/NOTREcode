@@ -47,6 +47,7 @@ const scanPlugins = (activity: ActivityModule) => {
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const history = yield* kernel.invoke((yield* Effect.promise(hostContracts)).pluginsHistory, {})
+
         return history
           .filter(entry => input.since === null || entry.at >= input.since)
           .toSorted((left, right) => right.at - left.at || right.id - left.id)
@@ -112,6 +113,7 @@ export const activityBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
+
             return [
               ...(yield* plugin.setup),
               // The plugin host has no package of its own to own this kind, and this built-in is what loads it.

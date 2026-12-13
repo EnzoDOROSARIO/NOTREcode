@@ -48,6 +48,7 @@ const repository = Effect.gen(function* () {
     path.join(root, 'plans', 'work', 'files.md'),
     ['---', 'work: plan', 'id: pnqt0001', 'workstream: wsqt0001', '---', '# Files panel', '- [ ] Highlight the lines ^aaaa0001'].join('\n'),
   )
+
   return root
 })
 
@@ -71,12 +72,14 @@ const asked = (kernel: KernelShape, thread: string, question: string, runId: str
       const listed = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))
       found = listed.find(each => each.question === question)
     }
+
     return { asking, question: found }
   })
 
 const itemIn = (kernel: KernelShape, root: string) =>
   Effect.gen(function* () {
     const board = yield* kernel.invoke(workstreamBoard, { roots: [root], now: 1_000 }).pipe(withInvocation(alice))
+
     const item = board.rows.find(row => row.id === 'aaaa0001')
     assert.ok(item !== undefined, 'the plan holds the item the board reads')
     return item.waitingQuestions

@@ -63,6 +63,7 @@ const renameFunction: EvalTask = {
   check: workspace =>
     Effect.gen(function* () {
       const texts = yield* Effect.forEach(renamed, file => workspace.read(file))
+
       if (texts.some(text => text === undefined || text.includes('calcTotal'))) return fail('calcTotal is still referenced')
       if (texts.some(text => !(text ?? '').includes('computeTotal'))) return fail('a file lost its computeTotal reference')
       return pass('renamed in 4 files')
@@ -105,6 +106,7 @@ const fixFailingTest: EvalTask = {
     Effect.gen(function* () {
       if ((yield* workspace.read('test/math.test.js')) !== mathTest) return fail('the test file was changed')
       const exitCode = yield* workspace.node(['test/math.test.js'])
+
       return exitCode === 0 ? pass('the test passes') : fail(`the test still fails (exit ${exitCode})`)
     }),
   dry: {
@@ -166,6 +168,7 @@ const replaceDeprecatedLogger: EvalTask = {
       const infos = texts.reduce((total, text) => total + text.split('logger.info(').length - 1, 0)
       if (infos !== loggerCalls) return fail(`expected ${loggerCalls} logger.info calls, found ${infos}`)
       if ((yield* workspace.read('src/old-log.js')) === undefined) return fail('src/old-log.js was removed')
+
       return pass(`${loggerUsers.length} files, ${loggerCalls} calls`)
     }),
   dry: {
@@ -233,6 +236,7 @@ const todoReportTask: EvalTask = {
       const text = yield* workspace.read('todo-report.json')
       if (text === undefined) return fail('todo-report.json is missing')
       const report = yield* decodeTodoReport(text).pipe(Effect.option)
+
       if (report._tag === 'None') return fail('todo-report.json is not an object of counts')
       const expected = { ...todoExpected, total: todoTotal }
       const wrong = Object.entries(expected).filter(([file, count]) => report.value[file] !== count)
@@ -297,6 +301,7 @@ const revenueByCustomer: EvalTask = {
       const wrong = Object.entries(roundedRevenue).filter(([customer, total]) => Math.abs((totals.value[customer] ?? -1) - total) > 0.011)
       if (wrong.length > 0) return fail(`wrong totals for ${wrong.map(([customer]) => customer).join(', ')}`)
       const top = (yield* workspace.read('top.txt'))?.trim()
+
       return top === topCustomer ? pass(`5 customers, top ${topCustomer}`) : fail(`top.txt says ${top ?? 'nothing'}, expected ${topCustomer}`)
     }),
   dry: {
@@ -396,6 +401,7 @@ const bumpVersion: EvalTask = {
     Effect.gen(function* () {
       if ((yield* workspace.read('CHANGELOG.md')) !== changelog) return fail('CHANGELOG.md changed')
       const texts = yield* Effect.forEach(versioned, file => Effect.map(workspace.read(file), text => text ?? ''))
+
       if (texts.some(text => text.includes('2.4.1') || !text.includes('2.5.0'))) return fail('a file still names 2.4.1 or lacks 2.5.0')
       return pass('4 files bumped, changelog kept')
     }),
@@ -445,6 +451,7 @@ const licenseHeaders: EvalTask = {
           return text !== `${header}\n${code}`
         }),
       )
+
       return bad.length === 0 ? pass('12 files have exactly one header') : fail(`wrong header in ${bad.map(([file]) => file).join(', ')}`)
     }),
   dry: {
@@ -498,6 +505,7 @@ export const prepareWorkspace = (task: EvalTask, root: string) =>
         Effect.andThen(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), fs.writeFileString(path.join(root, file), text)),
       { concurrency: 8 },
     )
+
     const workspace: TaskWorkspace = {
       read: file =>
         fs.readFileString(path.join(root, file)).pipe(
@@ -509,6 +517,7 @@ export const prepareWorkspace = (task: EvalTask, root: string) =>
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(ChildProcess.make('node', [...args], { cwd: root }))
             yield* Effect.forkScoped(Stream.runDrain(handle.all))
+
             return Number(yield* handle.exitCode)
           }),
         ).pipe(Effect.orElseSucceed(() => -1)),

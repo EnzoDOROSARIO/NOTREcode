@@ -52,6 +52,7 @@ type CompactBeforeExpiry<R> = (input: PreExpiryCompaction) => Effect.Effect<void
 /** Compacts once per idle stretch, each thread in its own fiber; closing the plugin interrupts them all. */
 export const makePreExpiryCompactor = Effect.fn('context pre-expiry compactor make')(function* <R>(compact: CompactBeforeExpiry<R>) {
   const loops = yield* FiberMap.make<string>()
+
   const run = (input: PreExpiryCompaction & { readonly lifetime: number }) =>
     Effect.gen(function* () {
       yield* Effect.sleep(Duration.millis(PreExpiryCache.due(input.lifetime)))

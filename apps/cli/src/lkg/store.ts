@@ -111,6 +111,7 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
         '.notrecode',
       )
   const root = Option.getOrElse(Option.map(yield* variable('NOTRECODE_LKG_ROOT'), path.resolve), () => path.join(home, 'lkg'))
+
   return {
     home,
     root,
@@ -129,6 +130,7 @@ const readJson = <A, I>(options: { readonly file: string; readonly schema: Schem
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(options.file))) return Option.none<A>()
     const text = yield* fs.readFileString(options.file)
+
     return Option.some(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(text))
   })
 
@@ -166,6 +168,7 @@ const readCurrent = (paths: LkgPaths) =>
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(paths.current))) return Option.none<string>()
     const id = (yield* fs.readFileString(paths.current)).trim()
+
     return id.length === 0 ? Option.none<string>() : Option.some(id)
   })
 
@@ -197,6 +200,7 @@ const listVersions = (paths: LkgPaths) =>
     const manifests = yield* Effect.forEach(ids, id => readManifest({ paths, id }).pipe(Effect.orElseSucceed(() => Option.none<LkgManifest>())), {
       concurrency: 8,
     })
+
     return manifests.flatMap(manifest => (Option.isSome(manifest) ? [manifest.value] : [])).sort(newestFirst)
   })
 
@@ -213,6 +217,7 @@ const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, unknown, 
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
       Effect.flatMap(fs.readDirectoryEntries(path.join(root, relative)), entries =>
         Effect.map(
@@ -253,6 +258,7 @@ const bunBinaryOf = (dist: string) =>
     const path = yield* Path.Path
     const candidates = ['notre-bun-bytecode', 'notre-bun']
     const present = yield* Effect.forEach(candidates, name => fs.exists(path.join(dist, name)))
+
     return Option.fromNullishOr(candidates.find((_, index) => present[index] === true))
   })
 
@@ -275,6 +281,7 @@ const launchCommand = (options: { readonly paths: LkgPaths; readonly manifest: L
       }
     }
     const node = (yield* fs.exists(options.manifest.node)) ? options.manifest.node : 'node'
+
     const launch: Launch = { command: node, args: [path.join(directory, options.manifest.entries.node)] }
     return launch
   })
@@ -288,6 +295,7 @@ const prune = (options: { readonly paths: LkgPaths; readonly keep: number; reado
     const kept = new Set([options.current, ...versions.filter(manifest => manifest.id !== options.current).map(manifest => manifest.id)].slice(0, options.keep))
     const removed = versions.filter(manifest => !kept.has(manifest.id)).map(manifest => manifest.id)
     yield* Effect.forEach(removed, id => fs.remove(path.join(options.paths.versions, id), { recursive: true, force: true }), { discard: true })
+
     return removed
   })
 

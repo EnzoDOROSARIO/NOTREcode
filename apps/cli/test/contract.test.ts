@@ -24,6 +24,7 @@ const registeredIds = Effect.scoped(
       setup: Effect.succeed([]),
     })
     const kernel = yield* makeKernel([yield* contractsPlugin, pluginHost])
+
     return new Set((yield* kernel.operations).map(operation => operation.id))
   }),
 )

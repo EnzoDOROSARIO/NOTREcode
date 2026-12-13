@@ -335,6 +335,7 @@ export const makeSyncStore = (options: { readonly sql: SqlClient.SqlClient; read
             ON CONFLICT (binding, local_id) DO UPDATE SET remote_id = excluded.remote_id, remote_version = excluded.remote_version,
               archived = excluded.archived`
           yield* mergeBase(sent.localId, input.remote.fields)
+
           return true
         }),
       )

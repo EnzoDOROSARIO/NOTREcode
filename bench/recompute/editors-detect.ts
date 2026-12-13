@@ -22,6 +22,7 @@ const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       yield* effect
       samples.push(performance.now() - start)
     }
+
     return Math.round(median(samples) * 100) / 100
   })
 

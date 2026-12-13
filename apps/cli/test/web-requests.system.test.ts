@@ -28,6 +28,7 @@ const post = (url: string, route: string, body: Schema.Json) =>
     const response = yield* client.execute(
       HttpClientRequest.post(`${url}${route}`).pipe(HttpClientRequest.setHeader('origin', url), HttpClientRequest.bodyJsonUnsafe(body)),
     )
+
     return { status: response.status, body: yield* response.text }
   })
 
@@ -68,6 +69,7 @@ describe('notre web requests across processes', () => {
                 [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
                 { concurrency: 'unbounded' },
               )
+
               return { stdout, stderr, exitCode: Number(exitCode) }
             }),
           )

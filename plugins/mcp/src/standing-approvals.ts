@@ -73,6 +73,7 @@ export const makeStandingApprovals = (sql: SqlClient.SqlClient) => ({
           ON CONFLICT (client, operations) DO UPDATE SET granted_by = excluded.granted_by, granted_at = excluded.granted_at`
       const rows = yield* sql<ApprovalRow>`SELECT id, client, operations, granted_by, granted_at FROM mcp_standing_approvals
           WHERE client = ${input.client} AND operations = ${input.operations}`
+
       const row = rows[0]
       return row === undefined
         ? yield* SqlFailure.of({ message: `the grant of ${input.operations} to ${input.client} was written but could not be read back` })

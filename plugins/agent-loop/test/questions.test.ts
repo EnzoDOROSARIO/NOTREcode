@@ -150,6 +150,7 @@ describe('questions (ask the user)', () => {
             withInvocation(agentIn(thread.id)),
             Effect.forkScoped,
           )
+
           return { id: yield* Deferred.await(heard), asking }
         })
         const first = yield* askHeard()
@@ -354,6 +355,7 @@ describe('questions (ask the user)', () => {
             // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the second fiber's insert
             while ((yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))).length < before + 2) yield* Effect.yieldNow
             const [newest, older] = yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))
+
             assert.isDefined(newest)
             assert.isDefined(older)
             return { first, second, newest: newest?.id ?? '', older: older?.id ?? '' }

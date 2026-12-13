@@ -73,6 +73,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-thread-notify-' })
+
   return { home: path.join(root, 'home') }
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -113,6 +114,7 @@ export const noticeFeed = (kernel: KernelShape, thread: string) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(opened).pipe(Effect.timeout('4 seconds'))
+
     return queue
   })
 

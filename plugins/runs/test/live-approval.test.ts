@@ -27,6 +27,7 @@ const livePlugin = (entered: Ref.Ref<number>) =>
           Effect.gen(function* () {
             yield* Ref.update(entered, count => count + 1)
             const decision = yield* awaitApproval('the agent wants to run Bash', { key: 'call-1', request, live: true })
+
             return { decision: decision._tag }
           }),
       }),

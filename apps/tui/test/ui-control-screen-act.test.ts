@@ -134,6 +134,7 @@ const controller = (start: Model = boot()) =>
           }
         }),
     })
+
     return { control, commands, model: () => model }
   })
 

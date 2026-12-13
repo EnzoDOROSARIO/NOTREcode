@@ -120,6 +120,7 @@ export const makePushStore = (options: { readonly sql: SqlClient.SqlClient }) =>
           const decoded = yield* decodeRows(rows)
           const stored = decoded.map(toSubscription)[0]
           if (stored === undefined) return yield* new PushStorageFailure({ message: 'the subscription was not stored', hint: 'Retry push.subscribe.' })
+
           return stored
         }),
       ),

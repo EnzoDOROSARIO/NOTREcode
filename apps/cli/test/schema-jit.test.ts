@@ -221,6 +221,7 @@ describe('the compiler this process installs', () => {
             [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
             { concurrency: 'unbounded' },
           )
+
           const code = Number(exitCode)
           assert.equal(code, 0, `the interpreter child exited ${code}: ${stderr}`)
           return stdout

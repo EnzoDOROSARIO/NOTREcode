@@ -45,12 +45,14 @@ export const supervisorControl = (fs: FileSystem.FileSystem, paths: ProcessPaths
   const registration = Effect.gen(function* () {
     if (!(yield* fs.exists(paths.registration).pipe(Effect.orElseSucceed(() => false)))) return undefined
     const text = yield* fs.readFileString(paths.registration).pipe(Effect.orElseSucceed(() => ''))
+
     return Option.getOrUndefined(registrationDecoder(text))
   })
 
   const lockedPid = Effect.gen(function* () {
     if (!(yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => false)))) return undefined
     const text = yield* fs.readFileString(paths.lock).pipe(Effect.orElseSucceed(() => ''))
+
     return Option.match(lockDecoder(text), { onNone: () => undefined, onSome: lock => lock.pid })
   })
 

@@ -34,6 +34,7 @@ export class Configure extends Command.Service<Configure>()('inbox-row-badge/Con
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.succeed(
           RowBadgeMessage.Configured({
@@ -52,6 +53,7 @@ export class MarkRead extends Command.Service<MarkRead>()('inbox-row-badge/MarkR
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ids }) =>
         client.invoke(inboxMarkRead, { ids }).pipe(
           Effect.match({

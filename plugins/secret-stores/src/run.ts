@@ -65,6 +65,7 @@ export const findOnPath = (
     const present = yield* Effect.forEach(candidates, candidate => services.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)), {
       concurrency: 'unbounded',
     })
+
     const candidate = candidates[present.findIndex(each => each)]
     return candidate === undefined ? Option.none() : Option.some(candidate)
   })
@@ -86,6 +87,7 @@ export class BackendBinaries {
       // A PATH that cannot be read means "not found here": a probe may not fail, and `missing` names the install step.
       const searchPath = yield* Config.option(Config.String('PATH')).pipe(Effect.catchTag('ConfigError', () => Effect.succeed(Option.none<string>())))
       const found = yield* findOnPath({ fs, path }, { binary, searchPath: Option.getOrElse(searchPath, () => '') })
+
       return Option.getOrElse(found, () => binary)
     })
 
@@ -156,6 +158,7 @@ const runFor = (
     const [stdout, stderr, exitCode] = yield* Effect.all([collect(handle.stdout), collect(handle.stderr), handle.exitCode], { concurrency: 'unbounded' }).pipe(
       Effect.mapError(() => fail(`${binary} could not be read`)),
     )
+
     return { exitCode: Number(exitCode), stdout, stderr }
   }).pipe(
     // The child's handle lives in its own scope, closed here: a backend operation carries no requirement of its own.

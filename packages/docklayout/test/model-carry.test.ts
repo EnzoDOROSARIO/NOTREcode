@@ -101,6 +101,7 @@ const mountPickers = (layout: Layout, builds: { current: Body<IslandParams> }) =
       created => Effect.sync(() => created.remove()),
     )
     yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
+
     return { registry, element }
   })
 

@@ -26,6 +26,7 @@ const environment = (tokenEnv: string) =>
   Effect.gen(function* () {
     const names = [tokenEnv, 'NO_COLOR', 'COLORTERM', 'TERM', 'VISUAL', 'EDITOR']
     const values = yield* Effect.forEach(names, name => Effect.map(Config.option(Config.String(name)), value => [name, Option.getOrUndefined(value)] as const))
+
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Readonly<Record<string, string | undefined>> => ({})))
 
@@ -33,6 +34,7 @@ const environment = (tokenEnv: string) =>
 const mouseSetting = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
   const installation = yield* loadInstallation({ home: paths.home })
+
   return installation.value.tui?.mouse
 }).pipe(Effect.orElseSucceed(() => undefined))
 

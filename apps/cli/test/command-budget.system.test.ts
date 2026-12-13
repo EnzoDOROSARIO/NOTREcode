@@ -148,6 +148,7 @@ const fixture = Effect.gen(function* () {
   yield* jj('bookmark', 'set', 'main', '-r', '@-')
   // The plugin's own reads resolve `trunk()` from the repository: `main` is the trunk of this fixture, as on a fork.
   yield* jj('config', 'set', '--repo', 'revset-aliases."trunk()"', 'main')
+
   return { root, home, project }
 })
 
@@ -249,6 +250,7 @@ const sweep = (dirs: { readonly home: string; readonly project: string }) =>
             for (const [index, operation] of operations.entries()) yield* Effect.exit(kernel.invokeEncoded(operation, inputs[index] ?? {}))
             commands[entry.path] = budgetOf(countOf)
           }
+
           return { commands, skipped }
         }),
       // A one-shot `notre` command records durably and forks no pump: the pump a long-lived boot starts would spend its

@@ -150,6 +150,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         // A watcher installs on the first pull and reports when it can buffer (`onReady`): reading `changes` is that
         // pull, so `armed` resolves only once something reads the store, and an edit saved after it is always seen.
         const installed = yield* Deferred.make<void>()
+
         /** One directory's raw events, whoever ends up watching it. */
         const events = (watching: string) =>
           fs.watch(watching, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
@@ -216,6 +217,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
             watchProfiles(path.join(options.watchProject, '.notrecode', 'profiles'), options.watchProject),
           ]
     const watched = yield* Effect.all(watches)
+
     const store: ConfigStoreShape = {
       location,
       read: target =>
@@ -223,6 +225,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
           const file = location(target)
           if (!(yield* fs.exists(file))) return Option.none<JsonObject>()
           const text = yield* fs.readFileString(file)
+
           if (text.trim() === '') return Option.some({})
           return Option.some(
             yield* Schema.decodeUnknownEffect(JsonObjectFromString)(text).pipe(
@@ -254,6 +257,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
           const directory = profileDirectory(where.project)
           if (!(yield* fs.exists(directory))) return []
           const entries = yield* fs.readDirectory(directory)
+
           return entries
             .filter(entry => entry.endsWith('.json'))
             .map(entry => entry.slice(0, -'.json'.length))
@@ -275,6 +279,7 @@ const makeMemoryConfigStore = (initial: ReadonlyArray<readonly [ConfigTarget, Js
     const documents = yield* Ref.make(new Map(initial.map(([target, document]) => [keyOf(target), document] as const)))
     // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
     const written = yield* PubSub.unbounded<ConfigTarget>()
+
     const store: ConfigStoreShape = {
       location: target => `memory:${keyOf(target)}`,
       read: target => Effect.map(Ref.get(documents), map => Option.fromNullishOr(map.get(keyOf(target)))),

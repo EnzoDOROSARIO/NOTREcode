@@ -155,6 +155,7 @@ export const makeWebUiController = (options: WebUiControllerOptions): Effect.Eff
               `\`${id}\` published an invalid frame: ${findings.join('; ')}. Check the frame with \`uiSnapshotFindings\` before publishing it.`,
             ),
           )
+
         const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
         log.push(record)
         frame = next

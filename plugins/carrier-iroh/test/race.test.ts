@@ -62,6 +62,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -95,6 +96,7 @@ const installation = (load: () => Promise<Iroh | undefined>) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
+
     /** Owner side of a `code` join: wait for the request, then let it in, as `notre get-help` does after comparing codes. */
     const approveNext = (offer: string) =>
       Effect.gen(function* () {
@@ -107,6 +109,7 @@ const installation = (load: () => Promise<Iroh | undefined>) =>
       })
     const offerCode = Effect.gen(function* () {
       const offer = yield* kernel.invoke(pairingOffer, { method: 'code', grant: { expose: [] }, ttlSeconds: 600 })
+
       const code = offer.present.find(present => present.kind === 'code')?.value ?? ''
       return { offer, code, door: Option.getOrThrow(PairingDoors.parse(code)) }
     })

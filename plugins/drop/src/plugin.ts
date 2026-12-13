@@ -340,6 +340,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       yield* store.insert(stored)
       yield* store.appendEvent({ drop: id, at: now, event: 'sent', actor: caller.id, targetKind: 'channel' })
       yield* store.appendEvent({ drop: id, at: now, event: 'delivered', actor: caller.id, targetKind: 'channel' })
+
       return { drop: viewOf(stored) }
     })
 
@@ -495,6 +496,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const drop = viewOf({ ...stored, status: finalStatus })
       const senderLabel = yield* labelOf(kernel, caller.id)
       yield* notify({ drop, recipient: resolved.recipient, recipientKind: resolved.recipientKind, note: stored.note, text, senderLabel, thread: stored.thread })
+
       return { drop }
     }).pipe(
       Effect.withSpan('drop send', {
@@ -514,6 +516,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const now = yield* deps.now
       yield* sweep(now)
       const rows = yield* store.list({ owner: invocation.participant.id, box: input.box, now, limit: input.limit ?? defaultListLimit })
+
       return { drops: rows.map(viewOf) }
     })
 
@@ -562,6 +565,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       }
       if (consumed === undefined) yield* store.setStatus({ id: row.id, status: 'opened', clearPayload: false })
       yield* store.appendEvent({ drop: row.id, at: now, event: 'opened', actor: recipient, targetKind: row.targetKind })
+
       return { drop: { ...viewOf(row), status: 'opened' as const }, payload }
     }).pipe(Effect.withSpan('drop open', { attributes: { drop: input.id } }))
 
@@ -620,6 +624,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       yield* store.clearEnvelope(found.id)
       yield* store.setStatus({ id: found.id, status: 'accepted', clearPayload: false })
       yield* store.appendEvent({ drop: found.id, at: now, event: 'accepted', actor: recipient, targetKind: found.targetKind })
+
       return {
         drop: { ...viewOf(found), status: 'accepted' as const },
         alias: stored.alias,
@@ -640,6 +645,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* forbidden(`drop ${input.id} is not addressed to you`, 'Only its recipient can decline it.')
       yield* store.setStatus({ id: found.id, status: 'declined', clearPayload: true })
       yield* store.appendEvent({ drop: found.id, at: now, event: 'declined', actor: invocation.participant.id, targetKind: found.targetKind })
+
       return { drop: { ...viewOf(found), status: 'declined' as const } }
     })
 
@@ -655,6 +661,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         return yield* forbidden(`drop ${input.id} was already ${found.status}, so it cannot be revoked`, 'Ask the recipient to delete it.')
       yield* store.setStatus({ id: found.id, status: 'revoked', clearPayload: true })
       yield* store.appendEvent({ drop: found.id, at: now, event: 'revoked', actor: invocation.participant.id, targetKind: found.targetKind })
+
       return { drop: { ...viewOf(found), status: 'revoked' as const } }
     })
 
@@ -675,6 +682,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const canonical = Base64Url.encode(raw)
       const participant = invocation.participant.id
       yield* store.putKey({ participant, key: canonical, now })
+
       return { participant, key: canonical, registeredAt: now }
     }).pipe(Effect.withSpan('drop key register'))
 
@@ -684,6 +692,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const now = yield* deps.now
       const resolved = yield* resolveTarget({ kernel: yield* Kernel, store, target: input.target, caller: invocation.participant, now })
       const key = yield* store.keyOf(resolved.recipient)
+
       return { participant: resolved.recipient, key: key ?? null }
     })
 
@@ -700,6 +709,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         thread: input.thread,
         limit: input.limit ?? defaultListLimit,
       })
+
       return { targets: found }
     })
 
@@ -727,6 +737,7 @@ const makeDrop = (deps: DropPluginDeps) => {
     Effect.gen(function* () {
       yield* requireOwner
       const events = yield* store.events({ drop: input.drop, limit: input.limit ?? 100 })
+
       return { events }
     })
 
@@ -745,6 +756,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const now = yield* deps.now
       yield* sweep(now)
       const pending = yield* store.list({ owner: recipient, box: 'inbox', now, limit: defaultListLimit })
+
       const snapshot: DropWatchEvent = { kind: 'snapshot', drops: pending.map(viewOf) }
       const arrivals = notices.pipe(
         Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.recipient === recipient),
@@ -755,6 +767,7 @@ const makeDrop = (deps: DropPluginDeps) => {
               return { kind: 'snapshot' as const, drops: rows.map(viewOf) } satisfies DropWatchEvent
             }
             const row = yield* store.find(notice.value.id)
+
             return row === undefined || row.recipient !== recipient ? undefined : ({ kind: 'arrived' as const, drops: [viewOf(row)] } satisfies DropWatchEvent)
           }),
         ),
@@ -774,6 +787,7 @@ const secretGuardOf = (options: { readonly store: DropStore; readonly settings: 
       const invocation = yield* CurrentInvocation
       if (options.settings.agentSecrets || invocation.participant.kind !== 'agent') return Verdict.allow
       const found = yield* options.store.find(input.id).pipe(Effect.option)
+
       if (Option.isNone(found) || found.value === undefined)
         return Verdict.deny('agent-refused: the drop could not be checked, so an agent may not open it; ask the user to open it in the inbox')
       if (found.value.kind !== 'secret') return Verdict.allow

@@ -177,6 +177,7 @@ export const makeGit = (options: GitOptions = {}) =>
     const pending = ({ cwd, base }: { readonly cwd: string; readonly base: string }) =>
       Effect.gen(function* () {
         const above = yield* text(['rev-list', '--count', `${base}..HEAD`], { cwd })
+
         if (Number(above) > 0) return true
         return (yield* text(['status', '--porcelain'], { cwd })).length > 0
       })
@@ -248,6 +249,7 @@ export const makeGit = (options: GitOptions = {}) =>
           file => Effect.map(tolerant(['diff', '--no-color', '--no-index', '--', '/dev/null', file], { cwd }), result => result.stdout),
           { concurrency: 1 },
         )
+
         return patches.filter(patch => patch.length > 0).join('\n')
       })
 
@@ -255,6 +257,7 @@ export const makeGit = (options: GitOptions = {}) =>
       Effect.gen(function* () {
         const tracked = yield* text(['diff', '--no-color', base], { cwd })
         const untracked = yield* untrackedPatch(cwd)
+
         return [tracked, untracked].filter(part => part.length > 0).join('\n')
       })
 
@@ -341,6 +344,7 @@ export const makeGit = (options: GitOptions = {}) =>
           }
         }
         const moved = yield* Effect.result(text(['branch', '-f', base, head], { cwd: project }))
+
         if (moved._tag === 'Failure')
           return {
             revisions,
@@ -366,6 +370,7 @@ export const makeGit = (options: GitOptions = {}) =>
           yield* text(['add', '-A'], { cwd })
           // Hooks and signing belong to the project's own flow: a thread snapshot must never wait on them.
           yield* text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', message], { cwd })
+
           return { commitId: parseHead(yield* text(['rev-parse', 'HEAD'], { cwd })) }
         }),
       revisions: ({ cwd, base }) => Effect.map(text(['log', '--format=%H%x09%s', `${base}..HEAD`], { cwd }), parseGitLog),
@@ -377,6 +382,7 @@ export const makeGit = (options: GitOptions = {}) =>
       pinnedCommit: ({ project, path }) =>
         Effect.gen(function* () {
           const result = yield* raw(['ls-tree', 'HEAD', '--', path], { cwd: project })
+
           if (result.exitCode !== 0) return null
           const [mode, type, commitId] = (result.stdout.trim().split('\n')[0] ?? '').split(/\s+/u)
           return mode === '160000' && type === 'commit' && commitId !== undefined ? commitId : null

@@ -21,6 +21,7 @@ const stored = {
 const migrate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* Effect.forEach(probeMigrations, migration => migration.run)
+
   return sql
 })
 

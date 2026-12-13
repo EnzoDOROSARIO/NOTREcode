@@ -23,6 +23,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -38,6 +39,7 @@ const repo = (directory: string, remote: string) =>
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])
     yield* run(project, 'git', ['remote', 'add', 'origin', remote])
+
     return project
   })
 
@@ -56,6 +58,7 @@ const installations = (prefix: string) =>
     const invited = yield* repo(directory, 'git@github.com:acme/invited.git')
     const owner = yield* a.participant('root')
     const bob = yield* b.participant('bob')
+
     return { a, b, open, invited, owner, bob }
   })
 

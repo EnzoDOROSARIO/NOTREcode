@@ -19,6 +19,7 @@ export const freePort = Effect.scoped(
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
     const address = server.address
     if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
     return address.port
   }),
 )
@@ -56,6 +57,7 @@ export const installation = (
     const pluginsDirectory = path.join(home, 'plugins')
     yield* fs.makeDirectory(pluginsDirectory, { recursive: true })
     yield* fs.makeDirectory(project, { recursive: true })
+
     const writeText = (file: string, text: string) => Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, text))
     return {
       root,
@@ -99,6 +101,7 @@ export const serve = (cli: string, where: Installation, env: Readonly<Record<str
     const server = yield* spawnLongRunning('node', [cli, 'serve', '--port', '0'], { cwd: where.project, env: { ...where.env, ...env } })
     const url = yield* server.waitFor(/^http:\/\//)
     const wsUrl = yield* server.waitFor(/^ws:\/\//)
+
     return { url, wsUrl, process: server } satisfies Served
   })
 
@@ -121,5 +124,6 @@ export const jjRepository = (directory: string, files: Readonly<Record<string, s
     yield* jj(['describe', '-m', 'base'])
     yield* jj(['bookmark', 'create', 'main', '-r', '@'])
     yield* jj(['new'])
+
     return { jj }
   })

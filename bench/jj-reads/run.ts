@@ -55,6 +55,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
       )
       if (Number(exitCode) !== 0)
         return yield* new BenchFailed({ message: `jj ${args.join(' ')} exited ${exitCode}: ${stderr.trim()}`, hint: `Run it in ${cwd}.` })
+
       return stdout
     }),
   )

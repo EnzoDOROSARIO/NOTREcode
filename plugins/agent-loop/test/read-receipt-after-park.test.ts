@@ -51,6 +51,7 @@ describe('a read receipt across a parked approval', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'default', wait: true })
           assert.strictEqual(run.state, 'waitingApproval', 'the edit waits for the person')
           const approval = (yield* kernel.invoke(runsGet, { runId: run.runId })).pendingApproval
+
           assert.include(approval?.request?.tool ?? '', 'fs.edit')
           return { runId: run.runId, key: approval?.key ?? '' }
         }),

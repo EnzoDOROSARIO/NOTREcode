@@ -158,6 +158,7 @@ const program = Effect.gen(function* () {
   yield* Console.error(
     `memory growth · ${options.turns} scripted turns + ${options.turns} threads.watch cycles · heap after GC ${baseline.heapMb} → ${final.heapMb} MB (${growthMb >= 0 ? '+' : ''}${growthMb} MB, bound ${options.maxGrowthMb} MB): ${verdict}`,
   )
+
   return verdict === 'pass' ? 0 : 1
 })
 

@@ -133,6 +133,7 @@ export const parsePlan = (argv: ReadonlyArray<string>): Result.Result<BenchPlan,
           hint: `Pass --runs 15 for fifteen A/B pairs per cell: ${usage}`,
         }),
       )
+
     return {
       artifacts: {
         node: { a: paths.nodeA, b: paths.nodeB },
@@ -192,6 +193,7 @@ const runOnce = (options: {
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     )
@@ -207,6 +209,7 @@ const runOnce = (options: {
         message: `${idOf(options.cell)} · ${options.side} printed nothing on stdout`,
         hint: 'Check the artifact is this CLI and that its home has a current manifest: an empty answer measures a missing output, not a startup.',
       })
+
     return {
       side: options.side,
       millis: Number(finished - started) / 1_000_000,
@@ -239,6 +242,7 @@ export const measure = (options: {
     const samples: Array<Sample> = []
     for (let pair = 0; pair < options.plan.pairs; pair++)
       for (const side of sidesInOrder(options.cell.order)) samples.push(yield* runOnce({ plan: options.plan, cell: options.cell, side, env, cwd: options.cwd }))
+
     return { cell: options.cell, samples }
   })
 

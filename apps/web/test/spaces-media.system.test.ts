@@ -43,6 +43,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -75,6 +76,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 
@@ -118,6 +120,7 @@ const drawPng = (page: Page, path: Path.Path, dir: string) =>
     if (bytes._tag === 'Failure') throw new Error('the browser drew a PNG this test could not decode')
     const file = path.join(dir, 'logo.png')
     yield* fs.writeFile(file, bytes.success)
+
     return file
   })
 
@@ -146,6 +149,7 @@ describe('Spaces panel: media', () => {
             yield* call('spaces.media.put', { page: 'launch/plan', base64: Base64.encode(mp4()), name: 'demo.mp4' })
             const drawn = yield* drawPng(writer, path, dir)
             yield* Effect.promise(() => writer.close())
+
             return drawn
           })
 

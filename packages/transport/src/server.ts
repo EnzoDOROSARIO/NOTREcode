@@ -290,6 +290,7 @@ const liveSession = (options: {
       if (grant !== undefined && !grant.has(operation)) return yield* denied()
       const disconnected = yield* Effect.sync(() => options.connection?.active === false)
       if (disconnected) return yield* denied()
+
       return { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
     }),
 })
@@ -376,6 +377,7 @@ const sourceOf = (options: {
   Stream.unwrap(
     Effect.gen(function* () {
       const prepared = yield* prepare(options.dispatch, options.request, options.cursor)
+
       const held = <A, E, R>(source: Stream.Stream<A, E, R>) =>
         whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
       if (prepared.operation.fanout !== true || options.request.pin !== undefined)
@@ -459,6 +461,7 @@ const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprint
     const entries = yield* Effect.forEach(operations, operation =>
       Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
     )
+
     return Object.fromEntries(entries)
   })
 
@@ -818,6 +821,7 @@ const defectAnswer = (cause: Cause.Cause<unknown>) =>
   Effect.gen(function* () {
     const correlationId = yield* defectCorrelationId
     yield* Effect.logError('http invoke defect', { correlationId }, cause)
+
     return respond(
       500,
       encodeHttpWireError(
@@ -917,6 +921,7 @@ const serveHttp = (options: {
     // POST /invoke carries no options envelope, so an HTTP call runs current behavior: a durable caller pins over the frames.
     const run = invoke({ ...dispatch, session }, { operation, input, correlationId, pin: undefined })
     const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
+
     return respond(200, output)
   }).pipe(
     Effect.catchTag('Unauthenticated', error => Effect.succeed(respond(401, { _tag: 'Unauthenticated', reason: error.reason }))),
@@ -937,6 +942,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
   // Every connection of this server shares one hub, so N watchers of one stream read it once.
   const hub = yield* makeStreamHub({ buffer: streamBuffer })
+
   let nextConnection = 0
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
@@ -970,6 +976,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       remoteAddress: Option.getOrUndefined(request.remoteAddress),
       transport: 'websocket',
     })
+
     return HttpServerResponse.empty()
   })
 })

@@ -121,6 +121,7 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
         if (resolved.size === 0) yield* Ref.set(off, true)
         const merged: AuthorNames = new Map([...known, ...resolved])
         yield* Ref.set(names, merged)
+
         return merged
       })
     const print = (message: Message) =>
@@ -132,6 +133,7 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
           message,
           Effect.flatMap(named(message), resolved => out.line(messageText.timedLine(message, resolved))),
         )
+
         return true
       })
     if (options.once) {

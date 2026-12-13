@@ -37,6 +37,7 @@ export const hmacHex = (secret: string, data: string) =>
   Effect.gen(function* () {
     const mac = yield* Mac.Mac
     const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret))
+
     return hex(yield* mac.sign(key, encoder.encode(data)))
   })
 
@@ -107,6 +108,7 @@ export const verifyDelivery = (input: {
     if (!Number.isFinite(timestamp)) return reject(400, 'X-Notrecode-Timestamp (epoch millis) is missing')
     if (!(yield* compare(signature, `${timestamp}.${input.body}`)))
       return reject(401, 'X-Notrecode-Signature does not match `<timestamp>.<body>` signed with the trigger secret')
+
     if (!fresh(timestamp, input.config.toleranceSeconds ?? 300))
       return reject(409, 'X-Notrecode-Timestamp is outside the replay window; sign the delivery again with the current time')
     const name = headers['x-notrecode-event'] ?? 'webhook'

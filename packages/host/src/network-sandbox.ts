@@ -80,6 +80,7 @@ export const probeNetworkWrapper = Effect.fn('network-deny probe')(function* (pr
     ),
   )
   const ran = yield* Effect.timeoutOption(Effect.option(attempt), '5 seconds')
+
   const refusal = Option.match(ran, {
     onNone: () => refusedWrapper(program, 'the probe did not finish within 5 seconds'),
     onSome: Option.match({
@@ -120,6 +121,7 @@ export const resolveNetworkWrapper = Effect.fn('network-deny wrapper resolve')(f
     }
     return { _tag: 'Wrapped' as const, prefix }
   }
+
   return firstRefusal === undefined ? { _tag: 'None' as const } : { _tag: 'Refused' as const, refusal: firstRefusal }
 })
 

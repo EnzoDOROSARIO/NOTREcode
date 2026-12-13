@@ -63,6 +63,7 @@ const serverService = (target: RemoteTarget) =>
     const runtime = yield* Runtime
     const secrets = yield* Secrets
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
     return {
       invoke: (operation, input, at = named) =>
@@ -107,6 +108,7 @@ const installationHere = (options: { readonly remote: boolean }) =>
   Effect.gen(function* () {
     const runtime = yield* Runtime
     const context = yield* Effect.context<CliEnvironment>()
+
     return {
       home: runtime.config.home,
       refreshManifest: (options.remote

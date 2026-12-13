@@ -138,6 +138,7 @@ const surfaceOf = (input: ToolsSurfaceInput, configured: Partial<Record<SurfaceC
     if (input.include !== undefined) filters.include = input.include
     if (input.exclude !== undefined) filters.exclude = input.exclude
     const { tools } = yield* listTools(filters)
+
     return selectSurface({ channel: input.channel, tools, surface: input.surface ?? configured[input.channel], client: input.client, view: input.view })
   })
 
@@ -159,6 +160,7 @@ const schemaOf = (tool: ToolDescriptor): ToolSchema => {
 const describeTools = (operations: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const { tools } = yield* listTools({ operations })
+
     const found = new Set(tools.map(tool => tool.operation))
     return { tools: tools.map(schemaOf), missing: operations.filter(id => !found.has(id)) }
   })
@@ -178,6 +180,7 @@ const callTool = (input: { readonly operation: string; readonly input?: typeof S
           error => new ToolCallFailed({ operation: input.operation, message: `${input.operation}: ${error._tag}`, error: encodeWireError(error) }),
         ),
       )
+
     // The kernel answered with the operation's JSON codec form.
     return Option.getOrElse(toJson(output), () => null)
   })

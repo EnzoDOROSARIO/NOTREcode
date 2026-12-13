@@ -143,6 +143,7 @@ const tokenTable = (config: NotrecodeConfig) =>
         problem: 'two server tokens resolve to the same secret value',
         hint: 'Give each participant its own secret, so a connection proves who it is.',
       })
+
     return table
   })
 
@@ -321,6 +322,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const page = yield* Ref.get(live.web.app)
       if (Option.isSome(page)) return yield* page.value(options.kernel)
     }
+
     return noPageServed(request, path) ?? (yield* transportApp)
   })
   /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
@@ -331,6 +333,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
       const mcp = yield* loadPluginEffect('@notrecode/mcp', () => loadPlugin('@notrecode/mcp'))
       const built = yield* mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: participant, path }).pipe(Effect.provide(authenticate))
+
       mcpApps.set(path, built)
       return { prefix: path, app: built } satisfies MountedRoute
     })
@@ -342,6 +345,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         // Without client tracking the lazily created WebSocketServer closes at once; the transport binds it on upgrade.
         const server = yield* makeNodeHttpServer({ port: config.server.port, host: config.server.host, websocket: { clientTracking: false } })
         yield* server.serve(app)
+
         const url = HttpServer.formatAddress(server.address)
         return { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer
       }).pipe(
@@ -349,6 +353,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         Effect.onError(() => Scope.close(scope, Exit.void)),
       )
       if (web !== undefined) yield* Ref.set(web.address, browserAddress(config, bound))
+
       return { scope, address: bound, host: config.server.host, port: config.server.port }
     })
 
@@ -360,6 +365,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const configured = yield* tokenTable(settings.config)
       const tokens = local === undefined ? configured : new Map([...configured, [local.token, LocalSignIn.authenticated(local)]])
       const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
+
       const expose = new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])]))
       const tools = settings.config.server.expose.includes(toolsExposure)
       const granted = grantOf({ expose, tools, exposedTools: live.exposedTools })
@@ -433,6 +439,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
             yield* Ref.set(current, fresh)
             yield* Effect.forkIn(Scope.close(running.scope, Exit.void), runtimeScope)
           }
+
           return { rebound, address: fresh.address }
         }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
       ),
@@ -446,6 +453,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoffSettle })) }),
         )
         yield* Ref.set(current, { ...fresh, port: released.port })
+
         return fresh.address
       }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server rebind')),
     ),

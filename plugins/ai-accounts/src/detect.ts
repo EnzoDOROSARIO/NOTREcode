@@ -17,6 +17,7 @@ const defaultProfiles = (path: Path.Path) =>
   Effect.gen(function* () {
     const home = yield* Config.String('HOME')
     const dataHome = (yield* optionalVariable('XDG_DATA_HOME')) ?? path.join(home, '.local', 'share')
+
     return {
       claude: (yield* optionalVariable('CLAUDE_CONFIG_DIR')) ?? path.join(home, '.claude'),
       codex: (yield* optionalVariable('CODEX_HOME')) ?? path.join(home, '.codex'),
@@ -64,6 +65,7 @@ const detectLogins = <R>(options: {
           const directory = options.defaults[kind]
           const account = options.accounts.find(each => each.kind === kind && each.host === 'local' && each.profileDir === directory)
           const state = account === undefined ? yield* options.loginStatus(kind) : null
+
           if (state === 'unauthenticated') {
             const driver = drivers[kind]
             return {
@@ -97,6 +99,7 @@ const detectLogins = <R>(options: {
         account: null,
         hint: `The gh copilot extension is installed, not the Copilot CLI: install \`copilot\`, sign in once (it creates ${options.defaults.copilot}), then run setup again.`,
       })
+
     const pending = found.filter(each => each.adoptable && each.account === null).length
     const adopted = found.filter(each => each.account !== null).length
     return { logins: found, pending, adopted, settled: pending === 0 }

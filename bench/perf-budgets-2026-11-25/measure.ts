@@ -214,6 +214,7 @@ const program = Effect.gen(function* () {
               stderr: 'ignore',
             }),
           )
+
           return { variant: variant.name, ms: (yield* Clock.currentTimeMillis) - started, exitCode: Number(code) }
         }),
       )
@@ -271,6 +272,7 @@ const program = Effect.gen(function* () {
         const rss = yield* spawner.string(ChildProcess.make('ps', ['-o', 'rss=', '-p', String(handle.pid)]))
         const children = yield* spawner.string(ChildProcess.make('ps', ['-o', 'pid=', '--ppid', String(handle.pid)]))
         const listeners = yield* spawner.string(ChildProcess.make('lsof', ['-nP', '-iTCP', '-a', '-p', String(handle.pid)]))
+
         return {
           readyMs,
           url: ready.value,

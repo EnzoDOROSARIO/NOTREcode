@@ -108,6 +108,7 @@ const readHosts = (input: readonly [string, number]) =>
       if (input[0] === '') return ThreadListMessage.LoadedHosts({ hosts: {} })
       const answer = yield* KernelClient.use(client => client.invokeById('web.servers', {}, { readOnly: true }))
       const decoded = yield* Schema.decodeUnknownEffect(ServersAnswer)(answer)
+
       return ThreadListMessage.LoadedHosts({
         hosts: Object.fromEntries(decoded.servers.map(server => [server.name, { status: server.status ?? 'unknown', lastSeenAt: server.lastSeenAt ?? null }])),
       })
@@ -120,6 +121,7 @@ const readCounts = (input: readonly [string, string]) =>
     Effect.gen(function* () {
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const counts = yield* KernelClient.use(client => client.invoke(contracts.threadsCounts, input[0] === '' ? {} : { project: serverProject(input[0]) }))
+
       return ThreadListMessage.LoadedCounts({ counts })
       // A server that cannot count draws the presets without counts, never a count of zero it did not read.
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
@@ -134,6 +136,7 @@ const readKnownProjects = (_version: number) =>
     Effect.gen(function* () {
       const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
       const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
+
       return ThreadListMessage.ReceivedKnownProjects({ paths: result.projects.map(project => project.path) })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
@@ -148,6 +151,7 @@ const readFacts = (input: readonly [string, number]) =>
       if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const found = yield* KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads: input[0].split(',') }))
+
       return ThreadListMessage.LoadedFacts({ facts: found.facts })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
   )
@@ -350,6 +354,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         cursor,
         append,
@@ -432,6 +437,7 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query }: { readonly query: string }) =>
         Effect.sleep(Duration.millis(150)).pipe(
           Effect.andThen(client.invoke(threadsSearch, { query, limit: 20 })),
@@ -467,11 +473,13 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, mark }) =>
         Effect.gen(function* () {
           const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
           const now = yield* Clock.currentTimeMillis
           yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
+
           return ThreadListMessage.Marked({ threadId })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: `Could not mark the thread: ${describeError(error)}` }))))
     }),
@@ -483,6 +491,7 @@ export class CopyLink extends Command.Service<CopyLink>()('thread-list-island/Co
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // The public URL a running tunnel opened, read now: a link copied here must open on a friend's machine.
       return ({ threadId }: { readonly threadId: string }) =>
         PageAddress.refresh(client).pipe(
@@ -500,6 +509,7 @@ class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsArchive, { thread: threadId }).pipe(
           Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id })),
@@ -516,6 +526,7 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsUnarchive, { thread: threadId }).pipe(
           Effect.map(thread => ThreadListMessage.Unarchived({ threadId: thread.id })),
@@ -536,6 +547,7 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
         askPerson<typeof ThreadListMessage.Type>(dialogs, {
           plugin: 'threads',
@@ -563,6 +575,7 @@ class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/Pur
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsPurge, { threads: [threadId], confirm: true }).pipe(
           Effect.map(result =>
@@ -596,6 +609,7 @@ export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
         Effect.gen(function* () {
           const archived: Array<string> = []
@@ -609,6 +623,7 @@ export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-
               break
             }
           }
+
           return ThreadListMessage.ArchivedSelected({
             archived,
             refusedThreadId: refused === null ? null : refused.threadId,
@@ -627,6 +642,7 @@ export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
         Effect.gen(function* () {
           const restored: Array<string> = []
@@ -640,6 +656,7 @@ export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-i
               break
             }
           }
+
           return ThreadListMessage.UndoneSelected({
             restored,
             refusedThreadId: refused === null ? null : refused.threadId,
@@ -657,6 +674,7 @@ export class RemoveProject extends Command.Service<RemoveProject>()('thread-list
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project }) =>
         Effect.promise(() => import('../projects-contracts.ts')).pipe(
           Effect.flatMap(contracts => client.invoke(contracts.projectsRemove, { path: project })),
@@ -674,6 +692,7 @@ export class RenameThread extends Command.Service<RenameThread>()('thread-list-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
         client.invoke(threadsRename, { thread: threadId, title }).pipe(
           Effect.map(thread => ThreadListMessage.Renamed({ threadId: thread.id, title: thread.title })),
@@ -687,6 +706,7 @@ class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkT
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(threadsFork, { threadId }).pipe(
           Effect.map(thread => ThreadListMessage.Forked({ threadId: thread.id, title: thread.title })),

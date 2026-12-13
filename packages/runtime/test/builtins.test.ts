@@ -49,6 +49,7 @@ const runtimeEntry = builtin({
 const isPresent = (id: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Option.isSome(yield* Effect.option(kernel.operation(id)))
   })
 
@@ -312,6 +313,7 @@ describe('built-in plugins', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'shout' })
+
           // The last call of the process: the runtime closes as soon as it returns.
           return (yield* kernel.invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a'] }, threadId: thread.id })).runId
         }),

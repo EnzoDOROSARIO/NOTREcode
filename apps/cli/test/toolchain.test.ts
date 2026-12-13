@@ -37,6 +37,7 @@ const oldGitHost = Effect.gen(function* () {
         process.env.PATH = hostPath
       }),
   )
+
   return { root, env: { PATH: bin } }
 })
 

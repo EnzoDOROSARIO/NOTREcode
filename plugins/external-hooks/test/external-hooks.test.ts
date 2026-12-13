@@ -90,6 +90,7 @@ const setup = (
       ...(options.settings === undefined ? {} : { settings: options.settings }),
     })
     const kernel = yield* makeKernel([tools, plugin])
+
     return { kernel, project, home, trusted }
   })
 

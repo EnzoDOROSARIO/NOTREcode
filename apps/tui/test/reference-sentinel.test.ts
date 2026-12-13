@@ -32,6 +32,7 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-ref-sentinel-' })
   const outside = path.join(root, 'outside')
   yield* fs.makeDirectory(path.join(outside, 'lib'), { recursive: true })
+
   return { root, outside }
 })
 

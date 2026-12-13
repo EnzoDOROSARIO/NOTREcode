@@ -26,6 +26,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pr-steward-webhook-' })
+
   return { home, path, fs }
 })
 
@@ -67,6 +68,7 @@ const deliver = (url: string, body: string, headers: Record<string, string>) =>
     const response = yield* client.execute(
       HttpClientRequest.post(url).pipe(HttpClientRequest.bodyText(body, 'application/json'), HttpClientRequest.setHeaders(headers)),
     )
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 

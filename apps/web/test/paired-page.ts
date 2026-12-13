@@ -49,6 +49,7 @@ export const pairingTools = (request: ReturnType<typeof callerAt>, pairing: stri
 const pairedWith = (page: Page, viewport: Viewport, caller: Effect.Effect<ReturnType<typeof callerAt>>) =>
   Effect.gen(function* () {
     const request = yield* caller
+
     return pairingTools(request, yield* pairPage(page, viewport))
   })
 

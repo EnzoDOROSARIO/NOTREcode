@@ -214,6 +214,7 @@ const program = Effect.gen(function* () {
         )
         const wallMs = (yield* Clock.currentTimeMillis) - started
         if (Option.isNone(line)) return yield* Effect.die(new Error(`${probe.entry} (${probe.variant.name}) exited before its ready line`))
+
         const internal =
           probe.internalField === undefined
             ? undefined

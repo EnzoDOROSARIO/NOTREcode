@@ -25,6 +25,7 @@ const workerHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return path.join(root, 'worker')
   })
 
@@ -43,6 +44,7 @@ const joinWorker = (input: { readonly url: string; readonly token: string; reado
         Effect.asVoid,
       ),
     )
+
     return { running, settled: Deferred.await(outcome).pipe(Effect.timeoutOption('5 seconds')) }
   })
 

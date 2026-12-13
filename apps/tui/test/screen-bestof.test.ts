@@ -73,6 +73,7 @@ const boot = (size: { readonly columns: number; readonly rows: number }) =>
       Effect.forkScoped,
     )
     yield* frameMatching(frames, settled, 'the ready runtime')
+
     return { connection, term, frames, tui }
   })
 
@@ -101,6 +102,7 @@ const coordinatorThread = (
     yield* term.press('return')
     yield* frameMatching(frames, seen => seen.model.selected !== null && settled(seen) && seen.text.includes('✓ done'), 'the thread and its settled turn')
     const listed = yield* connection.invokeEncoded('threads.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Threads)), Effect.orDie)
+
     const id = listed.threads[0]?.id ?? ''
     assert.notStrictEqual(id, '', 'the first message created the coordinator thread')
     return id
@@ -113,6 +115,7 @@ const startBatch = (connection: Local, threadId: string) =>
       .invokeEncoded('bestof.start', { threadId, task, count: 2, workspace: 'shared', stagger: { enabled: false } })
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Started)), Effect.orDie)
     yield* untilSettled(connection, started.batch.id)
+
     return started.batch.id
   })
 

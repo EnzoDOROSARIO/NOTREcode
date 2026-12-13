@@ -58,6 +58,7 @@ const fixturePlugin = definePlugin({
           const attempt = yield* Ref.updateAndGet(attempts, previous => previous + 1)
           yield* Ref.update(ran, previous => [...previous, 'flaky'])
           if (attempt === 1) return yield* new FlakyStepFailed({ message: 'the flaky step failed once' })
+
           return { key: input.key, attempt }
         }),
     }),

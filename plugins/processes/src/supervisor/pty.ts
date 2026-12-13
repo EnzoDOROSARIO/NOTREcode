@@ -148,6 +148,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
     ),
     Effect.forkScoped,
   )
+
   const opened: Pty = {
     pid: spawned.pid,
     write: data => void terminal.write(data),
@@ -186,6 +187,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
     catch: error =>
       new PtyUnavailable({ message: messageOf(error), hint: 'Check that the shell and the working directory exist, then open the terminal again.' }),
   })
+
   const opened: Pty = {
     pid: pty.pid,
     write: data => pty.write(data),

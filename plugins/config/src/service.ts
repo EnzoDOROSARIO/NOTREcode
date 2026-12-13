@@ -141,6 +141,7 @@ const readProfileLayer = (options: {
           }),
       ),
     )
+
     const chain = resolved.active.chain.length === 0 ? '' : ` (extends ${resolved.active.chain.join(' → ')})`
     const layer: ProfileLayer = {
       document,
@@ -315,6 +316,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             message: `${active.name} is a built-in profile and cannot be edited`,
             hint: `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then write again.`,
           })
+
         const project = projectOf(where)
         return { scope: 'profile', name: active.name, project: active.source === 'project' ? project : null } satisfies ConfigTarget
       })
@@ -347,6 +349,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         requested: options.env('NOTRECODE_PROFILE'),
         safe,
       })
+
       const layers: Layers = { installation, profile: profile.layer, project: projectLayer, thread: threadLayer, env: options.env }
       return layers
     })
@@ -395,6 +398,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
                 : `Its fields are ${suggestions.join(', ')}.`,
           })
         }
+
         return { definition: holder, field }
       })
 
@@ -418,6 +422,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           yield* pluginKnown(filter.plugin)
           return registry.settings.filter(definition => definition.info.plugin === filter.plugin)
         }
+
         return registry.settings
       })
 
@@ -426,6 +431,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
     ) {
       const definitions = yield* selected(input)
       const layers = yield* readLayers(input)
+
       return { settings: definitions.map(definition => resolveSetting(definition, layers)) }
     })
 
@@ -436,6 +442,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         return { plugins: [{ id: definition.info.plugin, description: plugin?.description ?? '', settings: [definition.info] }] }
       }
       if (input.plugin !== undefined) yield* pluginKnown(input.plugin)
+
       return { plugins: input.plugin === undefined ? registry.plugins : registry.plugins.filter(entry => entry.id === input.plugin) }
     })
 
@@ -468,6 +475,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
             message: 'the project scope needs a project',
             hint: 'Run it inside the project, or pass --project <dir>.',
           })
+
         return { scope, project } satisfies ConfigTarget
       })
 
@@ -512,6 +520,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       if (profile.layer === null || (source !== 'home' && source !== 'project')) return 'installation' as const
       if (ConfigDocument.getAt(profile.layer.document, definition.info.path) !== undefined) return 'profile' as const
       if (ConfigDocument.getAt(yield* readTarget({ scope: 'installation' }), definition.info.path) !== undefined) return 'installation' as const
+
       return definition.info.saves
     })
 
@@ -588,6 +597,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           via: input.via ?? (value === undefined ? 'unset' : 'set'),
           revertOf: input.revertOf,
         })
+
       const effective = resolveSetting(definition, layers)
       const masked = value !== undefined && effective.source !== scope && !ConfigDocument.sameJson(effective.value, value)
       const result: SetResult = {
@@ -669,6 +679,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       )
       if (last === undefined) return nothing
       const result: UndoResult = { undone: yield* putBack(last, input, 'undo'), hint: backTo(last) }
+
       return result
     })
 
@@ -682,6 +693,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           hint: 'List them with `notre config history`; the history keeps the newest 500 changes.',
         })
       const result: RevertResult = { reverted: yield* putBack(entry, input, 'revert'), hint: backTo(entry) }
+
       return result
     })
 
@@ -690,6 +702,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       Effect.gen(function* () {
         const definition = yield* definitionOf(entry.key)
         const target = yield* undoTarget(entry, where)
+
         if (Option.isNone(target)) return Option.none<Schema.Json | undefined>()
         return Option.some(ConfigDocument.getAt(yield* readTarget(target.value), pathIn(target.value, definition.info.path)))
       }).pipe(Effect.orElseSucceed(() => Option.none<Schema.Json | undefined>()))
@@ -725,6 +738,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
     const diff = Effect.fn('config diff')(function* (input: Where & { readonly plugins?: ReadonlyArray<string> | undefined }) {
       for (const plugin of input.plugins ?? []) yield* pluginKnown(plugin)
       const layers = yield* readLayers(input)
+
       const wanted = input.plugins === undefined ? null : new Set(input.plugins)
       const modified = registry.settings
         .filter(definition => wanted === null || wanted.has(definition.info.plugin))
@@ -764,6 +778,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const onlyModified = input.modified === true || tokens.includes('@modified')
       const words = tokens.filter(word => word !== '@modified')
       const layers = yield* readLayers(input)
+
       const hits = registry.settings
         .map(definition => ({ setting: resolveSetting(definition, layers), score: words.length === 0 ? 1 : SettingsCatalog.score(definition.info, words) }))
         .filter(hit => hit.score > 0 && (!onlyModified || hit.setting.modified))
@@ -867,6 +882,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       }
       const document: ConfigExport = sectionsRead === null ? base : { ...base, sections: sectionsRead.sections }
       const share = yield* ConfigShare.encode(document)
+
       const limit = effectiveValue(layers, 'config.shareMaxBytes')
       const maxBytes = typeof limit === 'number' ? limit : defaultShareMaxBytes
       const bytes = share.length
@@ -971,6 +987,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           const existing = targets.get(id)
           if (existing !== undefined) return existing
           const before = yield* readTarget(target)
+
           const created = { target, before, after: before }
           targets.set(id, created)
           return created
@@ -1090,6 +1107,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       }
       const total = effective.length + sectionWrites + installs.length
       const appliedLive = applied && effective.length > 0 ? yield* applyAfter(effective.map(item => item.scope)) : null
+
       const result: ImportResult = {
         applied,
         mode,
@@ -1144,6 +1162,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           ),
       )
       const applied = yield* planImport({ ...input, install: false })
+
       const result: ImportResult = {
         ...applied,
         installs: installed,
@@ -1201,12 +1220,14 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         restartRequired: input.dryRun !== true && scope !== 'thread' && changed.some(item => item.apply === 'restart'),
         live: input.dryRun === true || changed.length === 0 ? null : yield* applyAfter([scope]),
       }
+
       return result
     })
 
     const location = Effect.fn('config location')(function* (input: Where & { readonly scope?: ConfigScope | undefined }) {
       const scope = input.scope ?? 'installation'
       const target = yield* targetOf(null, scope, input)
+
       return { scope, location: store.location(target), document: yield* readTarget(target) }
     })
 

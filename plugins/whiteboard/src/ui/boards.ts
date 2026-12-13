@@ -50,6 +50,7 @@ export class LoadBoards extends Command.Service<LoadBoards>()('whiteboard-panel/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(whiteboardList, {}).pipe(
           Effect.map(listed => BoardsMessage.Loaded({ boards: listed.boards })),
@@ -65,6 +66,7 @@ export class CreateBoard extends Command.Service<CreateBoard>()('whiteboard-pane
     Effect.gen(function* () {
       const client = yield* KernelClient
       const focused = yield* FocusedThread
+
       return ({ title }: { readonly title: string }) => {
         const thread = focused.current()
         return client.invoke(whiteboardCreate, thread === '' ? { title } : { title, thread }).pipe(
@@ -83,6 +85,7 @@ export class AskRemove extends Command.Service<AskRemove>()('whiteboard-panel/As
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<BoardsMessage>(dialogs, {
           plugin: 'whiteboard',
@@ -102,6 +105,7 @@ export class RemoveBoard extends Command.Service<RemoveBoard>()('whiteboard-pane
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(whiteboardRemove, { boardId: id, confirm: true }).pipe(
           Effect.map(() => BoardsMessage.Removed({ id })),

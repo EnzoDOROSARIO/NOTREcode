@@ -139,6 +139,7 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
       const client = yield* KernelClient
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
+
       return () =>
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
@@ -187,6 +188,7 @@ export class Comment extends Command.Service<Comment>()('review-island/Comment',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: {
         readonly threadId: string
         readonly file: string
@@ -222,6 +224,7 @@ export class LoadImage extends Command.Service<LoadImage>()('review-island/LoadI
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly threadId: string; readonly path: string }) =>
         client.invoke(fsReadImage, { path: input.path, thread: input.threadId }).pipe(
           Effect.match({
@@ -244,6 +247,7 @@ export class MarkViewed extends Command.Service<MarkViewed>()('review-island/Mar
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly threadId: string; readonly files: ReadonlyArray<typeof ViewedTarget.Type>; readonly viewed: boolean }) =>
         client.invoke(reviewsMarkViewed, { threadId: input.threadId, files: input.files, viewed: input.viewed }).pipe(
           Effect.match({
@@ -263,6 +267,7 @@ export class LoadContext extends Command.Service<LoadContext>()('review-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly threadId: string; readonly path: string }) =>
         client.invoke(fsReadText, { path: input.path, thread: input.threadId }).pipe(
           Effect.match({

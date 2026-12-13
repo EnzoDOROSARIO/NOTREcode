@@ -55,6 +55,7 @@ const start = Effect.gen(function* () {
               const live = yield* PubSub.subscribe(bus)
               yield* Ref.update(feeds, count => count + 1)
               yield* Queue.offer(feedStarted, input.key)
+
               // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
               return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
             }),
@@ -65,6 +66,7 @@ const start = Effect.gen(function* () {
   const kernel = yield* makeKernel([plugin])
   const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
   const client = yield* connect(server.wsUrl, { token: 'alice-token' })
+
   return { client, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
 })
 

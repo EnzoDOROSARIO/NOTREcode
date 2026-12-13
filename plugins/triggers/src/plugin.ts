@@ -297,6 +297,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* store.put(trigger)
           yield* watchOperations(described.operations)
           yield* notify
+
           return trigger
         })
 
@@ -305,6 +306,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* load(id)
           yield* store.setEnabled(id, enabled)
           yield* notify
+
           return (yield* load(id)).trigger
         })
 
@@ -574,6 +576,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             },
             mode: 'live',
           })
+
           return Option.match(fired, {
             onNone: () => respond(202, 'filtered: the event did not match the trigger’s where conditions'),
             onSome: fire => respond(webhookStatus[fire.outcome], `${fire.outcome}: ${fire.reason}`, fire),
@@ -630,6 +633,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const existing = yield* load(input.id)
               yield* store.remove(input.id)
               yield* notify
+
               return existing.trigger
             }),
         }),
@@ -667,6 +671,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const expanded = expandWake(input, threadId)
               if (expanded._tag === 'Invalid') return yield* new InvalidTrigger({ message: expanded.message, hint: expanded.hint })
               const trigger = yield* save(expanded.spec, { origin: 'api', file: null })
+
               return { trigger, summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${threadId}` }
             }),
         }),

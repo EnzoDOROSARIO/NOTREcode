@@ -70,6 +70,7 @@ const writePass = (kernel: KernelShape, input: { readonly tree: string; readonly
       signer: Stores.signerFromSeed(input.machine),
     })
     yield* kernel.invoke(cachePut, { key, body: JSON.stringify(signed) })
+
     return key
   })
 
@@ -212,6 +213,7 @@ const projectWith = (keys: ReadonlyArray<Machine>) =>
       path.join(project, 'tooling/cache/trusted-keys.json'),
       JSON.stringify({ keys: keys.map(key => ({ name: key.name, publicKey: key.publicKey })) }),
     )
+
     return project
   })
 
@@ -241,6 +243,7 @@ const stalled = Effect.gen(function* () {
   const reached = yield* Deferred.make<void>()
   const answer = yield* Deferred.make<never>()
   const kernel = yield* makeKernel([stalledCache({ reached, answer })])
+
   return { kernel, reached }
 })
 
@@ -253,6 +256,7 @@ const enqueued = (kernel: KernelShape) =>
     const fiber = yield* collect(kernel, 1)
     yield* kernel.invoke(integrationsEnqueue, { thread: 'thread-one' }).pipe(withInvocation(human('alice', { correlationId: 'test' })))
     const watched = yield* Fiber.join(fiber)
+
     return [...watched.latest.values()][0]
   })
 

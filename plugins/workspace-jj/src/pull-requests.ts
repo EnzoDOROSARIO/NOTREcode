@@ -73,6 +73,7 @@ export const makeForgeInspection =
         const head = yield* deps.git.raw(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd })
         branch = head.exitCode === 0 ? head.stdout.trim() : null
       }
+
       const match = remote === undefined ? null : originPattern.exec(remote)
       return { supported: true, clean, owner: match?.[1] ?? null, repo: match?.[2] ?? null, branch, base: workspace.base } satisfies ForgeInspection
     })
@@ -203,6 +204,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
         return config.exitCode === 0 ? config.stdout.trim() : undefined
       }
       const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd })
+
       return remotes
         .split('\n')
         .find(line => line.startsWith('origin '))
@@ -231,6 +233,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
       const selected = member === undefined ? workspace : { ...workspace, path: member.path, vcs: member.vcs, base: member.base, repos: [] }
       const inspection = yield* inspectOf(thread, selected)
       const target = yield* ForgeSelection.of({ remote: yield* remoteOf(thread, selected), apiBase: deps.apiBase })
+
       const forge: Forge =
         target.forge === 'github'
           ? makeGitHubForge({
@@ -252,6 +255,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
         Effect.gen(function* () {
           const { forge } = yield* prepare(input.thread)
           const pullRequests = yield* forge.list({ head: input.head, state: input.state })
+
           return { pullRequests }
         }).pipe(Effect.withSpan('pull request list', { attributes: { thread: input.thread } })),
     }),

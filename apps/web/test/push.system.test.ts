@@ -37,6 +37,7 @@ const projectWithWebPush = Effect.gen(function* () {
       2,
     )}\n`,
   )
+
   return project
 })
 

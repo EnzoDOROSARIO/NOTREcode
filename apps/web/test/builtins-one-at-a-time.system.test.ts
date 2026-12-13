@@ -47,6 +47,7 @@ const brokenSurfaces = (among: ReadonlyArray<string>) =>
         ),
       { concurrency: 'unbounded' },
     )
+
     return results.flatMap(result => (Option.isSome(result) ? [result.value] : []))
   })
 

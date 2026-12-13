@@ -53,6 +53,7 @@ export const restoredFiles = Effect.fn('paste restore')(function* (
   input: { readonly files: ReadonlyArray<CopiedFile & { readonly imageRef?: string }> },
 ) {
   const read = yield* Effect.forEach(input.files, file => Effect.map(restoredFile(client, file), pending => ({ file, pending })), { concurrency: 4 })
+
   return {
     items: read.flatMap(entry => (entry.pending === undefined ? [] : [entry.pending])),
     unreadable: read.flatMap(entry => (entry.pending === undefined ? [entry.file.name === '' ? entry.file.uri : entry.file.name] : [])),

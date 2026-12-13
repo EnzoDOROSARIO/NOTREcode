@@ -24,6 +24,7 @@ const build = (options: { readonly project: string; readonly dist: string }) =>
       const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode, Stream.runDrain(child.stdout)], {
         concurrency: 'unbounded',
       })
+
       return { stderr, exitCode: Number(exitCode) }
     }),
   )

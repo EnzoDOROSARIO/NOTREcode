@@ -69,6 +69,7 @@ const run = (options: {
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { exitCode: Number(exitCode), stdout, stderr }
   }).pipe(Effect.scoped)
 
@@ -84,6 +85,7 @@ const findCaddy = Effect.gen(function* () {
   if (Option.isNone(built) || built.value.exitCode !== 0) return Option.none<string>()
   const command = `${built.value.stdout.trim()}/bin/caddy`
   const version = yield* Effect.option(run({ command, args: ['version'] }))
+
   return Option.isSome(version) && version.value.exitCode === 0 ? Option.some(command) : Option.none<string>()
 })
 
@@ -174,6 +176,7 @@ const runClient = (options: { readonly target: Target; readonly ca?: string }): 
       // `undefined` deletes the variable, so a case that proves the CA is required cannot inherit one from the runner.
       env: { NODE_EXTRA_CA_CERTS: options.ca },
     })
+
     assert.strictEqual(child.exitCode, 0, `the client process finished: ${child.stderr}`)
     return Schema.decodeUnknownSync(Answer)(JSON.parse(child.stdout))
   })
@@ -274,6 +277,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
       HttpClientRequest.setHeader('authorization', `Bearer ${token}`),
     )
     const response = yield* client.execute(request)
+
     return { status: response.status, body: yield* response.json }
   })
 
@@ -282,6 +286,7 @@ const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vps-tls-' })
   yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+
   return home
 })
 
@@ -289,6 +294,7 @@ const scratchHome = Effect.gen(function* () {
 const seedThread = (url: string) =>
   Effect.gen(function* () {
     const created = yield* post({ url, operation: threadsCreate.id, body: { title: 'Fix login', project: 'p1' } })
+
     assert.strictEqual(created.status, 200, `threads.create answered: ${JSON.stringify(created.body)}`)
     return Schema.decodeUnknownSync(threadsCreate.output)(created.body)
   })

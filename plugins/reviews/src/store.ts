@@ -148,6 +148,7 @@ export const makeReviewStore = Effect.gen(function* () {
           if (Option.isNone(found)) return Option.none<Review>()
           const next = yield* change(found.value)
           yield* save(next)
+
           return Option.some(next)
         }),
       )
@@ -240,6 +241,7 @@ export const makeEnvelopeStore = Effect.gen(function* () {
           if (Option.isNone(found)) return Option.none<Envelope>()
           const next = yield* change(found.value)
           yield* save(next)
+
           return Option.some(next)
         }),
       )

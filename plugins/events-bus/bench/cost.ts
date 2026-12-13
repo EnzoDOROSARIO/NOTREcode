@@ -63,6 +63,7 @@ const percentiles = (samples: ReadonlyArray<number>) => {
 const temporaryBusFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-events-bus-cost-' }), 'bus.db')
 })
 
@@ -74,6 +75,7 @@ const open = (filename: string, options: SqliteTransportOptions = {}) =>
     const transport = counted(yield* sqliteTransport(options).pipe(Effect.provideContext(context)), seen)
     const bus = yield* EventBuses.overTransport({ transport })
     const sql = yield* Effect.service(SqlClient.SqlClient).pipe(Effect.provideContext(context))
+
     return { sql, transport, bus, seen }
   })
 
@@ -93,6 +95,7 @@ const idleWindow = Effect.fn('idle')(function* (label: string, options: SqliteTr
       const before = { ...bus.seen }
       const cpuBefore = process.cpuUsage()
       yield* Effect.sleep(2_000)
+
       const cpu = process.cpuUsage(cpuBefore)
       return {
         label,
@@ -101,6 +104,7 @@ const idleWindow = Effect.fn('idle')(function* (label: string, options: SqliteTr
       }
     }),
   )
+
   return {
     label,
     'reads/s': Math.round((opened.seen.reads / 2) * 10) / 10,
@@ -131,6 +135,7 @@ const latency = Effect.fn('latency')(function* (label: string, options: SqliteTr
         }
       })
       yield* Effect.all([write, drain], { concurrency: 'unbounded' })
+
       return { label, samples: latencies.length, ...percentiles(latencies) }
     }),
   )
@@ -146,6 +151,7 @@ const bytes = Effect.fn('bytes')(function* () {
       yield* bus.transport.append({ topic: 'threads.threads', payload: thread })
       yield* bus.transport.append({ topic: 'bench.deltas', payload: deltaPayload })
       const after = yield* bus.sql<{ readonly n: number; readonly b: number }>`SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(payload)), 0) AS b FROM bus_events`
+
       const rows = (after[0]?.n ?? 0) - (before[0]?.n ?? 0)
       const written = (after[0]?.b ?? 0) - (before[0]?.b ?? 0)
       return {
@@ -173,6 +179,7 @@ const program = Effect.gen(function* () {
     yield* latency('probe (default)', {}),
     yield* latency('poll 100 ms (the path before this change)', { notification: 'poll', pollIntervalMs: 100 }),
   ]
+
   return { idle, latencyMs: latencies, bytes: yield* bytes() }
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

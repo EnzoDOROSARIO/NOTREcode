@@ -31,6 +31,7 @@ const decisions = Effect.gen(function* () {
   const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
   yield* Effect.addFinalizer(() => connection.close)
   const result = yield* connection.invokeEncoded('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(decisionRows)))
+
   return new Set([
     ...result.operations.filter(operation => operation.approval).map(operation => operation.id),
     ...Policies.consentDecisions,
@@ -107,6 +108,7 @@ const controller = (start: Model) =>
           }
         }),
     })
+
     return { control, commands }
   })
 

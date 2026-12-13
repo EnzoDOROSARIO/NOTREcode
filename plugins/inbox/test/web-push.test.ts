@@ -64,6 +64,7 @@ const setup = (options: { readonly secret?: boolean; readonly categories?: Reado
         resolveSecret,
       }),
     ])
+
     return { kernel, stub, device, uaPublic, auth, publicKey }
   })
 

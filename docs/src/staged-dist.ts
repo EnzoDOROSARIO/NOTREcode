@@ -11,5 +11,6 @@ export const stagedDist = <A, E, R>(options: { readonly out: string; readonly bu
     const result = yield* options.build(staging).pipe(Effect.onError(() => fs.remove(staging, { recursive: true, force: true }).pipe(Effect.orDie)))
     yield* fs.remove(dist, { recursive: true, force: true })
     yield* fs.rename(staging, dist)
+
     return result
   })

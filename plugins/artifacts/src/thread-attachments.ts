@@ -43,6 +43,7 @@ export const threadsAttachments = (options: { readonly put: Put }) => [
               }),
             ),
         )
+
         return { thread: input.thread, parts: [...input.parts, ...refs] }
       }).pipe(Effect.withSpan('artifacts attach', { attributes: { count: input.attachments?.length ?? 0 } })),
   }),

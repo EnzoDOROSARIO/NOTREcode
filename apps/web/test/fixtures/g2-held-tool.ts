@@ -83,6 +83,7 @@ export default definePlugin({
     const gate = yield* Config.option(Config.String(gateVariable))
     const timeout = yield* Config.option(Config.Int(timeoutVariable))
     const hidden = yield* Config.option(Config.String(hideTimingVariable))
+
     return [
       contribute(held).impl({
         name: 'gate',
@@ -97,6 +98,7 @@ export default definePlugin({
                 orElse: () => Effect.die(new Error(`${gateVariable} file ${file} was not written within ${millis} ms`)),
               }),
             )
+
             return { released: true }
           }),
       }),

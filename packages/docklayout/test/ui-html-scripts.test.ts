@@ -27,6 +27,7 @@ const workspace = Effect.gen(function* () {
     const found = yield* fs.glob('**/ui/**/*.html', { root: path.join(root, directory), exclude: ['**/node_modules', '**/dist'] })
     files.push(...found.map(file => path.join(directory, file)))
   }
+
   return { fs, path, root, files }
 })
 
@@ -51,6 +52,7 @@ describe('plugin ui/ HTML', () => {
                   .exists(path.join(root, path.dirname(file), src))
                   .pipe(Effect.map(exists => (exists ? [] : [`${file}: <script src="${src}"> is not a file beside it`]))),
             )
+
             return [...inline.map(entry => `${entry}: inline <script> (move it to a served .js file)`), ...scripts.flat()]
           }),
         )

@@ -352,6 +352,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           return { diagnostics: items, answered: true, reason: undefined }
         }
         const received = yield* Effect.timeoutOption(Deferred.await(deferred), Duration.millis(input.timeoutMs))
+
         set.delete(waiter)
         return Option.isSome(received)
           ? { diagnostics: received.value, answered: true, reason: undefined }
@@ -361,6 +362,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     const symbols: LspClient['symbols'] = input =>
       Effect.gen(function* () {
         const result = yield* request({ method: 'workspace/symbol', params: { query: input.query }, timeoutMs: input.timeoutMs })
+
         const decoded = decodeSymbols(result ?? [])
         if (Option.isNone(decoded)) return []
         return decoded.value.flatMap(symbol => {
@@ -398,6 +400,7 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           })
         }
         yield* keepRecent(input.uri, { version, text: input.text })
+
         return version
       })
 

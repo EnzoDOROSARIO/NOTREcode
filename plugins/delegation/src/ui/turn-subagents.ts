@@ -74,6 +74,7 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params.threadId ?? ''
       const runId = params['runId'] ?? ''
       // The running turn's line (`timeline.turn.live`) says `turn: running`; its footer says nothing, the turn is over.
@@ -102,6 +103,7 @@ export class AskStopTurnSubagent extends Command.Service<AskStopTurnSubagent>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, name }: { readonly id: string; readonly name: string }) =>
         askPerson<typeof TurnSubagentsMessage.Type>(dialogs, {
           plugin: 'delegation',
@@ -128,6 +130,7 @@ export class StopTurnSubagent extends Command.Service<StopTurnSubagent>()('turn-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invokeById('agent.interrupt', { runId: id, reason: "Stopped from its turn's subagent list." }).pipe(
           Effect.flatMap(value => decodeInterrupted(value)),
@@ -148,6 +151,7 @@ export class RetryTurnSubagent extends Command.Service<RetryTurnSubagent>()('tur
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(runsRetry, { runId: id }).pipe(
           Effect.match({

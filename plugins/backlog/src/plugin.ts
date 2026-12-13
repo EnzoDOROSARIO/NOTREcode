@@ -162,6 +162,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         Effect.gen(function* () {
           const local = yield* backlog.reconcileRuns
           const synced = withSources ? yield* sync(undefined) : []
+
           return { runs: local.runs, expired: local.expired, sources: synced }
         }).pipe(Effect.withSpan('backlog reconcile'))
 
@@ -208,6 +209,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
 
       // `@backlog:<id>` in a person's message: the item reaches the thread's turns (`mentions.ts`).
       const mentions = yield* backlogMentions(id => backlog.get(id))
+
       return [
         DecisionCallers.declare({
           plugin: 'backlog',
@@ -255,6 +257,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
             Stream.unwrap(
               Effect.gen(function* () {
                 const subscription = yield* PubSub.subscribe(backlog.changes)
+
                 return Stream.concat(Stream.succeed({ _tag: 'Subscribed' as const }), Stream.fromSubscription(subscription))
               }),
             ),

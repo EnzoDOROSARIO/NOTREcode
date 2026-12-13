@@ -23,6 +23,7 @@ const workerHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return path.join(root, 'worker')
   })
 
@@ -57,6 +58,7 @@ const lossyCoordinator = (heartbeatMs: number) =>
         )
         .pipe(Effect.ignore),
     )
+
     const address = server.address
     const port = address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
     return { url: `ws://127.0.0.1:${port}`, hellos }

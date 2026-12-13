@@ -51,6 +51,7 @@ const presetFor = (threadId: string, agentPreset?: string) =>
     if (!(yield* registered(agentPresetsResolve.id))) return undefined
     const kernel = yield* Kernel
     const resolution = yield* kernel.invoke(agentPresetsResolve, agentPreset === undefined ? { threadId } : { threadId, agentPreset })
+
     return resolution.preset ?? undefined
   }).pipe(
     Effect.catchTag('PresetResolveFailed', error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint }))),

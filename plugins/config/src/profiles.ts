@@ -171,11 +171,13 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         Effect.gen(function* () {
           const profileLayer: ProfileLayer | null =
             config === null ? null : { document: yield* toJson(config), location: name, active: true, name, suggested: false }
+
           const layers: Layers = { installation: emptyLayer('defaults'), profile: profileLayer, project: null, thread: null, env: () => undefined }
           return layers
         })
       const mine = yield* layersOf(profile, 'profile')
       const theirs = yield* layersOf(base, 'base')
+
       const settings = registry.settings.flatMap((definition): ReadonlyArray<ProfileDiffRow> => {
         const own = resolveSetting(definition, mine)
         const other = resolveSetting(definition, theirs)
@@ -216,6 +218,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         requested: options.env('NOTRECODE_PROFILE'),
         safe: (options.env('NOTRECODE_SAFE') ?? '') !== '',
       })
+
       return { installation, active: read.resolved?.active ?? null }
     })
 
@@ -263,6 +266,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         if (!stacked) return [row]
         // The home profile lays over the committed copy instead of hiding it: show the base row with its own settings.
         const base = Option.flatten(yield* ConfigLayers.readProfile({ store, where: 'project', project, name }).pipe(Effect.option))
+
         const baseDocument = Option.getOrUndefined(base)
         return [
           row,
@@ -285,6 +289,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         ]
       }),
     )
+
     const chosenForProject = projectOf(input) === null ? undefined : ConfigDocument.getAt(current.installation, ['profile', 'projects', projectOf(input) ?? ''])
     const result: ProfileList = {
       active: current.active,
@@ -322,6 +327,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       effective: resolved.config,
       diff: yield* diffRows(resolved, null),
     }
+
     return detail
   })
 
@@ -334,6 +340,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const resolved = yield* resolveNamed(input.name, project)
     const base = input.against === undefined ? null : yield* resolveNamed(input.against, project)
     const rows = yield* diffRows(resolved, base)
+
     return { name: input.name, against: input.against ?? null, rows, count: rows.length }
   })
 
@@ -346,6 +353,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           message: 'storing a profile in the project needs a trusted project',
           hint: 'Run it inside the project after `notre trust`, or pass --place home to keep it in your home.',
         })
+
       return chosen
     })
 
@@ -393,6 +401,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           else outside.push(plugin.id)
         }
       }
+
       return { builtin, outside }
     })
 
@@ -454,6 +463,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         })
       // Its settings are checked exactly as the document's own are: they apply through the same registry.
       yield* validateConfig(decoded.config ?? {})
+
       return { key: `${origin}/${decoded.name}`, snapshot }
     })
 
@@ -603,6 +613,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       diff: yield* diffRows(resolved, null),
       hint: `Try it once with \`notre --profile ${input.name} …\`; make it your default with \`notre profiles use ${input.name}\`.${place === 'project' ? ' Commit the file so collaborators see it.' : ''}`,
     }
+
     return result
   })
 
@@ -646,6 +657,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const live = ConfigDocument.sameJson(installation, next) ? null : yield* writeInstallation(next)
     yield* options.config.publish({ key: input.thisProject === true ? 'profile.projects' : 'profile.default', scope: 'installation', value: name })
     const after = yield* active(projectPath)
+
     const overridden = options.env('NOTRECODE_PROFILE')
     return {
       name,
@@ -696,6 +708,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const scrubbed = SecretReferences.redact(yield* toJson(input.resolved === true ? flattened : own), `profile:${own.name}`, redacted)
     const document = yield* decodeProfile(scrubbed).pipe(Effect.orDie)
     const result: ProfileExport = { document, share: yield* ConfigShare.pack(sharePrefix, document), references: references(document), redacted }
+
     return result
   })
 
@@ -759,6 +772,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
       yield* store.write(target, yield* toJson(document))
     }
+
     return {
       applied: input.apply === true,
       name,
@@ -808,6 +822,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const stillThere = Option.isSome(yield* Effect.option(resolveNamed(input.name, project)))
     const cleared = stillThere ? [] : stale
     if (cleared.length > 0) yield* writeInstallation(cleared.reduce(ConfigDocument.unsetAt, installation))
+
     return {
       name: input.name,
       file: store.location(target),
@@ -909,6 +924,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       diff: yield* diffRows(resolved, null),
       hint: name === input.name ? 'Saved; a running notrecode applies it on its next read.' : `Renamed ${input.name} to ${name}; every choice of it follows.`,
     }
+
     return result
   })
 

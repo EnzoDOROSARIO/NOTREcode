@@ -102,6 +102,7 @@ const read = Effect.fn('threads replay read')(function* (input: { readonly threa
     truncated = page === pages - 1
   }
   const operations = yield* kernel.operations
+
   const mutations = new Set(operations.flatMap(operation => (operation.kind === 'mutation' ? [operation.id] : [])))
   const messages = newestFirst.toReversed()
   return {

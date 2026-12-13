@@ -67,6 +67,7 @@ class ReadInstallationRoute extends Command.Service<ReadInstallationRoute>()('Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         configContracts.pipe(
           Effect.flatMap(config => client.invoke(config.configGet, { key: 'agent-loop.modelRoute' })),
@@ -82,6 +83,7 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => Effect.as(client.retryNow, ShellMessage.ReceivedNextAttempt({ next: null }))
     }),
   )
@@ -95,6 +97,7 @@ class KeepPickerRoute extends Command.Service<KeepPickerRoute>()('KeepPickerRout
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, route }) => {
         const target = { key: 'agent-loop.modelRoute', scope: 'thread' as const, thread }
         return configContracts.pipe(
@@ -123,6 +126,7 @@ class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgen
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, agent }) => {
         const target = { key: 'agent-loop.defaultAgent', scope: 'thread' as const, thread }
         return configContracts.pipe(
@@ -339,6 +343,7 @@ const PresentReplay = Command.make(
 const LocateUiItem = Command.make('LocateUiItem', { args: { slot: Schema.String, item: Schema.String } }, ({ slot, item }) =>
   Effect.gen(function* () {
     const locate = yield* Effect.promise(() => import('./locate-ui.ts'))
+
     locate.LocateUi.show({ slot, item })
     return ShellMessage.MovedFocus()
   }),

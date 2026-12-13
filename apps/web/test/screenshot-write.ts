@@ -75,6 +75,7 @@ export const writeScreenshot = (options: { readonly file: string; readonly bytes
     const sharp = yield* loadSharp
     const encoded = yield* Effect.tryPromise(() => sharp(options.bytes).webp({ lossless: true, effort: 6 }).toBuffer())
     yield* fs.writeFile(file, encoded)
+
     return `rewritten ${path.basename(file)} (${verdict.ratio === null ? verdict.reason : verdict.ratio.toFixed(4)})`
   })
 

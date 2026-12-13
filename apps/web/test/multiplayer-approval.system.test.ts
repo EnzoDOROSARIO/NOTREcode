@@ -111,6 +111,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -125,6 +126,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -135,6 +137,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -264,6 +267,7 @@ const multiplayerSession = (invite: InviteAsk) =>
           Effect.promise(() => context.newPage()),
           (current: Page) => Effect.promise(() => current.close()),
         )
+
         page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
         const received: Array<string> = []
         traffic.set(page, received)
@@ -302,6 +306,7 @@ const multiplayerSession = (invite: InviteAsk) =>
       yield* Effect.promise(() => owner.fill('#message-draft', 'Write the notes'))
       yield* Effect.promise(() => owner.locator('#send').click())
       yield* Effect.promise(() => owner.locator('#approve').waitFor({ state: 'visible', timeout: 30_000 }))
+
       return owner
     })
 
@@ -312,6 +317,7 @@ const multiplayerSession = (invite: InviteAsk) =>
         yield* Effect.promise(() => guest.goto(invitation.link))
         yield* connected(guest)
         yield* openThread(guest, phone, title, thread.id)
+
         return guest
       })
 
@@ -352,6 +358,7 @@ const multiplayerSession = (invite: InviteAsk) =>
         )
         yield* Effect.promise(() => page.goto(link.link))
         yield* connected(page)
+
         return page
       })
 

@@ -206,6 +206,7 @@ const runJj = Effect.fn('jj read')(function* (argv: ReadonlyArray<string>, cwd: 
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) } satisfies JjAnswer
     }),
   )
@@ -270,6 +271,7 @@ const readPacket = Effect.fn('packet read')(function* (file: string) {
       `The packet at ${file} does not match its digest: expected ${computed}, found ${packet.digest}`,
       'Re-print the batch with `notre plans preview-orders` and hand over that file: a hand-edited packet is not the preview’s.',
     )
+
   return packet
 })
 
@@ -281,6 +283,7 @@ const orderOf = Effect.fn('order select')(function* (packet: HandoffPacket, key:
       `The packet has no order keyed ${JSON.stringify(key)}`,
       `Name one of: ${packet.orders.map(entry => entry.key).join(', ')}. Keys are exact; the packet keeps the planner’s order.`,
     )
+
   return order
 })
 
@@ -309,6 +312,7 @@ const bookmarkTip = Effect.fn('bookmark tip')(function* (workspace: string, book
         'Create the landing bookmark on the packet base before dispatching.',
       ),
     )
+
   return answer.stdout.trim()
 })
 
@@ -320,11 +324,13 @@ const workingCopyOf = Effect.fn('working copy read')(function* (workspace: strin
     `Cannot read the working copy of ${workspace}`,
     'Repair the workspace with `jj workspace update-stale`, then run the hand-off again.',
   )).split('\n')
+
   return { commit, parentCount: Number(parents) }
 })
 
 const parentIdsOf = Effect.fn('working copy parents')(function* (workspace: string) {
   const answer = yield* runJjRead(['log', '--no-graph', '-r', 'parents(@)', '-T', 'commit_id ++ "\\n"'], workspace)
+
   return (yield* answerOf(
     answer,
     `Cannot read the parents of ${workspace}`,
@@ -337,6 +343,7 @@ const parentIdsOf = Effect.fn('working copy parents')(function* (workspace: stri
 const conflictedCommits = Effect.fn('workspace conflicts')(function* (workspace: string) {
   // Only the attempt's own ancestry counts: another workspace's conflicted head in the same repo proves nothing here.
   const answer = yield* runJj(['log', '--no-graph', '-r', 'conflicts() & ::@', '-T', 'commit_id ++ "\\n"'], workspace)
+
   return (yield* answerOf(answer, `Cannot read the conflicts of ${workspace}`, 'Resolve the workspace’s conflicts, then run the hand-off again.'))
     .split('\n')
     .filter(line => line !== '')
@@ -452,6 +459,7 @@ const inventoryOfWorkspace = Effect.fn('workspace inventory')(function* (root: s
       `The workspace ${root} has a change this tool cannot read exactly: ${inventory.uncertain[0]}`,
       'Land or discard that path by hand, then review again: an inventory it cannot read exactly is never guessed.',
     )
+
   return inventory
 })
 
@@ -491,6 +499,7 @@ const review = Effect.fn('order review')(function* (input: { readonly packet: Ha
       'Resolve every conflict (`jj status` names the files), then review again: a conflicted tree is not a result to land.',
     )
   const inventory = yield* inventoryOfWorkspace(root, input.packet.base)
+
   const owned = new Set(input.order.own)
   const unowned = pathsOf(inventory).filter(path => !owned.has(path))
   return {
@@ -511,6 +520,7 @@ const attemptRangeOf = Effect.fn('attempt range')(function* (root: string, base:
   ))
     .split('\n')
     .filter(line => line !== '')
+
   return lines.map(line => {
     const [commit = '', parents = ''] = line.split(' ')
     return { commit, parentCount: Number(parents) }

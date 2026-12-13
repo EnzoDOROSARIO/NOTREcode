@@ -83,6 +83,7 @@ const probe = (client: HttpClient.HttpClient) => (input: typeof processesProbe.i
         .execute(HttpClientRequest.get(url))
         .pipe(Effect.map(response => ({ status: response.status, headers: response.headers }))),
     ).pipe(Effect.timeoutOption(probeTimeout), Effect.option, Effect.map(Option.flatten))
+
     if (Option.isNone(answered)) return { url, verdict: 'unreachable', status: null, detail: '' } satisfies FrameProbe
     const detail = refusal({
       url,

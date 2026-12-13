@@ -102,6 +102,7 @@ export const unmetRequires = (options: RequiresOptions): Effect.Effect<ReadonlyA
       aPackage => Effect.map(providesPackage(aPackage.name), present => ({ aPackage, present })),
       { concurrency: 4 },
     )
+
     const unmetBinaries = binaries
       .filter(binary => !binary.present)
       .map(({ binary }): UnmetRequirement => {

@@ -132,6 +132,7 @@ export class WorkerJoinCredential {
           hint: `Join as that worker (notre worker join ${record.value.coordinator} --id ${record.value.workerId}), or enroll this one: ${enrollHint(input.url, input.workerId)}`,
         }),
       )
+
     return Option.some(record.value.token)
   })
 

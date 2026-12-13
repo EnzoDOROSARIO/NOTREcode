@@ -57,6 +57,7 @@ const seams = Layer.mergeAll(sinks, stdioOutput.pipe(Layer.provide(sinks)))
  */
 const unreadableManifest = Effect.gen(function* () {
   const base = yield* FileSystem.FileSystem
+
   return {
     ...base,
     readFileString: (file: string) => (manifestOf(file) ? Effect.die(`the manifest was read: ${file}`) : base.readFileString(file)),
@@ -67,6 +68,7 @@ const unreadableManifest = Effect.gen(function* () {
 const countingManifest = Effect.gen(function* () {
   const base = yield* FileSystem.FileSystem
   const reads = yield* Ref.make(0)
+
   return {
     reads,
     fileSystem: {
@@ -84,6 +86,7 @@ const generatedAt = (dirs: Scratch, args: ReadonlyArray<string>) =>
     const exit = yield* generatedFor
       .args(args)
       .pipe(Effect.provideService(FileSystem.FileSystem, counted.fileSystem), Effect.provide(Layer.mergeAll(environment(dirs), seams)), Effect.exit)
+
     return { exit, reads: yield* Ref.get(counted.reads) }
   })
 
@@ -104,6 +107,7 @@ const run = (dirs: Scratch, args: ReadonlyArray<string>): Effect.Effect<Ran, nev
         Effect.provide(Layer.mergeAll(buffered.layer, environment(dirs), sinks)),
         Effect.exit,
       )
+
       // A boot replaces the platform layers it runs in, so this counts the reads before one: where `load.ts` runs.
       const refusal = Exit.isFailure(exit)
         ? Option.match(Option.map(Cause.findErrorOption(exit.cause), cliErrors.renderError), {

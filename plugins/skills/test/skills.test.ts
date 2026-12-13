@@ -21,6 +21,7 @@ const scratch = Effect.gen(function* () {
     '---\nname: release\ndescription: Cut a release with a changelog.\n---\n\n# Release\n\nRun scripts/tag.sh.\n',
   )
   yield* fs.writeFileString(path.join(skill, 'scripts', 'tag.sh'), 'echo tag\n')
+
   return { home, project }
 })
 

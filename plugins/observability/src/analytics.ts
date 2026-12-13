@@ -125,6 +125,7 @@ export const operationAnalytics =
           p95Ms: toMs(row.p95Us),
         })),
       )
+
       const narrowed = input.plugin === undefined ? named : named.filter(row => row.plugin === input.plugin)
       return { operations: narrowed.slice(0, input.limit ?? 20) }
     })

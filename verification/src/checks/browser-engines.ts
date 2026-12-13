@@ -186,6 +186,7 @@ export const browserEngines: Check = {
         }
       const verdict = BrowserEngines.verdict(trials)
       if (verdict.status === 'failed') return yield* Effect.fail(new CheckFailure({ message: verdict.detail, hint: verdict.hint, evidence: verdict.evidence }))
+
       return Checks.passed(verdict.detail, verdict.evidence)
     }),
 }

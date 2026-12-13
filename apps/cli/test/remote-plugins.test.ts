@@ -62,6 +62,7 @@ const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
+
   return {
     root,
     home,
@@ -83,6 +84,7 @@ const greeterSource = (dirs: Scratch) =>
       yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
       yield* fs.writeFileString(path.join(source, name), text)
     }
+
     return source
   })
 
@@ -280,6 +282,7 @@ describe('the full profile lists every built-in the CLI registers', () => {
         const withOutput = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+
             assert.isTrue(result.success, result.output)
             return result.stdout
           })

@@ -29,6 +29,7 @@ const onCompute = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliF
 const terminalWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns
+
   return columns > 0 ? columns : 80
 })
 

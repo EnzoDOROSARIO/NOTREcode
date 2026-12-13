@@ -22,6 +22,7 @@ const notificationTitles = (participant: Invocation) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(withInvocation(participant))
+
     return page.items
       .filter(item => item.notification?.producer === 'budgets')
       .map(item => item.title)

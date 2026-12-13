@@ -50,6 +50,7 @@ const checkout = Effect.gen(function* () {
   yield* sh(root, ['init', '-q'])
   yield* sh(root, ['add', '.'])
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+
   return root
 })
 
@@ -82,11 +83,13 @@ const wire = (input: { readonly token: string; readonly slow?: boolean }) =>
             yield* Ref.update(objects, seen => new Map(seen).set(key, body))
             return HttpServerResponse.text(JSON.stringify({ key }))
           }
+
           return HttpServerResponse.text('{"error":"method"}', { status: 405 })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { url, objects, answers, release }
   })
 
@@ -114,6 +117,7 @@ const machine = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const pair = yield* generateSigner()
+
   return {
     signer: signerFromSeed({ name: 'read-any', seed: pair.seed }),
     trusted: { keys: [{ name: 'read-any', publicKey: pair.publicKey }] } satisfies TrustedKeys,
@@ -122,6 +126,7 @@ const machine = Effect.gen(function* () {
     /** One task per case: its argv names the marker, so a different marker would be a different key and never hit. */
     probe: Effect.gen(function* () {
       const marker = path.join(yield* fs.makeTempDirectoryScoped(), 'ran.log')
+
       return { marker, task: taskAt(marker) }
     }),
   }

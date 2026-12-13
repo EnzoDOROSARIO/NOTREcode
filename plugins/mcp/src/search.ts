@@ -111,6 +111,7 @@ export const searchCatalog = (input: ToolsSearchInput) =>
   Effect.gen(function* () {
     const { query, limit, ...scope } = input
     const { entries } = yield* ToolCatalog.select(scope)
+
     const tools: ReadonlyArray<SearchableTool> = entries.map(entry => ({
       operation: entry.operation.id,
       kind: entry.operation.kind === 'query' ? 'query' : 'mutation',

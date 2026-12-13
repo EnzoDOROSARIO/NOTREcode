@@ -15,6 +15,7 @@ export const scratch = Effect.gen(function* () {
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tweet-context-test-' })
   yield* fs.makeDirectory(path.join(dir, 'workspace'))
+
   return { dir, file: (...parts: ReadonlyArray<string>) => path.join(dir, ...parts) }
 })
 export type Scratch = Effect.Success<typeof scratch>
@@ -39,6 +40,7 @@ export const mediaHosts = (respond: (input: { readonly host: string; readonly pa
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     /** The platform fetch client, every request sent to the stub instead of the public host it names. */
     const http = Layer.effect(
       HttpClient.HttpClient,

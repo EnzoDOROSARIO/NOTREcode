@@ -149,6 +149,7 @@ const cards = api => {
       const kind = stored === null ? null : kindOf(stored)
       if (stored === null || kind === null) return { card: null }
       const read = decodeRead(yield* api.invoke('artifacts.get', { id: stored.id, include: 'text', maxChars: 200_000 }))
+
       if (read._tag === 'None' || read.value.text === null) return { card: null }
       return { card: { kind, title: stored.name ?? (kind === 'html' ? 'Page' : 'Diagram'), source: read.value.text, truncated: read.value.truncated } }
     }).pipe(Effect.catch(error => Effect.succeed({ error: `${error?.message ?? 'The card could not be read'}. Reload the thread to retry.` })))

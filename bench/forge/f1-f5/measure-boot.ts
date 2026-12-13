@@ -175,6 +175,7 @@ const main = Effect.gen(function* () {
   const once = (variant: (typeof variants)[number], workload: Workload) =>
     Effect.gen(function* () {
       const measured = yield* Effect.timed(spawner.string(commandOf(variant, workload.args), { includeStderr: true }))
+
       const output = measured[1]
       return {
         variant: variant.label,
@@ -269,6 +270,7 @@ const main = Effect.gen(function* () {
     yield* fs.writeFileString(options.output, `${JSON.stringify(report, undefined, 2)}\n`)
     yield* Console.log(`\nJSON: ${options.output}`)
   }
+
   return bad.length === 0 ? 0 : 1
 })
 

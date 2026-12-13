@@ -52,9 +52,11 @@ export const startSuccessor = Effect.fn('serve restart start')(
           }),
         )
         yield* child.unref
+
         return Number(child.pid)
       }),
     )
+
     return { previousPid: options.previousPid, nextPid: pid, url: options.url, log }
   },
   Effect.mapError(

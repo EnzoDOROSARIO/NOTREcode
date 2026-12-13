@@ -103,6 +103,7 @@ const read = Effect.fn('dsh package read')(function* (directory: string) {
     onSome: file => fs.readFile(file).pipe(Effect.orElseSucceed(() => new Uint8Array())),
   })
   const hash = yield* sha256Hex(Uint8Array.from(bytes))
+
   return {
     root,
     name: manifest.name,

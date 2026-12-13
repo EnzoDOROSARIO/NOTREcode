@@ -167,6 +167,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           const rules = yield* store.rules(principal)
           const windows = yield* store.quietWindows(principal)
           const allowed = yield* adviceDevices(principal)
+
           const effective = listedKinds.flatMap(kind =>
             channels.map(channel => ({ kind, channel, ...PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined }) })),
           )
@@ -239,6 +240,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   'Narrow the audience: address one participant or one thread, or raise maxRecipients with the fan-out measured.',
                 ),
               )
+
             return ordered
           }),
         )
@@ -281,6 +283,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             decidedBy: decoded.value.decidedBy,
           }
           yield* Ref.update(adviceCache, entries => new Map(entries).set(key, { advice, at: now }))
+
           return advice
         }).pipe(Effect.withSpan('notification routing urgency advice', { attributes: { kind: input.kind } }))
 
@@ -310,6 +313,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   window === undefined ? breakthrough.includes(input.severity) : (window.quiet.breakthrough ?? breakthrough.includes(input.severity))
                 // Only a window the person opened to advice may be broken by one; read only when it could matter.
                 const adviceBreaks = quiet && window !== undefined ? (yield* adviceDevices(principal)).has(window.device ?? '') : false
+
                 return { recipient, rules, window: window?.quiet, quiet, breaks, adviceBreaks }
               }),
             { concurrency: 'unbounded' },
@@ -320,6 +324,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             urgencyAdvice === 'decide' && quietSettings !== undefined && quietSettings.window !== undefined
               ? yield* adviceFor(input, quietSettings.window, now)
               : undefined
+
           const recipients = settings.map(entry => {
             const decided = requested.map((channel): RouteChannelDecision => {
               // A channel this installation has no adapter for cannot deliver, whatever the rules say.
@@ -421,6 +426,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             )
           const kind = input.kind ?? '*'
           yield* kindSelector(kind)
+
           return { kind, subject: input.subject ?? null }
         })
 
@@ -524,6 +530,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                       }),
                   ),
                 )
+
               return { kind, title, channels: enabled }
             }),
         }),

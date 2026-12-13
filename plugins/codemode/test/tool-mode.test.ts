@@ -139,6 +139,7 @@ describe('tool modes', () => {
               },
               Effect.asVoid(turn('coder')),
             )
+
             return system
           })
         const typed = yield* systemOf('process')

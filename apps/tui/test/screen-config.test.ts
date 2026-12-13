@@ -56,6 +56,7 @@ const start = (config: typeof changed) =>
     yield* term.type('/config')
     yield* frameMatching(frames, seen => seen.text.includes('/config') && seen.model.focus === 'composer', 'the slash row')
     yield* term.press('return')
+
     return { home, connection, term, frames, tui }
   })
 

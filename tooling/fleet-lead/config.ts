@@ -80,6 +80,7 @@ const validate = (fleet: Fleet) =>
         invalid('The fleet config runs no gates.', 'Name the commands a land must pass on every host, cheapest first (for example "node --run typecheck").'),
       )
     }
+
     return fleet
   })
 

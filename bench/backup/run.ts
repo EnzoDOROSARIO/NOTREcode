@@ -47,6 +47,7 @@ const session = <A, E>(options: { readonly home: string; readonly use: Effect.Ef
 const memory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const status = yield* fs.readFileString('/proc/self/status').pipe(Effect.option)
+
   if (status._tag === 'None') return { rssMb: null, peakRssMb: null }
   const kb = (field: string) => Number(new RegExp(`^${field}:\\s+(\\d+) kB$`, 'mu').exec(status.value)?.[1] ?? Number.NaN) / 1024
   return { rssMb: Math.round(kb('VmRSS')), peakRssMb: Math.round(kb('VmHWM')) }
@@ -93,6 +94,7 @@ const walk = (root: string) =>
         for (const name of [...(yield* fs.readDirectory(absolute))].sort()) yield* visit(relative === '' ? name : path.join(relative, name))
       })
     if (yield* fs.exists(root)) yield* visit('')
+
     return files
   })
 
@@ -146,9 +148,11 @@ const generateHome = Effect.fn('bench backup generate')(function* (options: { re
             parts: [{ _tag: 'Text', text: new TextDecoder().decode(generate(messageBytes, index * 1000 + message + 1)) }],
           })
       }
+
       return threads
     }),
   })
+
   const ms = Math.round(now() - started)
   return report({ phase: 'generate', ms, threads: created, files, ...(yield* memory) })
 })
@@ -159,6 +163,7 @@ const backupHome = Effect.fn('bench backup write')(function* (options: { readonl
   yield* fs.makeDirectory(path.dirname(options.archive), { recursive: true })
   const started = now()
   const result = yield* session({ home: options.home, use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationBackup, { out: options.archive })) })
+
   const ms = Math.round(now() - started)
   return report({
     phase: 'backup',
@@ -196,9 +201,11 @@ const restoreHome = Effect.fn('bench backup restore')(function* (options: { read
     Effect.gen(function* () {
       const to = path.join(options.fresh, file)
       const exists = yield* fs.exists(to).pipe(Effect.orElseSucceed(() => false))
+
       return { file: `home/${file}`, ok: exists && (yield* sha(path.join(options.home, file))) === (yield* sha(to)) }
     }),
   )
+
   const mismatched = checked.filter(each => !each.ok).map(each => each.file)
   return report({
     phase: 'restore',

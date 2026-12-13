@@ -32,6 +32,7 @@ const watched = Subscription.keyOf('goal', 't1')
 
 const started = Effect.gen(function* () {
   const s = yield* HtmlScene.make(GoalRowNoDeps, {})
+
   s.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
   return s
 })
@@ -39,6 +40,7 @@ const started = Effect.gen(function* () {
 const withGoal = (seed: Partial<Fields> = {}) =>
   Effect.gen(function* () {
     const s = yield* started
+
     s.subscription(watched, GoalRowMessage.Watched({ goal: goal(seed) }))
     return s
   })

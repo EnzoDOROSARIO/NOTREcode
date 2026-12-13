@@ -768,6 +768,7 @@ export const withProtocols = (extra: ReadonlyArray<ExternalProtocol>): Layer.Lay
     Protocols,
     Effect.gen(function* () {
       const protocols = yield* Protocols
+
       return [...protocols, ...extra]
     }),
   )

@@ -113,6 +113,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'participants.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -182,6 +183,7 @@ const pluginHome = Effect.gen(function* () {
 export default makeParticipantsPlugin()
 `,
   )
+
   return { home, project }
 })
 
@@ -191,6 +193,7 @@ const threadWithOneMessage = (home: string, project: string) =>
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
     const sent = yield* runCliIn({ home, project, args: ['threads', 'send', thread, 'two named authors'] })
+
     assert.isTrue(sent.success, sent.output)
     return thread
   })

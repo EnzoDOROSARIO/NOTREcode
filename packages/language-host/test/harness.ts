@@ -33,6 +33,7 @@ const examples = Effect.flatMap(Path.Path, path => Effect.orDie(path.fromFileUrl
 export const exampleSpec = (options: Omit<LanguagePluginSpec, 'root'> & { readonly directory: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     const { directory, ...rest } = options
     return { ...rest, root: path.join(yield* examples, directory) } satisfies LanguagePluginSpec
   })
@@ -42,6 +43,7 @@ export const serve = (spec: LanguagePluginSpec, options?: LanguageHostOptions) =
   Effect.gen(function* () {
     const host = yield* makeLanguageHost(options)
     const kernel = yield* makeKernel([demo, host.plugin(spec)])
+
     return { kernel, host, generation: yield* kernel.generation }
   })
 

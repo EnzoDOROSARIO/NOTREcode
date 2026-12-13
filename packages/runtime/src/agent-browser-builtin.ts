@@ -125,6 +125,7 @@ export const agentBrowserBuiltin = (): BuiltinPlugin =>
           operations: declared.operations ?? [],
           setup: Effect.gen(function* () {
             const contributions = yield* declared.setup
+
             return [
               ...contributions,
               whenLoaded(exposeTools({ name: 'agent-browser', entries: browserExposures })),

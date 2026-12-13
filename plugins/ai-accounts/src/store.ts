@@ -237,6 +237,7 @@ const fromRow = (row: AccountRow) =>
       allowExtraUsage: row.allow_extra_usage === 1,
       createdAt: row.created_at,
     })
+
     return { account, profileOwned: row.profile_owned === 1 }
   })
 
@@ -367,6 +368,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       yield* sql`INSERT INTO ai_accounts_aliases (alias, account_id) VALUES (${from}, ${into})`
       yield* sql`CREATE TABLE IF NOT EXISTS ai_account_ids (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL)`
       yield* sql`INSERT OR REPLACE INTO ai_account_ids (old_id, new_id) VALUES (${from}, ${into})`
+
       return { pins, usage }
     }).pipe(sql.withTransaction, Effect.mapError(storeFailure('fold the account')), announce(input.from, 'removed'), announce(input.into, 'updated'))
 
@@ -383,9 +385,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             exhaustedReason: row.exhausted_reason,
             lastUsedAt: row.last_used_at,
           }
+
           return [row.account_id, state] as const
         }),
       )
+
       const byId = new Map(decoded)
       return new Map(ids.map(id => [id, byId.get(id) ?? emptyState]))
     }).pipe(Effect.mapError(storeFailure('read account state')))

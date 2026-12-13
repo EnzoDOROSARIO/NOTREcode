@@ -73,6 +73,7 @@ export class LoadHistory extends Command.Service<LoadHistory>()('config-history/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key, layer }: { readonly key: string; readonly layer: Layer | null }) => {
         const input: HistoryQuery = { limit: 200 }
         if (key.trim() !== '') input.key = key.trim()
@@ -95,6 +96,7 @@ export class Revert extends Command.Service<Revert>()('config-history/Revert', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invokeById('config.revert', { id }).pipe(
           Effect.flatMap(decodeRevert),

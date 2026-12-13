@@ -151,6 +151,7 @@ export const fsContributions = (options: {
             limit: limits.fileBytes,
             hint: 'Find the lines you need with fs.grep, or inspect it with shell.run (head, tail, sed -n).',
           })
+
         return info.value
       })
 
@@ -162,6 +163,7 @@ export const fsContributions = (options: {
             path: target.relative,
             hint: 'This is a binary file; inspect it with shell.run (file, xxd, or a format-specific tool).',
           })
+
         return decoder.decode(bytes)
       })
 
@@ -179,6 +181,7 @@ export const fsContributions = (options: {
         const info = yield* fs.stat(folder).pipe(Effect.option)
         if (Option.isNone(info) || info.value.type !== 'Directory') return []
         const entries = yield* fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []))
+
         return entries
           .filter(entry => entry.type === 'Directory' && !entry.name.startsWith('.'))
           .slice(0, 20)
@@ -195,6 +198,7 @@ export const fsContributions = (options: {
       const expanded = yield* Effect.forEach(users.flat(), user => Effect.map(subfolders(user.path), inner => (inner.length === 0 ? [user] : inner)), {
         concurrency: 'unbounded',
       })
+
       const seen = new Set<string>()
       return [...direct.flat(), ...expanded.flat()]
         .filter(volume => (seen.has(volume.path) ? false : (seen.add(volume.path), true)))
@@ -227,6 +231,7 @@ export const fsContributions = (options: {
       Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
         if (thread === undefined || invocation.scope.thread !== undefined) return (yield* invoke(workspaceRoot, {})).root
+
         return (yield* invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))).root
       })
 
@@ -331,6 +336,7 @@ export const fsContributions = (options: {
             Effect.map(text => ({ kind: 'text' as const, text })),
             Effect.catchTag('BinaryFile', () => Effect.succeed({ kind: 'binary' as const, text: null })),
           )
+
           return { ...base, kind: read.kind, entries: [], truncated: false, text: read.text, mediaType: null, base64: null }
         }).pipe(Effect.withSpan('file open')),
     })
@@ -342,6 +348,7 @@ export const fsContributions = (options: {
       run: () =>
         Effect.gen(function* () {
           yield* requireOwner('~')
+
           return { home: yield* homeFolder, volumes: [...(yield* volumesOf)] }
         }).pipe(Effect.withSpan('file browse roots', { attributes: { caller: 'owner' } })),
     })
@@ -377,6 +384,7 @@ export const fsContributions = (options: {
           const info = yield* existingFile(target, 'and read it')
           const lines = splitLines(yield* readText(target))
           yield* ledger.record(target.absolute, info)
+
           const total = lines.length
           const offset = input.offset ?? 1
           const limit = Math.min(input.limit ?? (offset < 0 ? -offset : limits.readLines), limits.readLines)
@@ -434,6 +442,7 @@ export const fsContributions = (options: {
             yield* requireReceipt(target, info.value)
           }
           yield* writeAndRecord(target, input.content)
+
           return { path: target.relative, bytes: encoder.encode(input.content).length, created: Option.isNone(info) }
         }),
     })
@@ -449,6 +458,7 @@ export const fsContributions = (options: {
           const result = applyEdits(yield* readText(target), input.edits)
           if (!result.ok) return yield* new EditFailed({ path: target.relative, ...result.error, hint: editHint(result.error) })
           yield* writeAndRecord(target, result.value.content)
+
           return { path: target.relative, exact: result.value.exact, fuzzy: result.value.fuzzy }
         }),
     })
@@ -503,6 +513,7 @@ export const fsContributions = (options: {
               if (hunk.moveTo === undefined) return plan([writeStep(target, updated.content)], { path: target.relative, action: 'update', movedTo: null })
               const destination = yield* resolve(hunk.moveTo)
               yield* absent(destination)
+
               return plan([writeStep(destination, updated.content), removeStep(target)], {
                 path: target.relative,
                 action: 'update',
@@ -516,6 +527,7 @@ export const fsContributions = (options: {
               ? writeAndRecord(step.target, step.content)
               : fs.remove(step.target.absolute).pipe(Effect.mapError(toFsFailure(step.target.relative))),
           )
+
           return { changes: planned.map(plan => plan.change) }
         }),
     })
@@ -526,6 +538,7 @@ export const fsContributions = (options: {
         const target = yield* resolveIn(input ?? '.', thread)
         const info = yield* statOf(target)
         if (Option.isNone(info)) return yield* notFound(target, 'and search there')
+
         return { target, directory: info.value.type === 'Directory', base: target.relative === '.' ? '' : target.relative }
       })
 
@@ -540,6 +553,7 @@ export const fsContributions = (options: {
           const scope = yield* searchBase(input.path)
           if (!scope.directory) return yield* notFound(scope.target, 'as a directory')
           const files = yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
+
           const matched = files.filter(file => Glob.match(matcher, relativeTo(scope.base, file)))
           const limit = input.limit ?? limits.globResults
           return { paths: matched.slice(0, limit), total: matched.length, truncated: matched.length > limit }
@@ -559,6 +573,7 @@ export const fsContributions = (options: {
           const scope = yield* searchBase(undefined, input.thread)
           if (!scope.directory) return yield* notFound(scope.target, 'as a directory')
           const files = yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
+
           const ranked = Fuzzy.rank(files, input.query ?? '')
           const limit = input.limit ?? limits.mentionResults
           return { paths: ranked.slice(0, limit), total: ranked.length, truncated: ranked.length > limit }
@@ -594,6 +609,7 @@ export const fsContributions = (options: {
                 const info = yield* fs.stat(absolute)
                 if (info.type !== 'File' || Number(info.size) > limits.grepFileBytes) return []
                 const bytes = yield* fs.readFile(absolute)
+
                 if (isBinary(bytes)) return []
                 return splitLines(decoder.decode(bytes)).flatMap((text, index) =>
                   regex.test(text)
@@ -606,6 +622,7 @@ export const fsContributions = (options: {
               ),
             { concurrency: 16 },
           )
+
           const matches = perFile.flat()
           const limit = input.limit ?? limits.grepMatches
           return { matches: matches.slice(0, limit), total: matches.length, truncated: matches.length > limit }
@@ -624,6 +641,7 @@ export const fsContributions = (options: {
             return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
           const info = yield* existingFile(target, 'and read it')
           const bytes = yield* fs.readFile(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))
+
           return { path: target.relative, mediaType, bytes: Number(info.size), base64: Base64.encode(bytes) }
         }),
     })
@@ -642,6 +660,7 @@ export const fsContributions = (options: {
           const base = target.relative === '.' ? '' : target.relative
           const rules = yield* ignoreRules({ root: target.root, base }).pipe(Effect.mapError(toFsFailure(target.relative)))
           const read = yield* fs.readDirectoryEntries(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))
+
           const entries = read
             .filter(entry => !(entry.type === 'Directory' && vcsDirectories.has(entry.name)))
             .map((entry): FsEntry => {
@@ -668,6 +687,7 @@ export const fsContributions = (options: {
           const info = yield* existingFile(target, 'and open it')
           const text = yield* readText(target)
           yield* ledger.record(target.absolute, info)
+
           return { path: target.relative, text, bytes: Number(info.size), modifiedAt: Option.getOrNull(info.mtime)?.getTime() ?? null }
         }),
     })
@@ -690,6 +710,7 @@ export const fsContributions = (options: {
             const watched = folder ? target.absolute : path.dirname(target.absolute)
             const name = path.basename(target.absolute)
             const installed = yield* Deferred.make<void>()
+
             const changes = fs.watch(watched, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
               Stream.filter(event => folder || event.path === watched || path.basename(event.path) === name),
               Stream.map(() => ({ _tag: 'Changed' as const })),

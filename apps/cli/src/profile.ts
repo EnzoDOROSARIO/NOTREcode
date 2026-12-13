@@ -124,6 +124,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       autoWorkspace: options.autoWorkspace ?? false,
       ...pinned,
     })
+
     const profileOptions = {
       project: options.project,
       builtins,

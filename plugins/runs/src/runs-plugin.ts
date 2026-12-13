@@ -389,6 +389,7 @@ const makeEngine = (options: {
         const step = RunLifecycle.apply(snapshot, event)
         if (!step.accepted) return false
         yield* journal.saveSnapshot({ runId, epoch, snapshot: step.persisted, event: lifecycleEvent(step.view, answered), output })
+
         snapshot = step.persisted
         return true
       })
@@ -693,6 +694,7 @@ const makeEngine = (options: {
       if (Option.isNone(result)) return {}
       yield* cursor.drain
       if (cursor.view().state === 'running') yield* cursor.transition({ type: 'finish' }, result.value)
+
       return {}
     }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch, mode: input.mode ?? 'forward' } }))
 
@@ -739,6 +741,7 @@ const makeEngine = (options: {
         yield* journal.commitActivity({ runId, epoch, name, idempotencyKey, result: compensationResult })
       }
       yield* journal.setCompensation({ runId, epoch, state: 'done', steps: steps.length, error: null })
+
       return {}
     })
 
@@ -790,6 +793,7 @@ const makeEngine = (options: {
       const foreign = row.owner !== null && row.owner !== owner && (row.lease_until ?? 0) > (yield* Clock.currentTimeMillis)
       if (foreign) return summary(row)
       const taken = yield* exclusiveIfFree(runId, advance(runId, { rePin: false, steal: true }))
+
       return Option.getOrElse(taken, () => summary(row))
     })
 
@@ -841,6 +845,7 @@ const makeEngine = (options: {
       const run = yield* exclusiveAdvance(spec.childRunId, { rePin: false, steal: false })
       const row = yield* load(run.runId)
       const compensable = (yield* journal.compensableCount(row.run_id)) > 0
+
       const status: ChildStatus = { state: run.state, reason: run.reason, output: row.output, compensable }
       return status
     }).pipe(
@@ -975,6 +980,7 @@ const makeEngine = (options: {
       yield* afterSettled(settled, epoch, pinRef)
       const after = yield* load(runId)
       yield* settlePin(after)
+
       return advanced(summary(after))
     }).pipe(Effect.scoped)
 
@@ -1053,6 +1059,7 @@ const makeEngine = (options: {
         const settled = yield* load(runId)
         yield* afterSettled(settled, epoch, pinOf(row))
         yield* settlePin(settled)
+
         return Option.some(summary(yield* load(runId)))
       }).pipe(Effect.scoped),
     ).pipe(
@@ -1086,6 +1093,7 @@ const makeEngine = (options: {
         if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
         if (row.compensation === null) yield* journal.setCompensation({ runId, epoch, state: 'pending', steps: 0, error: null })
         yield* kernel.invoke(runsDrive, { runId, epoch, mode: 'compensate' }, { pin: { identity: pin.identity, plugins: pin.plugins } })
+
         return summary(yield* load(runId))
       }).pipe(Effect.scoped),
     ).pipe(Effect.withSpan('run compensate', { attributes: { runId } }))
@@ -1120,6 +1128,7 @@ const makeEngine = (options: {
       const marker = `runs.skip value for ${input.activity}`
       if (run.state === 'failed' && run.reason !== null && run.reason.includes(marker))
         return yield* new SkipRejected({ runId: input.runId, activity: input.activity, message: run.reason })
+
       return run
     }).pipe(Effect.withSpan('run skip', { attributes: { runId: input.runId, activity: input.activity } }))
 
@@ -1142,6 +1151,7 @@ const makeEngine = (options: {
           )
         })
       yield* visit(runId, 1)
+
       return tree
     })
 
@@ -1154,6 +1164,7 @@ const makeEngine = (options: {
         journal.runSignals(runId),
         journal.children(runId),
       ])
+
       return buildTimeline({ run: summary(row), events, waits, signals, children: children.map(summary), now: yield* Clock.currentTimeMillis })
     })
 
@@ -1231,6 +1242,7 @@ const makeEngine = (options: {
       })
       if (recorded) return { recorded, run: yield* kick(input.runId), decision: { kind: input.kind, by, at: yield* Clock.currentTimeMillis } }
       const decision = yield* answerDecision(input.runId, key, view.approvalRequests)
+
       return { recorded, run: yield* kick(input.runId), decision }
     })
 
@@ -1265,9 +1277,11 @@ const makeEngine = (options: {
             }
             // Writes from this process wake at once; writes from other processes are picked up by the poll.
             yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
+
             return [[], Option.some(after)] as const
           })
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
+
         return Stream.paginate(start, page)
       }),
     )
@@ -1282,6 +1296,7 @@ const makeEngine = (options: {
         listed.run_id,
         Effect.gen(function* () {
           const row = yield* load(listed.run_id)
+
           const state = RunLifecycle.read(row.snapshot).state
           if (row.epoch !== listed.epoch || (state !== 'queued' && state !== 'running')) return Option.none<Advanced>()
           return Option.some(yield* advanceOrLeased(listed.run_id, { event: 'resume', rePin: false, steal: true, respectLease: true, redrive: true }))
@@ -1315,6 +1330,7 @@ const makeEngine = (options: {
           const epoch = claimed.value
           yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
           yield* afterSettled(row, epoch, pinOf(row))
+
           return Option.some(advanced(summary(yield* load(runId))))
         }).pipe(Effect.scoped),
       ),
@@ -1386,6 +1402,7 @@ const makeEngine = (options: {
               },
             }
           const thread = yield* Effect.result(kernel.invoke(threadsGet, { thread: row.thread_id }))
+
           if (thread._tag === 'Failure')
             return {
               row,
@@ -1416,6 +1433,7 @@ const makeEngine = (options: {
         }),
       { concurrency: 4 },
     )
+
     return {
       scope: { project, inherited: resolved.flatMap(entry => (entry.adopted === undefined ? [] : [entry.adopted])) },
       parked: resolved.flatMap(entry => (entry.parked === undefined || !resumableState.has(entry.row.state) ? [] : [entry.parked])),
@@ -1503,6 +1521,7 @@ const makeEngine = (options: {
           ),
         { discard: true },
       )
+
       const report: RecoveryReport = {
         resumed: results.flatMap(result => (result._tag === 'resumed' ? [result.run] : [])),
         drifted: results.flatMap(result => (result._tag === 'drifted' ? [result.drift] : [])),
@@ -1590,6 +1609,7 @@ const makeEngine = (options: {
           // A deferred start journals the row and answers; the caller's fork drives it by starting the same id again
           // (that call finds the row, and `kick` advances it). Recovery drives one left queued by a crash.
           if (input.deferDrive === true) return Option.some(summary(yield* load(runId)))
+
           parkedPins.set(runId, pin)
           // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
           return Option.some(yield* advance(runId, { rePin: false, steal: true }))
@@ -1609,6 +1629,7 @@ const makeEngine = (options: {
       // this is the one settle path outside `exclusiveAdvance`, so it notifies the parent here, after the child's lock.
       const settled = yield* kick(Option.getOrElse(holder, () => runId))
       yield* notifyParent(settled)
+
       return settled
     }).pipe(Effect.withSpan('run start', { attributes: { kind: input.kind } }))
 
@@ -1625,6 +1646,7 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       const row = yield* load(runId)
       const activities = yield* journal.activities(runId)
+
       const detail: RunDetail = {
         ...summary(row),
         input: row.input,
@@ -1652,6 +1674,7 @@ const makeEngine = (options: {
             : { key: wait.key, by: payload.by, reason: payload.reason, data: payload.data },
       })
       const run = yield* kick(wait.runId)
+
       const delivery: SignalDelivery = { runId: wait.runId, key: wait.key, recorded, state: run.state }
       return delivery
     })
@@ -1687,6 +1710,7 @@ const makeEngine = (options: {
       const delivered = yield* Effect.forEach(waits, wait =>
         wakeWait({ runId: wait.run_id, key: wait.key }, input.data === undefined ? { by, reason: 'event' } : { by, reason: 'event', data: input.data }),
       )
+
       return { delivered }
     }).pipe(Effect.withSpan('runs signal', { attributes: { event: input.event } }))
 
@@ -1779,6 +1803,7 @@ const makeEngine = (options: {
   const recordOf = (runId: string) =>
     Effect.gen(function* () {
       const row = yield* load(runId)
+
       return RunRecords.build({
         runId: row.run_id,
         kind: row.kind,
@@ -1830,6 +1855,7 @@ const makeEngine = (options: {
       const startInput: StartInput = { kind: row.kind, input: forked.input, runId }
       if (forked.threadId !== null) startInput.threadId = forked.threadId
       const run = yield* startSeeded(startInput, seed, row.project)
+
       const result: RunForked = { run, from: row.run_id, through: input.through, threadId: forked.threadId }
       return result
     }).pipe(Effect.withSpan('run fork', { attributes: { runId: input.runId, through: input.through } }))
@@ -1842,6 +1868,7 @@ const makeEngine = (options: {
       const children = yield* journal.children(runId)
       const removed = (yield* Effect.forEach(children, child => deleteTree(child.run_id))).flat()
       yield* exclusive(runId, journal.deleteRun(runId))
+
       return [...removed, runId]
     })
 
@@ -1865,6 +1892,7 @@ const makeEngine = (options: {
           )
       }
       const pruned = (yield* Effect.forEach(rows, row => deleteTree(row.run_id))).flat()
+
       return { pruned }
     }).pipe(Effect.withSpan('runs prune'))
 
@@ -1898,6 +1926,7 @@ const makeEngine = (options: {
       const state = RunLifecycle.read(row.snapshot).state
       if (RunLifecycle.isFinal(state)) return { _tag: 'settled' as const, run: summary(row) }
       const result = yield* resumeStranded(row)
+
       if (Option.isNone(result)) return { _tag: 'leased' as const, runId: row.run_id, owner: row.owner ?? 'this process', until: row.lease_until ?? 0 }
       const advanced = result.value
       if (advanced._tag === 'Advanced') return { _tag: 'resumed' as const, run: advanced.run }
@@ -2049,6 +2078,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           if (grant === undefined && owner) return undefined
           const kernel = yield* Kernel
           const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
+
           // Not every gated operation repeats this lookup in its implementation: an unreadable registry is a refusal.
           if (listed._tag === 'Failure')
             return {
@@ -2083,6 +2113,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           if (Option.isNone(loaded.success)) return undefined
           const kind = loaded.success.value.kind
           const refusal = yield* startRefusal(kind)
+
           return refusal === undefined ? undefined : { kind, refusal }
         })
       /**
@@ -2162,6 +2193,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               hint: `Name one of them: \`notre runs approve ${first.run_id}\` (\`notre inbox\` lists them all).`,
             }),
           )
+
         return first.run_id
       })
       /** Runs `use` on the full id a caller typed, so the prefix a list prints works everywhere a run id is taken. */
@@ -2195,6 +2227,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
+
       const kindGranted = (input: typeof runsStart.input.Type) =>
         Effect.map(startRefusal(input.kind), refusal =>
           refusal === undefined ? Verdict.allow : Verdict.deny(startRefusalText(`starting run kind ${input.kind}`, refusal).reason),
@@ -2241,6 +2274,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                   kind: 'pause',
                   payload: { key: null, ...(yield* engine.stopper), reason: 'paused' },
                 })
+
                 return { recorded, run: summary(row) }
               }),
             ),
@@ -2258,6 +2292,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                   kind: 'cancel',
                   payload: { key: null, ...(yield* engine.stopper), reason: input.reason ?? 'cancelled' },
                 })
+
                 return { recorded, run: yield* engine.kick(runId) }
               }),
             ),
@@ -2292,6 +2327,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 threadId,
                 project: input.project,
               })
+
               return rows.map(summary)
             }),
         }),

@@ -16,6 +16,7 @@ const copiedTree = Effect.gen(function* () {
     yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
     yield* fs.copyFile(path.join(checkout, file), path.join(root, file))
   }
+
   return { fs, path, root }
 })
 

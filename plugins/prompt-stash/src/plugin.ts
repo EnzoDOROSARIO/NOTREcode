@@ -44,6 +44,7 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
           maxLibraryCharacters: settings.maxLibraryCharacters ?? maxLibraryCharacters,
         },
       })
+
       return [
         contribute(promptsList).impl({ name: 'sqlite', strength: 'default', run: input => library.list(input) }),
         contribute(promptsSave).impl({ name: 'sqlite', strength: 'default', run: input => library.save(input) }),

@@ -38,6 +38,7 @@ export const readDefaultInterface = (options: {
   Effect.gen(function* () {
     const path = yield* Path.Path
     const read = yield* readFileSettings({ home: installationHomeOf({ env: options.env, path }) })
+
     return read.settings.cli?.defaultInterface ?? 'repl'
   }).pipe(Effect.orElseSucceed(() => 'repl' as const))
 
@@ -54,5 +55,6 @@ export const readSharedServerSetting = (options: {
     const path = yield* Path.Path
     const env = options.env ?? {}
     const read = yield* readFileSettings({ home: options.home ?? installationHomeOf({ env, path }) })
+
     return sharedServerMode({ env: env['NOTRECODE_SHARED_SERVER'], file: read.settings.cli?.sharedServer })
   })

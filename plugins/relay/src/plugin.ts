@@ -239,6 +239,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               const device = lookup.success
               if (device === undefined) return Verdict.allow
               const now = yield* Clock.currentTimeMillis
+
               const refusal = deviceRefusal(device, now)
               if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with notre pair')
               if (refusal === 'expired')
@@ -305,6 +306,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           const pending = yield* store
             .createPairing({ expose, ttlMs: ttlSeconds * 1_000, deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000, approve, confirm })
             .pipe(withCrypto)
+
           const link = PairingLinks.format(appUrl, {
             relay: options.url,
             rendezvous: address.rendezvous,
@@ -349,6 +351,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 }),
             ),
           )
+
           return {
             installation: paired.installation,
             url: PeerUrls.format({ relay: link.value.relay, rendezvous: link.value.rendezvous, installation: paired.installation }),
@@ -451,6 +454,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               Effect.ensuring(Ref.set(connection, null)),
               Effect.forkScoped,
             )
+
             return Stream.fromQueue(events)
           }),
         )
@@ -510,6 +514,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* store.revoke(input.id)
               yield* PubSub.publish(revoked, input.id)
               const after = yield* store.byId(input.id)
+
               return after ?? before
             }),
         }),
@@ -549,6 +554,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 device: before.id,
                 by: caller,
               })
+
               return after ?? before
             }),
         }),
@@ -569,6 +575,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* store.revoke(device.id)
               // The calling session is the one that closes: give this answer a moment to reach the device first.
               yield* Effect.forkDetach(Effect.andThen(Effect.sleep(selfRevokeGrace), PubSub.publish(revoked, device.id)))
+
               return (yield* store.byId(device.id)) ?? device
             }),
         }),
@@ -592,6 +599,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 pendingPairings: counts.pairings,
                 callerOwner: yield* callerRootedAtOwner,
               }
+
               return status
             }),
         }),

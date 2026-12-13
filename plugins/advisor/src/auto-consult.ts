@@ -125,6 +125,7 @@ const repeatedTurn = (threadId: string) =>
     const row = Option.flatMap(Option.flatten(listed), rows => Option.fromNullishOr(rows[0]))
     if (Option.isNone(row)) return Option.none<RepeatedTurn>()
     const journal = yield* kernel.invokeEncoded('runs.timeline', { runId: row.value.runId }).pipe(Effect.map(decodeTimeline), Effect.option)
+
     const failures = Option.match(Option.flatten(journal), {
       onNone: () => [],
       onSome: found => found.failures.filter(failure => failure.count >= repeatedCount),
@@ -169,6 +170,7 @@ export const autoConsult = (options: AutoConsultOptions): EachContribution => {
           const key = `advisor:${runId}`
           const known = consulted.get(runId)
           const advice = known === undefined ? yield* consultOf(kernel, input.threadId, failures) : known
+
           if (known === undefined) remember(runId, advice)
           if (Option.isNone(advice)) return output
           return output.some(entry => entry.key === key) ? output : [...output, entryOf(key, advice.value)]

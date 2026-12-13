@@ -68,6 +68,7 @@ describe('a question held across a restart', () => {
               yield* Fiber.interrupt(running)
               assert.deepStrictEqual(yield* askOutcomes(kernel, thread.id), [], 'the asking call never returned before the restart')
               if (asked === undefined) return yield* Effect.die('the asking call stored no question')
+
               return { threadId: thread.id, runId: run.runId, questionId: asked.id }
             }),
           ),

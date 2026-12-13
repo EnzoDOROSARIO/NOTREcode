@@ -61,6 +61,7 @@ const releaseServer = (options: { readonly sums?: string }) =>
           const url = request.url
           yield* Ref.update(requests, seen => [...seen, url])
           if (url.endsWith('/releases')) return HttpServerResponse.text(yield* Ref.get(listings))
+
           if (url.endsWith('/cli-v0.0.2/SHA256SUMS')) return HttpServerResponse.text(`${sums}\n`)
           if (url.endsWith(`/cli-v0.0.2/notre-${hostAsset}`)) return HttpServerResponse.uint8Array(newer)
           if (url.endsWith(`/cli-v0.0.1/notre-${hostAsset}`)) return HttpServerResponse.uint8Array(older)
@@ -79,8 +80,10 @@ const releaseServer = (options: { readonly sums?: string }) =>
       })
       // Newest first, as GitHub answers: the older release must not win.
       yield* Ref.set(listings, JSON.stringify([release('0.0.2'), release('0.0.1')]))
+
       return address
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, apiUrl: `${baseUrl}/releases`, requests } satisfies Fixture
   })
 
@@ -94,6 +97,7 @@ const installation = () =>
     yield* fs.makeDirectory(path.dirname(target), { recursive: true })
     yield* fs.writeFileString(target, stub('0.0.1'))
     yield* fs.chmod(target, 0o755)
+
     return { scratch, target, store: path.join(scratch, 'lkg') }
   })
 

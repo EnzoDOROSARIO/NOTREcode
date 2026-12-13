@@ -31,6 +31,7 @@ const fixtureWorld = Effect.gen(function* () {
   const home = yield* temporaryDirectory
   const alpha = yield* copyFixture('alpha', `${home}/alpha`)
   const beta = yield* fixturePath('beta')
+
   const options: WatchtowerOptions = {
     home,
     sources: [

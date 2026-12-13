@@ -272,6 +272,7 @@ interface Home {
 const cursorsOf = (client: Db) =>
   Effect.gen(function* () {
     const rows = yield* query(client, CursorRow, 'SELECT name, value FROM cursor')
+
     const bus = rows.find(row => row.name === 'bus')?.value ?? 0
     const journal = rows.find(row => row.name === 'journal')?.value ?? 0
     return { bus, journal }
@@ -280,6 +281,7 @@ const cursorsOf = (client: Db) =>
 const withDb = <A, E, R>(home: Home, absent: Reply, use: (client: Db) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const current = yield* Ref.get(home.db)
+
     if (Option.isNone(current)) return { refused: absent } as const
     return { value: yield* use(current.value) } as const
   })
@@ -297,6 +299,7 @@ const fenced = (home: Home) =>
       Effect.map(Option.some),
       Effect.catch(() => Effect.succeed(Option.none<FenceReply>())),
     )
+
     if (Option.isNone(answer))
       return refused(
         'authority-unreachable',
@@ -328,6 +331,7 @@ const openDatabase = (home: Home, scope: Scope.Scope) =>
       [home.installation, generation, epoch, generation, epoch],
     )
     yield* Ref.set(home.db, Option.some(client))
+
     return client
   })
 
@@ -352,6 +356,7 @@ const newHome = (options: {
       restore: yield* Ref.make<'none' | 'verified' | 'opened' | 'discarded'>('none'),
       lastRefusal: yield* Ref.make<Option.Option<Reply>>(Option.none()),
     }
+
     return home
   })
 
@@ -368,10 +373,12 @@ const park = (home: Home) =>
           const at = yield* Clock.currentTimeMillis
           yield* client.unsafe("INSERT INTO handoff (phase, at) VALUES ('parked', ?) ON CONFLICT (phase) DO UPDATE SET at = ?", [at, at])
           yield* Ref.set(home.parked, true)
+
           return runs[0]?.value ?? 0
         }),
     )
     if ('refused' in answer) return yield* remember(home, answer.refused)
+
     return { ...accepted, runs: answer.value }
   })
 
@@ -450,10 +457,12 @@ const checkpoint = (home: Home, input: { readonly to: string; readonly out: stri
         yield* fs.writeFileString(path.join(input.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
         const at = yield* Clock.currentTimeMillis
         yield* client.unsafe("INSERT INTO handoff (phase, at) VALUES ('checkpointed', ?) ON CONFLICT (phase) DO UPDATE SET at = ?", [at, at])
+
         return { directory: input.out, databaseBytes: database.length, databaseSha256: manifest.database.sha256, files: files.length }
       }),
     )
     if ('refused' in answer) return yield* remember(home, answer.refused)
+
     return { ...accepted, ...answer.value }
   })
 
@@ -522,6 +531,7 @@ const restore = (home: Home, input: { readonly checkpoint: string }) =>
     yield* fs.writeFileString(path.join(staged, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
     yield* fs.chmod(staged, 0o700)
     yield* Ref.set(home.restore, 'verified')
+
     return { ...accepted, files: manifest.files.length, databaseSha256: manifest.database.sha256 }
   })
 
@@ -584,6 +594,7 @@ const openRestored = (home: Home, scope: Scope.Scope) =>
     const seq = yield* query(client, EventRow, 'SELECT seq, text FROM event ORDER BY seq DESC LIMIT 1')
     yield* client.unsafe("UPDATE cursor SET value = ? WHERE name IN ('bus', 'journal')", [seq[0]?.seq ?? 0])
     const cursors = yield* cursorsOf(client)
+
     return { ...accepted, generation: acquire.value.authority.generation, epoch, cursors }
   })
 
@@ -634,6 +645,7 @@ const releaseHome = (home: Home) =>
         ),
       )
     if (!release.value.released) return yield* remember(home, refusalOf('release-refused', release.value.reason, release.value.hint))
+
     return { ...accepted, released: true }
   })
 
@@ -643,6 +655,7 @@ const discardRestore = (home: Home) =>
     const path = yield* Path.Path
     yield* fs.remove(path.join(home.dir, '.handoff', 'staged'), { recursive: true, force: true })
     yield* Ref.set(home.restore, 'discarded')
+
     return accepted
   })
 
@@ -661,6 +674,7 @@ const stateOf = (home: Home) =>
       restore,
       lastRefusal: Option.getOrNull(Option.map(lastRefusal, refusal => ({ code: refusal.code, reason: refusal.reason, hint: refusal.hint }))),
     }
+
     if (Option.isNone(current))
       return {
         ...base,
@@ -698,6 +712,7 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
           'nothing new starts here; resume with `resume` if the move was aborted, or finish it with `release`',
         ),
       )
+
     return undefined
   })
   return {
@@ -717,9 +732,11 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
             const rows = yield* query(client, EventRow, 'SELECT seq, text FROM event ORDER BY seq DESC LIMIT 1')
             const seq = rows[0]?.seq ?? 0
             yield* client.unsafe("UPDATE cursor SET value = ? WHERE name IN ('bus', 'journal')", [seq])
+
             return { seq, cursors: yield* cursorsOf(client) }
           }),
       )
+
       if ('refused' in answer) return json({ ...answer.refused, seq: 0, cursors: zero })
       return json({ ...accepted, ...answer.value })
     }),
@@ -732,9 +749,11 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
       const answer = yield* withDb(home, refusalOf('not-open', 'no database is open', 'open the home first'), client =>
         Effect.gen(function* () {
           yield* client.unsafe("INSERT INTO approval (id, label, status) VALUES (?, ?, 'pending')", [input.id, input.label])
+
           return input.id
         }),
       )
+
       if ('refused' in answer) return json({ ...answer.refused, id: input.id, status: 'none' })
       return json({ ...accepted, id: answer.value, status: 'pending' })
     }),
@@ -746,9 +765,11 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
         Effect.gen(function* () {
           const changed = yield* client.unsafe("UPDATE approval SET status = ? WHERE id = ? AND status = 'pending'", [input.decision, input.id])
           const rows = yield* query(client, ApprovalRow, 'SELECT id, label, status FROM approval WHERE id = ?', [input.id])
+
           return { changed: changed.length, status: rows[0]?.status ?? 'missing' }
         }),
       )
+
       if ('refused' in answer) return json({ ...answer.refused, id: input.id, status: 'none' })
       if (answer.value.status === 'missing')
         return json({
@@ -777,9 +798,11 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
           yield* fs.writeFileString(target, input.text)
           const sha256 = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(input.text))
           yield* client.unsafe('INSERT INTO staging (path, sha256) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET sha256 = ?', [input.path, sha256, sha256])
+
           return sha256
         }),
       )
+
       if ('refused' in answer) return json({ ...answer.refused, sha256: '' })
       return json({ ...accepted, sha256: answer.value })
     }),
@@ -794,9 +817,11 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
             "INSERT INTO worker (session, epoch, state) VALUES (?, ?, 'active') ON CONFLICT (session) DO UPDATE SET epoch = ?, state = 'active'",
             [input.session, epoch, epoch],
           )
+
           return epoch
         }),
       )
+
       if ('refused' in answer) return json(answer.refused)
       return json(accepted)
     }),
@@ -830,6 +855,7 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
             yield* client.unsafe('INSERT INTO pin (plugin, version) VALUES (?, ?) ON CONFLICT (plugin) DO UPDATE SET version = ?', [plugin, version, version])
         }),
       )
+
       if ('refused' in answer) return json(answer.refused)
       return json(accepted)
     }),
@@ -838,9 +864,11 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
       const answer = yield* withDb(home, refusalOf('not-open', 'no database is open', 'a reader is attached to the home, not to a machine'), client =>
         Effect.gen(function* () {
           const events = yield* query(client, EventRow, 'SELECT seq, text FROM event WHERE seq > ? ORDER BY seq', [input.after])
+
           return { events, cursors: yield* cursorsOf(client) }
         }),
       )
+
       if ('refused' in answer) return json({ ...answer.refused, events: [], cursors: zero })
       return json({ ...accepted, ...answer.value })
     }),
@@ -859,21 +887,25 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
       const answer = yield* withDb(home, refusalOf('not-open', 'no database is open', 'open the home first'), client =>
         Effect.as(client.unsafe("UPDATE run SET status = 'running' WHERE status = 'parked'"), undefined),
       )
+
       if ('refused' in answer) return json(answer.refused)
       return json(accepted)
     }),
     'POST /checkpoint': Effect.gen(function* () {
       const input = yield* HttpServerRequest.schemaBodyJson(Schema.Struct({ to: Schema.String, out: Schema.String }))
       const fence = yield* fenced(home)
+
       if (fence !== undefined) return json(fence)
       return json(yield* checkpoint(home, input))
     }),
     'POST /restore': Effect.gen(function* () {
       const input = yield* HttpServerRequest.schemaBodyJson(Schema.Struct({ checkpoint: Schema.String }))
+
       return json(yield* restore(home, input))
     }),
     'POST /open': Effect.gen(function* () {
       const answer = yield* openRestored(home, scope)
+
       return json(answer)
     }),
     'POST /release': Effect.map(releaseHome(home), body => json(body)),
@@ -881,6 +913,7 @@ const homeRoutes = (home: Home, scope: Scope.Scope) => {
     'POST /anchor': Effect.gen(function* () {
       const input = yield* HttpServerRequest.schemaBodyJson(Schema.Struct({ url: Schema.String }))
       yield* Ref.set(home.anchor, input.url)
+
       return json(accepted)
     }),
     'GET /state': Effect.map(stateOf(home), body => json(body)),
@@ -912,6 +945,7 @@ const readAuthority = (anchor: Anchor, installation: string) =>
     const rows = yield* query(anchor.db, Authority, 'SELECT installation, generation, epoch, holder, route FROM authority WHERE installation = ?', [
       installation,
     ])
+
     return rows[0]
   })
 
@@ -985,6 +1019,7 @@ const anchorRoutes = (anchor: Anchor) => ({
       )
     const renewed: Authority = { ...existing, route: input.url }
     yield* anchor.db.unsafe('UPDATE authority SET route = ? WHERE installation = ?', [renewed.route, input.installation])
+
     return json({ granted: true, authority: renewed, reason: '', hint: '' })
   }),
   'POST /release': Effect.gen(function* () {
@@ -1000,11 +1035,13 @@ const anchorRoutes = (anchor: Anchor) => ({
         'only the recorded holder releases its own generation',
       )
     yield* anchor.db.unsafe('UPDATE authority SET holder = NULL, route = NULL WHERE installation = ?', [input.installation])
+
     return json({ released: true, authority: { ...existing, holder: null, route: null }, reason: '', hint: '' })
   }),
   'POST /fence': Effect.gen(function* () {
     const input = yield* HttpServerRequest.schemaBodyJson(FenceRequest)
     const existing = yield* readAuthority(anchor, input.installation)
+
     if (existing === undefined)
       return json({
         allowed: false,
@@ -1034,6 +1071,7 @@ const anchorRoutes = (anchor: Anchor) => ({
   'POST /route': Effect.gen(function* () {
     const input = yield* HttpServerRequest.schemaBodyJson(RouteRequest)
     const authority = yield* readAuthority(anchor, input.installation)
+
     return json({ url: authority?.route ?? null, generation: authority?.generation ?? 0, epoch: authority?.epoch ?? 0 })
   }),
   'GET /state': Effect.map(anchorState(anchor), authorities => json({ authorities })),
@@ -1085,6 +1123,7 @@ const serve = (options: { readonly label: string; readonly port: number; readonl
     yield* server.serve(app)
     const url = HttpServer.formatAddress(server.address)
     yield* Console.log(`${options.label}: ${url}`)
+
     return url
   })
 
@@ -1122,6 +1161,7 @@ const parse = (argv: ReadonlyArray<string>) =>
     if (role !== 'anchor' && role !== 'home') return yield* Effect.fail(new Error(usage))
     const boot = argumentOf(argv, 'boot') ?? 'inactive'
     if (boot !== 'acquire' && boot !== 'inactive') return yield* Effect.fail(new Error(usage))
+
     return {
       role,
       state: argumentOf(argv, 'state') ?? 'anchor.sqlite',

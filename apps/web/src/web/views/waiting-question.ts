@@ -58,6 +58,7 @@ export const readWaitingQuestion = (options: {
     const threadId = threadOfRun({ answer: yield* options.invokeById('runs.get', { runId: options.runId }) })
     if (threadId === null) return null
     const answer = yield* options.invokeById('questions.list', { threadId, status: 'open' })
+
     return waitingQuestionOf({ answer, reason: options.reason, agent: options.agent })
   }).pipe(Effect.orElseSucceed(() => null))
 

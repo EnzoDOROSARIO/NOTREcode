@@ -110,6 +110,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<string>>) => {
     operations: checkpointOperations,
     setup: Effect.gen(function* () {
       const turn = yield* Ref.make(0)
+
       const next = Effect.map(
         Ref.getAndUpdate(turn, index => index + 1),
         answerAt,

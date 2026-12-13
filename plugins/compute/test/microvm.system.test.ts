@@ -85,6 +85,7 @@ const guestProcessGroup = Effect.gen(function* () {
     [Stream.mkString(Stream.decodeText(spawned.stdout)), Stream.mkString(Stream.decodeText(spawned.stderr)), spawned.exitCode],
     { concurrency: 'unbounded' },
   )
+
   const [childGroup, shellGroup] = stdout.trim().split(' ')
   const said = `${stdout}${stderr}`.trim()
   if (childGroup === undefined || shellGroup === undefined || childGroup === '' || shellGroup === '')
@@ -126,6 +127,7 @@ const guestWorker = Effect.gen(function* () {
   yield* spawned.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
   if (Option.isSome(joined)) return { ok: true, reason: '' }
   const [stdout, stderr] = yield* Fiber.join(output)
+
   return { ok: false, reason: `${stdout}${stderr}`.trim() || 'the worker exited without printing a reason' }
 })
 
@@ -160,6 +162,7 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
         const file = path.join(bin, name)
         yield* fs.writeFileString(file, `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >> '${log}'\n${body}\n`)
         yield* fs.chmod(file, 0o755)
+
         return file
       })
     yield* tool(
@@ -281,6 +284,7 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
     yield* fs.writeFileString(rootfs, 'rootfs')
     const kvm = path.join(dir.root, 'kvm')
     yield* fs.writeFileString(kvm, '')
+
     const read = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
     return { ssh, log, sshArgv, kernel, rootfs, kvm, smolvmState, worker, readLog: read(log), readSshArgv: read(sshArgv) }
   })

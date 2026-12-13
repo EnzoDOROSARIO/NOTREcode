@@ -25,6 +25,7 @@ const executable = (name: string) =>
       path.join('/opt/homebrew/bin', name),
     ]
     for (const candidate of candidates) if (yield* fs.exists(candidate)) return candidate
+
     return undefined
   })
 

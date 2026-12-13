@@ -264,6 +264,7 @@ export class LoadSpaces extends Command.Service<LoadSpaces>()('spaces-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all({ spaces: client.invoke(spacesList, {}), mediaMaxBytes: mediaLimitOf(client) }, { concurrency: 'unbounded' }).pipe(
           Effect.match({
@@ -284,6 +285,7 @@ export class LoadTree extends Command.Service<LoadTree>()('spaces-island/LoadTre
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ space }: { readonly space: string }) =>
         client.invoke(spacesGet, { space }).pipe(
           Effect.match({
@@ -344,6 +346,7 @@ export class OpenPage extends Command.Service<OpenPage>()('spaces-island/OpenPag
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ page }: { readonly page: string }) =>
         client.invoke(spacesPageRead, { page }).pipe(
           Effect.flatMap(read =>
@@ -368,6 +371,7 @@ export class SavePage extends Command.Service<SavePage>()('spaces-island/SavePag
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ page, text, baseVersion }: { readonly page: string; readonly text: string; readonly baseVersion: number }) =>
         client.invoke(spacesPageWrite, { page, text, baseVersion }).pipe(
           Effect.match({
@@ -388,6 +392,7 @@ export class LoadHistory extends Command.Service<LoadHistory>()('spaces-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ page }: { readonly page: string }) =>
         client.invoke(spacesPageHistory, { page }).pipe(
           Effect.match({
@@ -411,6 +416,7 @@ export class AskSpaces extends Command.Service<AskSpaces>()('spaces-island/AskSp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         kind,
         title,
@@ -443,6 +449,7 @@ export class RestorePage extends Command.Service<RestorePage>()('spaces-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ page, rev }: { readonly page: string; readonly rev: number }) =>
         client.invoke(spacesPageRestore, { page, rev }).pipe(
           Effect.match({
@@ -465,6 +472,7 @@ export class PutMedia extends Command.Service<PutMedia>()('spaces-island/PutMedi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ page, file }: { readonly page: string; readonly file: File }) =>
         HtmlFiles.readAsDataUrl(file).pipe(
           Effect.flatMap(dataUrl =>
@@ -503,6 +511,7 @@ export class RemoveMedia extends Command.Service<RemoveMedia>()('spaces-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ page, text, baseVersion }: { readonly page: string; readonly text: string; readonly baseVersion: number }) =>
         client.invoke(spacesPageWrite, { page, text, baseVersion }).pipe(
           Effect.flatMap(written =>

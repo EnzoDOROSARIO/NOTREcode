@@ -21,6 +21,7 @@ const setupOpensInHome = (home: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const config = yield* Schema.decodeUnknownEffect(HomeConfig)(yield* fs.readFileString(path.join(home, 'config.json')))
+
     return config.plugins.builtin.web.config.setupOpens
   })
 

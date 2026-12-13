@@ -67,6 +67,7 @@ export const homeFor = (workerId: string) =>
     const userHome = yield* Config.option(Config.String('HOME'))
     if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.notrecode'))
     const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
+
     return path.join(temporaryRoot, `notrecode-worker-${workerId}`)
   })
 

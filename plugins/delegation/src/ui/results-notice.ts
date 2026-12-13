@@ -43,6 +43,7 @@ export class ReadResults extends Command.Service<ReadResults>()('results-notice/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.map(Clock.currentTimeMillis, now =>
           Option.match(decodeResults(params['data'] ?? ''), {

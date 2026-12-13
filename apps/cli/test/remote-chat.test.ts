@@ -21,6 +21,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -81,6 +82,7 @@ const serverHome = (script: string, extraTokens: ReadonlyArray<typeof beaTokenEn
         2,
       ),
     )
+
     return { dirs, env: { ...env, NOTRECODE_SECRET_BEA: beaToken, NOTRECODE_SCRIPTED_MODEL: scriptFile } }
   })
 
@@ -100,6 +102,7 @@ const clientHome = Effect.gen(function* () {
       2,
     ),
   )
+
   return dirs
 })
 
@@ -122,6 +125,7 @@ const secondHome = Effect.gen(function* () {
       2,
     ),
   )
+
   return dirs
 })
 
@@ -219,6 +223,7 @@ const linesUntil = (cli: CliStream, needle: string) =>
     const seen: Array<string> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- stdout arrives one line at a time
     while (seen.length === 0 || !(seen.at(-1) ?? '').includes(needle)) seen.push(yield* cli.nextLine)
+
     return seen
   })
 
@@ -229,6 +234,7 @@ const linesUntil = (cli: CliStream, needle: string) =>
 const awaitUntil = (cli: CliStream, needle: string) =>
   Effect.gen(function* () {
     const seen = yield* linesUntil(cli, needle).pipe(Effect.timeoutOption('20 seconds'))
+
     assert.isTrue(Option.isSome(seen), `no line containing "${needle}" arrived within 20 s`)
     return Option.getOrElse(seen, (): ReadonlyArray<string> => [])
   })

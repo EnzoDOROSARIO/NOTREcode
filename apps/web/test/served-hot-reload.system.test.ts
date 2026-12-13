@@ -120,6 +120,7 @@ const webBuildLayer = Layer.effect(
     const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
     const code = yield* child.exitCode
     if (Number(code) !== 0) return yield* Effect.die(new Error(`the web build exited ${String(code)}: ${stderr.slice(-2_000)}`))
+
     return { directory }
   }),
 ).pipe(Layer.provideMerge(platform))
@@ -156,6 +157,7 @@ const successorOf = (served: { readonly serve: { readonly stderr: Effect.Effect<
       '60 seconds',
       served.failure('a core edit to start a successor'),
     )
+
     return successor
   })
 
@@ -164,6 +166,7 @@ const checkoutFile = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const original = yield* Effect.acquireRelease(fs.readFileString(file), text => fs.writeFileString(file, text).pipe(Effect.orDie))
+
     return { original, write: (text: string) => fs.writeFileString(file, text) }
   })
 
@@ -224,6 +227,7 @@ const servedHome = (options: {
     })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
     const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+
     const call = (id: string, input: Schema.Json) =>
       Effect.tryPromise(async () => {
         const response = await fetch(`${serve.url}/invoke/${id}`, {

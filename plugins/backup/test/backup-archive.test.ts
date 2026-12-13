@@ -52,6 +52,7 @@ const archiveOf = (entries: ReadonlyArray<{ readonly path: string; readonly byte
     const target = path.join(dirs.home, 'archive.tar.gz')
     yield* fs.makeDirectory(dirs.home, { recursive: true })
     const written = yield* BackupArchive.write({ target, entries, mtime })
+
     return { target, written, root: dirs.home }
   })
 
@@ -138,6 +139,7 @@ describe('the names a backup archive carries', () => {
           Effect.gen(function* () {
             const archive = yield* archiveOf([entry])
             const opened = yield* BackupArchive.open(archive.target)
+
             return new TextDecoder().decode(yield* fs.readFile(opened.tar))
           }),
         )
@@ -163,6 +165,7 @@ describe('the names a backup archive carries', () => {
             const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], {
               concurrency: 2,
             })
+
             return { stdout, code: Number(code) }
           })
         // An integration claim: the system tar reads the archive, so this is not our writer agreeing with our reader.

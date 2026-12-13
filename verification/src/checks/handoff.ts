@@ -38,6 +38,7 @@ export const handoffExternalCli: Check = {
         'Claude Code answered without naming the token the source thread carried: the brief did not reach its prompt',
         Checks.quote(result.stdout, 12),
       )
+
       return Checks.passed('the real Claude Code CLI answered with the benchmark token its summarize brief carried', Checks.quote(result.stdout, 8))
     }),
 }

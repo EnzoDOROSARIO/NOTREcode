@@ -56,6 +56,7 @@ const callTool = (options: { readonly client: TransportClient; readonly tool: As
   Effect.gen(function* () {
     const input = Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(payload ?? {}), () => Schema.decodeUnknownSync(Schema.Json)({}))
     const answer = yield* Effect.result(options.client.invokeById(options.tool.operation, input))
+
     if (answer._tag === 'Failure') return errorResult(answer.failure)
     return toolResult(Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(answer.success), () => Schema.decodeUnknownSync(Schema.Json)({})))
   }).pipe(Effect.withSpan('assist mcp tool call', { attributes: { operation: options.tool.operation } }))

@@ -59,6 +59,7 @@ export class LoadGoals extends Command.Service<LoadGoals>()('goals-island/LoadGo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(goalsList, { limit: listLimit }).pipe(
           Effect.match({
@@ -79,6 +80,7 @@ export class OpenGoal extends Command.Service<OpenGoal>()('goals-island/OpenGoal
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(goalsGet, { id }).pipe(
           Effect.match({
@@ -102,6 +104,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('goals-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(threadsList, { limit: threadWindow }).pipe(
           Effect.match({
@@ -121,6 +124,7 @@ export class CreateGoal extends Command.Service<CreateGoal>()('goals-island/Crea
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ objective, threadId }: { readonly objective: string; readonly threadId: string }) =>
         client.invoke(goalsCreate, { threadId, objective }).pipe(
           Effect.match({

@@ -30,6 +30,7 @@ const terminalEnvironment = (threads: Readonly<Record<string, Readonly<Record<st
     operations: [shellEnvironment],
     setup: Effect.gen(function* () {
       const hostPath = (yield* (yield* Host).env).PATH ?? '/usr/bin:/bin'
+
       const bound = contribute(shellEnvironment).impl({
         name: 'fixture',
         strength: 'normal',
@@ -41,6 +42,7 @@ const terminalEnvironment = (threads: Readonly<Record<string, Readonly<Record<st
               if (Option.isSome(previous)) return yield* previous.value({})
               return { env: { PATH: hostPath } }
             }
+
             return { env: { PATH: hostPath, ...terminal } }
           }),
       })

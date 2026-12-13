@@ -133,6 +133,7 @@ export const sealProvision = (options: {
     const ciphertext = yield* aead
       .encrypt(aesKey, utf8.encode(options.value), { nonce, aad: headerBytes })
       .pipe(Effect.mapError(() => invalid('the credential could not be sealed', 'Retry; if it keeps failing, check the ai-accounts version on both machines.')))
+
     return {
       v: 1,
       header: Base64Url.encode(headerBytes),
@@ -212,5 +213,6 @@ export const openProvision = (options: {
           ),
         ),
       )
+
     return { header, value: text.decode(plaintext) }
   }).pipe(Effect.withSpan('accounts provision open'))

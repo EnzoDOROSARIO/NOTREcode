@@ -56,6 +56,7 @@ const accountsOnHosts = (input: {
                 hint: 'Connect the worker holding one (`notre worker join <url> --token <token>`), or add an account on this machine (accounts.add).',
               })
             yield* Ref.update(input.leases, leased => [...leased, holder.account])
+
             return holder.host === 'local'
               ? { account: holder.account, environment: { CLAUDE_CONFIG_DIR: profileAt('here', holder.account) } }
               : { account: holder.account, environment: { CLAUDE_CONFIG_DIR: profileAt(holder.host, holder.account) }, host: holder.host }
@@ -161,6 +162,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return { workerHome: path.join(home, 'worker'), fiber }
   })
 
@@ -175,6 +177,7 @@ const turn = (text: string) =>
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
     const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
     const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+
     return { threadId: thread.id, started, detail, messages: yield* messagesOf(thread.id) }
   })
 

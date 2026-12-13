@@ -39,6 +39,7 @@ export const microvmReal: Check = {
         timeoutMs: 180_000,
       })
       yield* Checks.requireThat(result.exitCode === 0, `the microVM probe run exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
+
       const lines = `${result.stdout}\n${result.stderr}`.match(/microvm-real [^"\n]+/gu) ?? []
       if (lines.length === 0) return Checks.skipped('the probe test printed no host line (was NOTRECODE_VERIFY_MICROVM passed through?)')
       if (lines.every(line => line.includes('reachable=false')))
@@ -226,6 +227,7 @@ export const microvmLifecycle: Check = {
           /processes=0/u.test(left.stdout) && /directory=gone/u.test(left.stdout) && /taps=0/u.test(left.stdout) && /netns=0/u.test(left.stdout),
           `leftovers on ${target}: ${leftovers}`,
         )
+
         return Checks.passed(
           `a rootless Firecracker ${firecrackerVersion} microVM on ${target} (guest kernel ${ran}) booted the rootfs compute.microvm.image.build made (${image?.[2] ?? '?'}), enrolled through MMDS, ran fleet.run and was released; gate: ${summary}; prepared ${linked.stdout.trim().split('\n').at(-1) ?? '?'} MB; after cleanup: ${leftovers}`,
           Checks.quote(result.stdout, 8),

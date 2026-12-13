@@ -64,6 +64,7 @@ describe('afterTurn: verify redrives one real turn', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'checks' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'make the check pass' }] })
             const finished = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+
             return { threadId: thread.id, finished, receipts: yield* kernel.invoke(checksRuns, { threadId: thread.id }) }
           }),
         )

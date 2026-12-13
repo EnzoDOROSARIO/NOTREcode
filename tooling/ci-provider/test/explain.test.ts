@@ -74,6 +74,7 @@ const run = (input: { readonly program: string; readonly args: ReadonlyArray<str
     const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], {
       concurrency: 'unbounded',
     })
+
     return { code: Number(code), stdout }
   })
 

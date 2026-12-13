@@ -54,6 +54,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -86,6 +87,7 @@ const mintLink = (options: { readonly url: string; readonly token: string }) =>
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
       return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+
     return decoded.link
   })
 

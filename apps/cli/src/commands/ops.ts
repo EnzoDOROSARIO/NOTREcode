@@ -18,6 +18,7 @@ const registry = Effect.scoped(
   Effect.gen(function* () {
     const kernel = yield* makeKernel([yield* contractsPlugin])
     const operations = yield* kernel.operations
+
     return [...operations].sort((left, right) => left.id.localeCompare(right.id))
   }),
 )
@@ -188,6 +189,7 @@ const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId:
   const object = Schema.decodeUnknownOption(InputObject)(input)
   if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return input
   const operation = (yield* registry).find(candidate => candidate.id === operationId)
+
   if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operation.id))) return input
   const declared = Schema.decodeUnknownOption(TopLevelProperties)(Schema.toJsonSchemaDocument(operation.input).schema)
   return Option.isSome(declared) && 'thread' in declared.value.properties ? { ...object.value, thread: thread.value } : input

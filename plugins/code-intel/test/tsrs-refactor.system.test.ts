@@ -15,6 +15,7 @@ const nativeServer = await Effect.runPromise(
     const path = yield* Path.Path
     const candidate = path.join(globalThis.process.cwd(), 'node_modules', '.bin', 'tsrs')
     const exists = yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))
+
     return exists ? candidate : undefined
   }).pipe(Effect.provide(NodeServices.layer)),
 )

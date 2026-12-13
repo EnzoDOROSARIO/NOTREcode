@@ -70,6 +70,7 @@ const harness = Effect.gen(function* () {
           if (!Component.isNoop(produced)) pending.push(produced)
         }
       }
+
       return current
     })
 

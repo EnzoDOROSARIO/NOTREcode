@@ -163,6 +163,7 @@ const serverHints = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
   const store = yield* ConfigStores.file({ home: paths.home })
   const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
+
   const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
   return { home: paths.home, host: hints.server?.host, port: hints.server?.port }
 })
@@ -232,6 +233,7 @@ const profileProblem = (input: { readonly home: string; readonly project: string
     const path = yield* Path.Path
     const files = [path.join(input.home, 'profiles', `${input.profile}.json`), path.join(input.project, '.notrecode', 'profiles', `${input.profile}.json`)]
     const found = yield* Effect.forEach(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+
     return found.some(Boolean) ? null : `no profile is named ${input.profile}`
   })
 
@@ -344,6 +346,7 @@ const installationTokens = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
   const store = yield* ConfigStores.file({ home: paths.home })
   const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
+
   const tokens = Schema.decodeUnknownOption(
     Schema.Struct({ server: Schema.optionalKey(Schema.Struct({ tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)) })) }),
   )(document)
@@ -386,6 +389,7 @@ const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number): 
       if (yield* probe) return true
       yield* Effect.sleep('250 millis')
     }
+
     return false
   })
 
@@ -396,6 +400,7 @@ const activeProbe = (flavor: ServiceFlavor): Effect.Effect<boolean, never, Child
     : Effect.gen(function* () {
         const uid = (yield* runProcess(['id', '-u'])).output.trim()
         const printed = yield* runProcess(['launchctl', 'print', `gui/${uid}/com.notrecode.serve`])
+
         return printed.code === 0
       })
 
@@ -404,6 +409,7 @@ const healthAnswers = (url: string): Effect.Effect<boolean> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url)).pipe(Effect.timeoutOption('1 second'))
+
     return Option.isSome(response) && response.value.status === 200
   }).pipe(
     Effect.provide(FetchHttpClient.layer),

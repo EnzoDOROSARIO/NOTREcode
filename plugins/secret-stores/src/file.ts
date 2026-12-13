@@ -93,6 +93,7 @@ export const fileBackend = (options: FileBackendOptions): Effect.Effect<SecretBa
             )
           const values = yield* read
           yield* write({ ...values, [input.alias]: value })
+
           return { location: `${file} (plain text, 0600)` }
         }),
       remove: alias =>
@@ -101,6 +102,7 @@ export const fileBackend = (options: FileBackendOptions): Effect.Effect<SecretBa
           if (values[alias] === undefined) return false
           const { [alias]: _removed, ...rest } = values
           yield* write(rest)
+
           return true
         }),
     }

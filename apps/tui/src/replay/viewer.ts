@@ -168,6 +168,7 @@ export const openTuiReplay = (options: TuiReplayViewerOptions): Effect.Effect<Tu
         playing = false
         yield* paint(index)
       }
+
       return { run, frames }
     }),
   )

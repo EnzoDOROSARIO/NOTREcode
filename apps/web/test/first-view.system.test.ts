@@ -66,6 +66,7 @@ const pristineInstallation = (name: string) =>
     }
     // A fresh home has no model: the scripted one would connect it and complete the card's required steps.
     const session = yield* openSession('[]', { env: { ...env, NOTRECODE_SCRIPTED_MODEL: undefined } })
+
     return { ...session, env, loginHome }
   })
 

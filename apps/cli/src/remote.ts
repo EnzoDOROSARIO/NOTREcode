@@ -35,6 +35,7 @@ const machineName = Effect.scoped(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(ChildProcess.make('uname', ['-n'], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
     const first = yield* child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.timeoutOption('1 second'))
+
     return Option.flatMap(Option.flatten(first), line => (line.trim() === '' ? Option.none<string>() : Option.some(line.trim())))
   }),
 ).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
@@ -44,6 +45,7 @@ const clientIdentity = Effect.gen(function* () {
   const user = yield* firstSet(['USER', 'USERNAME'])
   const platform = yield* Config.option(Config.String('OSTYPE')).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
   const host = yield* machineName
+
   let identity: ClientInfo = { kind: 'cli', name: 'notre', version }
   if (Option.isSome(user)) identity = { ...identity, user: user.value }
   if (Option.isSome(host)) identity = { ...identity, host: host.value }
@@ -143,6 +145,7 @@ const targetFrom = (options: {
     // silent, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
     const token = yield* options.secrets.resolve(first.token)
     const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
+
     const url = options.url ?? Option.getOrElse(recorded, () => `http://${localHost(config.server.host)}:${config.server.port}`)
     return {
       url: url.replace(/\/$/, ''),
@@ -167,6 +170,7 @@ export const thinServerTarget = (options: {
   Effect.gen(function* () {
     const disk = yield* diskConfig({ project: yield* projectPath })
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layerEnvSecrets({ mapping: disk.config.secrets, homeSecrets: `${disk.home}/secrets` })))
+
     return Option.some(yield* targetFrom({ url: options.url, server: options.server, config: disk.config, secrets }))
   }).pipe(Effect.catch(error => (cliErrors.isCliFailure(error) ? Effect.fail(error) : Effect.succeed(Option.none<ServerTarget>()))))
 
@@ -231,6 +235,7 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
       const connection = yield* sdk
         .remoteConnection(ServerCalls.webSocketUrl(target.url), { token: target.token, client: target.client })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? ServerHttp.unreachable(target)(error) : cliErrors.renderError(error))))
+
       return open(connection)
     }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal)),
   ).pipe(Stream.mapError(cliErrors.renderError))

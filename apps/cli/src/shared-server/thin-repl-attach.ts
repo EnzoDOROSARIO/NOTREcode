@@ -156,6 +156,7 @@ export const attachThin = (options: {
           )
           const ready = yield* Deferred.await(sessionId).pipe(Effect.timeoutOption('10 seconds'))
           if (Option.isNone(ready)) return yield* Effect.fail(unreachable(server, 'the shared server did not answer the attach'))
+
           return { attached: server, client, sessionId: ready.value, dropped, close }
         }).pipe(
           // A terminal interrupted or failed while attaching owns no other way to close this connection: the caller's
@@ -209,6 +210,7 @@ export const attachThin = (options: {
             binding: undefined,
             links: new Map(previous.links).set(project, live),
           }))
+
           return live
         }),
       )
@@ -240,6 +242,7 @@ export const attachThin = (options: {
             yield* live.client.invoke(serverBind, bound).pipe(Effect.ignore)
           }
           yield* Ref.update(state, previous => ({ ...previous, live, attached: server.value, links: new Map(previous.links).set(project, live) }))
+
           return live
         }),
       )
@@ -349,6 +352,7 @@ export const attachThin = (options: {
       onDetach: Effect.gen(function* () {
         const current = yield* Ref.get(state)
         yield* current.live.client.invoke(serverDetach, { sessionId: current.live.sessionId })
+
         return true
       }).pipe(Effect.orElseSucceed(() => false)),
     })

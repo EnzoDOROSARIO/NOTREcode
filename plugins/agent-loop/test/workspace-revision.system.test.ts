@@ -21,6 +21,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
       const handle = yield* spawner.spawn(ChildProcess.make('jj', args, { cwd, env: jjEnvironment, extendEnv: true, stdin: 'ignore' }))
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
       if (Number(exitCode) !== 0) return yield* Effect.die(`jj ${args.join(' ')} exited ${exitCode}`)
+
       return stdout.trim()
     }),
   )
@@ -78,6 +79,7 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
             assert.strictEqual(run.state, 'completed')
             const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
+
             return { workspace, before, record }
           }),
         )
@@ -143,6 +145,7 @@ describe('run records in a multi-repo thread workspace', () => {
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
             assert.strictEqual(run.state, 'completed')
             const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
+
             return { workspace, record }
           }),
         )

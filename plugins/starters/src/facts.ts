@@ -145,6 +145,7 @@ const boundedText = (fs: FileSystem.FileSystem, file: string, limit: number) =>
     const info = yield* fs.lstat(file)
     if (info.type !== 'File') return null
     const chunks = yield* Stream.runCollect(fs.stream(file, { bytesToRead: limit }))
+
     const decoder = new TextDecoder()
     return Array.from(chunks, chunk => decoder.decode(chunk, { stream: true })).join('') + decoder.decode()
   })
@@ -203,6 +204,7 @@ const scan = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.P
         }
       }
     }
+
     return { todos, testFiles, unreadable }
   })
 
@@ -218,6 +220,7 @@ const anyOf = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.
     for (const name of input.names) {
       if (yield* exists(input.fs, input.path.join(input.root, name))) return name
     }
+
     return null
   })
 

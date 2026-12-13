@@ -14,6 +14,7 @@ const ask = (thread: string, model?: string) =>
     const kernel = yield* Kernel
     yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'say one word' }] })
     const run = yield* kernel.invoke(agentRun, model === undefined ? { threadId: thread, wait: true } : { threadId: thread, wait: true, model })
+
     assert.deepInclude(run, { started: true, state: 'completed' })
     return run.runId
   })

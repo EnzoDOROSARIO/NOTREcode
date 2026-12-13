@@ -23,6 +23,7 @@ const sh = (command: string, cwd: string) =>
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), output: `${stdout}${stderr}` }
     }),
   )

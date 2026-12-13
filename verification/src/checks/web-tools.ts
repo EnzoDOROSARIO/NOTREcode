@@ -27,6 +27,7 @@ const recordBraveAnswer = (input: { readonly repoRoot: string; readonly raw: str
     const file = path.join(directory, `brave-${new Date().toISOString().slice(0, 10)}.json`)
     yield* fs.makeDirectory(directory, { recursive: true })
     yield* fs.writeFileString(file, `${input.raw}\n`)
+
     return path.relative(input.repoRoot, file)
   }).pipe(
     Effect.mapError(
@@ -87,6 +88,7 @@ export const braveSearch: Check = {
         'a hit is not normalized (missing url or title, or markup left in the snippet)',
         JSON.stringify(found.results[0]),
       )
+
       return Checks.passed(
         `brave answered ${found.results.length} normalized hits, recorded in ${recorded}`,
         found.results.map(hit => `${hit.title} — ${hit.url}`).join('\n'),
@@ -116,6 +118,7 @@ export const fetchPublic: Check = {
       yield* Checks.requireThat(page.content.includes('documentation examples'), 'the extracted markdown lacks the page text', Checks.quote(page.content, 6))
       const local = yield* Effect.exit(kernel.invoke(webFetch, { url: 'http://localhost/' }))
       yield* Checks.requireThat(local._tag === 'Failure', 'localhost was fetched: the guard did not refuse it')
+
       return Checks.passed('example.com fetched and extracted; localhost refused', Checks.quote(page.content, 4))
     }),
 }

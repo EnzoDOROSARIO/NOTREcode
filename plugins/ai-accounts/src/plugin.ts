@@ -163,6 +163,7 @@ const grantGate = (check: Effect.Effect<void, MaintenanceRefused | MaintenanceSt
 const installationHome = Effect.gen(function* () {
   const path = yield* Path.Path
   const home = yield* Config.option(Config.String('NOTRECODE_HOME'))
+
   if (Option.isSome(home) && home.value.trim() !== '') return Option.some(path.resolve(home.value))
   return Option.map(yield* Config.option(Config.String('HOME')), found => path.join(found, '.notrecode'))
 })
@@ -172,6 +173,7 @@ const projectOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const configured = yield* Config.option(Config.String('NOTRECODE_PROJECT'))
   const fromTurn = yield* Config.option(Config.String('NOTRE_PROJECT'))
+
   return Option.map(
     Option.orElse(configured, () => fromTurn),
     found => path.resolve(found),
@@ -183,6 +185,7 @@ const defaultProfilesRoot = Effect.gen(function* () {
   const home = yield* installationHome
   if (Option.isSome(home)) return path.join(home.value, 'ai-accounts', 'profiles')
   const user = yield* Config.String('HOME')
+
   return path.join(user, '.notrecode', 'ai-accounts', 'profiles')
 })
 
@@ -396,6 +399,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         Effect.gen(function* () {
           if (remoteTurns !== true) return [localHost]
           const stored = yield* store.list({ kind })
+
           return [localHost, ...new Set(stored.map(entry => entry.account.host).filter(host => host !== localHost))]
         })
 
@@ -485,6 +489,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 again === undefined
                   ? null
                   : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth })
+
               if (checked === null) return noStrictAnswer(verdict.skipped, null, verdict.hint ?? undefined)
               if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
               if (checked._tag === 'Ineligible') return noStrictAnswer([checked.skipped], null, checked.hint)
@@ -682,6 +687,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             timeout: catalogTimeout,
           })
           yield* Ref.update(catalogs, current => ({ ...current, [key]: { reading, at: now } }))
+
           return reading
         })
       /**
@@ -700,6 +706,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const hasOperation = (id: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+
           return Option.isSome(yield* Effect.option(kernel.operation(id)))
         })
       const windowOf = (account: Account, id: string): Effect.Effect<number | null, never, Kernel> => {
@@ -734,6 +741,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             id => Effect.map(limitsKnown ? windowOf(account, id) : Effect.succeed(null), contextWindow => ({ id, contextWindow })),
             { concurrency: 8 },
           )
+
           return { models, state: reading.state, detail: reading.detail }
         })
       const curation = makeModelCuration({ store, catalogOf: curationCatalog })
@@ -761,6 +769,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               ),
             { concurrency: 'unbounded' },
           )
+
           const merged = new Map<string, { source: 'discovered' | 'configured'; accounts: Array<string>; available: boolean }>()
           // A model the account's own settings hide (the AI accounts panel's Show model) is not offered through it.
           for (const { view, reading, hidden } of read)
@@ -978,6 +987,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       // The keys DSH saved, read at call time for a `secret:NAME` nothing else holds (an account imported from DSH).
       const dshCredentials = decoded.dshCredentials === false ? undefined : Option.getOrUndefined(yield* dshLocations)
+
       return [
         // The status bar's account chips: a kernel without the layout plugin skips them (`contributeUi` is guarded).
         contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip, accountsPanel, accountsSettingsSection, harnessesSettingsSection] }),
@@ -1004,6 +1014,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               if (Option.isNone(found)) return yield* new AccountNotFound({ account: input.account, hint: 'Pick an account `notre accounts list` prints.' })
               const kind = found.value.account.kind
               yield* store.pin(input.thread, kind, input.release === true ? null : input.account)
+
               return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
             }),
         }),
@@ -1018,6 +1029,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
               const byAccount = new Map<string, Set<string>>()
               for (const row of yield* store.routed(threads)) byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? new Set()).add(row.thread_id))
+
               return [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))
             }).pipe(
               Effect.mapError(error =>
@@ -1113,6 +1125,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 // These routes run a CLI, not models.invoke. Keep them out of the native provider list and recommender.
                 if (provider !== undefined && Array.isArray(input.output) && input.output.length === 0) return { lines: rows }
                 const rendered = yield* next(input)
+
                 // A signed-in subscription's models before the rows no account serves, spent ones included (QA 2026-12-11
                 // codex-b D: they sat last under 54 `no account` rows). They name the route and whether it answers now, so
                 // the `ready … (codex) answers via` line would only repeat them, or contradict them once the quota is spent.

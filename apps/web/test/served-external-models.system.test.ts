@@ -125,6 +125,7 @@ const starts = (record: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(record))) return []
+
     return (yield* fs.readFileString(record)).split('\n').filter(line => line !== '')
   })
 
@@ -135,6 +136,7 @@ const answersOf = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: threadId, limit: 200 })
+
     return page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
   })
 

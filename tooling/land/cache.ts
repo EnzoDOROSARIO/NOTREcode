@@ -48,6 +48,7 @@ export const gateKey = (input: { readonly gate: Gate; readonly tree: Tree; reado
     const task = gateTask(input.gate)
     if (task === undefined) return Option.none<KeyedGate>()
     const keyed = yield* taskKey({ task, tree: input.tree, context: input.context })
+
     return Option.some({ task, key: keyed.key } satisfies KeyedGate)
   }).pipe(Effect.provide(dependencies))
 
@@ -69,6 +70,7 @@ export const passFor = (input: { readonly gate: Gate; readonly tree: Tree; reado
       trust: 'signed',
       trusted: input.context.trusted,
     })
+
     return Option.map(found, hit => ({ ...keyed.value, machine: hit.entry.signer ?? hit.from, at: hit.entry.at }) satisfies CachedPass)
   }).pipe(Effect.provide(dependencies))
 
@@ -108,6 +110,7 @@ export const recordPass = (input: {
     }
     const signed = yield* Stores.sign({ entry, signer })
     yield* Effect.forEach(input.context.stores, store => store.put(signed), { concurrency: 'unbounded', discard: true })
+
     return Option.some(keyed.value.key)
   }).pipe(Effect.provide(dependencies))
 
@@ -128,6 +131,7 @@ const readTrusted = Effect.gen(function* () {
       `land: result cache off: ${file} does not decode, so no pass could be trusted; every gate runs. Make one with \`node tooling/cache/main.ts keygen\` then \`node tooling/cache/main.ts enroll --write\`.`,
     )
   }
+
   return decoded
 })
 
@@ -161,6 +165,7 @@ export const openCache = (input: { readonly cwd: string }) =>
       canWrite: signer !== undefined,
       readTimeoutMs: CacheUrls.readTimeoutOf(environment),
     })
+
     return Option.some({
       cwd: input.cwd,
       stores: [Stores.localStore(local), ...remote],

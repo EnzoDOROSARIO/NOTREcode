@@ -92,6 +92,7 @@ const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameter
 const opened = (answer: ReturnType<typeof checked> = checked([boom, warn]), listed = listedBoth()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+
     return s.resolve(problemsUrl.reading, problemsUrl.defaults).resolve(ListFiles, listed).resolve(CheckFiles, answer)
   })
 

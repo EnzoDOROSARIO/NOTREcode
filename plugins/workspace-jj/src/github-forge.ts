@@ -114,6 +114,7 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
             refused('GitHub answered a pull request this operation does not recognize.', 'Retry once; if it keeps happening the GitHub API changed.'),
           ),
         )
+
         return rows.map(convert)
       }),
     create: (input: { readonly title: string; readonly body: string; readonly head: string; readonly base: string }) =>
@@ -124,6 +125,7 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
             refused('GitHub answered a pull request this operation does not recognize.', 'Retry once; if it keeps happening the GitHub API changed.'),
           ),
         )
+
         return convert(row)
       }),
   }

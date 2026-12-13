@@ -79,11 +79,13 @@ type LandingProfile = typeof LandingProfile.Type
 /** The checkout this suite runs in: the profile and the always-run files are read from there, never from a copy. */
 const checkoutRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
 })
 
 const profilePath = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.join(yield* checkoutRoot, 'tooling', 'fleet-lead', 'landing-profile.json')
 })
 
@@ -101,6 +103,7 @@ const readProfile = Effect.gen(function* () {
 const verifyLandingProfile = (fragment: typeof Schema.Json.Type): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
     const decoded = yield* Effect.result(decodeFragment(fragment))
+
     if (decoded._tag === 'Failure') return [`the profile does not decode: ${decoded.failure.message}`]
     const profile = decoded.success
     const findings: Array<string> = []
@@ -151,6 +154,7 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
         const handle = yield* spawner.spawn(ChildProcess.make('git', args, { cwd, stdin: 'ignore' }))
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
         if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
+
         return stdout.trim()
       }),
     )
@@ -172,6 +176,7 @@ const repoWithRemote = Effect.gen(function* () {
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
   yield* jj(command, ['git', 'push', '--remote', 'origin', '--bookmark', 'main'], root)
+
   return { root, command, remote }
 })
 
@@ -199,6 +204,7 @@ const fixtureGates = (record: string, red?: string): ReadonlyArray<CheckDefiniti
 const gateRecord = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-record-' }), 'gates.txt')
 })
 
@@ -206,6 +212,7 @@ const recordedIds = (record: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(record).pipe(Effect.orElseSucceed(() => ''))
+
     return text
       .split('\n')
       .map(line => line.trim())
@@ -244,10 +251,12 @@ const queueThenDrain = (input: {
           discard: true,
           concurrency: 1,
         })
+
         return prepared
       }).pipe(Effect.provide(platform)),
     )
     const kernel = yield* boot({ filename: input.filename, ...input.options })
+
     return { kernel, threads }
   })
 
@@ -667,6 +676,7 @@ const repairFixture = Effect.gen(function* () {
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
   yield* jj(command, ['new'], root)
   yield* jj(command, ['git', 'push', '--remote', 'origin', '--bookmark', 'main'], root)
+
   return { root, command, remote }
 })
 
@@ -685,6 +695,7 @@ const preparedFiles = (kernel: KernelShape, input: { readonly root: string; read
       yield* fs.writeFileString(path.join(workspace.path, file), text)
     }
     yield* kernel.invoke(workspacesSnapshot, { thread: thread.id, message: input.title }).pipe(withInvocation(asThread(thread.id)))
+
     return { id: thread.id, workspace: workspace.path }
   })
 
@@ -704,6 +715,7 @@ const queueUnits = (input: {
         discard: true,
         concurrency: 1,
       })
+
       return prepared
     }).pipe(Effect.provide(platform)),
   )

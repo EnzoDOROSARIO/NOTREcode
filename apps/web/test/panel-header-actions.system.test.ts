@@ -55,6 +55,7 @@ const makeProject = Effect.gen(function* () {
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })
+
   return project
 })
 
@@ -71,6 +72,7 @@ const reachable = (page: Page, options: { readonly scope: string; readonly menu:
     yield* see(page, `${options.scope} [data-wb-panel-action-item]`)
     const folded = yield* attrsOf(page, `${options.scope} [data-wb-panel-action-item]`, 'data-wb-panel-action-item')
     yield* pressKey(page, 'Escape')
+
     return { drawn, all: [...drawn, ...folded] }
   })
 

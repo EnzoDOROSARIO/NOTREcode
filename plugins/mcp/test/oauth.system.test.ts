@@ -112,10 +112,12 @@ const hostedServer = Effect.gen(function* () {
         status: forwarded.status,
         headers: { 'content-type': forwarded.headers['content-type'] ?? 'application/json' },
       })
+
       const issued = forwarded.headers['mcp-session-id']
       return issued === undefined ? response : HttpServerResponse.setHeader('mcp-session-id', issued)(response)
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   )
+
   return { provider, url: `${base}/mcp` }
 })
 
@@ -128,6 +130,7 @@ const fileSecrets = (directory: string) =>
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+
       return [
         contribute(secretsSet).impl({
           name: 'file',
@@ -139,6 +142,7 @@ const fileSecrets = (directory: string) =>
                 Effect.provideService(FileSystem.FileSystem, fs),
                 Effect.provideService(Path.Path, path),
               )
+
               return { alias, reference: `secret:${alias}`, store: 'file', location: directory }
             }),
         }),
@@ -166,6 +170,7 @@ const browse = (authorizationUrl: string) =>
         Effect.scoped,
       ),
     )
+
     return { code: location.searchParams.get('code') ?? '', state: location.searchParams.get('state') ?? '' }
   }).pipe(Effect.provide(FetchHttpClient.layer))
 

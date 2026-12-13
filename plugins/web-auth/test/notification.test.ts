@@ -40,6 +40,7 @@ const recordingReceiver = (received: Received) =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             yield* Ref.update(received.published, all => [...all, { event, by: invocation.participant.id }])
+
             return { _tag: 'Accepted' as const }
           }),
       }),
@@ -71,6 +72,7 @@ const onlyEvent = (received: Received) =>
     assert.strictEqual(published.length, 1)
     const first = published[0]
     if (first === undefined) return yield* Effect.die('nothing published')
+
     return first
   })
 

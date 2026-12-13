@@ -85,6 +85,7 @@ const probeEndpoint = (options: {
       Effect.flatMap(response => response.text.pipe(Effect.map(body => ({ status: response.status, body })))),
       Effect.result,
     )
+
     if (answer._tag === 'Failure') return { state: 'unreachable', hint: unreachableHint }
     const { status, body } = answer.success
     if (status >= 300 && status < 400) return { state: 'unknown', hint: redirectHint(options.repair) }
@@ -119,6 +120,7 @@ const SettingsDocument = Schema.Struct({
 const pairedServers = (store: ConfigStoreShape): Effect.Effect<ReadonlyArray<WebServer>> =>
   Effect.gen(function* () {
     const document = yield* store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none<JsonObject>()))
+
     if (Option.isNone(document)) return []
     const decoded = Schema.decodeUnknownOption(SettingsDocument)(document.value)
     if (Option.isNone(decoded)) return []
@@ -199,5 +201,6 @@ export const elsewhereProbeJobs = (options: { readonly store: ConfigStoreShape; 
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const [paired, enrolled] = yield* Effect.all([pairedServers(options.store), enrolledMachines(kernel)], { concurrency: 'unbounded' })
+
     return [...paired.map(server => serverJob(options, server)), ...enrolled.map(peer => machineJob(options, peer))] satisfies ReadonlyArray<ElsewhereProbeJob>
   })

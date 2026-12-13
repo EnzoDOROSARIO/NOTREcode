@@ -68,6 +68,7 @@ export const keepAwakeBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations,
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
+
             return [
               ...(yield* plugin.setup),
               ...(active.builtin.includes('mcp') ? [exposeTools({ name: 'keep-awake', entries: exposures.keepAwakeExposureEntries })] : []),

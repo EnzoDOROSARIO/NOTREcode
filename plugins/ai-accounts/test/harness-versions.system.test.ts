@@ -19,6 +19,7 @@ const fixtureRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-versions-' })
+
   const directory = (name: string) => path.join(root, name.replaceAll('/', '-'))
   const mkdir = (at: string) => fs.makeDirectory(at, { recursive: true })
   const file = (at: string, body: string, mode = 0o755) => fs.writeFileString(at, body).pipe(Effect.andThen(fs.chmod(at, mode)))

@@ -33,6 +33,7 @@ const forkPlugin = definePlugin({
     const client = yield* HttpClient.HttpClient
     const random = yield* SecureRandom.SecureRandom
     const redactor = yield* makeRedactor(undefined)
+
     return remoteThreadFork({
       self: local.identity,
       store,
@@ -53,6 +54,7 @@ const startGroup = (names: ReadonlyArray<string>) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-fork-' })
     const installations: Array<Installation> = []
     for (const name of names) installations.push(yield* startFork(path, directory, name))
+
     return { installations }
   })
 
@@ -86,6 +88,7 @@ const share = (options: {
       })
       .pipe(as(options.as))
     yield* options.to.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
     return invitation
   })
 

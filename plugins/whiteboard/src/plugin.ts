@@ -38,6 +38,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(WhiteboardOptions)(options)
       yield* migrate({ plugin: 'whiteboard', migrations: migrations })
       const boards = yield* makeBoards({ maxSceneBytes: settings.maxSceneBytes ?? defaultMaxSceneBytes })
+
       const impl = { name: 'sqlite', strength: 'default' } as const
       return [
         contribute(whiteboardList).impl({ ...impl, run: boards.list }),
@@ -56,6 +57,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
               if (input.format === 'svg')
                 return { format: 'svg' as const, mimeType: 'image/svg+xml' as const, data: rendered.svg, width: rendered.width, height: rendered.height }
               const png = yield* renderPng({ svg: rendered.svg, scale: input.scale ?? 2 })
+
               return { format: 'png' as const, mimeType: 'image/png' as const, ...png }
             }),
         }),

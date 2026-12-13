@@ -56,6 +56,7 @@ const readPrompt = (prompt: string | undefined) =>
     )
     if (text.trim().length === 0)
       return yield* cliErrors.failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
+
     return text
   })
 
@@ -79,6 +80,7 @@ const loadSchema = (value: string) =>
     const definitions = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Record(Schema.String, JsonObject)))(document['$defs']).pipe(
       Effect.orElseSucceed(() => undefined),
     )
+
     const schema = SchemaRepresentation.fromJsonSchemaDocument({ dialect: 'draft-2020-12', schema: document, definitions: definitions ?? {} })
     return { text: JSON.stringify(document), schema }
   })
@@ -116,6 +118,7 @@ const structuredOutput = (schema: Schema.Top, answer: string) =>
         'the final answer does not match --json-schema',
         'Retry, or loosen the schema; the raw answer is in `result` (`--output-format json`).',
       )
+
     return parsed
   })
 
@@ -289,6 +292,7 @@ export const runHeadless = (options: HeadlessOptions) => {
               const usage = yield* usageOf(kernel, thread.id, startedAt)
               const state = outcome?.run.state ?? 'failed'
               const finishedAt = yield* Clock.currentTimeMillis
+
               // An external agent's one CLI turn is one turn, even though no step event announced it.
               const counted = outcome?.steps ?? 0
               const external = outcome !== undefined && outcome.run.kind.startsWith(externalRunPrefix)

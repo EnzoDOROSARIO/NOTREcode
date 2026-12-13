@@ -94,6 +94,7 @@ const peerAuthority: ProvisionPeerAuthority = Effect.gen(function* () {
       message: 'a relayed device login only arrives over a signed peer channel, and this call came from here',
       hint: 'Call it through `peers.call` from the installation the target granted, or run `notre accounts login` here.',
     })
+
   const capability = Option.getOrUndefined(
     Option.flatMap(Option.fromNullishOr(request.value.capability), signed => Schema.decodeUnknownOption(GrantedCapability)(signed.capability)),
   )
@@ -152,6 +153,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-device-login-' })
+
   return {
     root,
     home: (name: string) => ({ database: path.join(root, `${name}.db`), profiles: path.join(root, `profiles-${name}`) }),
@@ -172,6 +174,7 @@ const grantAll = (options: { readonly target: Installation; readonly source: Ins
       })
       .pipe(withInvocation(as(options.target.did)))
     yield* options.source.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation)).pipe(withInvocation(as(options.source.did)))
+
     return invitation.capability.capability.id
   })
 
@@ -184,6 +187,7 @@ const fixtureRows = Effect.gen(function* () {
   const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-A', '-o', 'pid=,ppid=,args='], { stdin: 'ignore' }))
   const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
   if (Number(code) !== 0) return yield* Effect.die(`ps exited ${code}`)
+
   return out
     .split('\n')
     .map(line => line.trim())

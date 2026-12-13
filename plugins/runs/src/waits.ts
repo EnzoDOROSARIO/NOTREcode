@@ -41,6 +41,7 @@ export const awaitTimer = (
       key,
       options?.reason === undefined ? { kind: 'timer', until, event: null } : { kind: 'timer', until, event: null, reason: options.reason },
     )
+
     return { firedAt: outcome.at }
   })
 

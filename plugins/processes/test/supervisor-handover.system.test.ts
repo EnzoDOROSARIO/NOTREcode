@@ -23,12 +23,14 @@ const ageRegistration = (home: string, older: { readonly protocol: number } | { 
     const paths = processPaths(path, home)
     const current = decodeRegistration(yield* fs.readFileString(paths.registration))
     yield* fs.writeFileString(paths.registration, JSON.stringify({ ...current, ...older }))
+
     return current.pid
   })
 
 const registeredPid = (home: string) =>
   Effect.gen(function* () {
     const { fs, path } = yield* installation
+
     return decodeRegistration(yield* fs.readFileString(processPaths(path, home).registration))
   })
 

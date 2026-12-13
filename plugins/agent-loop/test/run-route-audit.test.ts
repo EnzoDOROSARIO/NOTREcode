@@ -81,6 +81,7 @@ describe('route-attempt receipts on the native model step', () => {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'fallback' })).id
             const run = yield* ask(thread)
+
             assert.deepInclude(run, { started: true, state: 'completed' })
             return { runId: run.runId, record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
           }),
@@ -111,6 +112,7 @@ describe('route-attempt receipts on the native model step', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = yield* kernel.invoke(runsReplay, { runId: first.runId })
+
             return { report, record: yield* kernel.invoke(runsRecord, { runId: first.runId }) }
           }),
         )
@@ -141,6 +143,7 @@ describe('route-attempt receipts on the native model step', () => {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'no route' })).id
             const run = yield* ask(thread)
+
             return { run, runId: run.runId, authors: (yield* kernel.invoke(messagesList, { thread, limit: 10 })).messages.map(message => message.author.kind) }
           }),
         )
@@ -208,6 +211,7 @@ describe('route-attempt receipts on the native model step', () => {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'off' })).id
             const run = yield* ask(thread)
+
             return { run, record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
           }),
         )

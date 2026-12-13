@@ -15,6 +15,7 @@ const withPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'recipe-' })
+
   const write = (file: string, content: string) =>
     Effect.gen(function* () {
       const target = path.join(root, file)

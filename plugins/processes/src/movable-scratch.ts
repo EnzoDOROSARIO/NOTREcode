@@ -129,6 +129,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
         const file = stateFile(name)
         if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return Option.none<ScratchEntry>()
         const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
         return Schema.decodeUnknownOption(Schema.fromJsonString(ScratchEntry))(text)
       })
 
@@ -171,12 +172,14 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
                 const info = yield* fs.stat(absolute).pipe(Effect.orElseSucceed(() => undefined))
                 if (info === undefined) return []
                 if (info.type === 'Directory') return yield* walk(absolute, `${prefix}${entry}/`, depth + 1)
+
                 // A socket, a fifo or a symlink is not data a checkpoint can hold: the reaper owns it, a move never copies it.
                 if (info.type === 'File') return [{ relative: `${prefix}${entry}`, absolute }]
                 return []
               }),
             { concurrency: 1 },
           )
+
           return nested.flat()
         })
       return Effect.gen(function* () {
@@ -257,6 +260,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
             }),
           { concurrency: 1 },
         )
+
         return { files: count, bytes }
       })
 
@@ -282,6 +286,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
           excluded,
         }
         yield* stored(fs.writeFileString(path.join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`))
+
         return { directory, files: saved.files, bytes: saved.bytes, excluded }
       })
 
@@ -336,6 +341,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
               `Check that ${options.root} is on a filesystem that keeps bytes and modes (not a case-folding or a network store), then restore again.`,
             )
         }
+
         return options.manifest.files.length
       })
 
@@ -387,6 +393,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
           restore: kept?.restore ?? null,
         }
         yield* writeEntry(entry)
+
         return entry
       }).pipe(Effect.withSpan('scratch declare'))
 
@@ -420,6 +427,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
           excluded: saved.excluded,
         }
         yield* writeEntry({ ...entry, epoch: input.epoch, generation: receipt.generation, park: receipt, restore: null })
+
         return receipt
       }).pipe(Effect.withSpan('scratch park'))
 
@@ -519,6 +527,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
           readyAt: yield* Clock.currentTimeMillis,
         }
         yield* writeEntry({ ...entry, restore: receipt })
+
         return receipt
       }).pipe(Effect.withSpan('scratch restore'))
 
@@ -529,6 +538,7 @@ export const movableScratchContributions = ({ runtime, fs, path, readinessPollMs
           .filter(entry => entry.endsWith('.json'))
           .sort()
         const entries = yield* Effect.forEach(names, name => readEntry(name.slice(0, -'.json'.length)), { concurrency: 1 })
+
         return entries.flatMap(entry => (Option.isSome(entry) ? [entry.value] : []))
       })
 

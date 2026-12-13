@@ -67,6 +67,7 @@ const freePort = Effect.scoped(
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
     const address = server.address
     if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
     return address.port
   }),
 )
@@ -123,6 +124,7 @@ const notre = (options: { readonly installation: Installation; readonly args: Re
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -209,12 +211,14 @@ const session = (options: {
           settings: { port, publicUrl: `http://127.0.0.1:${yield* freePort}` },
         }
         yield* writeConfig(installation)
+
         return installation
       })
     /** One command on one installation, rendered into the transcript when the caller keeps one. */
     const run = (who: 'A' | 'B', installation: Installation, args: ReadonlyArray<string>, record = true) =>
       Effect.gen(function* () {
         const result = yield* notre({ installation, args })
+
         if (record)
           options.transcript?.push(
             `[${who}] $ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${result.exitCode === 0 ? result.stdout : `${result.stdout}${result.stderr}`}`,

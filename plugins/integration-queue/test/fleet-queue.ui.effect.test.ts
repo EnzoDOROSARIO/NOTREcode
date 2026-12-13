@@ -81,6 +81,7 @@ const historyRefused: LandingHistoryRow = {
 const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = []) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+
     return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history] }))
   })
 
@@ -216,6 +217,7 @@ describe('Fleet landing queue panel', () => {
       empty.expect(Locator.attr('data-fleet-empty')).toHaveText(/The queue is empty[\s\S]*Nothing is queued to land yet/u)
       const failed = yield* Effect.gen(function* () {
         const s = yield* HtmlScene.make(LandingFleetNoDeps, {})
+
         return s.resolve(LoadLandingFleet, LandingFleetMessage.Failed({ message: 'integration-queue.fleet.queue is not set' }))
       })
       failed

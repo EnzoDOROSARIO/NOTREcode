@@ -56,5 +56,6 @@ export const bootRecovery = Effect.fn('recovery lease watch')(function* (options
       Effect.catchCause(cause => Effect.logWarning('rechecking the runs another process leases stopped; call runs.recover again or inspect runs.list', cause)),
     ),
   )
+
   return { first: Deferred.await(first) }
 })

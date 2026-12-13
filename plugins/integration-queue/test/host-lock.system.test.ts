@@ -75,6 +75,7 @@ const installation = (input: { readonly lockPath: string; readonly checks: Reado
       content: `${input.unit}\n`,
       message: `adds ${input.unit}.txt`,
     })
+
     return { kernel, thread, filename }
   })
 

@@ -38,6 +38,7 @@ const fixture = (page: Page) =>
       Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Thread))(body)),
     )
     yield* invokeOperation({ server, token, operation: 'messages.send', input: { thread: created.id, parts: [{ _tag: 'Text', text: parentText }] } })
+
     return { thread: created.id, server, token }
   })
 

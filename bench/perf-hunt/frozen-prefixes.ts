@@ -22,6 +22,7 @@ const heapAfterGc = Effect.gen(function* () {
     globalThis.gc?.()
     yield* Effect.yieldNow
   }
+
   return megabytes((yield* (yield* Host).memory).heapUsed)
 })
 

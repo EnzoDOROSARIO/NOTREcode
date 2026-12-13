@@ -138,6 +138,7 @@ const watchSuccessor = (options: { readonly successor: Option.Option<number>; re
     if (Option.isNone(options.successor) || options.successor.value === host.pid) return { _tag: 'Kept' } satisfies Probation
     const pid = options.successor.value
     const died = yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }), Effect.timeoutOption(options.probation))
+
     return Option.isSome(died) ? ({ _tag: 'Died', pid } satisfies Probation) : ({ _tag: 'Kept' } satisfies Probation)
   }).pipe(Effect.withSpan('serve handoff probation'))
 
@@ -318,6 +319,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     yield* PubSub.publish(options.servingAgain, undefined)
   })
   const unit = yield* serviceUnit.current
+
   return Effect.gen(function* () {
     // launchd cannot hand an agent's process over: a successor started here would leave the agent unsupervised.
     if (unit !== undefined && host.platform === 'darwin')
@@ -328,6 +330,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     const url = yield* Deferred.await(options.address)
     const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })
     yield* Effect.forkIn(watchSuccessor(started.nextPid), scope)
+
     return started
   }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))
 })

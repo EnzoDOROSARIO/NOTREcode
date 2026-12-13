@@ -26,6 +26,7 @@ const acme = Effect.gen(function* () {
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'member' }).pipe(withInvocation(root))
   yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'viewer' }).pipe(withInvocation(root))
+
   return kernel
 })
 

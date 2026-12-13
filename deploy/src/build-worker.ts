@@ -14,6 +14,7 @@ const encodeManifest = Schema.encodeSync(Schema.fromJsonString(Manifest))
 
 const paths = Effect.gen(function* () {
   const path = yield* Path.Path
+
   const local = (relative: string) => path.fromFileUrl(new URL(relative, import.meta.url))
   return { bundle: yield* local('../dist/worker.js'), manifest: yield* local('../dist/worker.inputs.json'), entry: yield* local('./worker.ts') }
 })
@@ -86,6 +87,7 @@ const scan = Effect.fn('worker scan')(function* (file: string) {
             })),
           ),
         )
+
   const joined = new Uint8Array(scanned.chunkDigests.length * width)
   for (const [index, hashed] of scanned.chunkDigests.entries()) joined.set(hashed, index * width)
   return { fingerprint: [file, yield* digest.digestHex(Digest.sha256, joined)], bytes: scanned.bytes } satisfies Scanned
@@ -137,6 +139,7 @@ export const bundleWorker = Effect.fn('worker bundle')(function* (options: { rea
       logLevel: 'warn',
     }),
   )
+
   const chunks = output.output.filter(chunk => chunk.type === 'chunk')
   return {
     moduleIds: chunks.flatMap(chunk => chunk.moduleIds),
@@ -162,6 +165,7 @@ const buildNow = Effect.fn('worker build')(function* (options: BuildOptions) {
   const bundle = yield* content(where.file)
   if (bundle === undefined) return yield* Effect.die(new Error(`rolldown reported success but wrote no ${where.file}`))
   if (where.manifest !== undefined) yield* fs.writeFileString(where.manifest, encodeManifest({ minify: options.minify, bundle: bundle.fingerprint, inputs }))
+
   return { ...(yield* sizes(where.file, bundle.bytes)), milliseconds, reused: false }
 })
 
@@ -174,6 +178,7 @@ const isFresh = Effect.fn('worker freshness')(function* (minify: boolean, where:
     ([file, expected]) => Effect.map(identity(file), current => current !== undefined && current[1] === expected),
     { concurrency: 'unbounded' },
   )
+
   return unchanged.every(Boolean)
 })
 
@@ -182,6 +187,7 @@ const ensure = Effect.fn('worker ensure')(function* (options: BuildOptions) {
   if (!(yield* isFresh(options.minify, where))) return yield* buildNow(options)
   const bundle = yield* content(where.file)
   if (bundle === undefined) return yield* buildNow(options)
+
   return { ...(yield* sizes(where.file, bundle.bytes)), milliseconds: 0, reused: true }
 })
 

@@ -100,6 +100,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           const read = yield* Effect.forEach(specsOf(input), spec =>
             Effect.map(Effect.option(fs.readFileString(spec.path)), text => ({ spec, text: Option.getOrUndefined(text) })),
           )
+
           const files: ReadonlyArray<SettingsFile> = read.map(entry =>
             entry.text === undefined ? { path: entry.spec.path, status: 'missing', reason: null } : { path: entry.spec.path, status: 'read', reason: null },
           )
@@ -169,6 +170,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           const current = yield* currentState
           const items = planItems({ source: input.source, settings: read.settings, current })
           yield* Effect.annotateCurrentSpan({ source: input.source, items: items.length, secrets: new Set(items.flatMap(item => item.secrets)).size })
+
           return { source: input.source, files: settingsFiles, items }
         }).pipe(Effect.withSpan('sessions settings preview'))
 
@@ -207,6 +209,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
             failed: applied.filter(entry => !entry.ok).length,
             skipped: skipped.length,
           })
+
           return { applied, skipped }
         }).pipe(Effect.withSpan('sessions settings apply'))
 

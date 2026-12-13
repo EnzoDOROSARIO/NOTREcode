@@ -143,6 +143,7 @@ export const makeManager = (options: ManagerOptions) =>
         }
         const registry = { generation: generation.id, byPlugin, stepsByPlugin }
         yield* Ref.set(exposures, Option.some(registry))
+
         return registry
       })
 
@@ -155,6 +156,7 @@ export const makeManager = (options: ManagerOptions) =>
         const cached = manifests.get(entry.integrity)
         if (cached !== undefined) return cached
         const read = yield* Effect.option(Sources.readManifest(contentRoot(id, entry)))
+
         const manifest: Manifest = Option.getOrElse(read, () => ({ entry: entry.entry }))
         manifests.set(entry.integrity, manifest)
         return manifest
@@ -183,6 +185,7 @@ export const makeManager = (options: ManagerOptions) =>
         Effect.gen(function* () {
           const entry = lock.plugins[id]
           const manifest: Manifest = entry === undefined ? {} : yield* installedManifest(id, entry)
+
           return {
             id,
             kind: 'installed',
@@ -211,6 +214,7 @@ export const makeManager = (options: ManagerOptions) =>
           members: [plugin.id],
         }))
       const registered = new Set((yield* kernel.operations).map(operation => operation.id))
+
       return { kernel, config, active, generation, lock, loadedIds, registered, known: [...builtins, ...installed, ...hot] }
     }).pipe(Effect.withSpan('plugins collect'))
 
@@ -342,6 +346,7 @@ export const makeManager = (options: ManagerOptions) =>
           { concurrency: 2 },
         )
         const totalBytes = yield* host.totalMemory
+
         const availableMb = totalBytes === 0 ? undefined : Math.floor(totalBytes / 1_048_576)
         const memory: ReadonlyArray<Requirement> =
           resources.memoryMb === undefined || availableMb === undefined || availableMb >= resources.memoryMb
@@ -469,6 +474,7 @@ export const makeManager = (options: ManagerOptions) =>
           try: () => import(url.href),
           catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: notre plugins update ${known.id}.`),
         })
+
         // The export is external data: `Schema.isSchema` is the boundary that decides it is a schema.
         const value: Schema.Json = module[exportName]
         return Schema.isSchema(value) ? Option.some(value) : Option.none<Schema.Top>()
@@ -512,6 +518,7 @@ export const makeManager = (options: ManagerOptions) =>
         const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
         const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known), state) : []
         const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
+
         const summary: PluginSummary = {
           id: known.id,
           name: known.manifest.name ?? known.id,
@@ -590,6 +597,7 @@ export const makeManager = (options: ManagerOptions) =>
         const reach = reachOf(collected, known, registry.byPlugin)
         const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
         const schema = yield* configSchemaOf(known)
+
         const properties = Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf })
         const settings =
           isJsonObject(properties) && isJsonObject(properties['properties']) ? Object.keys(properties['properties']).map(key => `${known.id}.${key}`) : []
@@ -636,6 +644,7 @@ export const makeManager = (options: ManagerOptions) =>
           degrades: reach.dependents.degrades,
           ui: (yield* uiOf(collected.kernel)).filter(each => leaving.has(each.plugin)),
         }
+
         return result
       })
 
@@ -669,6 +678,7 @@ export const makeManager = (options: ManagerOptions) =>
             `${file} of ${known.id} leads outside its package`,
             `Reinstall the plugin from its source (notre plugins update ${known.id}); a screenshot must be a file inside the package.`,
           )
+
         return real
       })
 
@@ -684,6 +694,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (Number(info.size) > assetBytes)
           return yield* Store.failed(`${input.file} of ${known.id} is over 2 MB`, 'Ask its author for a smaller screenshot (2000×1250 PNG fits).')
         const bytes = yield* fs.readFile(real)
+
         const result: PluginAsset = { id: known.id, file: input.file, mediaType, base64: Base64.encode(bytes), size: bytes.length }
         return result
       })
@@ -724,6 +735,7 @@ export const makeManager = (options: ManagerOptions) =>
           pitch: line?.pitch ?? null,
           useCases: line?.useCases ?? [],
         }
+
         return detail
       })
 
@@ -737,6 +749,7 @@ export const makeManager = (options: ManagerOptions) =>
             'this project is not trusted, so its .notrecode/config.json is not read',
             'Trust it first: notre trust (or the trust.grant operation).',
           )
+
         return control.files.project
       })
 
@@ -761,6 +774,7 @@ export const makeManager = (options: ManagerOptions) =>
             'no profile is active, so there is no profile to save the switch to',
             'Create one and use it (`notre profiles create <name>`, then `notre profiles use <name>`), or save it for this machine (drop --scope).',
           )
+
         const file = active.file
         return (edit: (file: string) => Edit): Edit => {
           const inner = edit(file)
@@ -799,6 +813,7 @@ export const makeManager = (options: ManagerOptions) =>
         })
         const info = yield* withRollback(written, rollback)
         yield* Ref.set(exposures, Option.none())
+
         const files: Array<FileChange> = options.edits.map(edit => Store.describeChange(edit.file, edit.change))
         return { info, files }
       })
@@ -888,6 +903,7 @@ export const makeManager = (options: ManagerOptions) =>
         const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
         const target = yield* switchEdit(input.scope)
         const result = yield* transact({ edits: [target(file => settingEdit({ file, known, key: 'enabled', value: input.enabled }))], extra })
+
         const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
         return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
       })
@@ -904,6 +920,7 @@ export const makeManager = (options: ManagerOptions) =>
         yield* Effect.forEach(going, toggleable, { discard: true })
         const target = yield* switchEdit(scope)
         const result = yield* transact({ edits: going.map(each => target(file => settingEdit({ file, known: each, key: 'enabled', value: false }))) })
+
         const nodes = collected.known.map(each => ({
           id: each.id,
           configured: each.configured,
@@ -922,6 +939,7 @@ export const makeManager = (options: ManagerOptions) =>
     const configIssues = (known: Known, config: Schema.Json) =>
       Effect.gen(function* () {
         const schema = yield* configSchemaOf(known)
+
         if (Option.isNone(schema) || isEmptyStruct(schema.value)) return undefined
         const codec = Schema.make<Schema.Codec<unknown, unknown>>(schema.value.ast)
         const decoded = Schema.decodeUnknownExit(codec)(config, { onExcessProperty: 'error', errors: 'all' })
@@ -960,6 +978,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (input.config !== null) yield* validateConfig(known, input.config)
         const file = yield* scopeFile(input.scope)
         const result = yield* transact({ edits: [settingEdit({ file, known, key: 'config', value: input.config ?? undefined })] })
+
         return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }
       })
 
@@ -1011,6 +1030,7 @@ export const makeManager = (options: ManagerOptions) =>
             yield* Store.copyTree({ from: fetched.root, to: partial })
             yield* fs.rename(partial, target)
           }
+
           manifests.set(integrity, manifest)
           return { manifest, entry }
         }),
@@ -1070,6 +1090,7 @@ export const makeManager = (options: ManagerOptions) =>
                 grant: Grants.isolationGrantOf({ granted: Grants.requestedOf(known.manifest), dataDirectory: dataDirectory(known.id) }),
               }
         const reports = yield* suite.servedConformance({ id: known.id, version, operations, kernel: collected.kernel, isolation })
+
         return result(
           reports,
           isolation === undefined
@@ -1104,6 +1125,7 @@ export const makeManager = (options: ManagerOptions) =>
         const lock: Lockfile = yield* Store.readLock(lockFile)
         yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: { ...lock.plugins, ...Object.fromEntries(staged.map(each => [each.id, each.entry])) } })
         for (const each of staged) yield* writeShim(each.id, each.entry)
+
         return previous
       })
 
@@ -1161,6 +1183,7 @@ export const makeManager = (options: ManagerOptions) =>
         const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
         const after = yield* collect
         const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? [], yield* onboardingState) : []
+
         // A reinstall whose grant moved says so: the receipt otherwise reads the same as a first install.
         const regrant =
           previous !== undefined && !sameTokens(previous.grant, granted)
@@ -1187,6 +1210,7 @@ export const makeManager = (options: ManagerOptions) =>
             message: `${id} is not an installed plugin`,
             hint: '`notre plugins list` shows the installed plugins (kind: installed).',
           })
+
         return [[id, entry] as const]
       })
 
@@ -1203,6 +1227,7 @@ export const makeManager = (options: ManagerOptions) =>
               // A new version that asks for more is not loaded until the user grants it again.
               if (collected.known.some(each => each.id === id && each.configured))
                 yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins update ${id}` })
+
               return {
                 id,
                 from: entry.integrity,
@@ -1230,6 +1255,7 @@ export const makeManager = (options: ManagerOptions) =>
           const extra = yield* place(changed.map(each => ({ id: each.id, entry: each.entry })))
           yield* transact({ edits: [], extra })
         }
+
         return results.map(each => ({ id: each.id, from: each.from, to: each.to, changed: each.changed }))
       })
 
@@ -1252,6 +1278,7 @@ export const makeManager = (options: ManagerOptions) =>
           true,
         ),
       })
+
       return results
     })
 
@@ -1289,6 +1316,7 @@ export const makeManager = (options: ManagerOptions) =>
           edits.push({ file: projectFile, change: `plugins.installed.${input.id} removed`, update: config => Store.withoutInstalled(config, input.id) })
         const result = yield* transact({ edits, extra })
         yield* fs.remove(path.join(pluginsDirectory, input.id), { recursive: true, force: true })
+
         return {
           id: input.id,
           files: [
@@ -1318,6 +1346,7 @@ export const makeManager = (options: ManagerOptions) =>
         const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
           (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
         )
+
         const place = input.plugin === undefined ? state.place : null
         const report = { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
         return place === null ? report : { ...report, resume: place }
@@ -1336,6 +1365,7 @@ export const makeManager = (options: ManagerOptions) =>
         const current = yield* onboardingState
         const next = skipped ? new Set([...current.skipped, key]) : new Set([...current.skipped].filter(each => each !== key))
         yield* writeOnboardingState({ ...current, skipped: next })
+
         return { plugin: input.plugin, id: input.id, skipped }
       })
 
@@ -1345,6 +1375,7 @@ export const makeManager = (options: ManagerOptions) =>
         const current = yield* onboardingState
         const savedAt = input.screen === '' ? null : yield* Clock.currentTimeMillis
         yield* writeOnboardingState({ ...current, place: savedAt === null ? null : { screen: input.screen, savedAt } })
+
         return { screen: input.screen, savedAt }
       })
 
@@ -1363,6 +1394,7 @@ export const makeManager = (options: ManagerOptions) =>
       const wrapper = resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>()
       const program = Option.getOrElse(wrapper, (): ReadonlyArray<string> => [])[0]
       const present = program !== undefined && (!path.isAbsolute(program) || (yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
+
       const lacking = collected.known.filter(known => {
         if (known.kind !== 'installed' || !known.configured) return false
         const granted = Grants.merge(known.lock?.grant)
@@ -1412,6 +1444,7 @@ export const makeManager = (options: ManagerOptions) =>
           return { target: input.target, files: result.files, restartRequired: true }
         }
         const result = yield* setEnabled({ id: input.target, enabled: true, grant: ['net'] })
+
         return { target: input.target, files: result.files, restartRequired: false }
       })
 
@@ -1420,6 +1453,7 @@ export const makeManager = (options: ManagerOptions) =>
       Effect.gen(function* () {
         const collected = yield* collectShared
         const selected = input.id === undefined ? collected.known : [yield* find(collected, input.id)]
+
         return selected.map((known): PluginPermissions => {
           const requested = Grants.requestedOf(known.manifest)
           if (known.kind !== 'installed')

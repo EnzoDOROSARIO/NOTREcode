@@ -79,6 +79,7 @@ const parse = (args: ReadonlyArray<string>) =>
           return yield* new UsageError({ message: `unknown argument ${flag}`, hint: usage })
       }
     }
+
     return result
   })
 
@@ -109,6 +110,7 @@ const program = Effect.gen(function* () {
     }
     if (args.home === undefined && args.project === undefined)
       return connectLocal(firstPartyOptions(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-gen-' })))
+
     return connectLocal({ ...(args.home === undefined ? {} : { home: args.home }), project: args.project ?? null })
   })
   const client = yield* Effect.acquireRelease(open, opened => Effect.promise(() => opened.close()))

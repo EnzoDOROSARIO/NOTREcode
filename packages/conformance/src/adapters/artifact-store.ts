@@ -23,6 +23,7 @@ const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
         yield* store.write(keyOf('b'), everyByte)
         const read = yield* store.read(keyOf('b'))
         yield* expect(Option.isSome(read) && read.value.every((byte, index) => byte === everyByte[index]), 'the bytes read back differ')
+
         return describe(read)
       }),
   },
@@ -32,6 +33,7 @@ const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
       Effect.gen(function* () {
         yield* store.write(keyOf('c'), everyByte)
         yield* store.write(keyOf('c'), everyByte)
+
         return describe(yield* store.read(keyOf('c')))
       }),
   },
@@ -40,6 +42,7 @@ const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
     run: store =>
       Effect.gen(function* () {
         yield* store.write(keyOf('d'), new Uint8Array())
+
         return describe(yield* store.read(keyOf('d')))
       }),
   },
@@ -50,6 +53,7 @@ const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
         yield* store.write(keyOf('e'), everyByte)
         yield* store.remove(keyOf('e'))
         yield* store.remove(keyOf('f'))
+
         return Option.isNone(yield* store.read(keyOf('e')))
       }),
   },
@@ -60,6 +64,7 @@ const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [
         yield* store.write(keyOf('1'), Uint8Array.of(1))
         yield* store.write(keyOf('2'), Uint8Array.of(2, 2))
         yield* store.remove(keyOf('1'))
+
         return { first: describe(yield* store.read(keyOf('1'))), second: describe(yield* store.read(keyOf('2'))) }
       }),
   },

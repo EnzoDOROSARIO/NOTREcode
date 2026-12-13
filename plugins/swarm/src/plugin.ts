@@ -239,6 +239,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
           const item = input.itemId === undefined ? null : yield* readItem(kernel, input.itemId)
           const work = input.workItems === undefined || input.workItems.length === 0 ? [] : yield* readWork(kernel, input.repository, input.workItems)
           const hash = yield* digest.digestHex(Digest.sha256, encoder.encode(JSON.stringify(encodeCanonical(shape.packet))))
+
           return {
             ...shape.packet,
             digest: hash,
@@ -311,6 +312,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 const childRunId = SwarmRun.taskRunIdOf(run.runId, task.key)
                 const child = yield* awaitRunOf(kernel, childRunId)
                 const workspace = child === null || child.threadId === null ? null : yield* readWorkspace(kernel, child.threadId)
+
                 return {
                   key: task.key,
                   threadId: child?.threadId ?? '',
@@ -321,6 +323,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               }),
             { concurrency: 2 },
           )
+
           return {
             runId: run.runId,
             digest: planned.digest,
@@ -444,6 +447,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               message: `run ${runId} has an unreadable input`,
               hint: 'Start the swarm again with `notre swarm start`: a run whose input cannot be read holds no tasks to read.',
             })
+
           return { detail, runInput }
         })
 
@@ -472,6 +476,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               conflicts: [],
             })
           }
+
           return states
         })
 
@@ -512,6 +517,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
           const gate = answer.value
           if (gate._tag === 'Off') return null
           const reviews = yield* reviewsOf(kernel, runId)
+
           const summary = reviews.find(review => review.id === gate.reviewId)
           return summary === undefined ? { id: gate.reviewId, threadId: created.id, files: 0 } : summary
         }).pipe(Effect.catch(() => Effect.succeed(null)))
@@ -545,6 +551,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 }),
             ),
           )
+
           return started.map(child => {
             const task = tasks[child.index]
             return {
@@ -586,6 +593,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                 }),
             ),
           )
+
           return started.map(child => ({ key: 'join', threadId: child.threadId, runId: child.runId, workspace: child.workspace, base: child.base }))
         })
 
@@ -820,6 +828,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                     }),
                 ),
               )
+
               accepted = [...accepted.slice(0, index), { ...layer, accepted: true, topCommit: stacked.topCommit, topChangeId: stacked.topChangeId }]
               return null
             })
@@ -1013,6 +1022,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                   }),
               ),
             )
+
           return {
             runId: input.runId,
             stage: 'landed' as const,
@@ -1066,6 +1076,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
                   thread === null
                     ? [null, null, null]
                     : yield* Effect.all([readUsageOf(kernel, thread), readPrefix(kernel, thread), readFirstCall(kernel, thread)], { concurrency: 3 })
+
                 return {
                   key: task.key,
                   own: task.own,
@@ -1117,6 +1128,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
               : joinRun === null || joinRun.threadId === null
                 ? []
                 : yield* readChangedPaths(kernel, joinRun.threadId, joinInput ?? undefined)
+
           return {
             runId: input.runId,
             state: detail.state,

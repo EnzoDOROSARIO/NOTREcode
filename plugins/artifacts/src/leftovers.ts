@@ -33,6 +33,7 @@ const scan = () =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const artifacts = yield* readAll(null, 0)
+
     return artifacts
       .filter(artifact => !artifact.pinned && artifact.expiresAt !== null && artifact.expiresAt <= now)
       .map((artifact): Leftover => ({

@@ -25,6 +25,7 @@ const fanout = definePlugin({
         Effect.gen(function* () {
           const scope = yield* RunScope
           yield* scope.awaitChild('fixture-deferred-child')
+
           return {}
         }),
     }),

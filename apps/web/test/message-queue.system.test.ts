@@ -40,6 +40,7 @@ const storedQueue = (page: Page) =>
     assert.isNotNull(threadId, 'the panel names its thread')
     const body = yield* invokeOperation({ server, token, operation: 'agent.queue.list', input: { threadId } })
     const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(body)
+
     return listed.messages.map(message => message.text)
   })
 

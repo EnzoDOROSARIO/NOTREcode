@@ -23,6 +23,7 @@ const readJsonObject = Effect.fn('config file read')(function* (file: string) {
     Effect.mapError(error => failed(`${file} is not valid JSON: ${error.message}`, 'Fix the JSON syntax, or move the file away to start from defaults.')),
   )
   if (!isObject(value)) return yield* failed(`${file} does not hold a JSON object`, 'Fix the file so it holds one JSON object.')
+
   return Option.some(value)
 })
 
@@ -41,6 +42,7 @@ const writeJson = (file: string, value: Schema.Json) => writeText(file, `${JSON.
 const snapshot = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+
     return (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file)) : Option.none<string>()
   })
 

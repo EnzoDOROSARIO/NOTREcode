@@ -74,6 +74,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
                 }),
               ),
             )
+
             return contributed
           }),
         }),

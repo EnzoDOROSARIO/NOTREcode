@@ -86,6 +86,7 @@ const fakeWorker = definePlugin({
   operations: [fleetRun, fleetExec],
   setup: Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     return [
       contribute(fleetRun).impl({
         name: 'here',
@@ -97,6 +98,7 @@ const fakeWorker = definePlugin({
                 [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
                 { concurrency: 'unbounded' },
               )
+
               return { placement: { workerId: input.workerId ?? 'here' }, result: { exitCode: Number(exitCode), stdout, stderr } }
             }),
           ).pipe(Effect.orDie),
@@ -119,6 +121,7 @@ const fakeWorker = definePlugin({
                     }),
                   )
                   if (input.stdin !== undefined) yield* Stream.run(Stream.make(new TextEncoder().encode(input.stdin)), handle.stdin).pipe(Effect.ignore)
+
                   return Stream.orDie(
                     Stream.merge(
                       Stream.merge(

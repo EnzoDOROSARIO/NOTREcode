@@ -34,12 +34,14 @@ const gateway = (reply: (call: number) => HttpServerResponse.HttpServerResponse)
       yield* HttpServer.serveEffect(
         Effect.gen(function* () {
           yield* HttpServerRequest.HttpServerRequest
+
           calls++
           return reply(calls)
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, calls: () => calls }
   })
 

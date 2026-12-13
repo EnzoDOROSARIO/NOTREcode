@@ -128,6 +128,7 @@ const empty: QuestionBoard = {
 const opened = (url: Partial<typeof questionsUrl.defaults> = {}, boardValue: QuestionBoard = board, seenAt: number | null = null) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(Questions, {})
+
     s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, ...url })
       .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
       .resolve(questionsUrl.writing, undefined)
@@ -174,6 +175,7 @@ describe('the card and the panel agree on what is new', () => {
       const pinned = (status: 'open' | 'answered', item = '') =>
         Effect.gen(function* () {
           const scene = yield* HtmlScene.make(Questions, {})
+
           return scene
             .resolve(questionsUrl.reading, { ...questionsUrl.defaults, status })
             .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item }))

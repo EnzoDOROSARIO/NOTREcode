@@ -78,6 +78,7 @@ const stateFor = (sql: SqlClient.SqlClient) =>
       drafts: new Map(),
       spaces: new Map(),
     }
+
     const state = states.get(sql) ?? created
     states.set(sql, state)
     return state
@@ -313,6 +314,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           ),
           Effect.orElseSucceed((): ReadonlyArray<Candidate> => []),
         )
+
         const all = [...(options.knownParticipants ?? []), ...devices, ...peers]
         return all.filter((candidate, index) => all.findIndex(other => other.participant === candidate.participant) === index)
       }).pipe(access.lookup)
@@ -340,6 +342,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               `no thread ${options_.thread}`,
               'List threads with `notre threads list`; the id may belong to another installation.',
             )
+
           const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
           const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
           return {
@@ -386,6 +389,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.flatMap(Schema.decodeUnknownEffect(IssuedShares)),
             Effect.orElseSucceed((): typeof IssuedShares.Type => []),
           )
+
           return rows.filter(row => row.resource === resource && !row.revoked)
         })
 
@@ -413,6 +417,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   ),
                 ),
               )
+
           return live.length
         })
 
@@ -551,6 +556,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedBy: subject,
                   addedAt: at,
                 })
+
                 return org
               }),
             ),
@@ -562,6 +568,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.gen(function* () {
               const who = yield* caller
               const snapshot = yield* access.current
+
               return {
                 enforced: Policy.enforced(snapshot),
                 orgs: snapshot.orgs.filter(org => isMember(snapshot, org.id, who.subject.id)),
@@ -577,6 +584,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const snapshot = yield* access.current
               const org = yield* orgOf(snapshot, input.org)
               yield* requireMember(snapshot, org.id, who.subject.id)
+
               return {
                 org,
                 members: snapshot.memberships.filter(row => row.org === org.id),
@@ -596,6 +604,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireOwner(snapshot, org.id, who.subject.id)
                 yield* store.removeOrg(org.id)
+
                 return { org: org.id, removed: true, enforced: snapshot.orgs.length > 1 }
               }),
             ),
@@ -618,6 +627,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const claimed = snapshot.projects.find(entry => entry.project === input.project)
                 if (claimed !== undefined && claimed.org !== org.id) yield* requireAdmin(snapshot, claimed.org, who.subject.id)
                 yield* store.putProject({ org: org.id, project: input.project })
+
                 return { org: org.id, project: input.project }
               }),
             ),
@@ -637,6 +647,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
                 yield* requireAdmin(snapshot, org.id, who.subject.id)
+
                 return { org: org.id, project: input.project, removed: yield* store.removeProject({ org: org.id, project: input.project }) }
               }),
             ),
@@ -650,6 +661,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const snapshot = yield* access.current
               const org = yield* orgOf(snapshot, input.org)
               yield* requireMember(snapshot, org.id, who.subject.id)
+
               return rolesOf(snapshot, org.id)
             }),
         }),
@@ -675,6 +687,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     'Define a custom role under another name and give it to the members instead.',
                   )
                 yield* store.putRole({ org: org.id, name: input.name, operations: input.operations })
+
                 return { name: input.name, builtin: false, operations: input.operations }
               }),
             ),
@@ -701,6 +714,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${holders.length} member(s) of ${org.id} hold role ${input.name}`,
                     `Give them another role first (notre members update ${org.id} <participant> --role member).`,
                   )
+
                 return { org: org.id, name: input.name, removed: yield* store.removeRole({ org: org.id, name: input.name }) }
               }),
             ),
@@ -715,6 +729,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               const snapshot = yield* access.current
               const org = yield* orgOf(snapshot, input.org)
               yield* requireMember(snapshot, org.id, who.subject.id)
+
               return snapshot.memberships.filter(
                 row => row.org === org.id && (input.project === undefined || row.project === null || row.project === input.project),
               )
@@ -764,6 +779,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedAt: yield* now,
                 }
                 yield* storeMembership(membership)
+
                 return membership
               }),
             ),
@@ -803,6 +819,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* requireReportingLine({ snapshot, org: org.id, participant: input.participant, project, reportsTo: input.reportsTo })
                 const updated: Membership = { ...existing, role: input.role, reportsTo: input.reportsTo === undefined ? existing.reportsTo : input.reportsTo }
                 yield* storeMembership(updated)
+
                 return updated
               }),
             ),
@@ -834,6 +851,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     from: existing.role,
                     to: undefined,
                   })
+
                 return {
                   org: org.id,
                   participant: input.participant,
@@ -876,6 +894,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   revokedAt: null,
                 }
                 yield* store.putInvitation(invitation, yield* hashCode(code))
+
                 return { invitation, code }
               }),
             ),
@@ -906,6 +925,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireAdmin(snapshot, invitation.org, who.subject.id)
                 const at = yield* now
                 yield* store.revokeInvitation({ id: invitation.id, at })
+
                 return (yield* store.invitation({ id: invitation.id })) ?? invitation
               }),
             ),
@@ -938,6 +958,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedAt: at,
                 }
                 yield* storeMembership(membership)
+
                 return membership
               }),
             ),
@@ -949,6 +970,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.gen(function* () {
               const who = yield* caller
               const snapshot = yield* access.current
+
               return {
                 participant: who.participant.id,
                 subject: who.subject.id,
@@ -969,6 +991,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               if (!installationOwners.has(who.subject.id) && !orgs.some(org => isAdmin(snapshot, org, who.subject.id)))
                 return yield* failure('forbidden', `${who.subject.id} is not an owner or admin`, 'Ask an owner or admin to list the candidates.')
               const candidates = yield* knownCandidates
+
               return candidates.map(candidate => ({
                 ...candidate,
                 member: snapshot.memberships.some(row => row.participant === candidate.participant && orgs.includes(row.org)),
@@ -1118,6 +1141,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   decides: facts !== undefined && decidesShares({ snapshot, subject: who.subject.id, facts }),
                 })),
               )
+
               const managed = new Set(decided.filter(entry => entry.decides).map(entry => entry.thread))
               return { requests: rows.filter(row => row.createdBy === who.subject.id || managed.has(row.thread)) }
             }),
@@ -1171,6 +1195,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const allowed = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until })
                 if (allowed === undefined)
                   return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `notre threads requests`.')
+
                 return allowed
               }),
             ),

@@ -35,6 +35,7 @@ const opened = (panel: string, seed: Partial<ComposerFacts> = {}) =>
   Effect.gen(function* () {
     composerChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Composer, { panel })
+
     s.expectMount(Mentions({}))
     const threadId = seed.threadId ?? 't1'
     if (threadId !== '') s.expectMount(SharedDraft({ threadId }))

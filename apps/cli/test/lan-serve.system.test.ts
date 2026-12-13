@@ -64,6 +64,7 @@ const remoteUrl = (port: number) => `http://127.0.0.1:${port}`
 const remote = (dirs: Scratch, port: number, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const result = yield* settle(dirs, [...args, '--remote-url', remoteUrl(port)])
+
     if (!result.success) throw new Error(`notre ${args.join(' ')} failed: ${result.failure?.message ?? ''} ${result.failure?.hint ?? ''} ${result.stderr}`)
     const parsed: unknown = JSON.parse(result.stdout)
     return parsed

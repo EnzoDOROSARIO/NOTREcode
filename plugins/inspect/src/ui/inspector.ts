@@ -68,6 +68,7 @@ export class LoadOwners extends Command.Service<LoadOwners>()('inspect/Owners', 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         PageSlots.readOwners.pipe(
           Effect.map(owners => InspectMessage.OwnersRead({ owners })),
@@ -85,6 +86,7 @@ class LoadItem extends Command.Service<LoadItem>()('inspect/Item', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ regionId, itemId }) =>
         itemId.startsWith('core:')
           ? Effect.succeed(InspectMessage.Loaded({ itemId, item: null }))
@@ -103,6 +105,7 @@ class HideItem extends Command.Service<HideItem>()('inspect/Hide', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ regionId, itemId, hidden }) =>
         client.invoke(inspectHide, { regionId, itemId, hidden }).pipe(Effect.as(InspectMessage.HideChanged({ hidden })), Effect.catch(failed))
     }),

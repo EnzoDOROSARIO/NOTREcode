@@ -54,6 +54,7 @@ const documentLocations = Effect.gen(function* () {
   const installation: DocumentLocation = { source: 'installation', file: path.join(control.home, 'presets.json') }
   const projectFile: string | null = control.files.project
   if (projectFile === null || !(yield* control.projectTrusted)) return [installation]
+
   return [installation, { source: 'project' as const, file: path.join(path.dirname(projectFile), 'presets.json') }]
 })
 
@@ -72,6 +73,7 @@ const readLayer = (entry: DocumentLocation) =>
         ),
       ),
     )
+
     return document.presets.map(declared => presetOfUser({ declared, source: entry.source }))
   })
 
@@ -97,6 +99,7 @@ const declaredPresets = Effect.gen(function* () {
       )
     seen.set(preset.name, file)
   }
+
   return layers.flat()
 })
 
@@ -145,6 +148,7 @@ const tokenOf = (preset: Preset, scope: ConfigScope, fingerprint: string | undef
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
     const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(`${preset.name}@${preset.version}/${scope}/${fingerprint ?? ''}`))
+
     return `preset-${hash.slice(0, 32)}`
   }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -188,6 +192,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
     const builtin = yield* Effect.forEach(Presets.all, preset => Effect.map(deps.applied(preset.name), applied => summaryOf(preset, applied)))
     const declared = yield* declaredPresets
     const custom = yield* Effect.forEach(declared, entry => Effect.map(appliedOf(entry.preset), applied => summaryOf(entry.preset, applied)))
+
     return [...builtin, ...custom]
   })
 
@@ -233,6 +238,7 @@ export const makePresets = <E, R>(deps: PresetDeps<E, R>) => {
           plugins: preset.pack.plugins.map(plugin => plugin.id),
           token: yield* tokenOf(preset, state.scope, state.fingerprint),
         }
+
         const items = plan.items.filter(item => item.action === 'add' || item.action === 'change')
         return {
           preset: record,

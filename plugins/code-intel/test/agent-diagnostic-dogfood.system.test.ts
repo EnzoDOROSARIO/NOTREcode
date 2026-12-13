@@ -31,6 +31,7 @@ const serverCommand = await Effect.runPromise(
     const path = yield* Path.Path
     const pinned = path.join(globalThis.process.cwd(), 'node_modules', '.bin', 'tsrs')
     const exists = yield* fs.exists(pinned).pipe(Effect.orElseSucceed(() => false))
+
     return exists ? pinned : 'tsrs'
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -59,6 +60,7 @@ const textsIn = (root: string) =>
         }
       })
     yield* walk('')
+
     return texts
   })
 

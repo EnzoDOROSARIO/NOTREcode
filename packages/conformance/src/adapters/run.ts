@@ -62,10 +62,12 @@ export const runAdapterSuite = <S, R>(options: {
               : { implementation: implementation.name, ok: false, error: messageOf(exit.cause).slice(0, 400) },
           ),
         )
+
         const observed = new Set(outcomes.map(outcome => JSON.stringify(outcome.observation)))
         return { case: adapterCase.name, outcomes, agree: outcomes.every(outcome => outcome.ok) && observed.size === 1 }
       }),
     )
+
     return { suite: options.suite, implementations: options.implementations.map(implementation => implementation.name), cases }
   })
 

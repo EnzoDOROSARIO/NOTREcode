@@ -23,6 +23,7 @@ export const readAssetFiles = (options: {
         }
       })
     yield* walk('')
+
     return files.toSorted(([left], [right]) => (left < right ? -1 : 1))
   })
 

@@ -115,6 +115,7 @@ const readAccountRules = Effect.fn('ai-accounts rules read')(
       ],
       { concurrency: 'unbounded' },
     )
+
     return accountRules({ entries, statuses, now, moment: ruleMoment })
   },
   Effect.orElseSucceed((): ReadonlyArray<AccountRule> => []),

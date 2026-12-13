@@ -40,6 +40,7 @@ export const runProcess = Effect.fn('fleet run-process')(function* (input: {
       maxBytes: input.outputLimit,
     }),
   )
+
   const durationMs = performance.now() - startedAt
   if (captured._tag === 'Failure') return { status: 'exited', exitCode: 127, stdout: '', stderr: captured.failure.message, durationMs } satisfies ProcessOutcome
   const run = captured.success
@@ -71,6 +72,7 @@ export const runTestFile = (input: {
       timeoutMs: input.timeoutMs,
       outputLimit: testOutputLimit,
     })
+
     const result: TestResult = {
       path: input.path,
       exitCode: outcome.exitCode ?? 1,

@@ -61,6 +61,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         yield* Effect.all([Stream.decodeText(handle.stdout).pipe(Stream.mkString), Stream.decodeText(handle.stderr).pipe(Stream.mkString)], {
           concurrency: 'unbounded',
         })
+
         return Number(yield* handle.exitCode)
       }),
     )
@@ -91,6 +92,7 @@ const claudeProject = Effect.gen(function* () {
   yield* run(project, 'git', ['init', '-b', 'main'])
   yield* run(project, 'git', ['add', 'assets/data/bad.json'])
   const kernel = yield* makeKernel([tools, externalHooksPlugin({ home, project, settings: { sources: ['claude'] } })])
+
   return { kernel, project, fixture }
 })
 

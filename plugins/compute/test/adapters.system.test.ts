@@ -38,6 +38,7 @@ const lifecycle = (kernel: KernelShape, provider: string, workspace: string) =>
     const released = yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
     assert.strictEqual(released.state, 'released')
     assert.isFalse((yield* kernel.invoke(fleetWorkers, {})).some(worker => worker.id === machine.id))
+
     return machine
   })
 
@@ -49,6 +50,7 @@ const script = (dir: Scratch, name: string, body: string) =>
     const file = path.join(dir.root, name)
     yield* fs.writeFileString(file, `#!/bin/sh\n${body}\n`)
     yield* fs.chmod(file, 0o755)
+
     return file
   })
 

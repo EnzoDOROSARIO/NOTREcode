@@ -141,6 +141,7 @@ const fixture = Effect.gen(function* () {
 `,
   )
   const { kernel } = yield* accountsKernel({ plugins: [seams()] })
+
   return { root, dshHome, storeFile, kernel } as const
 })
 

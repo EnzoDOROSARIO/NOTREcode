@@ -19,6 +19,7 @@ export const testOwnerLoss: Effect.Effect<Option.Option<Effect.Effect<void>>> = 
   const owner = yield* Config.option(Config.Int(testOwnerVariable)).pipe(Effect.orElseSucceed(() => Option.none<number>()))
   if (Option.isNone(owner) || owner.value <= 1) return Option.none<Effect.Effect<void>>()
   const host = yield* Host
+
   return Option.some(host.isAlive(owner.value).pipe(Effect.repeat({ schedule: Schedule.spaced('1 second'), while: alive => alive }), Effect.asVoid))
 })
 
@@ -28,5 +29,6 @@ export const testOwnerLoss: Effect.Effect<Option.Option<Effect.Effect<void>>> = 
  */
 export const testOwnerEnv: Effect.Effect<Readonly<Record<string, string>>> = Effect.gen(function* () {
   const host = yield* Host
+
   return { [testOwnerVariable]: (yield* host.env)[testOwnerVariable] ?? String(host.pid) }
 })

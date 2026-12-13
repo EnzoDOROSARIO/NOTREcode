@@ -43,6 +43,7 @@ const requestsOf = (where: Scratch) =>
     const text = yield* where.readText(where.requests).pipe(Effect.orElseSucceed(() => ''))
     const lines = text.split('\n').filter(line => line.trim().length > 0)
     const decoded = yield* Effect.forEach(lines, line => decodeRecorded(line))
+
     return decoded.map(request => JSON.stringify(request.messages))
   })
 
@@ -64,6 +65,7 @@ const scratch = Effect.gen(function* () {
   const base = yield* installation()
   const where: Scratch = { ...base, cli, requests: path.join(base.root, 'model-requests.jsonl') }
   yield* where.writePlugin('model-request-recorder.plugin.ts', recorderPlugin(where.requests))
+
   return where
 })
 

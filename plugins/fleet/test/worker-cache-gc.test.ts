@@ -33,6 +33,7 @@ const makeWorkspaceRoot = Effect.fn('worker cache gc fixture')(function* () {
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-gc-' })
   yield* fs.writeFileString(path.join(root, 'note.txt'), 'kept by the snapshot, not by the cache\n')
+
   return root
 })
 
@@ -60,6 +61,7 @@ const startOne = Effect.fn('worker cache gc cluster')(function* () {
     ),
   )
   yield* coordinator.awaitWorkers(1)
+
   return { coordinator, kernel, blobDirectory }
 })
 

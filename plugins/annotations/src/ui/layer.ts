@@ -60,6 +60,7 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const call = (threadId: string, write: typeof Write.Type, key: string): Effect.Effect<void, string> => {
         switch (write._tag) {
           case 'Add':
@@ -90,6 +91,7 @@ const watched = Stream.unwrap(
   Effect.gen(function* () {
     const client = yield* KernelClient
     const threadId = (yield* IslandParams)['threadId'] ?? ''
+
     if (threadId === '') return Stream.empty
     return client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => LayerMessage.Watched({ threadId, event })))
   }),

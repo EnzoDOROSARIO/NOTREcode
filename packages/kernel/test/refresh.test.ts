@@ -75,6 +75,7 @@ describe('KernelHandle', () => {
             const early = yield* Effect.flip(handle.current)
             yield* Deferred.succeed(duringSetup, early.message)
             yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.flatMap(ids(kernel), operations => Deferred.succeed(reached, operations))))
+
             return []
           }),
         })
@@ -99,6 +100,7 @@ describe('KernelHandle', () => {
                 startImmediately: true,
               },
             )
+
             return []
           }),
         })
@@ -135,6 +137,7 @@ describe('KernelHandle', () => {
               yield* Effect.forkScoped(
                 Effect.flatMap(handle.ready, kernel => Stream.runForEach(kernel.stream(feed, {}), () => Deferred.succeed(started, undefined))),
               )
+
               return []
             }),
           })

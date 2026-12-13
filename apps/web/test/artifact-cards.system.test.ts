@@ -84,6 +84,7 @@ const storeBothCards = (options: { readonly home: string; readonly project: stri
     if (typeof turn !== 'object' || turn === null || !('state' in turn) || turn.state !== 'completed')
       return yield* Effect.die(new Error(`the agent turn did not complete: ${stdout}`))
     if (!('threadId' in turn) || typeof turn.threadId !== 'string') return yield* Effect.die(new Error(`the agent turn answered no threadId: ${stdout}`))
+
     return turn.threadId
   })
 

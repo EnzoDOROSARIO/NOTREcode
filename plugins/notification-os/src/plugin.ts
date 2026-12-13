@@ -84,6 +84,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(ChildProcess.make(command, [...args], { env, extendEnv: false, stdin: 'ignore' }))
             const [stdout, code] = yield* Effect.all([Stream.decodeText(handle.stdout).pipe(Stream.mkString), handle.exitCode], { concurrency: 'unbounded' })
+
             return { code: Number(code), stdout }
           }),
         ).pipe(Effect.withSpan('os notification run', { attributes: { command } }))
@@ -109,6 +110,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           if (help?.includes('-action') === true) return { _tag: 'TerminalNotifier' as const, command }
           return { _tag: 'Osascript' as const, command: commands.osascript ?? 'osascript' }
         }
+
         return null
       })
 
@@ -117,6 +119,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
         if (Option.isSome(known)) return known.value
         const found = yield* probe
         yield* Ref.set(backend, Option.some(found))
+
         return found
       })
 

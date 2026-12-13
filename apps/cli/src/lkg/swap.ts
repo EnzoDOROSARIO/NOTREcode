@@ -127,6 +127,7 @@ const fetchText = (url: string) =>
         `${url} answered HTTP ${String(response.value.status)}`,
         'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
       )
+
     return body
   })
 
@@ -144,6 +145,7 @@ const fetchBytes = (url: string) =>
         `${url} answered HTTP ${String(response.value.status)}`,
         'The release is incomplete: the asset `apps/cli/build.ts --targets` publishes is missing. Nothing changed.',
       )
+
     return new Uint8Array(yield* response.value.arrayBuffer.pipe(Effect.mapError(error => unreachable(url, error))))
   })
 
@@ -158,6 +160,7 @@ const versionAt = (file: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const ran = yield* capture({ command: file, args: ['--version'], cwd: path.dirname(file), timeout: '30 seconds' })
+
     return Option.fromNullishOr(Version.exec(ran.stdout)?.[1])
   })
 
@@ -192,6 +195,7 @@ const verifyProvenance = (options: { readonly file: string; readonly repository:
         'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `notre upgrade` again, or install it by hand from the release page.',
         'not_applied',
       )
+
     return 'verified' as const
   })
 
@@ -291,6 +295,7 @@ const swapBinary = (options: {
       if (!(yield* fs.exists(options.target))) return null
       const version = yield* versionAt(options.target)
       const digest = yield* digestHex(yield* fs.readFile(options.target))
+
       return { version: Option.getOrElse(version, () => 'unknown'), digest }
     })
 
@@ -360,6 +365,7 @@ const swapBinary = (options: {
           at,
         },
       })
+
       return attestation
     }).pipe(
       // A refusal or a failure after the bytes were written leaves no staged file behind.
@@ -420,6 +426,7 @@ const rollbackBinary = (options: { readonly store: string; readonly target?: str
         at,
       },
     })
+
     return {
       action: 'rollback',
       target,

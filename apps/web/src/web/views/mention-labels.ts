@@ -31,6 +31,7 @@ const sourcesRead = Effect.fn('mention sources read')(function* () {
   if (declared !== null) return declared
   const client = yield* KernelClient
   const entries = yield* client.invoke(uiContributions, {}).pipe(Effect.option)
+
   if (entries._tag === 'None') return null
   declared = entries.value.flatMap(entry => (entry._tag === 'MentionSource' && entry.chip !== undefined ? [entry] : []))
   return declared
@@ -125,6 +126,7 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
       { concurrency: 4 },
     )
   }
+
   const labels: Record<string, MentionLabel> = {}
   for (const mention of mentions) {
     const label = learned.get(MentionChips.key(mention))

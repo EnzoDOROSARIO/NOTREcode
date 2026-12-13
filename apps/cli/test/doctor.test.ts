@@ -109,6 +109,7 @@ describe('notre doctor', () => {
               yield* toolchainOnPath(pnpm)
               const dirs = yield* scratch
               const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+
               return reportOf(json.stdout).findings.find(finding => finding.check === 'tools')
             }),
           )

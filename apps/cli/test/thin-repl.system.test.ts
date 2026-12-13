@@ -37,6 +37,7 @@ const spawn = (options: {
         killSignal: 'SIGKILL',
       }),
     )
+
     return { handle, pid: Number(handle.pid) }
   })
 
@@ -59,6 +60,7 @@ const repl = (options: { readonly project: string; readonly env: Readonly<Record
       Stream.runForEach(text => Ref.update(stderr, current => current + text)),
       Effect.forkScoped,
     )
+
     const text = () => Effect.all({ stdout: Ref.get(stdout), stderr: Ref.get(stderr) })
     const type = (line: string) => Queue.offer(lines, `${line}\n`)
     const waitFor = (needle: string, message: string, timeout: `${number} seconds` = patient) =>
@@ -88,6 +90,7 @@ const reportFootprints = (options: { readonly repls: ReadonlyArray<number>; read
         Effect.gen(function* () {
           const child = yield* spawner.spawn(ChildProcess.make('footprint', ['-p', `${pid}`], { stdin: 'ignore' }))
           const [stdout] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 2 })
+
           // `footprint -p` prints a table: the one line plans/03 records is `phys_footprint:`.
           return /phys_footprint:\s*[\d.]+\s*[KMG]B/u.exec(stdout)?.[0] ?? '(no phys_footprint line)'
         }),
@@ -186,6 +189,7 @@ describe('notre repl as a thin client', () => {
             const all = yield* Effect.forEach(page.threads, thread => connection.invoke(messagesList, { thread: thread.id, limit: 50 }), {
               concurrency: 2,
             })
+
             return JSON.stringify(all)
           })
         const paMessages = yield* messagesOf(client, paReal)

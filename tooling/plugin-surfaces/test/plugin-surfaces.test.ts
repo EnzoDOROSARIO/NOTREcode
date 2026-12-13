@@ -46,6 +46,7 @@ const writePlugin = (
             notrecode: value,
           }
     yield* fs.writeFileString(path.join(folder, 'package.json'), JSON.stringify(manifest))
+
     return folder
   })
 

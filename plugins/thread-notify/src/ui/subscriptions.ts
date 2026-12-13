@@ -69,6 +69,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('subscriptions-i
     Effect.gen(function* () {
       const client = yield* KernelClient
       const opened = (yield* IslandParams)['thread'] ?? ''
+
       // The thread a menu opened the panel on joins the picker when it is not among the newest.
       const withOpened = (threads: ReadonlyArray<typeof ThreadChoice.Type>) =>
         opened === '' || threads.some(thread => thread.id === opened)
@@ -98,6 +99,7 @@ export class LoadSubscriptions extends Command.Service<LoadSubscriptions>()('sub
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(threadsSubscriptions, { thread }).pipe(
           Effect.flatMap(answer =>
@@ -119,6 +121,7 @@ export class SetMuted extends Command.Service<SetMuted>()('subscriptions-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ subscriber, target, muted }: { readonly subscriber: string; readonly target: string; readonly muted: boolean }) =>
         client.invoke(threadsMute, { thread: subscriber, target, muted }).pipe(
           Effect.match({
@@ -138,6 +141,7 @@ export class StopWatch extends Command.Service<StopWatch>()('subscriptions-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ subscriber, target }: { readonly subscriber: string; readonly target: string }) =>
         client.invoke(threadsUnsubscribe, { threadId: target, subscriberThreadId: subscriber }).pipe(
           Effect.match({
@@ -157,6 +161,7 @@ export class Subscribe extends Command.Service<Subscribe>()('subscriptions-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ subscriber, target, events }: { readonly subscriber: string; readonly target: string; readonly events: ReadonlyArray<ThreadEvent> }) => {
         const [first, ...rest] = events
         if (first === undefined) return Effect.succeed(SubscriptionsMessage.Failed({ message: 'Pick at least one event to hear.' }))

@@ -22,6 +22,7 @@ export const makeLocalSource = (options: {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const resolveInWorkspace = yield* makeResolver
+
     const local = options.localParticipant ?? localParticipant
     const read = Effect.fn('artifacts read local source')(function* (input: { readonly path: string; readonly maxBytes: number }) {
       const caller = (yield* CurrentInvocation).participant
@@ -78,6 +79,7 @@ export const makeLocalSource = (options: {
           message: `the file is ${bytes.length} bytes, over the ${input.maxBytes}-byte limit`,
           hint: 'Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.',
         })
+
       return { bytes, name: path.basename(file) }
     })
     return ArtifactLocalSource.of({ read })

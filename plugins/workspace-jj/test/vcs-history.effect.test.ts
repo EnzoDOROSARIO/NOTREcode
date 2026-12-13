@@ -151,6 +151,7 @@ const opening = (fields: Partial<{ revision: string; thread: string; pick: strin
 const opened = (vcs: VcsKind = 'jj') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+
     s.expectExact(ReadOpening.make(), LoadRoots.make())
     s.resolve(ReadOpening, opening())
     s.expectHas(LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 200 }))
@@ -697,6 +698,7 @@ describe('which repository the VCS graph reads', () => {
   const story = (fields: Parameters<typeof opening>[0], load: ReturnType<typeof LoadLog.make> | null) =>
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
+
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null })).resolve(ReadOpening, opening(fields))
       if (load === null) return s.expectNone()
       s.expectExact(load)

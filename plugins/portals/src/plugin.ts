@@ -112,6 +112,7 @@ const describeError = (error: unknown): string =>
 /** The plugin's own `ui/` folder, served through `ui.module` like every plugin's UI (`serveUiFolder`). */
 const uiRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
@@ -415,6 +416,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               `the process ${input.process} exports no port${input.portName === undefined ? '' : ` named ${input.portName}`}`,
               'Pass the port it actually listens on with `--port`, or start the process with an exported port.',
             )
+
           return named[1]
         })
 
@@ -484,6 +486,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           } satisfies NewPortal
           yield* store.insert(stored)
           yield* record({ portal: id, thread: input.thread, at, kind: 'opened', participant: invocation.participant.id, carrier: null })
+
           return { ...stored, status: 'open' as const }
         }).pipe(Effect.withSpan('portal open'))
 
@@ -503,6 +506,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           // Every open channel ends now, and the gateway stops accepting this portal's cookies.
           yield* PubSub.publish(ended, portal.id)
           if (gateway !== undefined) yield* gateway.close(portal.id)
+
           return closed
         }).pipe(Effect.withSpan('portal close'))
 
@@ -521,6 +525,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const extended = yield* store.extend({ id: portal.id, expiresAt, now: at })
           if (extended === null) return yield* notFound(portal.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'extended', participant: invocation.participant.id, carrier: null })
+
           return extended
         }).pipe(Effect.withSpan('portal extend'))
 
@@ -530,6 +535,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const held = yield* requireRight(kernel, input.thread, 'read')
           const at = yield* now
           const portals = yield* store.list({ thread: input.thread, now: at })
+
           const canManage = held.includes('manage')
           return portals.map(portal => listed(portal, canManage))
         }).pipe(Effect.withSpan('portal list'))
@@ -595,6 +601,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
           yield* ensureOpen(portal, at, invocation.participant.id)
+
           return { url: yield* gateway.ticketUrl({ portal: portal.id, participant: invocation.participant }) }
         }).pipe(Effect.withSpan('portal ticket'))
 
@@ -635,6 +642,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               hint: 'Set `relay.url` in the plugin config (`notre plugins configure relay`) and hold the connection with `notre serve`, then mint the link again.',
               needs: [relayNeed],
             })
+
           return {
             link: PortalLinks.format({
               portal: portal.id,
@@ -650,6 +658,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         Effect.gen(function* () {
           const route = yield* store.route({ id, now: at })
           if (route === null) return yield* notFound(id)
+
           return route
         })
 
@@ -701,6 +710,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               'Read the portal again (`notre portals list <thread>`) and move the route from the generation it shows.',
             )
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'moved', participant: invocation.participant.id, carrier: null })
+
           // The portal itself stays exactly as it was, gateway listener and browser sessions included: each request
           // resolves the route again, so a viewer that was already connected reaches the new service on its next one.
           return moved
@@ -717,6 +727,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           yield* ensureOpen(portal, at, viewer.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: viewer.id, carrier: carrier ?? null })
           const route = yield* routeOf(portal.id, at)
+
           return { port: route.port, epoch: route.epoch, generation: route.generation }
         }).pipe(Effect.withSpan('portal connect'))
 
@@ -831,6 +842,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
             return yield* notFound(portal.id)
           }
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'published', participant: invocation.participant.id, carrier: null })
+
           return published
         }).pipe(Effect.withSpan('portal publish'))
 
@@ -847,6 +859,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const cleared = yield* store.publish({ id: portal.id, publicUrl: null, now: at })
           if (cleared === null) return yield* notFound(portal.id)
           yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'unpublished', participant: invocation.participant.id, carrier: null })
+
           return cleared
         }).pipe(Effect.withSpan('portal unpublish'))
 

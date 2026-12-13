@@ -48,6 +48,7 @@ export class Resolve extends Command.Service<Resolve>()('revision-chip/Resolve',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ref, thread }) =>
         ref === ''
           ? Effect.succeed(Message.Missing())
@@ -77,6 +78,7 @@ export class LoadGraph extends Command.Service<LoadGraph>()('revision-chip/LoadG
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ root, vcs, changeId, commitId }) =>
         client.invoke(vcsLog, { root, revset: vcs === 'jj' ? `(ancestors(${changeId}, 5) | descendants(${changeId}, 3)) ~ root()` : commitId, limit: 16 }).pipe(
           Effect.map(log => Message.GraphLoaded({ rows: log.revisions })),

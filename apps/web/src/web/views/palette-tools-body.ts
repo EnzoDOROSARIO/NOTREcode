@@ -211,6 +211,7 @@ const run = (options: { readonly client: TransportClient; readonly tool: Palette
             ),
           )
         : renderOutput({ spec, output, input: options.input })
+
     if (rendered === undefined) return { ...base, lines: [], columns: [], rows: [] } satisfies ToolResult
     return {
       ...base,

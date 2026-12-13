@@ -18,6 +18,7 @@ const threadFor = (kernel: KernelShape) =>
     yield* setupMembers(kernel)
     const thread = yield* createThread(kernel)
     yield* shareThread(kernel, root, thread.id, 'bob', ['read'])
+
     return thread.id
   })
 

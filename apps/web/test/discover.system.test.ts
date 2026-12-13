@@ -31,6 +31,7 @@ const door = (page: Page) =>
       token: await page.locator('meta[name="notrecode-token"]').getAttribute('content'),
     }))
     const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
+
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
   })
 

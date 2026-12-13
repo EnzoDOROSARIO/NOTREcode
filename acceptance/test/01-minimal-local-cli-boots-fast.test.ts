@@ -59,6 +59,7 @@ describe('criterion 1: a minimal local CLI boots in under 200 ms with embedded s
           Effect.gen(function* () {
             const started = yield* Clock.currentTimeMillis
             const ran = yield* notre(cli, where, args)
+
             assert.strictEqual(ran.exitCode, 0, ran.stderr)
             return (yield* Clock.currentTimeMillis) - started
           })

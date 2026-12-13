@@ -29,6 +29,7 @@ const seed = (kernel: KernelShape): Effect.Effect<Scenario, unknown> =>
         ],
       })
       .pipe(withInvocation(agent))
+
     return { login: login.id, docs: docs.id, tools: tools.id }
   })
 

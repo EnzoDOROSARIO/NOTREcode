@@ -35,6 +35,7 @@ const ownDid = Effect.gen(function* () {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation('installation.info')))) return Option.none<string>()
   const info = yield* kernel.invokeEncoded('installation.info', {}).pipe(Effect.option)
+
   return Option.flatMap(info, answer => Option.map(InstallationDid(answer), decoded => decoded.did))
 })
 
@@ -54,6 +55,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const store = yield* makeSharingStore(sql)
       const crypto = yield* Layer.build(DropCryptoLayer)
+
       const sharing = makeSharing({
         store,
         secrets,
@@ -84,6 +86,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
           map: machines =>
             Effect.gen(function* () {
               const self = yield* ownDid
+
               return Option.isNone(self) ? machines : machines.filter(machine => machine.did !== self.value)
             }),
         }),

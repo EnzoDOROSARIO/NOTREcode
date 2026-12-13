@@ -88,6 +88,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
       if (collected._tag === 'None') return yield* Effect.fail({ probe, reason: `${command} did not answer in ${Duration.format(probeTimeout)}`, hint })
       const [stdout, exitCode] = collected.value
       if (Number(exitCode) !== 0) return yield* Effect.fail({ probe, reason: `${command} exited ${Number(exitCode)}`, hint })
+
       return stdout
     }).pipe(Effect.scoped)
 
@@ -213,6 +214,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
       },
     }
     yield* Ref.set(latest, reading)
+
     return reading
   }).pipe(Effect.withSpan('host sample'))
 

@@ -229,6 +229,7 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
       yield* initRepoAt(path.join(project, 'api'))
       yield* initRepoAt(path.join(project, 'web'))
       yield* initGitRepoAt(path.join(project, 'cli'))
+
       return { root, project, fs, path }
     }).pipe(
       Effect.provide(NodeServices.layer),

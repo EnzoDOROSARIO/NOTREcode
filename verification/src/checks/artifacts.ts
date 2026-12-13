@@ -36,6 +36,7 @@ export const artifactsVisionLive: Check = {
         'the answer did not name the chart title: the model did not read the attached image',
         Checks.quote(result.stdout, 12),
       )
+
       return Checks.passed('a live vision model named the random title of an attached PNG chart', Checks.quote(result.stdout, 8))
     }),
 }

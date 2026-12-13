@@ -41,6 +41,7 @@ const workspaceFiles = Effect.gen(function* () {
   const files = (yield* fs.glob('{plugins/*/src,tooling}/**/*', { root, exclude: ['**/node_modules', '**/dist', '**/__snapshots__'] })).filter(
     file => (sourceFile.test(file) || scriptFile.test(file)) && !testPath.test(file),
   )
+
   assert.isAbove(files.length, 40, 'the scan reached the plugin sources and the tooling')
   return { root, files }
 })

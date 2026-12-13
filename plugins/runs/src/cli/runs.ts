@@ -140,6 +140,7 @@ const watch = (options: { readonly runId: string | undefined; readonly after: nu
         if (known !== undefined) return known
         // Without an id every run gets a header too: the first event of a run names the kind and the thread it belongs to.
         const found = detail !== undefined && runId === options.runId ? detail : yield* caller.invoke(runsGet, { runId })
+
         const view = followRun({ runId, kind: found.kind, threadId: found.threadId, createdAt: found.createdAt })
         followed.set(runId, view)
         return view

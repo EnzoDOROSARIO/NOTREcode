@@ -31,6 +31,7 @@ export const startersBuiltin = (): BuiltinPlugin =>
           operations: plugin.operations ?? [],
           setup: Effect.gen(function* () {
             const active = yield* (yield* PluginControl).active
+
             return [
               ...(yield* plugin.setup),
               ...(active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: exposures.startersExposureEntries })] : []),

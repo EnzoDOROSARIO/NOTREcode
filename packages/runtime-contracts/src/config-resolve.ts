@@ -63,5 +63,6 @@ export const resolveSetting = <A>(options: {
       yield* Effect.logWarning(
         `${options.key} from ${resolved.source} is not a valid value (${JSON.stringify(resolved.value)}); using the plugin default. Fix it with \`notre config set ${options.key} …\`${resolved.source === 'thread' ? ' --thread <id>' : ''}.`,
       )
+
     return decoded
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`config.resolve ${options.key} failed; using the plugin default`, cause), Option.none<A>())))

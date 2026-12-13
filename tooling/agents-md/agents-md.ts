@@ -580,6 +580,7 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
       if (!anchors.includes(link.anchor.toLowerCase())) dead.push({ file, target: asWritten, reason: 'missing-anchor' })
     }
   }
+
   return { files: input.files.length, links, dead }
 })
 
@@ -660,6 +661,7 @@ export const checkMentions = Effect.fn('agents-md check mentions')(function* (in
       }
     }
   }
+
   const unusedBaseline: Array<UnusedBaseline> = []
   for (const entry of input.baseline?.stalePaths ?? [])
     if (!consumed.has(key(entry.file, entry.mention))) unusedBaseline.push({ file: entry.file, mention: entry.mention })
@@ -676,6 +678,7 @@ export const checkVision = Effect.fn('agents-md check vision')(function* (input:
   const path = yield* Path.Path
   const file = input.file ?? 'VISION.md'
   const text = yield* fs.readFileString(path.join(input.root, file))
+
   const entries = fenceMasked(text).filter(line => /^\s*\d+[a-z]?\.\s+[○◐✓✗]\s/u.test(line)).length
   return { file, entries, problems: AgentsMd.visionProblems(text) }
 })
@@ -704,6 +707,7 @@ export const checkSkills = Effect.fn('agents-md check skills')(function* (input:
     files.push(file)
     for (const problem of AgentsMd.skillFrontMatter(yield* fs.readFileString(path.join(input.root, file)), name)) problems.push({ file, ...problem })
   }
+
   return { files, problems }
 })
 

@@ -84,6 +84,7 @@ export const dshCredentialsBackend = (options: DshLocations & { readonly fs: Fil
       const info = yield* Effect.option(fs.stat(file))
       if (Option.isNone(info)) return Option.none<string>()
       if (info.value.type !== 'File' || Number(info.value.size) > fileLimitBytes) return yield* failure(`${file} is not a file DSH reads`)
+
       return Option.some(yield* fs.readFileString(file).pipe(Effect.mapError(() => failure(`${file} could not be read`))))
     })
   /** Decodes a file DSH or a CLI wrote; the parser's own message can quote the file, so only the error's name travels. */
@@ -124,6 +125,7 @@ export const dshCredentialsBackend = (options: DshLocations & { readonly fs: Fil
         const named = (yield* refs).get(nonEmpty(row.apiKeyEnv).pipe(Option.getOrElse(() => fallbackName)))
         if (named !== undefined) return Option.some(named)
       }
+
       return row.authSource === 'reference' ? Option.none<string>() : yield* fromCli
     })
   const vibeKey =
@@ -154,6 +156,7 @@ export const dshCredentialsBackend = (options: DshLocations & { readonly fs: Fil
       const named = (yield* refs).get(alias)
       if (named !== undefined) return Option.some(named)
       const row = (yield* rows).find(each => dshRowAlias(each.instanceId) === alias)
+
       return row === undefined ? Option.none<string>() : yield* rowKey(row)
     })
   return {
@@ -177,6 +180,7 @@ export const dshCredentialsBackend = (options: DshLocations & { readonly fs: Fil
       const named = [...(yield* refs).keys()]
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a handful of rows, each a small local file read
       const held = yield* Effect.forEach(yield* rows, row => Effect.map(rowKey(row), found => (Option.isSome(found) ? [dshRowAlias(row.instanceId)] : [])))
+
       return [...named, ...held.flat()]
     }),
   }
@@ -195,6 +199,7 @@ export const dshLocations = Effect.gen(function* () {
   const home = absolute(yield* variable('HOME'))
   const dshHome = Option.orElse(absolute(yield* variable('DSH_HOME')), () => Option.map(home, each => path.join(each, '.dsh')))
   const vibeHome = Option.orElse(absolute(yield* variable('VIBE_HOME')), () => Option.map(home, each => path.join(each, '.vibe')))
+
   return Option.map(dshHome, (each): DshLocations => ({
     dshHome: each,
     vibeHome: Option.getOrNull(vibeHome),

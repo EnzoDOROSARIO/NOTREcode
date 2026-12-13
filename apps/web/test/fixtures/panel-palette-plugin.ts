@@ -24,6 +24,7 @@ export default definePlugin({
   setup: Effect.gen(function* () {
     const path = yield* Path.Path
     const root = yield* path.fromFileUrl(new URL('../../../../docs/guide/hello-panel/', import.meta.url))
+
     return [yield* serveUiFolder({ plugin, root }), contributeUi({ plugin, entries })]
   }),
 })

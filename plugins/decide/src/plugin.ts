@@ -127,6 +127,7 @@ const gateContributions = (gates: ReadonlyArray<DecisionGate>) => {
               evidence: `${operation.id} input:\n${JSON.stringify(input).slice(0, gateEvidenceChars)}`,
             }
             const outcome = yield* kernel.invoke(decideAsk, gate.model === undefined ? question : { ...question, model: gate.model })
+
             return outcome.verdict === 'pass' ? Verdict.allow : Verdict.deny(`the ${operation.id} gate's judge said no: ${outcome.reason}`)
           }).pipe(
             Effect.catch(error =>
@@ -157,6 +158,7 @@ const decideEntriesOf = (options: DecideOptions) => {
           message: 'no model can answer a judge question on this installation',
           hint: `Set one up with \`notre models list\` and \`plugins.builtin.decide.config.model\`, or set a model on the call. ${recommendation.reason}`,
         })
+
       return recommendation.recommended
     })
 
@@ -203,6 +205,7 @@ const decideEntriesOf = (options: DecideOptions) => {
           message: `the judge ${model} answered ${read.verdict}, which is neither pass nor fail`,
           hint: 'Retry; a verdict nobody can act on is not a pass.',
         })
+
       const reason =
         read.reason === '' ? (read.verdict === 'pass' ? 'the evidence meets every criterion' : 'the evidence does not meet the criteria') : read.reason
       return {
@@ -261,6 +264,7 @@ export const decidePlugin = (options: DecideOptions = {}) =>
       const config = yield* Schema.decodeUnknownEffect(JevConfig)(options.jev)
       const context = yield* Layer.build(options.http ?? FetchHttpClient.layer)
       const classifier = yield* makeJevClassifier({ config, resolveSecret: options.resolveSecret ?? noSecretStore })
+
       return [...entries, jevContribution(classifier, context)]
     }),
   })

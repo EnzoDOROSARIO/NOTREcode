@@ -67,6 +67,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         // What the next `notre` will read: a manifest whose key matches this installation now, listing the new operation.
         const current = Effect.gen(function* () {
           const inspected = yield* exposedManifest.inspect
+
           return inspected.fresh && inspected.operations.some(operation => operation.operation === 'greeter.greet')
         }).pipe(Effect.orElseSucceed(() => false))
 

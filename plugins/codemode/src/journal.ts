@@ -62,6 +62,7 @@ export const makeJournal = (options: { readonly retentionMs: number }) =>
         const rows = yield* sql<{
           readonly journal: string
         }>`SELECT journal FROM codemode_paused WHERE participant = ${key.participant} AND correlation = ${key.correlation} AND code = ${key.code}`
+
         const row = rows[0]
         if (row === undefined) return Option.none<PausedProgram>()
         return Option.some(yield* decodePaused(row.journal))

@@ -337,6 +337,7 @@ export const creditsThisPeriod = (input: {
       }
       pageToken = next
     }
+
     if (!complete) return unreadReading(`the period has more runs than ${MAX_INSIGHTS_PAGES} pages of Insights`)
     const used = creditsUsedSince({ pages, periodStart: input.periodStart })
     return used === null ? unreadReading('the Insights API answered a page this tool cannot read') : readingOf(used)
@@ -644,6 +645,7 @@ const readMain = (input: { readonly repo: string }) =>
         message: `${input.repo} cannot say when ${short(sha)} was committed: git log answered '${printed}'`,
         hint: 'Fetch main into this checkout (`git fetch origin main`), then run it again.',
       })
+
     return { sha, committedAt }
   })
 
@@ -836,6 +838,7 @@ export const startPipeline = (input: {
           }),
       ),
     )
+
     return started.number === undefined ? (started.id ?? 'unnamed') : `#${started.number}`
   })
 
@@ -937,6 +940,7 @@ const readPipeline = Effect.fn('ci throttle read pipeline')(function* (input: {
         }),
     ),
   )
+
   return pipelineEvidenceOf({ fallbackId: input.pipelineId, body })
 })
 

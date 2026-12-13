@@ -66,6 +66,7 @@ export const jj = (command: string, args: ReadonlyArray<string>, cwd: string) =>
         )
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
         if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
+
         return stdout.trim()
       }),
     )
@@ -233,12 +234,14 @@ export const initRepo = Effect.gen(function* () {
   yield* jj(command, ['describe', '-m', 'base'], root)
   yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)
   yield* jj(command, ['new'], root)
+
   return { root, command }
 })
 
 export const database = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-queue-' }), 'queue.db')
 })
 
@@ -254,6 +257,7 @@ export const preparedThread = (
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: input.root }).pipe(withInvocation(asThread(thread.id)))
     yield* fs.writeFileString(path.join(workspace.path, input.file), input.content)
     yield* kernel.invoke(workspacesSnapshot, { thread: thread.id, message: input.message }).pipe(withInvocation(asThread(thread.id)))
+
     return { id: thread.id, workspace: workspace.path }
   })
 
@@ -301,6 +305,7 @@ export const collect = (kernel: KernelShape, count: number) =>
     const ready = yield* Deferred.make<void>()
     const fiber = yield* Effect.forkChild(watchUntilSettled(kernel, count, ready), { startImmediately: true })
     yield* Deferred.await(ready)
+
     return fiber
   })
 

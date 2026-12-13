@@ -43,6 +43,7 @@ export const agentPlanReferences: Check = {
         'the model never read a path under the attached reference (ref/): it answered without following the note',
         Checks.quote(result.stdout, 12),
       )
+
       return Checks.passed('a live model recorded a plan with todos_write and read the note under ref/', Checks.quote(result.stdout, 8))
     }),
 }

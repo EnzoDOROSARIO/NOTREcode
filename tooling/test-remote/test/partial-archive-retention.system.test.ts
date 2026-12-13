@@ -58,6 +58,7 @@ const runWorker = (workspace: string, cacheHome: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -93,6 +94,7 @@ const scratchWorkspace = (root: string) =>
     // The keep-awake argv: this machine's host tool is none, so the shard runs directly.
     yield* fs.makeDirectory(path.join(root, 'tooling', 'test-remote'), { recursive: true })
     yield* fs.writeFileString(path.join(root, 'tooling', 'test-remote', 'worker.ts'), '// scratch fixture: a host with no sleep inhibitor\n')
+
     return root
   })
 
@@ -101,6 +103,7 @@ const listing = (cache: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const entries = yield* fs.readDirectory(cache)
+
     return [...entries].sort()
   })
 

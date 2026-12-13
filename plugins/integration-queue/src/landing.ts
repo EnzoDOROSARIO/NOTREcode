@@ -61,6 +61,7 @@ const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
 const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
   const [queue, ledger] = yield* Effect.all([readFile(deps, fleet.queue, 'queue'), readFile(deps, fleet.ledger, 'ledger')], { concurrency: 2 })
+
   return LandingQueueFiles.queueEntries({ queue, ledger })
 })
 
@@ -198,6 +199,7 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
         hint: 'Check that the script edits `QADD_QUEUE`, which notrecode sets to `integration-queue.fleet.queue`.',
       }),
     )
+
   return entries
 })
 
@@ -209,6 +211,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       Effect.gen(function* () {
         const fleet = yield* fleetOf(deps)
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+
         return LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20 })
       }),
   }),

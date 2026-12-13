@@ -66,6 +66,7 @@ const program = Effect.gen(function* () {
     yield* Effect.exit(kernel.invoke(explode, {}))
     sizes.push((yield* host.defects).size)
   }
+
   const end = heapMb()
   return {
     reloads,

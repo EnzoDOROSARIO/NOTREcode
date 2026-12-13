@@ -47,6 +47,7 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(docs)
   yield* fs.makeDirectory(path.join(project, '.git'), { recursive: true })
   yield* fs.writeFileString(path.join(docs, 'README.md'), '# docs\n')
+
   return { root, docs, project, database: path.join(root, 'references.db'), clones: path.join(root, 'clones') }
 })
 

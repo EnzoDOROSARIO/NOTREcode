@@ -139,6 +139,7 @@ const scene = (phone: boolean) =>
     yield* Effect.promise(() => Promise.all([registry.load('notes'), registry.load('counter')]))
     const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
     const s = yield* HtmlScene.make(Host, {})
+
     const { layout, folder, idOf } = railed()
     const model: LayoutModel = { ...part.layoutInit().model, phone, restored: true, layout, loaded: ['notes', 'counter'] }
     return { s: s.given(model), folder, idOf, model }

@@ -78,6 +78,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
           if (info.type !== 'Directory') return yield* startFailed(request, `${absolute} is not a directory`)
           return absolute
         }
+
         return path.resolve((yield* invoke(workspaceRoot, {})).root)
       })
 
@@ -130,6 +131,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
               }),
             )
             yield* produce.pipe(Effect.forkScoped)
+
             return Stream.fromQueue(queue)
           }),
         ),
@@ -176,6 +178,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
               Effect.gen(function* () {
                 if (refused.outdated === undefined) return yield* refused
                 const existing = yield* client.call({ op: 'get', input: { name: request.name }, output: Process }).pipe(Effect.orElseSucceed(() => undefined))
+
                 const runs = existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')
                 const ours = existing?.thread === null || request.thread === null || existing?.thread === request.thread
                 return runs && ours ? existing : yield* refused
@@ -195,6 +198,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
           pid: started.pid,
           command: started.command,
         }).pipe(Effect.ignore)
+
         return started
       })
 
@@ -210,6 +214,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
         // Nothing outlives its owner here any more: the record goes with the process it named.
         yield* invoke(leftoversDisown, { id: `owned:process/${name}` }).pipe(Effect.ignore)
         if (attention !== undefined) yield* attention.forget(name)
+
         return stopped
       })
 
@@ -271,6 +276,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
             // this home (a source checkout, `plugins/processes` README Open 1) is still read.
             if (!client.spawnable && !(yield* client.attach)) return []
             const all = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
+
             return input.thread === undefined ? all : all.filter(each => each.thread === input.thread)
           }),
       }),
@@ -294,6 +300,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
           Effect.gen(function* () {
             const record = yield* get(input.name)
             const window = yield* readLogTail(fs, record.log, input.tail ?? defaultTail)
+
             const scanned = withoutEscapes(window.text)
             return { process: record, text: scanned.text, cursor: window.cursor - byteLength(scanned.pending), truncated: window.truncated }
           }),
@@ -348,5 +355,6 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
       fs,
       path,
     })
+
     return [...contributions, ...scratch]
   })

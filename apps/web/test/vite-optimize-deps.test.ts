@@ -32,6 +32,7 @@ const optimizerDependencies = (options: { readonly discover: boolean }) =>
     if (optimizer === undefined) return yield* Effect.die(new Error('the dev server has no dependency optimizer'))
     yield* Effect.promise(() => optimizer.init())
     yield* Effect.promise(() => optimizer.scanProcessing ?? Promise.resolve())
+
     return Object.keys({ ...optimizer.metadata.optimized, ...optimizer.metadata.discovered })
   }).pipe(Effect.scoped)
 

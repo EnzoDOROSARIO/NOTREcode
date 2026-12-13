@@ -34,6 +34,7 @@ export const cacheTokensOf = (config: NotrecodeConfig): Effect.Effect<CacheToken
   return Effect.gen(function* () {
     const readToken = yield* resolved(sources.readToken)
     const writeToken = yield* resolved(sources.writeToken)
+
     return { readToken, writeToken } satisfies CacheTokens
   })
 }

@@ -91,6 +91,7 @@ const run = (input: {
           concurrency: 'unbounded',
         },
       )
+
       const outcome: CliOutcome = { exitCode: Number(exitCode), stdout, stderr }
       return outcome
     }),

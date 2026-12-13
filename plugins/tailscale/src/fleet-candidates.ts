@@ -45,6 +45,7 @@ export const fleetCandidatesFromTailnet = (machines: Effect.Effect<ReadonlyArray
             Effect.map(list => ({ candidates: eligible(list), notes: [] })),
             Effect.catch(error => Effect.succeed({ candidates: [], notes: [{ source: 'tailscale', message: `${error.message}. ${error.hint}` }] })),
           )
+
           return { candidates: [...found.candidates, ...added.candidates], notes: [...found.notes, ...added.notes] }
         })
       },

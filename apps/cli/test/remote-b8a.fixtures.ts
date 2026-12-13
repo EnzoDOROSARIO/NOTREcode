@@ -66,6 +66,7 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
     const notified = yield* notify(dirs)
     assert.isTrue(notified.success, notified.output)
     const listed = Schema.decodeUnknownSync(InboxItems)((yield* notre(dirs, ['inbox', '--json'])).stdout)
+
     const inboxId = listed.items[0]?.id ?? '<none>'
     return { dirs, thread, review, inboxId }
   })

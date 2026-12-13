@@ -73,6 +73,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return {
     home,
     workspace,
@@ -260,6 +261,7 @@ export const threadWith = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'opencode task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -327,6 +329,7 @@ export const threadWithScreenshot = Effect.gen(function* () {
       { _tag: 'AttachmentRef', uri: stored.value.uri, mediaType: 'image/png', name: 'shot.png', size: stored.value.size },
     ],
   })
+
   return thread.id
 })
 
@@ -343,6 +346,7 @@ export const keeperOf = (home: string, runId: string) =>
         Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: record => Option.exists(record, each => each.childPid !== null) }),
         Effect.timeout('15 seconds'),
       )
+
     return Option.getOrThrow(read)
   })
 

@@ -81,6 +81,7 @@ export const triggerSource = <C>(definition: SourceDefinition<C>): ReadonlyArray
               message: `invalid ${definition.type} source config: ${problem}`,
               hint: `Fix source.config; triggers.sources lists what ${definition.type} accepts.`,
             })
+
           const described = definition.describe(config)
           return {
             summary: described.summary,

@@ -62,6 +62,7 @@ describe('SQL storage: the Bun driver, in Bun, against the Node driver', () => {
               [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
               { concurrency: 'unbounded' },
             )
+
             return { stdout, stderr, exitCode: Number(exitCode) }
           }),
         )

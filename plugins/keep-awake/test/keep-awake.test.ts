@@ -31,6 +31,7 @@ const probePlugin = (gate: { readonly started: Deferred.Deferred<void>; readonly
           Effect.gen(function* () {
             yield* Deferred.succeed(gate.started, undefined)
             yield* Deferred.await(gate.release)
+
             return { done: true }
           }),
       }),
@@ -57,6 +58,7 @@ const fakeInhibitor = () =>
     const holds = yield* Ref.make(0)
     const releases = yield* Ref.make(0)
     const reasons = yield* Ref.make<ReadonlyArray<string>>([])
+
     const service: SleepInhibitorShape = {
       kind: 'caffeinate',
       unavailable: Effect.succeed(Option.none()),
@@ -64,6 +66,7 @@ const fakeInhibitor = () =>
         Effect.gen(function* () {
           yield* Ref.update(holds, count => count + 1)
           yield* Ref.update(reasons, list => [...list, request.reason])
+
           return { release: Ref.update(releases, count => count + 1) }
         }),
     }

@@ -120,6 +120,7 @@ export const dockerComputePlugin = (options: DockerComputeOptions = {}) =>
                 message: 'no image to run',
                 hint: `Pass spec.image, or set the image option. ${configHint}`,
               })
+
             return containerName(input.machineId)
           }),
         start: input =>

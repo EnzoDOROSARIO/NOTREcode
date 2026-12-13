@@ -90,6 +90,7 @@ const start = () =>
   Effect.gen(function* () {
     const kernel = yield* makeKernel([plugin])
     const server = yield* serveKernel({ kernel })
+
     return { kernel, server }
   })
 
@@ -101,6 +102,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
       HttpClientRequest.setHeader('authorization', `Bearer ${options.token}`),
     )
     const response = yield* client.execute(request)
+
     return { status: response.status, body: yield* response.json }
   }).pipe(Effect.orDie)
 
@@ -113,6 +115,7 @@ const welcomeContracts = (url: string, token: string) =>
     yield* writer.write(encodeClientFrame({ _tag: 'Hello', token, protocol: supportedProtocol }))
     const [first] = yield* pull
     const frame = yield* decodeServerFrame(first)
+
     return frame._tag === 'Welcome' ? frame.contracts : undefined
   }).pipe(Effect.scoped)
 

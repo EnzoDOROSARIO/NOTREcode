@@ -46,6 +46,7 @@ const run = Effect.scoped(
       [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
       { concurrency: 3 },
     )
+
     return { stdout, stderr, code: Number(code) }
   }),
 ).pipe(Effect.provide(NodeServices.layer))

@@ -216,6 +216,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           }
           const bytes = Paint.frame({ previous: lastScreen, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
           if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
+
           lastScreen = frame.screen
           hits = frame.hits
           previousCursor = frame.cursor

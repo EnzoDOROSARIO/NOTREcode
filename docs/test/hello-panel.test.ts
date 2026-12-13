@@ -12,6 +12,7 @@ const scratchHome = Effect.gen(function* () {
   const root = path.join(import.meta.dirname, '..', '.runtime', `panel-${crypto.randomUUID()}`)
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+
   return root
 })
 

@@ -78,6 +78,7 @@ const hostileSession = Effect.gen(function* () {
   yield* host.invoke(devicesConfirm, { id: device.id, code: device.sas })
   yield* session.open(helper)
   const client = yield* clientOf(credentials)
+
   return { fs, path, home, project, secret, auditPath, session, host, client, credentials, services, helper }
 })
 
@@ -98,6 +99,7 @@ const auditLines = (auditPath: string) =>
     const none: ReadonlyArray<AuditLine> = []
     if (!(yield* fs.exists(auditPath))) return none
     const text = yield* fs.readFileString(auditPath)
+
     const decode = Schema.decodeUnknownOption(Schema.fromJsonString(AuditLine))
     return text
       .split('\n')
@@ -109,6 +111,7 @@ const auditLines = (auditPath: string) =>
 const contentsOf = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+
     return (yield* fs.readDirectory(directory)).sort()
   })
 

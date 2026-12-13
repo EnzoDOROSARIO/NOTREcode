@@ -40,6 +40,7 @@ const childOf = (kernel: KernelShape, title: string) =>
   Effect.gen(function* () {
     const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
     const child = yield* agentThread(kernel, { creator: lead.id, title })
+
     return { lead, child, feed: yield* noticeFeed(kernel, lead.id) }
   })
 

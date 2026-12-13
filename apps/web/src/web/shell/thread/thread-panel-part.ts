@@ -193,6 +193,7 @@ class SetReminder extends Command.Service<SetReminder>()('SetReminder', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, after }) =>
         Effect.promise(() => import('@notrecode/triggers/contracts')).pipe(
           Effect.flatMap(({ wakeMe }) => client.invoke(wakeMe, { threadId, on: 'timer', target: after })),
@@ -215,6 +216,7 @@ class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
     Effect.gen(function* () {
       const client = yield* KernelClient
       const dialogs = yield* PageDialog
+
       return input =>
         Effect.promise(() => import('./queue-change-run.ts')).pipe(
           Effect.flatMap(({ runQueueChange }) => runQueueChange(client, dialogs, input)),

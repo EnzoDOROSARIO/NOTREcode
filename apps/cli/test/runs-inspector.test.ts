@@ -51,6 +51,7 @@ describe('notre runs timeline / children and notre pr-steward', () => {
         const notre = (args: ReadonlyArray<string>, record = true) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
+
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
             if (record) transcript.push(`$ notre ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result

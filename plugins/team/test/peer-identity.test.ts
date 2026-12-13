@@ -25,6 +25,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -56,6 +57,7 @@ const installations = (prefix: string) =>
     const team = created.roster.team
     const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Owner plan', project }).pipe(as(owner))
     yield* a.kernel.invoke(teamVisibility, { team, thread: thread.id, level: 'team' }).pipe(as(owner))
+
     return { a, b, c, project, owner, bob, team }
   })
 
@@ -95,6 +97,7 @@ const strangerCall = (options: {
     const response = yield* client.execute(
       HttpClientRequest.post(`${options.url}/federation/call`).pipe(HttpClientRequest.bodyJsonUnsafe({ payload: encoded, signature })),
     )
+
     return { status: response.status, json: yield* response.json }
   })
 

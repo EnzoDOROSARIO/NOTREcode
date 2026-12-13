@@ -36,5 +36,6 @@ export const forkTurn = (context: { readonly input: TurnInput; readonly kept: Re
       threadsFork,
       atSeq === undefined || atSeq === 0 ? { threadId: context.input.threadId } : { threadId: context.input.threadId, atSeq },
     )
+
     return { input: { ...context.input, threadId: thread.id }, threadId: thread.id }
   }).pipe(Effect.withSpan('agent turn fork', { attributes: { threadId: context.input.threadId, kept: context.kept.length } }))

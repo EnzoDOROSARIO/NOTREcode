@@ -172,6 +172,7 @@ const hostedFederation = (
         mount,
         Option.some(kernel => federation.makeFederationApp({ kernel, identities, installation: installation.identity, events })),
       )
+
       return contributions
     }),
   })
@@ -546,6 +547,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             safe,
           })
           const freshInstallationOnly = (yield* ConfigLayers.load({ project: null, installation: freshInstallation, store, safe })).config
+
           return { fresh, freshInstallation, freshInstallationOnly }
         }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
       const pluginControl: PluginControlShape = {
@@ -561,6 +563,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         active: Effect.gen(function* () {
           const active = yield* Ref.get(activeRef)
           const probation = yield* Ref.get(probationRef)
+
           return { ...active, reverted: Option.isSome(probation) ? yield* probation.value.reverted : {} }
         }),
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
@@ -647,6 +650,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           const sourceTrust = (source: PluginSource) =>
             Effect.gen(function* () {
               const directories = yield* Ref.get(projectDirectories)
+
               if (!directories.has(source.directory)) return true
               return Option.exists(yield* Ref.get(trustReport), report => report.status === 'trusted')
             })
@@ -890,6 +894,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             const generation = yield* shape.generation
             const applied: ConfigApplied = { generation: generation.id, changed, pendingRestart }
             yield* PubSub.publish(appliedHub, applied)
+
             return applied
           }).pipe(Effect.withSpan('config apply', { attributes: { force } }))
         yield* Ref.set(
@@ -1062,6 +1067,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const bootAddress = yield* address
         const bootMillis = (yield* Clock.currentTimeMillis) - started
         yield* Ref.update(info, current => ({ ...current, bootMillis, server: Option.getOrNull(bootAddress) }))
+
         const runtime: RuntimeShape = {
           profile,
           config,

@@ -88,6 +88,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('disk-island/LoadUsa
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       return () => {
         const decoded = Schema.decodeUnknownOption(IslandPathParams)(params)
         const focus = decoded._tag === 'Some' ? (decoded.value.path ?? '') : ''
@@ -110,6 +111,7 @@ export class Scan extends Command.Service<Scan>()('disk-island/Scan', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(diskScan, {}).pipe(
           Effect.match({
@@ -130,6 +132,7 @@ export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ kind, id }: { readonly kind: 'store-prune'; readonly id: string }) =>
         client.invoke(diskPreview, { kind, ids: [id] }).pipe(
           Effect.match({
@@ -149,6 +152,7 @@ export class AskReclaim extends Command.Service<AskReclaim>()('disk-island/AskRe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ title, body, confirmLabel }: { readonly title: string; readonly body: string; readonly confirmLabel: string }) =>
         askPerson<typeof DiskMessage.Type>(dialogs, {
           plugin: 'disk',
@@ -171,6 +175,7 @@ export class Reclaim extends Command.Service<Reclaim>()('disk-island/Reclaim', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ kind, ids, expectedFreeBytes }: { readonly kind: 'store-prune'; readonly ids: ReadonlyArray<string>; readonly expectedFreeBytes: number }) =>
         client.invoke(diskReclaim, { kind, ids: [...ids], expectedFreeBytes, confirm: true }).pipe(
           Effect.match({

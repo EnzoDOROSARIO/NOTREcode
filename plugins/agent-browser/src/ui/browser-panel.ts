@@ -54,6 +54,7 @@ export const readFrame = (client: KernelClient['Service']) => (threadId: string)
     if (!status.open) return { url: '', title: '', shot: '', capturedAt: yield* Clock.currentTimeMillis }
     const page = yield* client.invoke(browserSnapshot, { threadId })
     const shot = blank(page.url) ? '' : (yield* client.invoke(browserScreenshot, { threadId })).base64
+
     return { url: page.url, title: page.title, shot, capturedAt: yield* Clock.currentTimeMillis }
   })
 
@@ -92,6 +93,7 @@ export class LoadFrame extends Command.Service<LoadFrame>()('browser-panel/LoadF
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = threadOf(yield* IslandParams)
+
       return () =>
         threadId === ''
           ? Effect.succeed(BrowserPanelMessage.Unattached())
@@ -114,6 +116,7 @@ export class CaptureScreen extends Command.Service<CaptureScreen>()('browser-pan
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = threadOf(yield* IslandParams)
+
       return () =>
         threadId === ''
           ? Effect.succeed(BrowserPanelMessage.Unattached())
@@ -136,6 +139,7 @@ export class CloseBrowser extends Command.Service<CloseBrowser>()('browser-panel
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = threadOf(yield* IslandParams)
+
       return () =>
         threadId === ''
           ? Effect.succeed(BrowserPanelMessage.Unattached())

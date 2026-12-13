@@ -56,6 +56,7 @@ export const pluginSlots = (options: {
     const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
     const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
+
     const hosted = pluginModules({
       entries,
       invoke: kernel.invoke,

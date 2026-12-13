@@ -18,6 +18,7 @@ const memoryService = Effect.fn('fleet settings service')(function* () {
     secretExists: () => Effect.succeed(false),
     installedPlugins: Effect.succeed(null),
   })
+
   return { service, document: store.read({ scope: 'installation' }) }
 })
 

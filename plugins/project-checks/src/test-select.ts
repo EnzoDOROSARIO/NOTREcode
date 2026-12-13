@@ -139,6 +139,7 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(TracedFile))
   const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
+
   const files = new Map<string, FileTrace>()
   for (const text of texts.flatMap(Option.toArray)) {
     const decoded = own(text)
@@ -150,6 +151,7 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
 /** The traces in the pinned cache directory, inverted to "which unit files touched this path". */
 const tracedReads = Effect.fn('test-select read traces')(function* (cwd: string) {
   const files = yield* traceOf(cwd)
+
   return Option.map(files, decoded => indexTraces([...decoded]))
 })
 
@@ -312,9 +314,11 @@ const changed = (input: { readonly cwd: string; readonly base: string }) =>
             message: `\`${spelled}\` could not name the change: ${result.stderr.trim() || `exit ${result.code}`}`,
             hint: `Run \`${spelled}\` in this checkout; \`--base\` must name a revision the VCS knows (for example \`@-\`, \`origin/main\` or \`HEAD\`).`,
           })
+
         return decode(result.stdout)
       }),
     )
+
     return outputs.flat()
   })
 
@@ -639,6 +643,7 @@ const foldRecords = Effect.fn('test-select fold records')(function* (input: { re
       Option.flatMap(decoded, value => Option.fromUndefinedOr(value.projects[projectName])),
     ),
   )
+
   const recorded = new Map<string, Set<string>>()
   const inputs = new Set<string>()
   for (const facts of records) {
@@ -680,6 +685,7 @@ export interface CheckoutClosure {
 export const recordOf = Effect.fn('test-select record')(function* (cwd: string) {
   const path = yield* Path.Path
   const recorded = yield* recordedFiles(cwd)
+
   if (Option.isNone(recorded)) return Option.none<CheckoutClosure>()
   const relative = (file: string) => path.relative(cwd, file).split(path.sep).join('/')
   const files = new Map<string, ReadonlyArray<string>>()
@@ -717,6 +723,7 @@ const unitFiles = (cwd: string) =>
       if (Option.isNone(text)) return yield* refused('it wrote no list')
       const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(text.value))
       if (Option.isNone(decoded)) return yield* refused('its answer was not the list `--filesOnly` prints')
+
       return decoded.value.map(entry => path.relative(cwd, entry.file))
     }),
   )
@@ -759,6 +766,7 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
     source => Effect.map(input.text(source), text => (input.marks.some(mark => mark.every(pattern => pattern.test(text))) ? marked.add(source) : undefined)),
     { concurrency: 32, discard: true },
   )
+
   return [...input.records]
     .filter(([file, loaded]) => marked.has(absolute(input.root, file)) || [...loaded].some(module => marked.has(module)))
     .map(([file]) => file)
@@ -1022,6 +1030,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...dataPaths.flatMap(namedMark),
   ]
   const readers = yield* pathReaders({ root, records: records.value.files, marks, text: input.text })
+
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
   // Also with a trace: a folder `import.meta.glob` finds is listed by Vite in the main process, which no worker trace sees.
   const loaders = folderLoaders({ root, records: records.value.files, added: newModules })
@@ -1102,6 +1111,7 @@ const checkoutOf = (directory: string) =>
         message: `${directory} is not inside a jj or git checkout`,
         hint: 'Run it inside the repository, or pass --directory <a folder of the checkout>.',
       })
+
     return root
   })
 
@@ -1153,6 +1163,7 @@ export const select = (input: {
           result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
         ),
     })
+
     return { root, base, changed: changes.map(change => change.path), selection }
   }).pipe(
     // The filesystem is the one boundary the steps above read: a cache directory the process may not read is the record

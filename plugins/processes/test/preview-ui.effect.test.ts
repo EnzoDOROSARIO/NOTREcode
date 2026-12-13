@@ -30,6 +30,7 @@ const restored = (over: Partial<Omit<Extract<typeof PreviewMessage.Type, { _tag:
 const mounted = (params: typeof PreviewMessage.Type = restored()) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PreviewNoDeps, {})
+
     const url = params._tag === 'Restored' ? params.url : ''
     return s
       .resolve(ReadParams, params)

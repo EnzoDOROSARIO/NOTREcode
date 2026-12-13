@@ -33,6 +33,7 @@ export const verifySignedEntry = (value: Schema.Json, options: VerifyOptions): E
       payload: signed.entry,
       signature: signed.signature,
     })
+
     return verified ? Option.some(signed) : Option.none()
   })
 
@@ -49,5 +50,6 @@ export const verifySignedRevocation = (value: Schema.Json, options: VerifyOption
       payload: signed.revocation,
       signature: signed.signature,
     })
+
     return verified ? Option.some(signed) : Option.none()
   })

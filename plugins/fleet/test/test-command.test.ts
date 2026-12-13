@@ -53,6 +53,7 @@ const startOne = Effect.fn('test-command cluster')(function* () {
     ),
   )
   yield* coordinator.awaitWorkers(1)
+
   return { root, kernel }
 })
 

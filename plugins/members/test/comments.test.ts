@@ -21,6 +21,7 @@ const setUp = Effect.gen(function* () {
   const message = yield* send(kernel, thread.id, root, 'Use a queue for the retries')
   yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_c:*', rights: ['read', 'comment'] }).pipe(withInvocation(root))
   yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_v:*', rights: ['read'] }).pipe(withInvocation(root))
+
   return { kernel, thread: thread.id, message: message.id }
 })
 

@@ -64,6 +64,7 @@ const notre = (options: { readonly home: string; readonly project: string; reado
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`notre ${options.args.join(' ')} exited ${Number(code)}: ${stderr}`))
+
     return stdout
   })
 
@@ -76,6 +77,7 @@ const threadId = (stdout: string) =>
     }).pipe(Effect.orDie)
     if (typeof decoded !== 'object' || decoded === null || !('id' in decoded) || typeof decoded.id !== 'string')
       return yield* Effect.die(new Error(`notre threads new answered no id: ${stdout}`))
+
     return decoded.id
   })
 
@@ -92,6 +94,7 @@ const seed = (options: { readonly home: string; readonly project: string }) =>
       ...options,
       args: ['artifacts', 'put', '--text', 'not this thread', '--media-type', 'text/plain', '--name', 'elsewhere.txt', '--thread', other, '--json'],
     })
+
     return thread
   })
 

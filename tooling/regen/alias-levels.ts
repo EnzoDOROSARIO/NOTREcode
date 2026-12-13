@@ -26,6 +26,7 @@ const render = Effect.fn('cli alias levels render')(function* () {
         hint: 'Fix the error it names in the command table, then rerun node tooling/regen/alias-levels.ts.',
       }),
   })
+
   const rows = commandAliases
     .levelsOf({ paths: commandAliases.declaredPaths, declared: commandAliases.declaredAliases({}) })
     .map(

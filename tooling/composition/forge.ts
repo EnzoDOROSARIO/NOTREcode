@@ -257,6 +257,7 @@ const checkCommands = Effect.fn('forge commands check')(function* (options: {
     return yield* new UnreadableLoaderTable({
       message: `${loaderTableFile} has ${options.registered.length} commands but the forge read ${read.size} (missing: ${missing.slice(0, 5).join(', ') || 'none'}). Update the row pattern in tooling/composition/forge.ts to the generator's output.`,
     })
+
   return options.rows
 })
 

@@ -80,6 +80,7 @@ const homeFor = (deps: Platform, kernel: KernelShape, account: string) =>
           }),
       ),
     )
+
     return directory
   })
 
@@ -154,6 +155,7 @@ const leaseOf = (
     const secret = keyedAccount.account.secret
     if (secret === null) return yield* refuse('this Command Code account stores no secret: reference', 'Run `notre accounts list` to inspect it.')
     const home = yield* homeFor(deps, kernel, keyedAccount.account.id)
+
     return {
       account: keyedAccount.account.id,
       environment: { HOME: home, [commandcodeKeyVariable]: secret, [commandcodeLegacyKeyVariable]: null },
@@ -170,6 +172,7 @@ const commandcodeAccountPlugin: Plugin<FileSystem.FileSystem | Path.Path> = defi
     // Read in the plugin's own scope: a contribution's run gets the kernel, not the platform services.
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return [
       contribute(agentExternalAccount).impl({
         name: 'commandcode-api-account',

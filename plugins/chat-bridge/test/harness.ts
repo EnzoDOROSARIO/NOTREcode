@@ -44,6 +44,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
     const inbound = yield* Queue.unbounded<ChatInbound>()
     const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
     const presses = yield* Queue.unbounded<{ readonly press: ChatPress; readonly answer: Deferred.Deferred<ChatPressAnswer> }>()
+
     let listeners = 0
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
@@ -73,6 +74,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
           const post = input.buttons === undefined ? { place: input.place, text: input.text } : { place: input.place, text: input.text, buttons: input.buttons }
           posts.push(post)
           yield* Queue.offer(posted, post)
+
           return { id: `post-${posts.length}` }
         }),
       history: (input: { readonly place: string; readonly after: string }) =>

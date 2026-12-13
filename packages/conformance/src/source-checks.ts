@@ -53,10 +53,12 @@ const walk = (directory: string): Effect.Effect<ReadonlyArray<string>, never, Fi
           const info = yield* fs.stat(full).pipe(Effect.option)
           if (info._tag === 'None') return []
           if (info.value.type === 'Directory') return yield* walk(full)
+
           return sourceFile.test(name) ? [full] : []
         }),
       { concurrency: 8 },
     )
+
     return nested.flat()
   })
 
@@ -90,5 +92,6 @@ export const checkNoNodeImports = (options: { readonly directory: string; readon
         }),
       { concurrency: 8 },
     )
+
     return Results.of('no-node-imports', findings.flat(), `${files.length} source files`) satisfies CheckResult
   }).pipe(Effect.withSpan('conformance scan', { attributes: { directory: options.directory } }))

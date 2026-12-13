@@ -100,6 +100,7 @@ const archiveShape = (archive: ReadonlyArray<ReplayLine>) =>
     if (duplicate > 0) return yield* malformed(duplicate, 'a second manifest line appears before the end')
     const strayFooter = archive.findIndex((line, index) => index < archive.length - 1 && line.kind === 'footer')
     if (strayFooter > 0) return yield* malformed(strayFooter, 'a footer appears before the last line')
+
     return { first, last }
   })
 
@@ -109,6 +110,7 @@ const contiguousSequences = (records: ReadonlyArray<ReplayRecord>) =>
       if (record.seq === index) continue
       return yield* malformed(index + 1, `record ${index} carries seq ${record.seq}: sequences must start at 0 and stay contiguous`)
     }
+
     return records
   })
 
@@ -144,6 +146,7 @@ export const Codec = {
       const archive = yield* Effect.forEach(lines, (text, line) => decodeLineAt(text, line))
       yield* archiveShape(archive)
       yield* contiguousSequences(Archive.recordsOf(archive))
+
       return archive
     }),
 }

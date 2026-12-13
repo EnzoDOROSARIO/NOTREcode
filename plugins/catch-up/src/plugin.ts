@@ -96,6 +96,7 @@ export const catchUpPlugin = () =>
               Effect.map(children => children.filter(child => child.state === 'running').length),
               Effect.orElseSucceed(() => 0),
             )
+
             return { ...recap, subagentsRunning }
           }).pipe(Effect.mapError(unavailable), Effect.withSpan('catch-up recap', { attributes: { threadId: input.threadId } })),
       }),

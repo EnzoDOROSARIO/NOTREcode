@@ -24,6 +24,7 @@ const run = (script: string, args: ReadonlyArray<string>, options: { readonly cw
         concurrency: 'unbounded',
       },
     )
+
     return { code: Number(code), stdout, stderr }
   }).pipe(Effect.scoped)
 

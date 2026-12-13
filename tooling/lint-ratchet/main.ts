@@ -23,6 +23,7 @@ const program = Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(ChildProcess.make(path.join(root, 'node_modules/.bin/oxlint'), ['--format=json'], { cwd: root }))
       const [text] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode], { concurrency: 'unbounded' })
+
       return text
     }),
   ).pipe(Effect.withSpan('oxlint run'))

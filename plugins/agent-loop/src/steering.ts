@@ -75,6 +75,7 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
         const deferred = yield* Deferred.make<void>()
         steering.cuts.set(deferred, input.through)
         if (nowAfter(steering, input.through)) yield* Deferred.succeed(deferred, undefined)
+
         return deferred
       }),
 

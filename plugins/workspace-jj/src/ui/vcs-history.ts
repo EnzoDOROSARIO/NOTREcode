@@ -199,6 +199,7 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: { readonly root: string; readonly thread: string; readonly revset: string; readonly hideEmpty: boolean; readonly limit: number }) => {
         const input = { ...(args.root === '' ? { thread: args.thread } : { root: args.root }), hideEmpty: args.hideEmpty, limit: args.limit }
         return client.invoke(vcsLog, args.revset.trim() === '' ? input : { ...input, revset: args.revset.trim() }).pipe(
@@ -217,6 +218,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/Rea
       const params = yield* IslandParams
       const focused = yield* FocusedThread
       const instance = yield* instanceId
+
       const opened = vcsUrl.read.pipe(Effect.provideService(IslandInstance, IslandInstance.of({ id: instance })))
       return () =>
         Effect.map(opened, url =>
@@ -241,6 +243,7 @@ export class LoadRoots extends Command.Service<LoadRoots>()('vcs-history/LoadRoo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const projects = client.invoke(projectsList, {}).pipe(
         Effect.map(listed => listed.projects.map(project => ({ root: project.path, label: project.name }))),
         Effect.orElseSucceed(() => []),
@@ -283,6 +286,7 @@ export class ShowRevision extends Command.Service<ShowRevision>()('vcs-history/S
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ root, changeId }: { readonly root: string; readonly changeId: string }) =>
         client.invoke(vcsShow, { root, revision: changeId }).pipe(
           Effect.map(shown => VcsHistoryMessage.Shown({ detail: { changeId, description: shown.description, files: shown.files } })),
@@ -300,6 +304,7 @@ export class ReadPatch extends Command.Service<ReadPatch>()('vcs-history/ReadPat
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ root, changeId, path }: { readonly root: string; readonly changeId: string; readonly path: string }) =>
         client.invoke(vcsDiff, path === '' ? { root, revision: changeId } : { root, revision: changeId, path }).pipe(
           Effect.map(diff => VcsHistoryMessage.Patched({ changeId, path, patch: diff.patch, truncated: diff.truncated })),
@@ -317,6 +322,7 @@ export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const run = (root: string, rewrite: Rewrite) => {
         switch (rewrite._tag) {
           case 'Describe':
@@ -369,6 +375,7 @@ export class RunWrite extends Command.Service<RunWrite>()('vcs-history/RunWrite'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const invoke = (write: Write, root: string) => {
         if (write === 'fetch') return client.invoke(vcsFetch, { root })
         if (write === 'push') return client.invoke(vcsPush, { root, confirm: true })

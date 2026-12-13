@@ -14,6 +14,7 @@ const activeTurn = (caller: CallerShape, thread: string) =>
   Effect.gen(function* () {
     yield* caller.invoke(threadsGet, { thread })
     const runs = yield* caller.invoke(runsList, { threadId: thread, states: [...activeStates] })
+
     return runs.find(run => run.kind === turnRunKind || run.kind.startsWith(externalTurnPrefix))
   })
 

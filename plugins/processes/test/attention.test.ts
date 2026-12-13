@@ -98,5 +98,6 @@ const ledgers = (home: string) =>
     const stored = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ entries: Schema.Record(Schema.String, Schema.Unknown) })))(
       yield* fs.readFileString(path.join(home, 'processes', 'attention.json')),
     )
+
     return Object.keys(stored.entries).sort()
   })

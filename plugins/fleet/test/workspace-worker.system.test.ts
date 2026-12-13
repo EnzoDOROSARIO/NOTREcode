@@ -73,6 +73,7 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers.length)
+
   return { coordinator, kernel, placements, homes, localRoot, seen } satisfies Cluster
 })
 
@@ -80,6 +81,7 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
 const rootOf = (homes: string, workerId: string, workspaceId: string, epoch: number) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return path.join(homes, workerId, 'workspaces', workspaceId, String(epoch), 'root')
   })
 

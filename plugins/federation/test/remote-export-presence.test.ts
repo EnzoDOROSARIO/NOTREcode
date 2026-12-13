@@ -77,6 +77,7 @@ const startShared = (options: { readonly operations?: readonly [string, ...Reado
       .invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: [...(options.operations ?? defaultOperations)], ttlMs: 3_600_000 })
       .pipe(as(alice))
     yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
     return { a, b, alice, bob, source, thread, resource, invitation }
   })
 

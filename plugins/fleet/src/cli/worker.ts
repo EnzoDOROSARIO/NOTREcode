@@ -129,6 +129,7 @@ const tokenOf = (flag: string | undefined) =>
   Effect.gen(function* () {
     if (flag !== undefined) return flag
     const fromEnvironment = yield* Config.option(Config.String('NOTRECODE_ENROLLMENT_TOKEN'))
+
     return Option.getOrUndefined(fromEnvironment)
   })
 
@@ -170,6 +171,7 @@ const bytesUnder = (directory: string) =>
         ),
       { concurrency: 16 },
     )
+
     return sizes.reduce((total, size) => total + size, 0)
   })
 

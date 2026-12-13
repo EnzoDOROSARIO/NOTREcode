@@ -108,6 +108,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
             const thread = (yield* CurrentInvocation).scope.thread
             if (thread === undefined) return output
             const text = promptText(yield* Effect.orElseSucceed(store.attached(thread), () => []))
+
             if (text === '') return output
             return {
               ...output,
@@ -132,6 +133,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const thread = input.threadId ?? (yield* CurrentInvocation).scope.thread
+
               return { references: yield* store.all, attached: thread === undefined ? [] : yield* store.attachedNames(thread) }
             }),
         }),
@@ -153,6 +155,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
               // Only a clone this plugin made is deleted; a directory reference is never touched.
               if (existing.kind === 'git' && existing.path.startsWith(`${prepareOptions.clonesDirectory}/`))
                 yield* Effect.ignore(fs.remove(existing.path, { recursive: true, force: true }))
+
               return { removed }
             }),
         }),

@@ -87,6 +87,7 @@ const boot = (options?: { readonly store?: boolean; readonly held?: Readonly<Rec
     const services = yield* Layer.build(database)
     const fixture = secretStore(options?.held === undefined ? {} : { held: options.held })
     const kernel = yield* makeKernel([exposureBase, cachePlugin(), ...(options?.store === false ? [] : [fixture.plugin])]).pipe(Effect.provideContext(services))
+
     return { kernel, held: fixture.held, written: fixture.written }
   })
 

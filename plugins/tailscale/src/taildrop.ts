@@ -63,6 +63,7 @@ export const taildropChannel = (options: {
           hint: `Check that ${input.address} is online and accepts Taildrop (\`tailscale file cp --targets\`), then send again.`,
         })
       }
+
       return {}
     }).pipe(
       Effect.catchTags({
@@ -88,6 +89,7 @@ export const taildropChannel = (options: {
                 online: host.online,
                 secretCapable: false,
               }))
+
             return { targets: [...before.targets, ...found] }
           }),
       }),

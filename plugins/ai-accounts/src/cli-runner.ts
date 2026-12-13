@@ -160,6 +160,7 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
             hint: `Run the command by hand in the account's profile to see what it waits for (a first-run prompt, an update), or raise the plugin's probeTimeoutMs option.`,
             timedOut: true,
           })
+
         return {
           exitCode: outcome.value._tag === 'Exited' ? Option.getOrNull(outcome.value.code) : null,
           stdout: yield* Ref.get(stdout),
@@ -183,6 +184,7 @@ const interactive = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
           stderr: 'inherit',
         }),
       )
+
       return Number(yield* handle.exitCode)
     }),
   ).pipe(
@@ -251,6 +253,7 @@ const fleetStatus = (workerId: string, call: CliCall): Effect.Effect<CliOutput, 
     const decoded = yield* decodeFleetReply(reply).pipe(
       Effect.mapError(() => new CliUnavailable({ message: 'fleet.run answered in an unknown shape', hint: 'Update the fleet plugin.' })),
     )
+
     return { exitCode: decoded.result.exitCode, stdout: capturedLines(decoded.result.stdout), stderr: capturedLines(decoded.result.stderr) }
   }).pipe(Effect.withSpan('account cli remote run', { attributes: { binary: call.binary, worker: workerId } }))
 
@@ -384,6 +387,7 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
           hint: `Run the command by hand on ${workerId}, in the account's profile, to see what it waits for, or raise the plugin's probeTimeoutMs option.`,
           timedOut: true,
         })
+
       return { exitCode: ended?.exitCode ?? null, stdout: yield* Ref.get(stdout), stderr: yield* Ref.get(stderr) }
     }),
   ).pipe(Effect.withSpan('account cli remote exchange', { attributes: { binary: call.binary, worker: workerId } }))

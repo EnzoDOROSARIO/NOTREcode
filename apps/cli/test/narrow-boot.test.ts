@@ -44,6 +44,7 @@ const scratch = Effect.gen(function* () {
   const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
   yield* fs.makeDirectory(dirs.home, { recursive: true })
   yield* fs.makeDirectory(dirs.project, { recursive: true })
+
   return dirs
 })
 

@@ -38,6 +38,7 @@ const resolveSigner = (deps: FederationDeps, participant: Participant): Effect.E
     const own = yield* deps.store.identityByDid(participant.id)
     if (own !== undefined) return { key: own, wire: ParticipantWire.toWire(participant, deps.identity.did) }
     const named = yield* deps.store.identityNamed(`participant:${participant.id}`)
+
     if (named === undefined) return undefined
     return { key: named, wire: ParticipantWire.toWire({ ...participant, id: named.did }, deps.identity.did) }
   })
@@ -106,6 +107,7 @@ const signEnvelope = (deps: FederationDeps, options: SignOptions): Effect.Effect
       nonce: yield* deps.random.uuidV4(),
       issuedAt: Date.now(),
     }
+
     const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
     return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
   })
@@ -214,6 +216,7 @@ const prepared = (deps: FederationDeps, options: PeerCallOptions) =>
       })
     }
     const body = yield* signEnvelope(deps, { ...options, capability, audience: host.record.installation })
+
     return { host, body }
   })
 
@@ -257,6 +260,7 @@ const followMove = Effect.fn('federation follow move')(function* (deps: Federati
   }
   if (hop >= maxMoveHops) return yield* movedTooOften(options)
   yield* announce(host)
+
   return true
 })
 
@@ -297,6 +301,7 @@ const peerWatch = (deps: FederationDeps, options: PeerCallOptions): Stream.Strea
           return yield* failWire(options.operation, host.record.installation, json)
         })
       const { host, response } = yield* open(0)
+
       return response.stream.pipe(
         Stream.mapError(unreachable(host.record.url)),
         Stream.decodeText,
@@ -355,6 +360,7 @@ const peerAsk = (
     const response = yield* post(deps, `${options.url}/federation/call`, body, budgetOf(options))
     const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(options.url))))
     if (response.status !== 200) return yield* failWire(options.operation, info.did, json)
+
     return { installation: info.did, answer: json }
   }).pipe(Effect.withSpan('federation peer ask', { attributes: { operation: options.operation } }))
 

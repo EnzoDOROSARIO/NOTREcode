@@ -55,6 +55,7 @@ const addTurnsRuntimesOn = (agents: Agents) =>
                 Effect.map(status => status.state === 'authenticated'),
                 Effect.orElseSucceed(() => false),
               )
+
         return { ...output, runtimesEnabled, next: signedIn ? 'notre models list' : `notre accounts login ${output.id}` }
       }),
   })

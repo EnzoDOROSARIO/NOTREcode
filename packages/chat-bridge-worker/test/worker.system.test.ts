@@ -86,11 +86,13 @@ const fakeDiscord = Effect.gen(function* () {
           yield* Queue.offer(webhooks, { method: request.method, path: url.pathname, body })
           return HttpServerResponse.jsonUnsafe({ id: 'followup-1' })
         }
+
         return HttpServerResponse.jsonUnsafe({ message: 'Unknown' }, { status: 404 })
       }),
     )
     return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
   }).pipe(Effect.provideContext(context))
+
   const post = (message: Omit<FakeMessage, 'type' | 'channel_id'> & { readonly channel?: string }) =>
     messages.push({ id: message.id, channel_id: message.channel ?? 'thread-1', type: 0, content: message.content, author: message.author })
   return { baseUrl, post, webhooks, reads }
@@ -194,6 +196,7 @@ const relayServer = (input: { readonly api: string; readonly relay: string; read
           : Effect.as(Queue.offer(received, `command:${command.name}:${command.value}`), { _tag: 'Reply' as const, text: 'ok' }),
       press: press => Effect.as(Queue.offer(received, `press:${press.button}:${press.authorId}`), { _tag: 'Update' as const, text: 'settled' }),
     })
+
     const reaches = (matches: (connection: ChatConnection) => boolean) =>
       adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('10 seconds'), Effect.map(Option.getOrThrow))
     return { received, reaches }

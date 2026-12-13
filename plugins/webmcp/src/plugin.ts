@@ -110,6 +110,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebMcpOptions)(options)
       const host = yield* Host
+
       const channel = makePageChannel()
       const serverHost = resolveSetting({ key: 'server.host', schema: Schema.String }).pipe(Effect.map(Option.getOrUndefined))
       /** The origins this installation serves, read per call: `server.host`/`server.port` apply on reconnect, not at boot. */
@@ -117,6 +118,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
         const hostSetting = yield* resolveSetting({ key: 'server.host', schema: Schema.String })
         const portSetting = yield* resolveSetting({ key: 'server.port', schema: Schema.Int })
         const publicUrlSetting = yield* resolveSetting({ key: 'federation.publicUrl', schema: Schema.NullOr(Schema.String) })
+
         const serverHost = Option.getOrUndefined(hostSetting)
         return servedOriginPatterns({
           host: serverHost,
@@ -141,6 +143,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
                 originAllowed({ origin: input.origin, patterns: defaultOrigins }) &&
                 isLoopbackBind(yield* serverHost) &&
                 (yield* ownerCalls)
+
               return {
                 allowed,
                 reason: allowed

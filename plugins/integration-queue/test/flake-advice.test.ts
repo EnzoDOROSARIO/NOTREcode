@@ -163,6 +163,7 @@ const marker = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-flake-advice-' })
   const report = path.join(directory, 'timeout-report.txt')
   yield* fs.writeFileString(report, timeoutOnlyReport)
+
   return { marker: path.join(directory, 'marker'), report }
 })
 
@@ -187,6 +188,7 @@ const landOneFlakyThread = (input: { readonly verdict: string; readonly reason: 
     const watched = yield* collect(kernel, 1)
     yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
     const outcome = yield* Fiber.join(watched)
+
     return { asked: yield* Ref.get(asked), entry: [...outcome.latest.values()][0] }
   })
 

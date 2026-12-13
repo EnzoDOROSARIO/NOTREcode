@@ -197,6 +197,7 @@ export const runRemoteExternalProcess = <E>(
           const scanned = scanner.push(text)
           const notify = request.onNotifications
           if (scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
+
           return scanned.text
         })
 
@@ -334,6 +335,7 @@ export const runRemoteExternalProcess = <E>(
       // A partial hand-back ends the run here, before review: the safe paths it already applied stay, and nothing spawns a
       // second turn over them.
       if (incomplete !== null) return yield* Effect.fail(incomplete)
+
       return ended
     }),
   ).pipe(Effect.withSpan('agent remote turn', { attributes: { binary: request.binary, worker: request.workerId } }))

@@ -179,6 +179,7 @@ export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {}), SaveTargets.load(client)], { concurrency: 'unbounded' }).pipe(
           Effect.map(([plugins, packs, profile]) => PluginManagerMessage.Loaded({ plugins, packs, profile })),
@@ -195,6 +196,7 @@ export class LoadPluginDetail extends Command.Service<LoadPluginDetail>()('plugi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsInfo, { id }).pipe(
           Effect.map(detail => PluginManagerMessage.ReceivedDetail({ detail })),
@@ -212,6 +214,7 @@ export class LoadPluginVersions extends Command.Service<LoadPluginVersions>()('p
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(pluginsHistory, {}).pipe(
           Effect.map(entries => PluginManagerMessage.LoadedVersions({ entries })),
@@ -229,6 +232,7 @@ export class RevertPluginVersion extends Command.Service<RevertPluginVersion>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: { readonly id: string; readonly to: number; readonly restoreFiles: boolean }) =>
         client.invoke(pluginsRevert, { to: args.to, restoreFiles: args.restoreFiles }).pipe(
           Effect.map(outcome => PluginManagerMessage.Changed({ notice: revertNotice(args.id, outcome), open: args.id })),
@@ -250,6 +254,7 @@ class CreatePluginsProfile extends Command.Service<CreatePluginsProfile>()('plug
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, from }: { readonly name: string; readonly from: ProfileTarget | null }) =>
         SaveTargets.create(client, { name, from }).pipe(
           Effect.as(PluginManagerMessage.ProfileCreated({ error: '' })),
@@ -266,6 +271,7 @@ export class SetPluginEnabled extends Command.Service<SetPluginEnabled>()('plugi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: {
         readonly id: string
         readonly enabled: boolean
@@ -304,6 +310,7 @@ export class LoadImpact extends Command.Service<LoadImpact>()('plugin-manager-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsImpact, { id }).pipe(
           Effect.map(impact => PluginManagerMessage.ReceivedImpact({ impact })),
@@ -321,6 +328,7 @@ export class EnablePlugins extends Command.Service<EnablePlugins>()('plugin-mana
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ids, scope }: { readonly ids: ReadonlyArray<string>; readonly scope: SwitchTarget }) =>
         Effect.forEach(ids, id => client.invoke(pluginsEnable, scope === null ? { id } : { id, scope }), { concurrency: 1, discard: true }).pipe(
           Effect.map(() => PluginManagerMessage.Changed({ notice: `Turned back on ${ids.join(', ')}`, open: '' })),
@@ -350,6 +358,7 @@ export class InstallPlugin extends Command.Service<InstallPlugin>()('plugin-mana
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: { readonly source: string; readonly path: string; readonly grant: ReadonlyArray<string> }) =>
         client.invoke(pluginsInstall, installInput(args)).pipe(
           Effect.map(result =>
@@ -373,6 +382,7 @@ export class RemovePlugin extends Command.Service<RemovePlugin>()('plugin-manage
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsRemove, { id, confirm: true }).pipe(
           Effect.map(result => PluginManagerMessage.Changed({ notice: changeNotice(`Removed ${result.id}`, result.files, result.generation), open: '' })),
@@ -392,6 +402,7 @@ class PreviewPack extends Command.Service<PreviewPack>()('plugin-manager-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (target: PackTarget) =>
         client.invoke(packsPreview, selectorOf(target)).pipe(
           Effect.map(plan => PluginManagerMessage.ReceivedPlan({ plan, name: target.name, source: target.source, update: target.update })),
@@ -415,6 +426,7 @@ class ApplyPack extends Command.Service<ApplyPack>()('plugin-manager-island/Appl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (target: PackTarget) =>
         applyCall(client, target).pipe(
           Effect.map(result =>
@@ -440,6 +452,7 @@ export class RemovePack extends Command.Service<RemovePack>()('plugin-manager-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(packsRemove, { name, confirm: true }).pipe(
           Effect.map(result =>
@@ -483,6 +496,7 @@ export class AskDisable extends Command.Service<AskDisable>()('plugin-manager-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return (args: { readonly id: string; readonly turnsOff: ReadonlyArray<string>; readonly degrades: ReadonlyArray<string>; readonly ui: number }) =>
         askFirst(dialogs, {
           title: `Turn off ${args.id}?`,
@@ -509,6 +523,7 @@ export class AskRemovePack extends Command.Service<AskRemovePack>()('plugin-mana
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ name }: { readonly name: string }) =>
         askFirst(dialogs, {
           title: 'Remove this plugin pack?',
@@ -529,6 +544,7 @@ export class AskRevert extends Command.Service<AskRevert>()('plugin-manager-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return (args: { readonly id: string; readonly to: number; readonly also: string }) =>
         askFirst(dialogs, {
           title: 'Revert to the previous version?',
@@ -548,6 +564,7 @@ export class AskRemovePlugin extends Command.Service<AskRemovePlugin>()('plugin-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id }: { readonly id: string }) =>
         askFirst(dialogs, {
           title: 'Remove this plugin?',

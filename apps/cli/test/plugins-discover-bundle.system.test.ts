@@ -29,6 +29,7 @@ const run = (options: { readonly command: ReadonlyArray<string>; readonly cwd: s
     const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
       concurrency: 2,
     })
+
     return { code: Number(yield* child.exitCode), stdout, stderr }
   })
 

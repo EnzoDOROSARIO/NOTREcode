@@ -224,6 +224,7 @@ describe('integration queue (real jj)', () => {
             const prepared = yield* preparedThread(kernel, { root, title: 'durable', file: 'd.txt', content: 'd\n', message: 'adds d.txt' })
             yield* kernel.invoke(integrationsEnqueue, { thread: prepared.id }).pipe(withInvocation(asThread(prepared.id)))
             const queued = yield* kernel.invoke(integrationsList, { thread: prepared.id })
+
             assert.deepStrictEqual(
               queued.map(entry => entry.status),
               ['queued'],

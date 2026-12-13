@@ -147,6 +147,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
             Effect.gen(function* () {
               const sources = yield* kernel.invoke(watchtowerSources, {})
               const now = yield* Clock.currentTimeMillis
+
               // Per source, not the newest one: a manual scan of one source must not defer every stale one. A source with
               // no scan yet is due, and an empty list is nothing to scan, so it stays skipped unless `force` was set.
               return input.force === true || sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
@@ -171,6 +172,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
             })),
             { output: ReportActivity },
           )
+
           return {
             result: { skipped: false, scanId: scanned.scanId, reportId: reported.reportId },
             facts: { sourcesScanned: scanned.sourcesScanned, newItems: scanned.newItems, reportPath: reported.written },
@@ -194,6 +196,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
                 const startedAt = yield* Clock.currentTimeMillis
                 const id = `weekly-${startedAt.toString(36)}-${WallClock.randomId().slice(0, 8)}`
                 yield* openReceipt(sql)({ id, startedAt })
+
                 return { id }
               }),
               { output: ReceiptActivity },

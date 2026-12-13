@@ -79,6 +79,7 @@ const empty = (): SessionState => ({ sessions: HashMap.empty(), bindings: HashMa
  */
 export const makeSessionRegistry = Effect.gen(function* () {
   const state = yield* Ref.make<SessionState>(empty())
+
   const open: SessionRegistryShape['open'] = options =>
     Effect.gen(function* () {
       const openedAt = yield* Clock.currentTimeMillis
@@ -91,6 +92,7 @@ export const makeSessionRegistry = Effect.gen(function* () {
           projectEnvs: firstForProject ? HashMap.set(current.projectEnvs, options.project, daemonEnvironment(options.env)) : current.projectEnvs,
         }
       })
+
       return session
     })
   const close: SessionRegistryShape['close'] = sessionId =>

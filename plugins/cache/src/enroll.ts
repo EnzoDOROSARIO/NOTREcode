@@ -131,6 +131,7 @@ const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
 const generateKeyPair = Effect.gen(function* () {
   const service = yield* Signature.Signature
   const pair = yield* service.generateKeyPair(Signature.ed25519)
+
   return { seed: toBase64(yield* Signature.toBytes(pair.privateKey)), publicKey: toBase64(yield* Signature.toBytes(pair.publicKey)) }
 }).pipe(
   Effect.provide(cryptoLayer),
@@ -215,6 +216,7 @@ export const makeEnroller = (options: { readonly sql: SqlClient.SqlClient }) =>
               }),
           ),
         )
+
         return enrollmentOf({ name: input.name, publicKey: generated.publicKey }, true)
       })
 

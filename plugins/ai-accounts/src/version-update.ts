@@ -199,6 +199,7 @@ const decide = (input: {
 const managerEnv = Effect.gen(function* () {
   const searchPath = Option.getOrUndefined(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
   const home = Option.getOrUndefined(yield* Effect.orElseSucceed(Config.option(Config.String('HOME')), () => Option.none<string>()))
+
   const base = { CI: '1', NO_COLOR: '1' }
   const withPath = searchPath === undefined ? base : { ...base, PATH: searchPath }
   // HOME must be the real one: npm reads its cache and its global prefix from it, and an empty value would create both
@@ -264,6 +265,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     const found = yield* Effect.forEach(owned, each => Effect.map(nixOwnerOf({ flake, pname: each.pname }), owner => [each.provider, owner] as const), {
       concurrency: 2,
     })
+
     return new Map<Provider, NixFlakeOwner>(found)
   })
 
@@ -276,6 +278,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
    */
   const resolveManagers = Effect.gen(function* () {
     const [npm, brew, nix] = yield* Effect.all([findOnPath('npm'), findOnPath('brew'), findOnPath('nix')], { concurrency: 'unbounded' })
+
     return { npm, brew, nix } satisfies Managers
   })
 
@@ -307,6 +310,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       summary,
     }
     yield* remember(approved, input.targetVersion)
+
     return approved
   })
 
@@ -327,6 +331,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
         { exitCode: child.exitCode, stdout: boundedText(child.stdout, 8_192), stderr: boundedText(child.stderr, 8_192) },
         { concurrency: 'unbounded' },
       )
+
       return { kind: 'exit', ...captured } as const
     }).pipe(Effect.scoped)
     return yield* Effect.timeoutOrElse(capture, {
@@ -430,6 +435,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
             )
           // Exit 0 alone is not success: read the executable the row selected and compare.
           const afterRead = yield* Effect.result(reread)
+
           if (afterRead._tag === 'Failure')
             return failed(`The installer exited 0, but re-reading ${target.executable} failed: ${afterRead.failure.message}`, afterRead.failure.hint, {
               exitCode: 0,
@@ -547,6 +553,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
         lockFor(target.lockKey ?? `provider:${target.provider}`).withPermit(
           Effect.gen(function* () {
             const rows = yield* deps.inventory.fresh({ providers: [target.provider] })
+
             return rows.find(row => row.provider === target.provider)
           }),
         ),
@@ -576,6 +583,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
         hint: 'Run `notre harness plan` again and approve the plan it prints; an approval covers the copies it named.',
       })
     const executed = yield* Effect.forEach(active, target => executeOne({ target, targetVersion: approved.targetVersion ?? undefined }), { concurrency: 1 })
+
     const byProvider = new Map<Provider, HarnessUpdateOutcome>([...busy, ...executed.map(outcome => [outcome.provider, outcome] as const)])
     const outcomes = targets.map(target => {
       const done = byProvider.get(target.provider)

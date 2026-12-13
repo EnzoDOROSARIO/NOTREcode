@@ -91,6 +91,7 @@ export class OwnerTokens {
         server: { ...server, tokens: [{ token, participant: { id: options.participant.id, kind: options.participant.kind } }] },
       }
       yield* store.write({ scope: 'installation' }, next)
+
       return { minted: true, token, participant: options.participant } satisfies OwnerToken
     }).pipe(Effect.withSpan('server owner token'))
 }

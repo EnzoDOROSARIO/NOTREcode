@@ -105,6 +105,7 @@ export const makeServe = (deps: ServeDeps) => {
     Effect.gen(function* () {
       const status = yield* readEntries()
       const port = yield* deps.serverPort
+
       const mine = `http://127.0.0.1:${port ?? 0}`
       return {
         funnelOn: status.funnelOn,
@@ -145,6 +146,7 @@ export const makeServe = (deps: ServeDeps) => {
       if (output.exitCode !== 0) return yield* Effect.fail(failed(output, 'start'))
       started.set(httpsPort, target)
       const self = yield* deps.self
+
       return { url: urlOf(self.dnsName, httpsPort) }
     }).pipe(Effect.withSpan('tailscale serve start', { attributes: { httpsPort: input.httpsPort ?? settings.serveHttpsPort } }))
 
@@ -165,6 +167,7 @@ export const makeServe = (deps: ServeDeps) => {
         )
       const output = yield* runCli(call('serve stop', ['serve', `--https=${httpsPort}`, 'off'], settings.timeoutSeconds))
       if (output.exitCode !== 0) return yield* Effect.fail(failed(output, 'stop'))
+
       started.delete(httpsPort)
       return { stopped: true }
     }).pipe(Effect.withSpan('tailscale serve stop', { attributes: { httpsPort: input.httpsPort ?? settings.serveHttpsPort } }))

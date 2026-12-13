@@ -68,6 +68,7 @@ const ServeRefusal = Schema.Union([
 const refusalOf = <A>(effect: Effect.Effect<A, unknown>) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(effect)
+
     const decoded = Schema.decodeUnknownOption(ServeRefusal)(failure)
     return Option.isSome(decoded) ? decoded.value : yield* Effect.die(`expected a serve refusal, got ${String(failure)}`)
   })

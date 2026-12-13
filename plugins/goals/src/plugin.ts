@@ -131,6 +131,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           yield* store.save(next, { at, ...event })
           yield* then(goal)
           yield* PubSub.publish(changes, goal)
+
           return next
         })
 
@@ -170,6 +171,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               message: `thread ${threadId} has no goal`,
               hint: 'Create one with goals.create (notre goals create --objective …).',
             })
+
           return found.value
         })
 
@@ -230,6 +232,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             Effect.timeoutOption('30 seconds'),
             Effect.catchCause(cause => Effect.logDebug(`goal ${stored.goal.id}: the stall advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
           )
+
           if (Option.isNone(answer)) return Option.none<string>()
           return Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
         }).pipe(Effect.withSpan('goal stall advice', { attributes: { goalId: stored.goal.id } }))
@@ -241,6 +244,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           const [run] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 })
           if (run === undefined) return {}
           const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+
           return Option.getOrElse(decodeTurnInput(detail.input), () => ({}))
         }).pipe(Effect.orElseSucceed(() => ({})))
 
@@ -401,6 +405,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 { ...stored, roundRunId: started.success.runId, goal: { ...stored.goal, rounds: round } },
                 { kind: 'round', by, detail: `round ${round}/${stored.goal.maxRounds} → turn ${started.success.runId}` },
               )
+
               return outcome('round', `round ${round} started`, started.success.runId)
             }),
           )
@@ -493,6 +498,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           )
           // An agent creating a goal is inside its turn: the end of that turn starts round 1.
           if (input.start ?? invocation.participant.kind !== 'agent') yield* kick(created.goal, 'goal created')
+
           return Option.getOrElse(yield* store.byId(created.goal.id), () => created).goal
         }).pipe(Effect.withSpan('goal create'))
 
@@ -504,6 +510,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               `only a person may ${action} a goal (${invocation.participant.id} is ${invocation.participant.kind})`,
               'Ask the user to do it.',
             )
+
           return invocation
         })
 
@@ -530,6 +537,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   .join(', '),
               },
             )
+
             return next.goal
           }),
         )
@@ -548,6 +556,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               },
               { kind: 'paused', by: invocation.participant.id, detail: input.reason ?? 'paused' },
             )
+
             return next.goal
           }),
         )
@@ -574,6 +583,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             { kind: input.kind, by: input.by, detail: input.detail },
             goal => (wasBlocked ? setTrigger(goal, true) : Effect.void),
           )
+
           return next
         })
 
@@ -598,6 +608,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             }),
           )
           yield* kick(resumed.goal, 'goal resumed')
+
           return Option.getOrElse(yield* store.byId(resumed.goal.id), () => resumed).goal
         })
 
@@ -617,6 +628,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               { kind: 'completed', by: invocation.participant.id, detail: input.evidence.slice(0, 500) },
               goal => setTrigger(goal, false),
             )
+
             return next.goal
           }),
         )
@@ -651,6 +663,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               } satisfies BlockOutcome
             }
             const next = yield* commit(reported, { kind: 'block-reported', by, detail: `${report.reports}/${blockedAfter}: ${input.reason.slice(0, 400)}` })
+
             return {
               goal: next.goal,
               blocked: false,
@@ -689,6 +702,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 )
               const detail = `${goal.maxRounds} → ${maxRounds}: ${input.justification.slice(0, 400)}`
               if (roundLimited) return { stored: yield* reopen(stored, { kind: 'extended', by: invocation.participant.id, detail, maxRounds }), reopened: true }
+
               return {
                 stored: yield* commit({ ...stored, goal: { ...goal, maxRounds } }, { kind: 'extended', by: invocation.participant.id, detail }),
                 reopened: false,
@@ -696,6 +710,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             }),
           )
           if (extended.reopened) yield* kick(extended.stored.goal, 'goal extended')
+
           return Option.getOrElse(yield* store.byId(extended.stored.goal.id), () => extended.stored).goal
         })
 
@@ -705,6 +720,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           const page = yield* kernel
             .invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 200 })
             .pipe(Effect.orElseSucceed(() => ({ messages: [], next: null })))
+
           const round = page.messages.filter(message => message.author.kind === 'agent' && message.correlationId.startsWith(`${input.runId}/`)).reverse()
           return GoalRules.roundOutput(round)
         })
@@ -714,6 +730,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           Effect.gen(function* () {
             const subscription = yield* PubSub.subscribe(changes)
             const current = yield* store.latest(input.threadId)
+
             return Stream.concat(
               Stream.make({ goal: Option.getOrNull(Option.map(current, stored => stored.goal)) }),
               Stream.fromSubscription(subscription).pipe(
@@ -752,6 +769,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 Effect.map(Option.some),
                 Effect.catchTag('GoalNotFound', error => (input.id === undefined ? Effect.succeed(Option.none<StoredGoal>()) : Effect.fail(error))),
               )
+
               if (Option.isNone(stored)) return { goal: null, events: [] }
               return { goal: stored.value.goal, events: yield* store.events(stored.value.goal.id, 20) }
             }),
@@ -779,6 +797,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     Effect.succeed(Option.some({ id: 'unknown', phase: 'unreadable', objective: error.message })),
                   ),
                 )
+
                 if (Option.isNone(stored)) return output
                 const goal = stored.value
                 return {

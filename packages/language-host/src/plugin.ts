@@ -127,6 +127,7 @@ export const makeLanguageHost = (options: LanguageHostOptions = {}) =>
         if (hello.plugin.id !== spec.id)
           return yield* Bind.fault(spec.id, `it says it is ${hello.plugin.id}`, `Make the hello's plugin.id say ${spec.id}, as its manifest does.`)
         const own = yield* Bind.operations(spec.id, hello.operations)
+
         operations = own
         return Bind.contributions({ hello, own, transport: started.transport, grant: spec.grant, callTimeout })
       })
@@ -157,6 +158,7 @@ export const makeLanguageHost = (options: LanguageHostOptions = {}) =>
           const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => file))
           const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
           const grant = { ...spec.grant, read: yield* Effect.forEach(spec.grant.read, real), write: yield* Effect.forEach(spec.grant.write, real) }
+
           return plugin({ id: spec.id, version: spec.version, kind: spec.kind, root, entry: spec.entry, grant })
         }).pipe(Effect.mapError(error => ({ reason: `the polyglot export is invalid: ${error.message}; reinstall the plugin` }))),
     }
@@ -169,6 +171,7 @@ export const makeLanguageHost = (options: LanguageHostOptions = {}) =>
       Effect.scoped(
         Effect.gen(function* () {
           const started = yield* startOf(spec)
+
           return plugin(spec, yield* Bind.operations(spec.id, started.hello.operations))
         }),
       )

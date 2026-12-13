@@ -72,6 +72,7 @@ export class LoadStatus extends Command.Service<LoadStatus>()('update-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.read(client).pipe(
           Effect.flatMap(answer),
@@ -89,6 +90,7 @@ export class LoadVersion extends Command.Service<LoadVersion>()('update-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(installationVersion, {}).pipe(
           Effect.map(version => UpdateMessage.LoadedVersion({ version })),
@@ -107,6 +109,7 @@ export class FetchUpdates extends Command.Service<FetchUpdates>()('update-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.check(client).pipe(
           Effect.flatMap(answer),
@@ -124,6 +127,7 @@ export class AskUpdate extends Command.Service<AskUpdate>()('update-island/AskUp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ behind, branch }: { readonly behind: number; readonly branch: string }) =>
         UpdateCalls.ask<Message>(dialogs, {
           behind,
@@ -144,6 +148,7 @@ export class ApplyUpdate extends Command.Service<ApplyUpdate>()('update-island/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         UpdateCalls.apply(client).pipe(
           Effect.flatMap(applied => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Applied({ applied, now }))),
@@ -161,6 +166,7 @@ export class RestartServer extends Command.Service<RestartServer>()('update-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(serveRestart, {}).pipe(
           Effect.map(restarted => UpdateMessage.Restarted({ restarted })),

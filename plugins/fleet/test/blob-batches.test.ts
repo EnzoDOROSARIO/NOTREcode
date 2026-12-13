@@ -33,6 +33,7 @@ const makeWideWorkspace = Effect.fn('blob batches fixture')(function* () {
       ),
     { discard: true },
   )
+
   return root
 })
 
@@ -65,6 +66,7 @@ const startOne = Effect.fn('blob batches cluster')(function* () {
     ),
   )
   yield* coordinator.awaitWorkers(1)
+
   return { coordinator, kernel, batches }
 })
 

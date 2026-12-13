@@ -64,6 +64,7 @@ export class LoadSecrets extends Command.Service<LoadSecrets>()('secret-sharing-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all([Effect.flatMap(client.invokeById('secrets.list', {}), SecretsAnswer), client.invoke(secretsGrantsList, {})], {
           concurrency: 'unbounded',
@@ -86,6 +87,7 @@ export class LoadMachines extends Command.Service<LoadMachines>()('secret-sharin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(secretsMachines, {}).pipe(
           Effect.orElseSucceed((): ReadonlyArray<SecretMachine> => []),
@@ -103,6 +105,7 @@ export class ShareSecret extends Command.Service<ShareSecret>()('secret-sharing-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ draft }: { readonly draft: Draft }) => {
         const base = { secret: draft.secret.trim(), machine: draft.machine.trim(), scope: draft.scope.trim() }
         const label = draft.label.trim()
@@ -125,6 +128,7 @@ export class ApproveGrant extends Command.Service<ApproveGrant>()('secret-sharin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(secretsGrantsApprove, { id }).pipe(
           Effect.match({
@@ -144,6 +148,7 @@ export class PreviewStop extends Command.Service<PreviewStop>()('secret-sharing-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(secretsGrantsRevoke, { id }).pipe(
           Effect.match({
@@ -162,6 +167,7 @@ export class StopSharing extends Command.Service<StopSharing>()('secret-sharing-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(secretsGrantsRevoke, { id, confirm: true }).pipe(
           Effect.match({

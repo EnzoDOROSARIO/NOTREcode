@@ -81,6 +81,7 @@ class LoadEntries extends Command.Service<LoadEntries>()('composer-more/Load', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(uiContributions, {}).pipe(
           Effect.map(entries =>
@@ -102,6 +103,7 @@ class RunEntry extends Command.Service<RunEntry>()('composer-more/Run', { args: 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ run, threadId }) =>
         Schema.decodeUnknownEffect(RunPayload)(run).pipe(
           Effect.flatMap((payload): Effect.Effect<unknown, unknown> => {

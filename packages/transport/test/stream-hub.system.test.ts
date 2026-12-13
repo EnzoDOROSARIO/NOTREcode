@@ -17,6 +17,7 @@ const start = () =>
     const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const first = yield* connect(server.wsUrl, { token: 'alice-token' })
     const second = yield* connect(server.wsUrl, { token: 'alice-token' })
+
     return { ...fixtures, server, first, second }
   })
 
@@ -34,6 +35,7 @@ const untilLate = (options: { readonly bus: PubSub.PubSub<number>; readonly late
       // The subscribers deliver on their own fibers: let them run before offering again.
       yield* Effect.yieldNow
     }
+
     return next
   })
 

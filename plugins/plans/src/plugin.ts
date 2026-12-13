@@ -168,6 +168,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               ),
             )
           const definition = yield* definitionOf(run)
+
           const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state })
           return {
             summary: summaryOf(row, run, definition),
@@ -213,6 +214,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const found = yield* store.latest(threadId)
           if (Option.isNone(found))
             return yield* new PlanNotFound({ message: `thread ${threadId} has no plan`, hint: 'Start one with plans.start (notre plans start).' })
+
           return found.value
         })
 
@@ -223,6 +225,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const found = yield* store.latest(threadId)
           if (Option.isNone(found)) return Option.none<{ readonly row: PlanRow; readonly state: RunState }>()
           const run = yield* Effect.option(kernel.invoke(runsGet, { runId: found.value.runId }))
+
           if (Option.isNone(run)) return Option.none<{ readonly row: PlanRow; readonly state: RunState }>()
           return Option.some({ row: found.value, state: run.value.state })
         })
@@ -250,6 +253,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               `thread ${threadId} has no open todo to promote`,
               'Write the steps with todos.write first, or pass `plan` with the steps you want.',
             )
+
           return definition
         })
 
@@ -333,6 +337,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             updatedAt: at,
           }
           yield* store.insert(row)
+
           return (yield* describe(row)).summary
         }).pipe(Effect.withSpan('plans start'))
 
@@ -356,6 +361,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const rows = yield* store.list({ threadId: input.threadId, limit: input.limit ?? 20 })
           // One at a time: each row reads its run, and a thread lists at most a handful.
           const described = yield* Effect.forEach(rows, row => Effect.option(describe(row)), { concurrency: 1 })
+
           return described.flatMap(found => (Option.isSome(found) ? [found.value.summary] : []))
         })
 
@@ -364,6 +370,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const kernel = yield* Kernel
           const row = yield* resolve(input)
           yield* kernel.invoke(runsPause, { runId: row.runId })
+
           return (yield* describe(row)).summary
         })
 
@@ -378,6 +385,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             )
           const row = yield* resolve(input)
           yield* kernel.invoke(runsResume, { runId: row.runId })
+
           return (yield* describe(row)).summary
         })
 
@@ -387,6 +395,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const invocation = yield* CurrentInvocation
           const row = yield* resolve(input)
           yield* kernel.invoke(runsCancel, { runId: row.runId, reason: input.reason ?? `cancelled by ${invocation.participant.id}` })
+
           return (yield* describe(row)).summary
         })
 
@@ -407,6 +416,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             runId: row.runId,
             data: { rounds: input.rounds, justification: input.justification, by: invocation.participant.id },
           })
+
           return (yield* describe(row)).summary
         })
 
@@ -441,6 +451,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             workers: noWorkers,
           })
           if (gate !== null) return yield* gate
+
           return { approval, request: run.pendingApproval.request?.digest }
         })
 
@@ -455,6 +466,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             runsApprove,
             request === undefined ? { runId: row.runId, approval: gate.approval } : { runId: row.runId, approval: gate.approval, request },
           )
+
           return (yield* describe(row)).summary
         })
 
@@ -467,6 +479,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             runsReject,
             input.reason === undefined ? { runId: row.runId, approval: gate.approval } : { runId: row.runId, approval: gate.approval, reason: input.reason },
           )
+
           return (yield* describe(row)).summary
         })
 
@@ -479,6 +492,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
         Effect.gen(function* () {
           const refusal = PlanOrders.refusalOf(input)
           if (refusal !== null) return yield* refusal
+
           const packet = PlanOrders.packetOf(input)
           return { ...packet, digest: yield* ordersHash(PlanOrders.canonicalTextOf(packet)) }
         }).pipe(Effect.withSpan('plans preview orders'))
@@ -500,6 +514,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
               return yield* Effect.fail(
                 new PlanNotFound({ message: `thread ${input.threadId} has no plan`, hint: 'Start one with plans.start (notre plans start).' }),
               )
+
             const row = found.value
             return kernel.stream(runsWatch, { runId: row.runId }).pipe(Stream.map(event => ({ planId: row.id, runId: row.runId, event })))
           }),

@@ -20,6 +20,7 @@ const makeWorkspaceWith = Effect.fn('limits fixture')(function* (files: Readonly
     if (parent !== '') yield* fs.makeDirectory(path.join(root, parent), { recursive: true })
     yield* fs.writeFileString(path.join(root, relative), 'x'.repeat(bytes))
   }
+
   return root
 })
 
@@ -44,6 +45,7 @@ const startOne = Effect.fn('limits cluster')(function* (caps: { readonly maxSnap
     ),
   )
   yield* coordinator.awaitWorkers(1)
+
   return { coordinator, kernel }
 })
 

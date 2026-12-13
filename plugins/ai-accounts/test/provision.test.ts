@@ -90,6 +90,7 @@ const provisionKernel = (machines: ReadonlyArray<PairedMachine>, account: { read
       'provider' in account
         ? yield* built.kernel.invoke(accountsAdd, { kind: 'api', provider: account.provider, secret: 'secret:PROVISION_TEST_KEY' })
         : yield* built.kernel.invoke(accountsAdd, { kind: account.kind })
+
     return { kernel: built.kernel, account: added }
   })
 

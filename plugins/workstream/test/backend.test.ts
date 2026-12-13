@@ -70,6 +70,7 @@ const scratchRepository = Effect.gen(function* () {
           concurrency: 2,
         })
         assert.strictEqual(Number(yield* handle.exitCode), 0, `jj ${args.join(' ')}`)
+
         return stdout.trim()
       }),
     )
@@ -115,6 +116,7 @@ const scratchRepository = Effect.gen(function* () {
   ])
   yield* jj('commit', '-m', 'feat(files): highlight and search\n\nWork-Done: aaaa0001\nWork-Item: aaaa0002\nChangelog: Files highlights and searches.')
   yield* jj('bookmark', 'create', 'main', '-r', '@-')
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 
@@ -129,6 +131,7 @@ const sync = (options: { readonly dryRun?: boolean }) =>
       const backends = yield* kernel.invoke(workstreamBackends, {})
       const window = { root: scratch.root, from: 'base', to: 'main' }
       const result = yield* kernel.invoke(workstreamSync, options.dryRun === undefined ? window : { ...window, dryRun: options.dryRun })
+
       return { backends, result, received, written }
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

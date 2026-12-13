@@ -236,6 +236,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               batch: given,
               hint: 'List this thread’s batches with `notre best-of list`, or start one with `notre best-of start`.',
             })
+
           return toBatch(row, yield* candidatesOf(id))
         })
 
@@ -244,6 +245,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+
         return Option.flatMap(run, detail => (detail.kind === 'agent.turn' ? decodeTurnInput(detail.input) : Option.none()))
       })
 
@@ -251,6 +253,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* Effect.option(kernel.invoke(runsGet, { runId }))
+
           return Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state })
         })
 
@@ -264,10 +267,12 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               Effect.gen(function* () {
                 const candidates = yield* candidatesOf(row.id)
                 const states = yield* Effect.forEach(candidates, candidate => stateOf(candidate.run_id), { concurrency: 4 })
+
                 return states.length === 0 || states.some(state => !RunStates.isTerminal(state))
               }),
             { concurrency: 2 },
           )
+
           return flags.filter(Boolean).length
         })
 
@@ -370,6 +375,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               ),
           }).pipe(Effect.mapError(error => new BestOfRefused({ message: error.message, hint: error.hint })))
           const batch = yield* batchOf(batchId)
+
           return {
             batch,
             note:
@@ -403,6 +409,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
             ],
             { concurrency: 3 },
           )
+
           const patch = Option.flatMap(diff, decodeDiff)
           const group = Option.flatMap(usage, decoded =>
             Option.flatMap(decodeUsage(decoded), parsed =>
@@ -443,6 +450,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         Effect.gen(function* () {
           const batch = yield* batchOf(input.batch)
           const candidates = yield* Effect.forEach(batch.candidates, evidenceOf, { concurrency: 2 })
+
           const ranked = rank(candidates)
           const comparison: BestOfComparison = {
             batch,
@@ -471,6 +479,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           )
           const at = yield* Clock.currentTimeMillis
           yield* sql`UPDATE best_of_batches SET cancelled_at = ${at} WHERE id = ${batch.id}`.pipe(Effect.mapError(storage('record cancellation')))
+
           return { batch: yield* batchOf(batch.id), cancelled: outcomes.filter((id): id is string => id !== undefined) }
         })
 
@@ -520,6 +529,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                   ),
                   { onFailure: error => ({ removed: false as const, error }), onSuccess: () => ({ removed: true as const, error: undefined }) },
                 )
+
                 if (outcome.removed)
                   return { index: candidate.index, threadId: candidate.threadId, workspace, removed: true, reason: null } satisfies BestOfDiscard
                 // A refusal without its recovery is a dead end: the reason carries the message and the hint together.
@@ -544,6 +554,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               }),
             { concurrency: 1 },
           )
+
           return { batch: comparison.batch.id, discarded, kept: [...keep] }
         })
 

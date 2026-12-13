@@ -65,6 +65,7 @@ const silentProgress: Progress = { on: () => Effect.void, clear: Effect.void }
 const progress = Effect.gen(function* () {
   const out = yield* Output
   const settings = yield* CliSettings
+
   if (settings.json || settings.quiet || !settings.color) return silentProgress
   let shown = false
   const clear = Effect.suspend(() => {
@@ -150,6 +151,7 @@ const oneShotDecide =
         // goes on printing here.
         Effect.onInterrupt(() => out.status(`${eraseLine}[answered elsewhere]`)),
       )
+
       return approved ? ('approve' as const) : ('reject' as const)
     })
 

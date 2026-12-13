@@ -46,6 +46,7 @@ type MutableCredentials = { -readonly [Key in keyof WebCredentialsOptions]: WebC
 /** The platform's hashing and randomness: one build per process, shared by the plugin and a host wiring the resolver. */
 const platformCrypto = Effect.gen(function* () {
   const services = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
+
   return { digest: Context.get(services, Digest.Digest), random: Context.get(services, SecureRandom.SecureRandom) }
 })
 type PlatformCrypto = Effect.Success<typeof platformCrypto>
@@ -71,6 +72,7 @@ const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effe
     const idleAt = idleAtOf(session, options.idleHours)
     if (at > idleAt) return { _tag: 'Idle', hours: options.idleHours } as const
     yield* options.store.touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
+
     return { _tag: 'Live', session } as const
   }).pipe(
     // A lookup that cannot read the row refuses the token (unauthenticated, never authenticated): a broken database must
@@ -90,6 +92,7 @@ export const webCredentials =
       const resolve = () =>
         Effect.gen(function* () {
           const found = yield* liveSession(options, token)
+
           if (found._tag !== 'Live') return found
           const ceiling = ceilingOfSession(options, found.session.ceiling)
           // A capped session whose ceiling name nobody resolves is refused, never admitted with the server's exposure.
@@ -97,6 +100,7 @@ export const webCredentials =
           return { _tag: 'Live', session: found.session, ceiling } as const
         })
       const found = yield* resolve()
+
       if (found._tag !== 'Live') return Option.none()
       const recheck = Effect.gen(function* () {
         const again = yield* resolve()
@@ -126,6 +130,7 @@ export class WebSessions {
     Effect.gen(function* () {
       yield* migrate({ plugin: migrationLedger, migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
+
       const idleHours = options.idleHours ?? webAuthDefaults.sessionIdleHours
       const credentials: MutableCredentials = {
         store: makeWebStore(options.sql, idleHours),

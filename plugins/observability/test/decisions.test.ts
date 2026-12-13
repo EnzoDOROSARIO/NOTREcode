@@ -55,6 +55,7 @@ describe('sqlDecisionRing', () => {
       // The second one never saw them in memory; decisions.recent answers from the table, newest `capacity` rows only.
       const entries = yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([makeDecisionsPlugin()])
+
         return (yield* kernel.invoke(decisionsRecent, {})).entries
       }).pipe(Effect.provide(sqlDecisionRing({ capacity: 3 }).pipe(Layer.provide(sqlite()))))
       assert.deepStrictEqual(
@@ -125,6 +126,7 @@ describe('allowed verdicts (B3)', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel([guarded, makeDecisionsPlugin({ allowed: { sampleRate: 0.5 } })])
           yield* pings(kernel, 40)
+
           return (yield* kernel.invoke(decisionsRecent, { limit: 100 })).entries.map(entry => entry.correlationId)
         }),
       )

@@ -103,6 +103,7 @@ describe.concurrent('opencode run --format json', () => {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('read the readme')
             const run = yield* kernel.invoke(agentRun, { threadId, agent: 'opencode', wait: true })
+
             assert.strictEqual(run.state, 'completed')
             return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
           }),

@@ -29,6 +29,7 @@ const fakeForward = (options: { readonly exit?: number }) =>
     const file = path.join(bin, 'forward')
     yield* fs.writeFileString(file, script)
     yield* fs.chmod(file, 0o755)
+
     const calls = fs.readFileString(log).pipe(
       Effect.map(text => text.split('\n').filter(line => line !== '')),
       Effect.catchTag('PlatformError', () => Effect.succeed([])),

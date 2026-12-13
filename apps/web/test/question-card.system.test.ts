@@ -66,6 +66,7 @@ const notre = (options: { readonly home: string; readonly args: ReadonlyArray<st
           [handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.stderr.pipe(Stream.decodeText, Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { code: Number(code), stdout, stderr }
       }),
     )

@@ -89,6 +89,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           VALUES (${entry.key}, ${entry.body}, ${storedAt}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM cache_entries))
           ON CONFLICT (key) DO UPDATE SET body = excluded.body, stored_at = excluded.stored_at, seq = excluded.seq`
         yield* evict()
+
         return { key: entry.key, body: entry.body, storedAt } satisfies CacheEntry
       }).pipe(Effect.mapError(cause => failure(cause, writeHint))),
 
@@ -97,6 +98,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         // SQLite reports no row count for a DELETE through this driver, so existence is read before the delete.
         const existing = yield* sql`SELECT key FROM cache_entries WHERE key = ${key}`
         yield* sql`DELETE FROM cache_entries WHERE key = ${key}`
+
         return { removed: existing.length > 0 }
       }).pipe(Effect.mapError(cause => failure(cause, writeHint))),
 
@@ -112,6 +114,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const [newest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at DESC, seq DESC LIMIT 1`.pipe(
           Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SummaryRow))(rows)),
         )
+
         return {
           entries: totals.entries,
           characters: totals.characters,

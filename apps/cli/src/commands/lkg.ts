@@ -40,12 +40,14 @@ const dataCheck = (options: { readonly paths: LkgPaths; readonly manifest: LkgMa
   Effect.gen(function* () {
     const database = yield* LkgData.liveDatabase(options.paths.home)
     const data = yield* LkgData.readMigrations(database)
+
     return { database, migrations: data.length, newer: LkgData.migrationsNewerThan({ data, known: options.manifest.migrations }) }
   })
 
 const currentManifest = (paths: LkgPaths) =>
   Effect.gen(function* () {
     const current = yield* LkgStore.readCurrent(paths)
+
     return Option.isSome(current) ? yield* LkgStore.readManifest({ paths, id: current.value }) : Option.none<LkgManifest>()
   })
 

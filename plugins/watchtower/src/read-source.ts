@@ -103,6 +103,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           }),
         ),
       )
+
       return synced || cachedExists ? cached : null
     })
 
@@ -124,6 +125,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
               .map(name => path.join(target, name))
           }
           if (yield* exists(target)) return [target]
+
           if (source.docs !== undefined) warnings.push(`docs entry ${entry} is missing in ${root}; fix sources[${source.id}].docs`)
           return []
         }),
@@ -142,6 +144,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
             names.filter(name => name.startsWith('@')),
             scope => fs.readDirectory(path.join(directory, scope)).pipe(Effect.orElseSucceed(noNames)),
           )
+
           return Extractors.packageSignals({ names: [...names.filter(name => !name.startsWith('@')), ...scoped.flat()], location: relative(directory) })
         }),
       )
@@ -180,6 +183,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
         const expanded = expandHome(file, context.userHome, path)
         const resolved = root === null ? path.resolve(expanded) : path.resolve(root, expanded)
         const text = yield* readSmall(resolved)
+
         if (text !== null) return Extractors.helpSignals({ text, location: path.basename(resolved), cli: path.basename(resolved).replace(/\.[^.]+$/, '') })
         warnings.push(`help file ${file} is missing; fix sources[${source.id}].helpFiles`)
         return []
@@ -194,6 +198,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
         const result = yield* context.runner
           .run(help.command, args)
           .pipe(Effect.option, Effect.withSpan('watchtower help read', { attributes: { command: help.command } }))
+
         const output = Option.match(result, { onNone: () => '', onSome: value => `${value.stdout}\n${value.stderr}` })
         if (output.trim().length > 0) return Extractors.helpSignals({ text: output, location: line, cli: path.basename(help.command) })
         warnings.push(`\`${line}\` did not run; install ${help.command} or remove it from sources[${source.id}].help`)
@@ -216,6 +221,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           Effect.flatMap(response =>
             Effect.gen(function* () {
               if (response.status >= 200 && response.status < 300) return yield* response.text
+
               warnings.push(`${url} returned HTTP ${response.status}; check the URL or the upstream service`)
               return null
             }),
@@ -223,6 +229,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           Effect.option,
           Effect.withSpan('watchtower page fetch', { attributes: { source: source.id } }),
         )
+
         if (Option.isNone(page)) {
           warnings.push(`${url} could not be fetched; check the URL or the network`)
           return cached()
@@ -254,6 +261,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           Effect.flatMap(response =>
             Effect.gen(function* () {
               if (response.status >= 200 && response.status < 300) return yield* response.text
+
               warnings.push(`${url} returned HTTP ${response.status}; check the URL or the upstream service`)
               return null
             }),
@@ -261,6 +269,7 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
           Effect.option,
           Effect.withSpan('watchtower feed fetch', { attributes: { source: source.id } }),
         )
+
         if (Option.isNone(body)) {
           warnings.push(`${url} could not be fetched; check the URL or the network`)
           return cached()

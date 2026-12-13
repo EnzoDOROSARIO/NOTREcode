@@ -53,6 +53,7 @@ const rowsFor = (kernel: KernelShape, who: Invocation) => kernel.invoke(inboxLis
 const parkedIn = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(withInvocation(alice))
+
     const parked: ParkedIntegration = {
       participant: alice.participant,
       title: 'Integration 1a2b3c4d conflicted',

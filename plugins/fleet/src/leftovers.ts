@@ -22,6 +22,7 @@ const scan = (coordinator: Coordinator) => (criteria: Criteria) =>
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
     const workers = yield* coordinator.liveWorkers
+
     return workers.flatMap((worker): ReadonlyArray<Leftover> =>
       worker.runs
         .filter(run => !run.active && run.mtimeMs <= cutoff)

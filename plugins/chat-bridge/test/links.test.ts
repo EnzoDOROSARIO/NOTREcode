@@ -42,6 +42,7 @@ const linksChannel = Effect.fnUntraced(function* (kernel: Parameters<Parameters<
   yield* serving(kernel)
   yield* kernel.invoke(chatBridgeChannelsAdd, { channels: ['channel-2'], mode: 'links' })
   yield* kernel.invoke(chatBridgeChannelsSet, { channel: 'channel-2', profile: 'scout', project })
+
   return project
 })
 

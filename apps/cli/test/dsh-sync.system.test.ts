@@ -67,6 +67,7 @@ describe.skipIf(!hasDshfiles)('notre dsh sync: an upstream rebuild reaches the i
             const result = yield* notre(...args)
             assert.isTrue(result.success, `${args.join(' ')}\n${result.output}${result.failure?.message ?? ''}`)
             yield* record(name, args, result)
+
             return result
           })
 

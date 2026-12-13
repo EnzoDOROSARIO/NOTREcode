@@ -236,6 +236,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
                 })
               const changes = repo.vcs === 'git' ? yield* deps.git.diff(repo.workspacePath, commit) : yield* deps.jj.diff(repo.workspacePath, commit)
               const raw = repo.vcs === 'git' ? yield* deps.git.patch(repo.workspacePath, commit) : yield* deps.jj.patch(repo.workspacePath, commit)
+
               const clipped = clipPatch(raw, maxBytes)
               return { name: repo.name, files: diffFiles(changes, clipped.patch), patch: clipped.patch, truncated: clipped.truncated }
             }),
@@ -274,6 +275,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
       if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
       const changes = yield* deps.jj.diff(path, commit)
       const clipped = clipPatch(yield* deps.jj.patch(path, commit), maxBytes)
+
       return { files: diffFiles(changes, clipped.patch), patch: clipped.patch, patchTruncated: clipped.truncated }
     })
 
@@ -335,6 +337,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
           message: `no checkpoint was taken at or before turn ${turnId}`,
           hint: 'Checkpoints begin at the first agent turn start: run one, or pass a checkpoint id from `checkpoints.list`.',
         })
+
       return fallback.value
     })
 
@@ -343,6 +346,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
       const checkpoint = yield* resolveBaseline(input)
       const content = yield* fileDiff(checkpoint, input.maxBytes ?? defaultMaxPatchBytes)
       const page = yield* messagesAfter(checkpoint.threadId, checkpoint.messageSeq)
+
       return {
         checkpointId: checkpoint.id,
         threadId: checkpoint.threadId,
@@ -370,6 +374,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
 
       const files = input.files ? yield* rewindFiles(checkpoint) : null
       const conversation = input.conversation ? yield* rewindConversation(checkpoint) : null
+
       return { checkpointId: checkpoint.id, files, conversation }
     })
 
@@ -419,6 +424,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
               yield* deps.jj.restore(repo.workspacePath, commit)
               const after = yield* deps.jj.diff(repo.workspacePath, commit)
               if (after.length > 0) return yield* stuck(after)
+
               return {
                 name: repo.name,
                 restored: before.filter(entry => entry.change !== 'added').length,
@@ -474,6 +480,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
         recorded: recorded.map(file => ({ path: file.path, hash: file.hash })),
         readBlob: hash => deps.store.blob(hash),
       })
+
       return {
         threadId: checkpoint.threadId,
         kind: 'blobs',
@@ -514,6 +521,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
             }),
         ),
       )
+
       return { sourceThreadId: checkpoint.threadId, threadId: forked.id, messageSeq: checkpoint.messageSeq }
     })
 

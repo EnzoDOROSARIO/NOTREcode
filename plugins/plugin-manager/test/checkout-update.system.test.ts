@@ -40,6 +40,7 @@ const fixture = (later: ReadonlyArray<string>) =>
     yield* commit(origin, 'README.md', 'chore: first revision')
     yield* git(root, 'clone', '--quiet', origin, checkout)
     for (const [index, message] of later.entries()) yield* commit(origin, `file-${index}.txt`, message)
+
     return { origin, checkout }
   })
 

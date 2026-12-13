@@ -39,6 +39,7 @@ describe('plugin manager, git sources', () => {
           use: Effect.gen(function* () {
             const result = yield* invoke(kernel => kernel.invoke(pluginsInstall, { source: `git+${repository}#main`, path: 'packages/greeter' }))
             assert.strictEqual(yield* greet('ada'), 'hello ada')
+
             return result
           }),
         })

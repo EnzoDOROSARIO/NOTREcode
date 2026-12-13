@@ -52,6 +52,7 @@ export const contextEnv = (options: { readonly project: string }) =>
   Effect.gen(function* () {
     const cli = cliCommand(yield* Host)
     const home = yield* Effect.cached(installationHome)
+
     return contribute(shellRun).around({
       name: 'context-env',
       band: 'innermost',

@@ -171,6 +171,7 @@ class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, act }) =>
         Effect.promise(() => import('./thread-tab-acts.ts')).pipe(
           Effect.flatMap(acts => acts.runThreadAct({ client, threadId, act })),
@@ -191,6 +192,7 @@ class SavePanelNames extends Command.Service<SavePanelNames>()('shell/SavePanelN
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ names }) =>
         configContracts.pipe(
           Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: 'web.panelNames', value: names })),

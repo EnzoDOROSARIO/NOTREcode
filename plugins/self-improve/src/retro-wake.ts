@@ -139,6 +139,7 @@ export const makeRetroWake = (options: RetroWakeOptions) => {
           woke.failure,
         )}). Load the triggers plugin, or unset plugins.builtin.self-improve.config.retroThread.`,
       )
+
       return false
     }).pipe(
       Effect.catchCause(cause =>

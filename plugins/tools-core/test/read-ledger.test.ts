@@ -28,6 +28,7 @@ const twoProcesses = Effect.gen(function* () {
   yield* fs.writeFileString(file, 'goodbye world\n')
   const written = yield* fs.stat(file)
   yield* elsewhere.record(file, written).pipe(withInvocation(thread))
+
   return { here, file, written }
 })
 

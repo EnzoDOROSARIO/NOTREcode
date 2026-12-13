@@ -32,6 +32,7 @@ const session = (options: { readonly bus: boolean }) =>
     const kernel = yield* makeKernel([secretStoresPlugin({ home, platform: 'linux' })]).pipe(
       Effect.provideContext(Context.add(Context.add(services, FileSystem.FileSystem, counting), Host, host)),
     )
+
     return { kernel, lookups }
   })
 

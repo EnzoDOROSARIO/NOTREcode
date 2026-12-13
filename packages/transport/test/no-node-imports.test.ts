@@ -304,6 +304,7 @@ const workspaceSources = Effect.gen(function* () {
   const files = (yield* fs.glob('**/*', { root, exclude: ['**/node_modules', '**/dist', 'tooling/antislop', 'poc/*/.venv'] })).filter(file =>
     sourceFile.test(file),
   )
+
   assert.isAbove(files.length, 100, 'the scan reached the workspace sources')
   const read = (file: string) => fs.readFileString(path.join(root, file))
   return { files, read }

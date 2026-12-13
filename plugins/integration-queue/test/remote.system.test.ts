@@ -28,6 +28,7 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
         const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, env: gitEnvironment, extendEnv: true }))
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
         if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
+
         return stdout.trim()
       }),
     )
@@ -43,6 +44,7 @@ const repoWithRemote = Effect.gen(function* () {
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
   yield* jj(command, ['git', 'push', '--remote', 'origin', '--bookmark', 'main'], root)
+
   return { root, command, remote }
 })
 
@@ -53,6 +55,7 @@ const localBase = (command: string, root: string) => jj(command, ['log', '--no-g
 const remoteRefs = (remote: string, root: string) =>
   Effect.gen(function* () {
     const listed = yield* git(['--git-dir', remote, 'for-each-ref', '--format=%(refname) %(objectname)'], root)
+
     const refs = new Map<string, string>()
     for (const line of listed.split('\n')) {
       const [name, commit] = line.trim().split(' ')

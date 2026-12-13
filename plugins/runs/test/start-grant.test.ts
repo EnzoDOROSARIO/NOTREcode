@@ -53,6 +53,7 @@ const gatedPlugin = definePlugin({
   setup: Effect.gen(function* () {
     // One failure per kernel: the first drive of `failKind` fails, and its retry succeeds.
     const failures = yield* Ref.make(1)
+
     return [
       ...runKind({
         kind: gatedKind,

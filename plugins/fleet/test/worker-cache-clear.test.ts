@@ -85,6 +85,7 @@ const cachedHome = (prefix: string) =>
     yield* fs.makeDirectory(path.join(home, 'runs', 'snapshot-1'), { recursive: true })
     yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(10))
     yield* fs.writeFileString(path.join(home, 'runs', 'snapshot-1', 'test.mjs'), 'y'.repeat(6))
+
     return home
   })
 

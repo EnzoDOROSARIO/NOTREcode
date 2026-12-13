@@ -87,6 +87,7 @@ export class Resolve {
             // Drain stdout before waiting on the exit code: a full pipe would block the child.
             const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
             const exitCode = yield* handle.exitCode
+
             return { stdout, exitCode: Number(exitCode) } satisfies CommandResult
           }),
         ).pipe(
@@ -96,6 +97,7 @@ export class Resolve {
       const jj = yield* attempt('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '--no-graph', '-r', options.ref, '-T', 'description'])
       if (Option.isSome(jj) && jj.value.exitCode === 0) return Option.some(jj.value.stdout)
       const git = yield* attempt('git', ['log', '-1', '--format=%B', options.ref])
+
       if (Option.isSome(git) && git.value.exitCode === 0) return Option.some(git.value.stdout)
       return Option.none<string>()
     })
@@ -108,6 +110,7 @@ export class Resolve {
       if (Option.isNone(yield* Effect.option(kernel.operation('runtime.info')))) return Option.none<string>()
       // No runtime plugin (a bare kernel in a test) or a failed read leaves the caller to name the project.
       const info = yield* Effect.option(kernel.invokeEncoded('runtime.info', {}))
+
       if (Option.isNone(info)) return Option.none<string>()
       const decoded = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))(info.value)
       return Option.flatMap(decoded, each => (each.project === null ? Option.none<string>() : Option.some(each.project)))
@@ -163,6 +166,7 @@ export class Resolve {
           // Without federation this installation can never hold a peer's thread: the link is real, the thread is elsewhere.
           const fed = Option.isSome(yield* Effect.option((yield* Kernel).operation('peers.ask')))
           const found = foreign && !fed ? Option.none<{ readonly title: string }>() : yield* Resolve.threadOf({ resource, installation: options.installation })
+
           const access = Option.isSome(found) ? (foreign ? 'held' : 'local') : 'none'
           return {
             ref: options.input.ref,

@@ -78,6 +78,7 @@ const setUp = Effect.gen(function* () {
   const thread = (yield* createThread(kernel, root, 'Retries')).id
   yield* share(kernel, thread, ['read', 'queue', 'steer'], 'guest:inv_m:*')
   yield* share(kernel, thread, ['read', 'queue', 'steer', 'approve'], 'guest:inv_r:*')
+
   const setPolicy = (policy: ApprovalPolicy) => kernel.invoke(threadsApprovalsSet, { thread, policy }).pipe(withInvocation(root))
   return { kernel, thread, setPolicy }
 })

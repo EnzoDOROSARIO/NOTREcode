@@ -68,6 +68,7 @@ export class StartGoalRow extends Command.Service<StartGoalRow>()('goal-row/Star
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () => Effect.succeed(GoalRowMessage.Started({ threadId }))
     }),
   )
@@ -81,6 +82,7 @@ export class ToggleGoal extends Command.Service<ToggleGoal>()('goal-row/Toggle',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, pause }) =>
         (pause ? client.invoke(goalsPause, { id, reason: 'paused from the thread' }) : client.invoke(goalsResume, { id })).pipe(
           Effect.map(answered),
@@ -98,6 +100,7 @@ export class EditGoal extends Command.Service<EditGoal>()('goal-row/Edit', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, objective }) =>
         client.invoke(goalsUpdate, { id, objective }).pipe(
           Effect.map(answered),
@@ -119,6 +122,7 @@ export class StopGoal extends Command.Service<StopGoal>()('goal-row/Stop', {
     Effect.gen(function* () {
       const client = yield* KernelClient
       const dialogs = yield* PageDialog
+
       return ({ id, objective }) =>
         askPerson<GoalRowMessage | 'yes'>(dialogs, {
           plugin: 'goals',

@@ -22,6 +22,7 @@ const scratch = Effect.gen(function* () {
   const project = path.join(root, 'project')
   const notrecode = path.join(project, '.notrecode')
   yield* fs.makeDirectory(path.join(notrecode, 'plugins'), { recursive: true })
+
   return { root, home, project, notrecode }
 })
 
@@ -53,6 +54,7 @@ const runBoot = (options: { readonly home: string; readonly project: string }) =
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 3 },
       )
+
       return { stdout, stderr, code: Number(code) }
     }),
   )
@@ -153,6 +155,7 @@ describe('project trust fingerprint', () => {
           policy: { default: 'ask', reaskOnChange: true },
           racyWindowMillis: options.racyWindowMillis,
         }).pipe(Effect.provide(Layer.mergeAll(Digest.layerWebCrypto, options.stamps ?? Layer.empty)), Effect.provideService(FileSystem.FileSystem, counting))
+
         return { trust, dirs, names, reads, fixedMtime, file: path.join(dirs.notrecode, 'a.txt') }
       })
 
@@ -222,6 +225,7 @@ describe('project trust fingerprint', () => {
       yield* fs.writeFileString(large, 'x')
       yield* fs.truncate(large, 8 * 1024 * 1024)
       yield* fs.symlink('/etc/hosts', path.join(dirs.notrecode, 'deep', 'hosts'))
+
       return dirs
     })
 

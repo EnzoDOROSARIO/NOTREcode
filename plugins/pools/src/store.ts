@@ -428,6 +428,7 @@ export const makeStore = Effect.gen(function* () {
         yield* sql`INSERT INTO pool_grant_spends (grant, at, units) VALUES (${options.id}, ${at}, ${options.units})`.pipe(
           Effect.mapError(failed('record what the grant spent')),
         )
+
         return { _tag: 'Admitted', allowance, spent: spent + options.units, remaining: allowance - spent - options.units } as const
       }),
   }

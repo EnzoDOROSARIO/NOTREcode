@@ -75,6 +75,7 @@ const notre = (dirs: Dirs, args: ReadonlyArray<string>) =>
           [child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.stderr.pipe(Stream.decodeText(), Stream.mkString)],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, code: Number(yield* child.exitCode) } satisfies Ran
       }),
     )

@@ -49,5 +49,6 @@ export const loadScriptedTurns = Effect.gen(function* () {
       message: `match ${JSON.stringify(bad)} is not a regular expression`,
       hint: 'Fix the pattern (or drop `match` to play the turns in file order), or unset NOTRECODE_SCRIPTED_MODEL.',
     })
+
   return ScriptedScript.steps(turns) satisfies ReadonlyArray<ScriptedStep>
 })

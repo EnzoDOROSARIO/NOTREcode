@@ -211,5 +211,6 @@ export const parse = (args: ReadonlyArray<string>) =>
         message: '--token only authenticates a remote installation',
         hint: 'Pass --token secret:ALIAS together with --url <url>; export NOTRECODE_SECRET_ALIAS with a token from the remote server’s server.tokens. A local scratch instance needs no token.',
       })
+
     return { command, flags, steps, configs, switches, rest } satisfies Parsed
   })

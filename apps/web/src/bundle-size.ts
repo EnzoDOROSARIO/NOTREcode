@@ -960,6 +960,7 @@ export const measureBuild = Effect.fn('web bundle measure')(function* (files: Re
       })),
     ),
   )
+
   const sum = (selected: ReadonlyArray<ChunkSize>) => selected.reduce((total, chunk) => total + chunk.gzipBytes, 0)
   return {
     chunks,

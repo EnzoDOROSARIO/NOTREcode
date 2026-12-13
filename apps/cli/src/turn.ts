@@ -267,6 +267,7 @@ const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
       // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
       if (pending.live === true) run = yield* pastLiveWait(pending.key)
     }
+
     return run
   })
 
@@ -346,6 +347,7 @@ const followerStops = (threadId: string) =>
     const stopped = yield* Ref.make<Option.Option<CliFailure>>(Option.none())
     /** Completed when a follower stopped, so the turn need not wait out a flush bound nothing can fill. */
     const signalled = yield* Deferred.make<void>()
+
     return {
       signalled,
       failure: Ref.get(stopped),
@@ -446,6 +448,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
                 ...(options.model === undefined ? {} : { model: options.model }),
               })
               .pipe(Effect.mapError(cliErrors.renderError))
+
             return { runId: started.runId, launched: started.started }
           })
     const { runId, launched } = yield* opened
@@ -501,6 +504,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
       // since nothing is left to flush.
       if (run.state === 'completed')
         yield* Deferred.await(turnFinished).pipe(Effect.raceFirst(Deferred.await(follower.signalled)), Effect.timeoutOption('5 seconds'))
+
       return { run, steps: yield* Ref.get(steps) }
     }).pipe(Effect.forkDetach({ startImmediately: true }))
     // The two followers outlive the driver, so drain both on every exit (success, failure, interruption) before returning:
@@ -516,6 +520,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     // A follower that stopped before `turn_finish` printed a truncated transcript: the turn says so instead of exiting 0.
     const stopped = yield* follower.failure
     if (Option.isSome(stopped) && !(yield* Deferred.isDone(turnFinished))) return yield* Effect.fail(stopped.value)
+
     return outcome
   })
 
@@ -526,6 +531,7 @@ const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.E
   Effect.gen(function* () {
     const seq = yield* Ref.make(0)
     const lock = yield* Semaphore.make(1)
+
     const next = Ref.updateAndGet(seq, value => value + 1)
     return {
       emit: (emitted: Emitted) => lock.withPermit(Effect.flatMap(next, value => handle(emitted, value))),
@@ -633,6 +639,7 @@ const treeBusy: (input: { readonly kernel: KernelShape; readonly threadId: strin
       if (!child.reported && own !== undefined && RunStates.isTerminal(own.state) && input.now - own.updatedAt < reportGraceMillis) return true
       if (yield* treeBusy({ kernel: input.kernel, threadId: child.threadId, now: input.now })) return true
     }
+
     return false
   },
 )

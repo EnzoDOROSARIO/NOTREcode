@@ -182,6 +182,7 @@ export const makeRunner = (services: RunnerServices) => {
   const where = Effect.gen(function* () {
     const kernel = yield* Kernel
     const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.flatMap(decodeWhere), Effect.option)
+
     return Option.match(info, {
       onNone: () => ({ home: null, project: null, trusted: false }),
       onSome: read => ({ home: read.home, project: read.project, trusted: read.trust?.status === 'trusted' }),
@@ -199,6 +200,7 @@ export const makeRunner = (services: RunnerServices) => {
     const projectEvals = at.project === null ? null : path.join(at.project, '.notrecode', 'evals')
     // A task runs commands in its scorers, so a project's tasks wait for trust; say so rather than list nothing.
     if (projectEvals === null || at.trusted || !(yield* fs.exists(projectEvals).pipe(Effect.orElseSucceed(() => false)))) return loaded
+
     return {
       ...loaded,
       skipped: [...loaded.skipped, { file: projectEvals, reason: 'the project is not trusted, so its tasks do not load: `notre trust` loads them' }],
@@ -224,6 +226,7 @@ export const makeRunner = (services: RunnerServices) => {
       Effect.andThen(fs.writeFileString(file, scaffoldOf(input.name))),
       Effect.mapError(error => new EvalFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check the directory is writable, then retry.' })),
     )
+
     return { id: input.name, file }
   })
 
@@ -258,6 +261,7 @@ export const makeRunner = (services: RunnerServices) => {
         Effect.gen(function* () {
           const preset =
             template.preset === null ? null : yield* kernel.invokeEncoded('agentPresets.show', { id: template.preset }).pipe(Effect.orElseSucceed(() => null))
+
           return [template.id, yield* sha256(encodeJson({ id: template.id, instructions: template.instructions, preset }))] as const
         }),
       ),
@@ -270,6 +274,7 @@ export const makeRunner = (services: RunnerServices) => {
         Effect.option,
       ),
     )
+
     const skills = new Map(skillReads.flatMap(read => Option.toArray(read)))
     for (const name of skillNames)
       if (!skills.has(name)) refusals.push(`no skill is called ${name}: \`notre skills list\` lists them (the skills plugin must be on)`)
@@ -367,6 +372,7 @@ export const makeRunner = (services: RunnerServices) => {
           [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval notre run', { attributes: { command: args[0] ?? '' } }))
@@ -399,6 +405,7 @@ export const makeRunner = (services: RunnerServices) => {
         const priced = { outputMicros: watched.outputMicros, estimateMicros: spentMicros + watched.outputMicros }
         if (watched.stopped !== null) return { lines: watched.lines, stderr: '', exitCode: 1, stopped: watched.stopped, ...priced }
         const exitCode = yield* handle.exitCode
+
         return { lines: watched.lines, stderr: yield* Fiber.join(stderr), exitCode, stopped: null, ...priced }
       }),
     ).pipe(Effect.mapError(startFailure), Effect.withSpan('eval turn run'))
@@ -522,6 +529,7 @@ export const makeRunner = (services: RunnerServices) => {
             // A CLI turn cannot park an approval: without full access it runs read-only. The home and workspace are this run's.
             yield* setup(['config', 'set', 'approvals.mode', 'full-access', '--json'], place)
           }
+
           return null
         }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
@@ -579,6 +587,7 @@ export const makeRunner = (services: RunnerServices) => {
           timeoutSeconds: input.timeoutSeconds,
         })
         const ended = yield* Clock.currentTimeMillis
+
         const result: EvalResult = {
           evalId: input.evalId,
           at: started,
@@ -674,6 +683,7 @@ export const makeRunner = (services: RunnerServices) => {
         result => services.store.record(result, seq),
       ),
     )
+
     return { evalId, results, summary: summarize(results) }
   })
 
@@ -681,6 +691,7 @@ export const makeRunner = (services: RunnerServices) => {
     const evalId = input.evalId ?? (yield* services.store.newest)
     if (evalId === null) return { evalId: null, results: [], summary: [] }
     const results = yield* services.store.results(evalId)
+
     return { evalId, results, summary: summarize(results) }
   })
 

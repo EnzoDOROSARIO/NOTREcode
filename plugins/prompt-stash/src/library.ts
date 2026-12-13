@@ -113,6 +113,7 @@ export const makeLibrary = (options: {
             return { kind: 'limit' as const, ...libraryOf(revisionOf(snapshot), snapshot.prompts) }
           const revision = nextRevision(snapshot, at)
           yield* store.save(candidate, revision)
+
           return {
             kind: 'applied' as const,
             ...libraryOf(revision, [...snapshot.prompts.filter(prompt => prompt.id !== candidate.id), candidate]),
@@ -128,6 +129,7 @@ export const makeLibrary = (options: {
             return { kind: 'conflict' as const, ...libraryOf(revisionOf(snapshot), snapshot.prompts) }
           const revision = nextRevision(snapshot, yield* Clock.currentTimeMillis)
           yield* store.remove(input.id, revision)
+
           return {
             kind: 'applied' as const,
             ...libraryOf(

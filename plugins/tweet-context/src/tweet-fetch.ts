@@ -148,6 +148,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
       const json = yield* decodeJson(text.success).pipe(Effect.mapError(() => TweetContextFailed.of('unreadable')))
       const payload = yield* decodeThreadResponse(json).pipe(Effect.mapError(() => TweetContextFailed.of('unsupported')))
       if (payload.code !== 200) return yield* TweetContextFailed.of('unsupported')
+
       return { status: payload.status, thread: payload.thread ?? [] }
     },
     Effect.timeoutOrElse({ duration: API_TIMEOUT, orElse: () => Effect.fail(TweetContextFailed.of('unreachable')) }),
@@ -178,6 +179,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
         onOverflow: () => PhotoUnavailable.of('too-large'),
       }).pipe(Effect.catchTag('HttpClientError', () => Effect.fail(PhotoUnavailable.of('unreachable'))))
       if (data.byteLength === 0) return yield* PhotoUnavailable.of('empty')
+
       return { data, mediaType: mediaType.success }
     },
     Effect.timeoutOrElse({ duration: MEDIA_TIMEOUT, orElse: () => Effect.fail(PhotoUnavailable.of('unreachable')) }),
@@ -250,6 +252,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
         name: `tweet-${request.postId}-frame-${String(index + 1).padStart(2, '0')}.jpg`,
       })),
     )
+
     return {
       stored,
       video: {
@@ -393,6 +396,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
     }
     const [primary] = outputs
     if (primary === undefined) return yield* TweetContextFailed.of('unsupported')
+
     const quoteOutput = quotedPost === undefined ? undefined : outputs[1]
     const quoteUnavailable =
       quoted !== undefined && quotedPost === undefined
@@ -412,6 +416,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
   return Effect.fn('tweet context fetch')(function* (request: TweetContextInput) {
     const output = yield* fetchContext(request)
     yield* Effect.annotateCurrentSpan({ 'tweet_context.posts': 1 + output.threadPosts.length, 'tweet_context.images': output.images.length })
+
     return output
   })
 })

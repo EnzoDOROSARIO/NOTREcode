@@ -33,6 +33,7 @@ export const readFiles = (files: ReadonlyArray<globalThis.File>) =>
         }),
       ),
     )
+
     return {
       items: read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
       tooLarge,
@@ -93,6 +94,7 @@ export const loadImage = Effect.fn('image load')(function* (
   const image = yield* client
     .invoke(fsReadImage, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
     .pipe(Effect.mapError(error => pathReadFailure(error, input.uri)))
+
   return `data:${image.mediaType};base64,${image.base64}`
 })
 

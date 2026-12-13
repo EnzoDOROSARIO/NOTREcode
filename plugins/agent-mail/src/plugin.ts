@@ -149,6 +149,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
           if (latest === undefined) return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()
           const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
+
           const agent = Option.getOrUndefined(
             Option.flatMap(detail, run => Option.flatMap(decodeTurnInput(run.input), input => Option.fromUndefinedOr(input.agent))),
           )
@@ -219,6 +220,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const parsed = ResourceIds.parseAny(thread)
           if (parsed === undefined || parsed.kind !== 'thread') return Option.none<string>()
           const self = Option.getOrUndefined(yield* selfDid)
+
           return self !== undefined && parsed.owner !== self ? Option.some(thread) : Option.none<string>()
         })
 
@@ -233,6 +235,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               'a local message cannot carry a reply address',
               'Drop `reply`: answer with `replyTo` (the answer goes to the thread it came from), or use `via: peer` for a shared agent.',
             )
+
           return Option.some(reply)
         })
 
@@ -261,6 +264,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           yield* kernel
             .invoke(capabilitiesAccept, invitation.value)
             .pipe(Effect.mapError(failure('capabilities.accept', 'The reply address invitation is invalid or expired; ask the sender for a fresh one.')))
+
           return { thread: reply.thread, mail: reply.mail ?? null } satisfies MailReply
         })
 
@@ -397,6 +401,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             const started = yield* kernel
               .invoke(agentRun, turn)
               .pipe(as, Effect.mapError(failure('agent.run', 'Check agents.list and the agent loop, then send again.')))
+
             return {
               messageId: message.id,
               messageSeq: message.seq,
@@ -414,6 +419,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           })
           yield* Deferred.succeed(signal, Option.some(outcome.wake))
+
           return delivered
         })
 
@@ -461,6 +467,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               Effect.withSpan('agent mail remote run', { attributes: { mail: input.mail.id } }),
             ),
           )
+
           return delivered
         })
 
@@ -625,6 +632,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             at: yield* Clock.currentTimeMillis,
           })
           if (input.answers !== undefined) yield* store.answered({ id: input.answers.id, answerId: queued.id, at: yield* Clock.currentTimeMillis })
+
           return delivered
         })
 
@@ -760,6 +768,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 agent: Option.getOrUndefined(Option.flatMap(decodeTurnInput(run.input), turn => Option.fromUndefinedOr(turn.agent))),
               }
             }
+
             if (target.kind === 'thread') return { thread: Option.some(target.ref), agent: undefined }
             return { thread: Option.none<string>(), agent: undefined }
           })
@@ -791,6 +800,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 : deliverToThread({ mail: queued, threadId: Option.getOrElse(resolved.thread, () => ''), agent: resolved.agent, wake, from, invocation })
           ).pipe(Effect.tapError(error => store.failed({ id: queued.id, reason: `${error._tag}: ${error.message} — ${error.hint}` })))
           if (Option.isSome(original)) yield* store.answered({ id: original.value.id, answerId: queued.id, at: yield* Clock.currentTimeMillis })
+
           return delivered
         }).pipe(Effect.withSpan('agent mail send', { attributes: { reply: input.replyTo !== undefined } }))
 
@@ -877,6 +887,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               // A peer sees a message only when it sent or received it; others do not learn it exists.
               if ((yield* isForeign(participant)) && mail.from.id !== participant.id && mail.to !== `human:${participant.id}`) return yield* missing
               const [settled] = yield* settle([mail])
+
               return settled ?? mail
             }),
         }),
@@ -889,6 +900,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 const subscription = yield* PubSub.subscribe(store.changes)
                 const current = input.id === undefined ? Option.none<Mail>() : yield* store.get(input.id)
                 const snapshot = yield* settle(Option.toArray(current))
+
                 const wanted = (mail: Mail) =>
                   (input.id === undefined || mail.id === input.id) &&
                   (input.thread === undefined || mail.thread === input.thread || mail.fromThread === input.thread)

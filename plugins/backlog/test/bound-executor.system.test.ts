@@ -221,10 +221,12 @@ const joinWorkers = (home: string) =>
           ).pipe(Effect.provide(platformLayer)),
         )
         yield* Deferred.await(joined).pipe(Effect.timeout('20 seconds'))
+
         return fiber
       })
     const w1 = yield* join('w1')
     const w2 = yield* join('w2')
+
     return [w1, w2] as const
   })
 

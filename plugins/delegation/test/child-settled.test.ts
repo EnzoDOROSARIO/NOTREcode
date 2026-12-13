@@ -115,6 +115,7 @@ const runOneDelegation = (input: { readonly home: string; readonly requests: Ref
       )
       assert.isDefined(summary)
       const [child] = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+
       assert.isDefined(child)
       return {
         childRunId: child.runId,

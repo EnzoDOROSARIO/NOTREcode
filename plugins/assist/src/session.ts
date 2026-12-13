@@ -158,6 +158,7 @@ export const makeAssistSession = (options: AssistSessionOptions) =>
         if (waiting === undefined) return false
         if (answer === 'always') yield* Effect.flatMap(Ref.get(state), current => changed({ ...current, trustSession: true }))
         yield* Deferred.succeed(waiting, answer)
+
         return true
       })
 

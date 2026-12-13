@@ -78,6 +78,7 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
       // Registered before the writer: finalizers run in reverse, so the writer stops first and this writes the rest.
       yield* Effect.addFinalizer(() => Effect.flatMap(Queue.clear(pending), write))
       yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.takeAll(pending), write)))
+
       const newest = SqlSchema.findAll({
         Request: Schema.Int,
         Result: Row,

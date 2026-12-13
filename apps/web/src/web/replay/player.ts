@@ -133,6 +133,7 @@ const decodeInput = (record: Extract<ReplayRecord, { readonly kind: 'ui-input' }
         expected: 'a ThreadView Message',
         actual: shapeOf(record.input),
       })
+
     return decoded.value
   })
 
@@ -214,6 +215,7 @@ const play = (input: {
             }
           }
         }
+
         return current
       })
 
@@ -329,6 +331,7 @@ export const threadReplay = (options: ReplayThreadOptions): Effect.Effect<Thread
         expected: 'a recorded call naming its thread',
         actual: 'none',
       })
+
     const participant = options.participant ?? replayParticipant
     return {
       manifest,

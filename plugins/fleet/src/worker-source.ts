@@ -64,6 +64,7 @@ export const fleetWorkerSource: ReadonlyArray<Contribution> = triggerSource({
           yield* Effect.logWarning(`fleet.worker: ${observed.failure._tag}; observed again in ${everyMs} ms`)
           return [[], Option.some({ ids: state.ids, first: false })] as const
         }
+
         const ids = liveIds(observed.success, labels)
         const next = Option.some({ ids, first: false })
         const checkpoint: SourceEvent = { key: null, subject: null, summary: '', data: null, cursor: { ids }, checkpoint: true }

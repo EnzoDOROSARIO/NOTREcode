@@ -77,6 +77,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/L
     Effect.gen(function* () {
       const client = yield* KernelClient
       const asked = (yield* IslandParams).threadId ?? ''
+
       return () =>
         Effect.gen(function* () {
           const page = yield* client.invoke(threadsList, { limit: threadLimit })
@@ -89,6 +90,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/L
                   Effect.map(thread => [{ id: thread.id, title: thread.title }]),
                   Effect.orElseSucceed(() => []),
                 )
+
           const threads = [...extra, ...listed]
           const pick = pickOf({ threads, asked })
           return ToolkitMessage.LoadedThreads({ threads, pick })
@@ -106,6 +108,7 @@ export class Describe extends Command.Service<Describe>()('agent-toolkit/Describ
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(toolkitDescribe, threadId === '' ? {} : { threadId }).pipe(
           Effect.match({

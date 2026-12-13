@@ -24,6 +24,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(root, 'sol.out'), answer('8'))
   yield* fs.writeFileString(path.join(root, 'flash.out'), answer('8.5'))
   yield* fs.writeFileString(path.join(root, 'empty.out'), 'OUGABOUGA. Me look now.')
+
   return root
 })
 

@@ -47,6 +47,7 @@ describe('web: the round-28 panels', () => {
               value: [{ name: 'cachyos', url: 'http://127.0.0.1:9', token: 'secret:CACHYOS_TOKEN' }],
             })
             yield* Effect.promise(() => page.close())
+
             return id
           })
           for (const viewport of viewports) {
@@ -62,6 +63,7 @@ describe('web: the round-28 panels', () => {
                 assert.isDefined(panel)
                 yield* call('page.layout.activate', { panel: panel?.id ?? '' })
                 yield* seeAttached(page, `[data-wb-body="${panel?.id ?? ''}"]`)
+
                 return panel?.id ?? ''
               })
             const close = (panel: string) => call('page.layout.close', { panel })

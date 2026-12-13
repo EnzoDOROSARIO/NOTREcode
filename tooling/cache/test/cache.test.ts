@@ -50,6 +50,7 @@ const repository = Effect.gen(function* () {
   yield* sh(root, ['add', '.'])
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
   const store = yield* fs.makeTempDirectoryScoped()
+
   const context: CacheContext = {
     cwd: root,
     stores: [localStore(store)],
@@ -97,6 +98,7 @@ const fixture = (input: { readonly lane: string; readonly notes: string }) =>
     yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-store-' })
     const pair = yield* generateSigner()
+
     const context: CacheContext = {
       cwd: root,
       stores: [localStore(directory)],
@@ -154,6 +156,7 @@ const storedEntries = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const files = yield* fs.readDirectory(directory, { recursive: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
     return files.filter(file => file.endsWith('.json')).length
   })
 

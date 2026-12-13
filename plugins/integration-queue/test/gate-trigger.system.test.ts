@@ -24,6 +24,7 @@ const settleOne = Effect.gen(function* () {
   const watched = yield* collect(kernel, 1)
   yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
   const outcome = yield* Fiber.join(watched)
+
   const entry = [...outcome.latest.values()][0]
   return { entry, kernel, thread }
 })

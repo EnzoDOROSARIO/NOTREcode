@@ -93,6 +93,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -115,6 +116,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /**
    * A pairing link granting `grants` to the device it pairs; `approve` is the owner-granted approval capability and
    * `deviceTtlSeconds` the device's lifetime (absent: it never expires).
@@ -122,6 +124,7 @@ const installation = Effect.gen(function* () {
   const pair = (grants: ReadonlyArray<string>, approve = false, deviceTtlSeconds?: number) =>
     Effect.gen(function* () {
       const pairing = yield* kernel.invoke(devicesPair, { expose: grants, approve, ...(deviceTtlSeconds === undefined ? {} : { deviceTtlSeconds }) })
+
       const link = PairingLinks.parse(pairing.link)
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return link.value

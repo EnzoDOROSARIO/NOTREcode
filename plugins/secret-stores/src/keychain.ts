@@ -117,6 +117,7 @@ export const keychainBackend = (
           const answer = yield* command(['find-generic-password', '-s', options.namespace, '-a', alias, '-w'])
           if (answer.exitCode === itemNotFound) return Option.none()
           if (answer.exitCode !== 0) return yield* Effect.fail(fail(`could not read ${alias} from the keychain (${binary} exited ${String(answer.exitCode)})`))
+
           const text = answer.stdout.endsWith('\n') ? answer.stdout.slice(0, -1) : answer.stdout
           return Option.some(Redacted.make(text))
         }),
@@ -134,6 +135,7 @@ export const keychainBackend = (
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not store ${input.alias} in the keychain (${binary} exited ${String(answer.exitCode)})`))
           if (!previous.includes(input.alias)) yield* writeNames([...previous, input.alias])
+
           return { location: `the macOS keychain (service ${options.namespace})` }
         }),
       remove: alias =>
@@ -147,6 +149,7 @@ export const keychainBackend = (
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not delete ${alias} from the keychain (${binary} exited ${String(answer.exitCode)})`))
           yield* writeNames(previous.filter(name => name !== alias))
+
           return true
         }),
     } satisfies SecretBackend

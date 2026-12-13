@@ -42,10 +42,12 @@ export class ServedBundleRuns {
         const owner = ownedName.exec(name)?.[1]
         if (owner !== undefined) return !options.live.has(Number(owner))
         const info = yield* fs.stat(path.join(options.root, name)).pipe(Effect.option)
+
         return Option.isSome(info) && Option.isSome(info.value.mtime) && options.now - info.value.mtime.value.getTime() >= ownerlessMs
       })
     const orphans = (yield* Effect.filter(yield* fs.readDirectory(options.root), orphaned)).toSorted().map(name => path.join(options.root, name))
     yield* Effect.forEach(orphans, orphan => fs.remove(orphan, { recursive: true, force: true }), { discard: true })
+
     return orphans
   })
 }
@@ -62,6 +64,7 @@ export const setup = async (project: TestProject) => {
       const path = yield* Path.Path
       const created = yield* fs.makeTempDirectory({ prefix: ServedBundleRuns.prefixFor(process.pid) })
       yield* ServedBundleRuns.sweep({ root: path.dirname(created), live: yield* TestLeaks.pids, now: yield* Clock.currentTimeMillis })
+
       return created
     }).pipe(Effect.provide(NodeServices.layer)),
   )

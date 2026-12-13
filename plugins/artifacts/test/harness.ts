@@ -23,6 +23,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-artifacts-' })
+
   return { dir, root: path.join(dir, 'artifacts'), database: path.join(dir, 'notre.db'), join: (...parts: ReadonlyArray<string>) => path.join(dir, ...parts) }
 })
 
@@ -78,6 +79,7 @@ export const httpStub = (respond: (request: HttpServerRequest.HttpServerRequest)
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, received }
   })
 

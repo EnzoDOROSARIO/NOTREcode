@@ -142,6 +142,7 @@ const makeLogs = (capacity: number) => {
       const existing = logs.get(topic.name)
       if (existing) return existing
       const signal = yield* PubSub.sliding<void>(1)
+
       const json = Schema.fromJsonString(Schema.toCodecJson(topic.schema))
       const decode = Schema.decodeUnknownEffect(json)
       const encode = Schema.encodeUnknownEffect(json)
@@ -155,6 +156,7 @@ const makeLogs = (capacity: number) => {
     Effect.gen(function* () {
       const log = yield* logFor(topic)
       const signal = yield* PubSub.subscribe(log.signal)
+
       let cursor = options?.after ?? log.head
       const next: Effect.Effect<ReadonlyArray<Delivery<A>>> = Effect.suspend(() => {
         const batch = read<A>(log, cursor)
@@ -262,6 +264,7 @@ const overTransport = (options: TransportOptions) =>
       Effect.repeat(Schedule.spaced(options.pruneEveryMs ?? 60_000)),
       Effect.forkScoped,
     )
+
     /**
      * What a subscriber that starts after `from` missed: the transport's own records for this topic, decoded and
      * delivered with the offsets they were appended with, up to the head read when the subscription opened. Its range
@@ -311,11 +314,13 @@ const overTransport = (options: TransportOptions) =>
           )
           cursor = rows.at(-1)?.offset ?? head
         }
+
         return deliveries
       })
     const resumed = <A>(topic: EventTopic<A>, from: number) =>
       Effect.gen(function* () {
         const deliveries = yield* history(topic, from)
+
         const last = deliveries.flatMap(delivery => (delivery._tag === 'Event' ? [delivery.offset] : [])).at(-1) ?? from
         return Stream.concat(Stream.fromIterable(deliveries), yield* logs.subscribe(topic, { after: last }))
       })

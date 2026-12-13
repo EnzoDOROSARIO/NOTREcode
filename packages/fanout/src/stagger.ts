@@ -55,6 +55,7 @@ export const makeStagger = Effect.fn('stagger make')(function* (options: Stagger
   const releaseOn = options.releaseOn ?? 'first-response'
   const maxWaitMs = Math.max(0, options.maxWaitMs ?? defaultStaggerMaxWaitMs)
   const waiting = yield* Ref.make<ReadonlyMap<string, Deferred.Deferred<void>>>(new Map())
+
   const forget = (runId: string) => Ref.update(waiting, signals => without(signals, runId))
   const stagger: Stagger = {
     enabled,

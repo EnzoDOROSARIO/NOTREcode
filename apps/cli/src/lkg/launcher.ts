@@ -55,6 +55,7 @@ export const recoverFromBootFailure = Effect.fn('lkg boot fallback')(function* (
       stderr: 'inherit',
     }),
   )
+
   return Number(exitCode)
 })
 

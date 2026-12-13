@@ -31,6 +31,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -55,6 +56,7 @@ const fixture = (page: Page, project: string) =>
     yield* jj({ args: ['describe', '-m', 'feat: the app is ready'], cwd: workspace })
     yield* jj({ args: ['new'], cwd: workspace })
     yield* fs.writeFileString(path.join(workspace, 'notes.md'), '# Notes\n')
+
     return thread
   })
 

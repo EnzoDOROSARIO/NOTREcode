@@ -75,5 +75,6 @@ export const confinementFor = Effect.fn('language-host confinement')(function* (
         if (yield* exists(binary))
           return confinement({ prefix: [binary, '--user', '--map-root-user', '--net'], enforced: ['net'], unenforced: wanted.filter(each => each !== 'net') })
   }
+
   return confinement({ prefix: [], enforced: [], unenforced: wanted })
 })

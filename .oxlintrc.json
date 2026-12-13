@@ -22,6 +22,7 @@
     "correctness": "error"
   },
   "rules": {
+    "effect-antislop/separate-yields-from-the-return": "error",
     "antislop/no-chained-type-assertions": "error",
     "antislop/no-broad-object-parameters": "error",
     "effect-traits-ui/render-optional-children-with-and": "warn",

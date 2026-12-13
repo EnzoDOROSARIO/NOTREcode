@@ -42,6 +42,7 @@ const door = (page: Page) =>
       token: await page.locator('meta[name="notrecode-token"]').getAttribute('content'),
     }))
     const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
+
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
   })
 
@@ -104,10 +105,12 @@ const indexHost = Effect.gen(function* () {
   yield* server.serve(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+
       if (request.url === '/linear-desktop.png') return HttpServerResponse.uint8Array(shot, { contentType: 'image/png' })
       return HttpServerResponse.text(body, { contentType: 'application/json' })
     }),
   )
+
   return { url: `${url}/notrecode.catalog.json` }
 })
 

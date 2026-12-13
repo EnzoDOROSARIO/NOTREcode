@@ -88,6 +88,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel(suite)
           const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )
@@ -136,6 +137,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel(suite)
           const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )
@@ -179,6 +181,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const later = yield* makeKernel(suite)
           const run = yield* later.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'again' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )
@@ -198,6 +201,7 @@ describe('runs.inspect', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel(plugins)
           const run = yield* kernel.invoke(runsStart, { kind: 'inspect.chat', input: { prompt: 'hello' }, threadId: 'th-1' }).pipe(asBuilder)
+
           return run.runId
         }),
       )

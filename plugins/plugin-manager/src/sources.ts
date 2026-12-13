@@ -26,6 +26,7 @@ const runCommand = Effect.fn('plugin source command')(function* (options: {
   const { exitCode, stdout, stderr } = result
   if (exitCode !== 0)
     return yield* Store.failed(`${options.command} ${options.args.join(' ')} exited with ${exitCode}: ${stderr.trim() || stdout.trim()}`, options.hint)
+
   return stdout.trim()
 })
 
@@ -208,6 +209,7 @@ const readManifest = (root: string) =>
         `the entry ${manifest.entry} of ${manifest.id} does not exist`,
         'Fix "entry" in the manifest; it is relative to the manifest file.',
       )
+
     return { ...manifest, entry: manifest.entry }
   })
 

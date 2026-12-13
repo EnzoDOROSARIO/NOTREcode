@@ -131,6 +131,7 @@ export const bootBudgetCheck: Check = {
           hint: '`plans/03` states the budget; find what the boot loads before the command runs. If this machine was loaded, re-run it quiet — a loaded run is not a number.',
           evidence: `${load}\n${verdict.line}`,
         })
+
       return Checks.passed(`\`ops\` and \`threads list\` boot under ${budgetMs} ms with the assertion on`, `${load}\n${verdict.line}`)
     }),
 }

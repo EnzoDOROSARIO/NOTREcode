@@ -35,6 +35,7 @@ const filesOf = Effect.fn('forge graph read')(function* (dist: string) {
   return yield* Effect.forEach(names, name =>
     Effect.gen(function* () {
       const bytes = yield* fs.readFile(path.join(dist, name))
+
       const blind = new TextEncoder().encode(new TextDecoder().decode(bytes).replaceAll(chunkHash, '-#.mjs'))
       return { name, bytes: bytes.length, sha256: yield* digest.digestHex(Digest.sha256, blind) }
     }),

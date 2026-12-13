@@ -40,6 +40,7 @@ const mounted = (options: { readonly panel: string; readonly base: number; reado
     // The mount that attaches the drag runs after the first paint: its readiness attribute is the signal, not a timer.
     yield* appeared(host, '[data-part="column-handle"][data-drag="ready"]')
     yield* widthApplied(host, options.initial ?? options.base)
+
     return host
   })
 

@@ -65,6 +65,7 @@ const stampOf = (file: string): Effect.Effect<string, never, FileSystem.FileSyst
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const info = yield* fs.stat(file).pipe(Effect.option)
+
     if (Option.isNone(info)) return `${file}:-`
     const at = Option.getOrElse(
       Option.map(info.value.mtime, date => date.getTime()),
@@ -83,6 +84,7 @@ const configStamps = (options: { readonly home: string; readonly project: string
       ...(options.scriptedModelFile === undefined ? [] : [options.scriptedModelFile]),
     ]
     const stamps = yield* Effect.forEach(files, file => Effect.map(stampOf(file), stamp => ({ file, stamp })), { concurrency: 4 })
+
     return stamps.filter((entry, index) => files.indexOf(entry.file) === index)
   })
 
@@ -175,6 +177,7 @@ export const blockingReason = (options: { readonly kernel: KernelShape; readonly
         output: ListedRuns,
       }),
     )
+
     if (waiting._tag === 'Failure') return 'its waiting approvals cannot be read'
     return waiting.success.length === 0 ? undefined : 'a run waits for an approval'
   })
@@ -212,6 +215,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           const next = new Map(current).set(project, candidate)
           return [candidate, next] as const
         })
+
         return locks
       })
 
@@ -330,6 +334,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         // terminal's `server.log` explains when a project takes long to come up.
         const generation = yield* kernel.generation
         yield* Effect.logInfo(`shared server: booted ${project} (generation ${generation.id})`)
+
         return {
           project,
           scope,
@@ -402,6 +407,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             yield* Ref.update(entries, current => new Map(current).set(project, entry))
             yield* touch(project)
             yield* inUse(entry)
+
             return entry satisfies ProjectRuntimeHandle
           }),
         )
@@ -427,6 +433,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         const driving = yield* Effect.result(readRuns({ kernel: entry.kernel, operationId: 'runs.driving', input: {}, output: DrivingRuns }))
         // Only stats: what changed since the boot is a hint, and a failed stat counts as "may have changed" for its file.
         const current = yield* configStamps({ home: options.home, project: entry.project, scriptedModelFile: options.scriptedModelFile })
+
         const changed = entry.config.filter(before => !current.some(now => now.file === before.file && now.stamp === before.stamp)).map(before => before.file)
         return {
           project: entry.project,
@@ -447,6 +454,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
     const loaded = Effect.gen(function* () {
       const hosted = yield* Ref.get(entries)
       const inFlight = yield* Ref.get(booting)
+
       return [...new Set([...hosted.keys(), ...inFlight])]
     })
 

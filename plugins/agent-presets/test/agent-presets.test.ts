@@ -591,6 +591,7 @@ describe('agent presets', () => {
               Effect.gen(function* () {
                 yield* kernel.invoke(agentPresetsSet, { preset: id })
                 const resolved = yield* kernel.invoke(agentPresetsResolve, {})
+
                 return resolved.preset?.memory
               })
             assert.strictEqual(yield* memoryOf('scribe'), 'own', 'memory: own on the file reaches the overlay')

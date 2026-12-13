@@ -17,6 +17,7 @@ const ran = (command: ReadonlyArray<string>, options: { readonly env: Record<str
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     const status = Number(code)
     return { code: status, success: status === 0, stdout: out, stderr: err, output: `${out}${err}` }
   })
@@ -41,6 +42,7 @@ const serving = (command: ReadonlyArray<string>, options: { readonly env: Record
         const printed = yield* Fiber.join(stderr)
         return yield* Effect.die(new Error(`notre serve printed no address: ${printed}`))
       }
+
       return { address, child }
     }),
     entry =>

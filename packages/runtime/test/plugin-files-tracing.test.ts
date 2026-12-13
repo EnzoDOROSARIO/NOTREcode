@@ -77,6 +77,7 @@ const homeWith = (options: { readonly tracing: boolean; readonly pluginFile: str
       plugins: options.tracing ? { installed, builtin: { tracing: { enabled: true } } } : { installed },
     })
     yield* dirs.writeText(`${dirs.home}/plugins/hello/hello.plugin.ts`, options.pluginFile)
+
     return dirs
   })
 
@@ -93,6 +94,7 @@ const boot = (options: {
     const kernel = yield* Kernel
     const greet = yield* Effect.option(kernel.invokeEncoded('hello.greet', { name: 'Ada' }))
     const exposed = yield* Effect.option(kernel.invoke(toolsExposed, {}))
+
     return { greet, exposed }
   }).pipe(
     Effect.provide(

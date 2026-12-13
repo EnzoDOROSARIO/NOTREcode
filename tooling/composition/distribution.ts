@@ -67,5 +67,6 @@ export const readDistribution = (options: {
           }),
       ),
     )
+
     return { packages: new Set(document.packages), profile: document.profile, bootstrap: document.bootstrap ?? [], offline: document.offline ?? [] }
   })

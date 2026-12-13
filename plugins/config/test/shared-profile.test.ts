@@ -49,6 +49,7 @@ const setup = (fixture: Fixture = {}) =>
       env: (name: string) => fixture.env?.[name],
     }
     const config = yield* makeConfigService({ ...options, secretExists: () => Effect.succeed(false), installedPlugins: Effect.succeed(null) })
+
     const profiles = makeProfileService({ ...options, config, packs: Effect.succeed(null) })
     /** The runtime's own boot merge for this home and project (what `local` loads). */
     const boot = (env: Readonly<Record<string, string>> = {}) =>

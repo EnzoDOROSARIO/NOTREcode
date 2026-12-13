@@ -91,6 +91,7 @@ export const opensBrowser = Effect.gen(function* () {
   const wanted = yield* Config.option(Config.String('NOTRECODE_OPEN'))
   if (Option.isSome(wanted)) return wanted.value !== '0' && wanted.value !== 'false'
   const ci = yield* Config.option(Config.String('CI'))
+
   return (yield* (yield* Stdio.Stdio).stdoutIsTerminal) && Option.isNone(ci)
 })
 
@@ -369,6 +370,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   )
 
   const vite = yield* startVite
+
   const address = vite.httpServer?.address()
   const port = address !== null && typeof address === 'object' ? address.port : options.port
   return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scripted !== undefined, safe }

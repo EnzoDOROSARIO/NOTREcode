@@ -310,6 +310,7 @@ const fakeExec = (pids: Ref.Ref<ReadonlyArray<number>>) =>
     operations: [fleetExec],
     setup: Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
       return [
         contribute(fleetExec).impl({
           name: 'here',
@@ -330,6 +331,7 @@ const fakeExec = (pids: Ref.Ref<ReadonlyArray<number>>) =>
                     )
                     yield* Ref.update(pids, kept => [...kept, Number(handle.pid)])
                     if (input.stdin !== undefined) yield* Stream.run(Stream.make(new TextEncoder().encode(input.stdin)), handle.stdin)
+
                     return Stream.orDie(
                       Stream.merge(
                         Stream.merge(
@@ -379,6 +381,7 @@ const fakeFleet = definePlugin({
   operations: [fleetRun],
   setup: Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     const run = (command: string) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -387,6 +390,7 @@ const fakeFleet = definePlugin({
             [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
             { concurrency: 'unbounded' },
           )
+
           return { exitCode: Number(exitCode), stdout, stderr }
         }),
       ).pipe(Effect.orDie)

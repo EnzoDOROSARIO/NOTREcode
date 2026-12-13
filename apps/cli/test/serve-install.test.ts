@@ -389,6 +389,7 @@ const onPath = (binary: string): Effect.Effect<string | undefined> =>
         Effect.map(exists => (exists ? `${directory}/${binary}` : undefined)),
       ),
     )
+
     return found.find(candidate => candidate !== undefined)
   }).pipe(Effect.provide(NodeServices.layer))
 
@@ -402,6 +403,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )

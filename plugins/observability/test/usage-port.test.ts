@@ -126,6 +126,7 @@ describe('a recorder contribution without observability', () => {
                 at: 7,
               }
               yield* Ref.update(receipts, entries => [...entries, entry])
+
               return entry
             }),
         }),

@@ -63,6 +63,7 @@ export const applyEdits = Effect.fn('fleet apply-edits')(function* (input: {
         if (info === undefined) return false
         if (info === 'SymbolicLink') return true
       }
+
       return false
     })
 
@@ -108,6 +109,7 @@ export const applyEdits = Effect.fn('fleet apply-edits')(function* (input: {
         }
         if (local !== undefined && localHash === (yield* hashOf(file.content))) return kept
         yield* write(file.path, target, file.content)
+
         return { written: 1, conflict: undefined }
       }),
     { concurrency: 8 },
@@ -119,6 +121,7 @@ export const applyEdits = Effect.fn('fleet apply-edits')(function* (input: {
     truncated: input.truncated,
   }
   yield* Effect.annotateCurrentSpan({ changed: applied.changed, conflicts: applied.conflicts.length })
+
   return applied
 })
 

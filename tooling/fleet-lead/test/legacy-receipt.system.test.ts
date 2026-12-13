@@ -45,6 +45,7 @@ const run = (argv: ReadonlyArray<string>, cwd: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -55,6 +56,7 @@ const ok = (argv: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const answer = yield* run(argv, cwd)
     if (answer.exitCode !== 0) return yield* Effect.die(new Error(`${argv.join(' ')} exited ${answer.exitCode}: ${answer.stderr}`))
+
     return answer.stdout.trim()
   })
 
@@ -81,6 +83,7 @@ const packetFor = (input: { readonly base: string; readonly landing: string; rea
     const packet = PlanOrders.packetOf(request)
     const digest = yield* Digest.Digest
     const digestHex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(PlanOrders.canonicalTextOf(packet)))
+
     return { ...packet, digest: digestHex }
   })
 
@@ -105,6 +108,7 @@ const packetFile = (packet: PreviewPacket) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-packet-' })
     const file = path.join(directory, 'packet.json')
     yield* fs.writeFileString(file, JSON.stringify(packet))
+
     return file
   })
 
@@ -132,6 +136,7 @@ const scratchWorkspace = (input: { readonly files?: Readonly<Record<string, stri
     yield* jj(['bookmark', 'create', landing, '-r', '@'], root)
     const base = yield* jj(['log', '--no-graph', '-r', `bookmarks(exact:"${landing}")`, '-T', 'commit_id'], root)
     yield* jj(['new'], root)
+
     return { root, landing, base } satisfies Workspace
   })
 
@@ -155,6 +160,7 @@ const commitAttempt = (root: string, files: Readonly<Record<string, string>>, me
     yield* jj(['describe', '-m', message], root)
     const tip = yield* jj(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], root)
     yield* jj(['new'], root)
+
     return tip
   })
 
@@ -337,6 +343,7 @@ const guardedImport = (input: { readonly receipt: typeof LegacyReceipt.Type; rea
     }
     yield* git(['push', '--quiet', writer, `${receipt.tip}:refs/heads/${receipt.branch}`], owner)
     const pushed = yield* git(['--git-dir', writer, 'rev-parse', `refs/heads/${receipt.branch}`], owner)
+
     if (pushed !== receipt.tip) return { status: 'refused', why: `the writer’s ref settled at ${pushed}` } satisfies ImportRefusal
     return { status: 'imported', tip: pushed } satisfies Imported
   })
@@ -347,6 +354,7 @@ const bareRepository = (root: string, name: string) =>
     const path = yield* Path.Path
     const directory = path.join(root, name)
     yield* git(['init', '--bare', '--quiet', directory], root)
+
     return directory
   })
 

@@ -69,6 +69,7 @@ export class Commands {
               }),
           ),
         )
+
         return { exitCode: Number(exitCode), stdout, stderr } satisfies CommandResult
       }),
     )
@@ -111,6 +112,7 @@ export class Commands {
           const candidate = path.join(directory, `${options.name}${extension}`)
           if (yield* fs.exists(candidate)) return candidate
         }
+
       return undefined
     })
   }

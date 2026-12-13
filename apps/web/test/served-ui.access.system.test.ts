@@ -58,6 +58,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -74,6 +75,7 @@ const invoke = (url: string, operation: string, input: Schema.Json) =>
     if (response.status !== 200) return yield* Effect.die(new Error(`${operation} answered ${response.status}: ${body}`))
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(body)
     if (Option.isNone(decoded)) return yield* Effect.die(new Error(`${operation} answered no JSON object: ${body}`))
+
     return decoded.value
   })
 
@@ -154,6 +156,7 @@ const askForAccess = (page: Page, name: string, home: string) =>
     // An owner on a paired installation approves from their own shell, so the page names that form with the code it shows
     // — and still no alias or path, which this unauthenticated page never learns (QA remote #5).
     const pairedHint = yield* Effect.promise(() => page.locator('#login-paired-approve').textContent())
+
     assert.include(pairedHint ?? '', `notre approve ${match ?? ''} --server`, 'the page names the paired form with its own code')
     assert.include(pairedHint ?? '', 'notre servers list', 'and the command that shows the names')
     assert.notInclude(pairedHint ?? '', home, 'the paired hint carries no home path either')

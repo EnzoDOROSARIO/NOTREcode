@@ -89,6 +89,7 @@ const fresh = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s
 const opened = () =>
   Effect.gen(function* () {
     const s = yield* fresh()
+
     return s
       .resolve(LoadAccounts, loaded())
       .click(Locator.attr('data-account-open', 'work'))

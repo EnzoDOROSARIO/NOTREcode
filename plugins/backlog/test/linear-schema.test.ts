@@ -25,6 +25,7 @@ const documents = {
 const schema = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const source = yield* fs.readFileString(schemaFile)
+
   return buildSchema(source)
 })
 

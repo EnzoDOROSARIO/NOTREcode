@@ -49,6 +49,7 @@ export const forkSyncPlugin = (options: ForkSyncOptions) =>
         suggestOnSecurity: options.suggestOnSecurity ?? true,
         suggestAfterChanges: options.suggestAfterChanges ?? 10,
       }).pipe(Effect.provideContext(services))
+
       return [
         contribute(forkStatus).impl({ name: 'git', run: () => engine.status() }),
         contribute(forkFetch).impl({ name: 'git', run: () => engine.fetch() }),

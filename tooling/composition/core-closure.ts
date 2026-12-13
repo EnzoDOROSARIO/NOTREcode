@@ -72,6 +72,7 @@ const workspacePackages = Effect.fn('composition workspace packages')(function* 
       packages.set(manifest.name, { name: manifest.name, directory: `${group}/${directory}`, plugin: group === 'plugins', exports })
     }
   }
+
   return packages
 })
 
@@ -89,6 +90,7 @@ export const makeCoreClosure = Effect.fn('composition core-closure make')(functi
       const cached = parsed.get(file)
       if (cached !== undefined) return cached
       const text = yield* fs.readFileString(path.join(root, file)).pipe(Effect.orElseSucceed(() => ''))
+
       const imports = valueImportsIn(file, text)
       parsed.set(file, imports)
       return imports
@@ -126,6 +128,7 @@ export const makeCoreClosure = Effect.fn('composition core-closure make')(functi
           else if (!imported.dynamic) violations.push({ from: file, specifier: imported.specifier, packageName: target.entry.name })
         }
       }
+
       return { violations, files: seen.size }
     })
 

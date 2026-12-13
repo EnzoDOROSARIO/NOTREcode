@@ -123,5 +123,6 @@ export const writeDshHome = (home: string) =>
     const log = path.join(home, '.dsh', 'sessions', '--work-harness--', 'session-fixture-1', 'session.v4.jsonl.zstd')
     yield* fs.makeDirectory(path.dirname(log), { recursive: true })
     yield* fs.writeFile(log, compressedLog)
+
     return { log }
   })

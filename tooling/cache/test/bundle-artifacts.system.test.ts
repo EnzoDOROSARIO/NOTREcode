@@ -80,6 +80,7 @@ const repository = (files: Readonly<Record<string, string>> = {}) =>
     yield* git(root, ['init', '-q'])
     yield* git(root, ['add', '.'])
     yield* git(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+
     return { root, write }
   })
 
@@ -109,11 +110,13 @@ const wire = (token: string) =>
             yield* Ref.update(objects, seen => new Map(seen).set(key, body))
             return HttpServerResponse.text(JSON.stringify({ key }))
           }
+
           return HttpServerResponse.text('{"error":"method"}', { status: 405 })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { url, token, objects, requests }
   })
 
@@ -163,6 +166,7 @@ const hashes = (directory: string) =>
         }
       })
     yield* walk('')
+
     return entries
   })
 

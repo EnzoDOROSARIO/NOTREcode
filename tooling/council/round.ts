@@ -97,6 +97,7 @@ const check = Effect.fn('council round check')(function* (root: string, round: R
     const valid = refusals.length === before
     seats.push({ name: seat.name, provider: seat.provider, score: valid && text !== undefined ? scoreOf(text) : undefined, valid })
   }
+
   const answered = seats.filter(seat => seat.valid)
   const providers = [...new Set(answered.map(seat => seat.provider))]
   if (providers.length === 1) refusals.push(`only one provider (${providers[0]}) answered: a council needs at least two`)

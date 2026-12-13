@@ -40,6 +40,7 @@ const scratchRepository = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped()
   yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), asks)
+
   return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db') }
 })
 
@@ -60,6 +61,7 @@ const Stored = Schema.Array(
 const stored = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const rows = yield* sql`SELECT item, field, before, after, actor_kind AS "actorKind", actor_id AS "actorId", operation FROM workstream_history ORDER BY seq`
+
   return (yield* Schema.decodeUnknownEffect(Stored)(rows)).map(
     row => `${row.actorKind}:${row.actorId} ${row.operation} ${row.item}.${row.field} ${row.before} → ${row.after}`,
   )

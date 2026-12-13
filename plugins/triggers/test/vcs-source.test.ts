@@ -34,6 +34,7 @@ const fakeVcs = (lines: ReadonlyArray<string>) =>
       ].join('\n'),
     )
     yield* fs.chmod(script, 0o755)
+
     return { script, argv: path.join(dir, 'argv') }
   })
 

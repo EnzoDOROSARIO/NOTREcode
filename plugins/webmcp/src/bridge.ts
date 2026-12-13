@@ -209,6 +209,7 @@ const pageTool = <Message>(options: {
           const messages = action.messages(input)
           if (typeof messages === 'string') return refusal(`${name}: ${oneLine(messages)}`)
           yield* options.page.dispatch(messages)
+
           return answer(Option.getOrElse(toJson(options.page.state()), () => null))
         }),
       ),
@@ -262,6 +263,7 @@ const makeRegistry = (modelContext: ModelContext) => {
         },
         { concurrency: 16, discard: true },
       )
+
       return [...registered.keys()]
     })
   const clear = Effect.sync(() => {

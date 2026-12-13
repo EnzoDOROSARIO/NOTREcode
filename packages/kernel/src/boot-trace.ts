@@ -76,6 +76,7 @@ export class BootTrace {
           Effect.gen(function* () {
             const scope = yield* Effect.scope
             const context = yield* BootTrace.phase(phase, Layer.buildWithScope(layer, scope))
+
             return Layer.succeedContext(context)
           }),
         )

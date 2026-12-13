@@ -59,5 +59,6 @@ export const open = <A, E>(stream: Stream.Stream<A, E>, who: Invocation) =>
       Effect.catch(error => Queue.fail(events, error)),
       Effect.forkScoped,
     )
+
     return { take: Queue.take(events) }
   })

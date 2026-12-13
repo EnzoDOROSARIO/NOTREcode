@@ -109,6 +109,7 @@ const importersOf = (options: { readonly directory: string; readonly fileName: s
         new RegExp(`(?:from|import\\()\\s*["']\\./${name.replaceAll('.', '\\.')}["']`, 'u').test(code) ? [file] : [],
       ),
     )
+
     return importing.flat()
   })
 
@@ -196,6 +197,7 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     yield* fs.copy(options.next, served)
     // The successor runs with this command's environment: the same web directory, which now holds the next build.
     const restarted = yield* runNotre({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+
     assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
     return { page, loads: () => loads, url } satisfies Opened
   })

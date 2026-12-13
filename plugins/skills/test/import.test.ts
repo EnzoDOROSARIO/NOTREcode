@@ -44,6 +44,7 @@ const scratch = Effect.gen(function* () {
   // An installed skill whose files differ from the codex one: importing it needs `replace: true`.
   yield* fs.makeDirectory(path.join(installed, 'checklist'), { recursive: true })
   yield* fs.writeFileString(path.join(installed, 'checklist', 'SKILL.md'), skillMd('An older checklist.'))
+
   return { harness, installed }
 })
 

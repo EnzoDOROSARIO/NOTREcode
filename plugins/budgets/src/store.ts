@@ -344,6 +344,7 @@ export const makeStore = Effect.gen(function* () {
               WHERE budget_id = ${input.budgetId} AND subject = ${subject} AND remaining > 0 RETURNING remaining`
             if (used.length > 0) return true
           }
+
           return false
         }),
       ),

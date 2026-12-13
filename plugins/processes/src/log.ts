@@ -17,6 +17,7 @@ const readAt = (fs: FileSystem.FileSystem, file: string, offset: number, length:
     Effect.gen(function* () {
       const handle = yield* fs.open(file)
       const chunk = yield* handle.readAlloc(length, { position: BigInt(offset) })
+
       return chunk._tag === 'None' ? undefined : chunk.value
     }),
   ).pipe(Effect.mapError(readFailure(file)))
@@ -52,6 +53,7 @@ export const readLogTail = (fs: FileSystem.FileSystem, file: string, tail: numbe
     if (size === undefined || size === 0) return { text: '', cursor: 0, truncated: false }
     const window = Math.min(size, logWindow.maxTailBytes)
     const bytes = yield* readAt(fs, file, size - window, window)
+
     if (bytes === undefined) return { text: '', cursor: size, truncated: false }
     let text = decoder.decode(bytes)
     // The window can start mid-line (and mid-character): drop up to the first newline so text starts on a line.
@@ -109,6 +111,7 @@ export const readLogFrom = (fs: FileSystem.FileSystem, file: string, from: numbe
     if (start >= size) return undefined
     const length = Math.min(size - start, logWindow.maxTailBytes)
     const bytes = yield* readAt(fs, file, start, length)
+
     if (bytes === undefined) return undefined
     // A byte cut can split a multi-byte character; leave its remainder for the next read rather than print a replacement.
     const whole = wholePrefix(bytes)

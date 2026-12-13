@@ -132,6 +132,7 @@ const opened = (seed: Partial<PaletteProps> = {}) =>
     yield* loadShellActions
     yield* loadPaletteTools
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
+
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
     s.resolve(ReadScopes, found(''))
     return s
@@ -315,6 +316,7 @@ const openedOn = (read: PaletteMessage, seed: Partial<PaletteProps> = {}) =>
   Effect.gen(function* () {
     yield* loadShellActions
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
+
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
     s.resolve(ReadScopes, read)
     return s

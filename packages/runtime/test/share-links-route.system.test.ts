@@ -13,12 +13,14 @@ const alice = human('alice')
 const fetchPage = (url: string) =>
   Effect.gen(function* () {
     const response = yield* (yield* HttpClient.HttpClient).get(url)
+
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
 const fetchPut = (url: string) =>
   Effect.gen(function* () {
     const response = yield* (yield* HttpClient.HttpClient).put(url)
+
     return { status: response.status }
   }).pipe(Effect.orDie)
 

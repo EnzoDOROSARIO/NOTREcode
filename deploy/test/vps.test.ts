@@ -28,6 +28,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
     const response = yield* client.execute(
       options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
     )
+
     return { status: response.status, json: yield* response.json }
   })
 

@@ -42,6 +42,7 @@ const sandboxChildren = (maxMemoryMb: number) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const table = yield* spawner.string(ChildProcess.make('ps', ['-A', '-o', 'pid=,args=']))
+
     return table
       .split('\n')
       .map(line => line.trim().split(/\s+/u))
@@ -173,6 +174,7 @@ describe('pre-started sandbox child', () => {
               Effect.flatMap(idle => Option.match(idle, { onNone: () => Effect.void, onSome: pid => Deferred.succeed(announced, pid) })),
               Effect.forkIn(scope),
             )
+
             return []
           }),
         })

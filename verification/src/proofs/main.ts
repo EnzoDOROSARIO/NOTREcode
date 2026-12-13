@@ -78,12 +78,14 @@ const parse = Effect.fn('proofs parse')(function* (args: ReadonlyArray<string>) 
   }
   if (groups.size > 0 && [...parts].some(part => part !== 'web'))
     return yield* new UsageError({ message: '--group retakes web captures only: drop --only cli and --only tui', hint: usage })
+
   if (groups.size > 0) return { parts: new Set<Part>(['web']), list, check, groups } satisfies Parsed
   return { parts: parts.size === 0 ? new Set<Part>(['cli', 'web', 'tui']) : parts, list, check, groups } satisfies Parsed
 })
 
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
 })
 
@@ -96,6 +98,7 @@ const loadCatalogs = Effect.fn('proofs catalogs')(function* (root: string) {
     const decoded = yield* Effect.result(decodeFile(yield* fs.readFileString(file)))
     if (decoded._tag === 'Success') catalogs.push({ plugin: decoded.success.plugin, features: decoded.success.features })
   }
+
   return catalogs
 })
 
@@ -116,6 +119,7 @@ const readIndex = Effect.fn('proofs read index')(function* (root: string) {
   const none: ReadonlyArray<UiTarget> = []
   if (Option.isNone(text)) return { text: '', targets: none }
   const decoded = yield* Effect.result(GeneratedEvidence.decodeIndex(text.value))
+
   return { text: text.value, targets: decoded._tag === 'Success' ? decoded.success.targets : [] }
 })
 
@@ -127,6 +131,7 @@ const writeIfChanged = Effect.fn('proofs write')(function* (options: { readonly 
   if (Option.isSome(before) && before.value === options.text) return false
   yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
   yield* fs.writeFileString(options.file, options.text)
+
   return true
 })
 
@@ -176,6 +181,7 @@ const discoverTargets = Effect.fn('proofs discover')(function* (state: ScratchSt
       error => new ProofsFailed({ message: `notre ui contributions --json did not print a list: ${error.message}`, hint: recorded.output.slice(0, 400) }),
     ),
   )
+
   const targets: Array<UiTarget> = []
   for (const row of rows) {
     const panel = Schema.decodeUnknownOption(PanelRow)(row)
@@ -326,6 +332,7 @@ const captureAll = Effect.fn('proofs capture')(function* (options: {
   // The plugins whose every picture was just retaken from the UI on disk: the stamp `captures:check` compares against.
   const retaken = [...new Set(options.plan.captures.map(capture => capture.target.plugin))].filter(plugin => !failedPlugins.has(plugin))
   yield* CaptureFreshness.stamp({ root: options.root, kind: 'panel', plugins: retaken })
+
   return failures
 }, Effect.scoped)
 
@@ -334,6 +341,7 @@ const scratchThread = Effect.fn('proofs thread')(function* (state: ScratchState)
   const created = yield* notre({ state, args: ['chat', 'new', 'proofs: a scripted turn for thread-scoped views', '--yes', '--json'] })
   const id = /"threadId": ?"([^"]+)"/u.exec(created.output)?.[1]
   if (id === undefined) return yield* new ProofsFailed({ message: 'notre chat new --json named no thread', hint: created.output.slice(0, 400) })
+
   return id
 })
 
@@ -359,6 +367,7 @@ const program = Effect.gen(function* () {
     ]
     const present = new Set<string>()
     for (const file of named) if (yield* fs.exists(path.join(root, file)).pipe(Effect.orElseSucceed(() => false))) present.add(file)
+
     return `${JSON.stringify(ProofPlans.index({ catalogs, plan, targets, exists: file => present.has(file) }), null, 2)}\n`
   })
 

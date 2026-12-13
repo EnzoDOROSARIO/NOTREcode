@@ -74,6 +74,7 @@ const scratchLogins = Effect.gen(function* () {
       ],
     }),
   )
+
   return {
     env: {
       HOME: home,

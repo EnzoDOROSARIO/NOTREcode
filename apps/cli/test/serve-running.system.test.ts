@@ -46,10 +46,12 @@ const scratchHome = (bundle: string) =>
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.makeDirectory(project, { recursive: true })
+
     const recordFile = path.join(home, 'servers', 'served.json')
     const readRecord = () =>
       Effect.gen(function* () {
         const text = yield* fs.readFileString(recordFile).pipe(Effect.option)
+
         if (Option.isNone(text)) return Option.none<typeof Record.Type>()
         return Schema.decodeUnknownOption(Schema.fromJsonString(Record))(text.value)
       })
@@ -161,6 +163,7 @@ const startOwned = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray
     }
     const url = printed.value.split('\n').find(line => line.startsWith('http://')) ?? ''
     assert.notStrictEqual(url, '', `notre serve printed no address:\n${yield* Ref.get(stdout)}\n${yield* Ref.get(stderr)}`)
+
     return { child, url, text: () => Ref.get(stdout), errors: () => Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
   })
 
@@ -184,6 +187,7 @@ const notre = (options: { readonly dirs: Dirs; readonly args: ReadonlyArray<stri
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 

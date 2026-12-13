@@ -173,6 +173,7 @@ const archiveOf = (records: ReadonlyArray<ReplayRecord>): Effect.Effect<string, 
     for (const record of records) yield* capture.write(record)
     const outcome = yield* capture.finish({ durationMillis: 30 })
     if (outcome.kind !== 'written') return yield* Effect.fail(outcome.error)
+
     return outcome.bytes
   })
 

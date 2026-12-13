@@ -118,6 +118,7 @@ const fixtureProject = Effect.gen(function* () {
   // The fixture files belong to the base commit; the working copy starts empty on top of it.
   yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
   yield* jj.text(['new'], { cwd: root })
+
   return { root, jj }
 })
 
@@ -199,6 +200,7 @@ const unitsOf = (kernel: KernelShape, project: string, units: ReadonlyArray<Unit
       }
       yield* kernel.invoke(workspacesSnapshot, { thread: unit.thread, message: unit.thread })
     }
+
     return units.map(unit => unit.thread)
   })
 

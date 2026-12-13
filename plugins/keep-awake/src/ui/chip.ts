@@ -39,6 +39,7 @@ export class LoadStatus extends Command.Service<LoadStatus>()('keep-awake-chip/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(keepAwakeStatus, {}).pipe(
           // A status bar reports no errors: a read nobody may make is a chip that is not there (the Portals chip's rule).

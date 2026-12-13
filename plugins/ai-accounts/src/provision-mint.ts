@@ -103,6 +103,7 @@ const readToken = Effect.fn('claude setup token read')(function* (stdout: string
       'the CLI printed a token that is cut short, so it is not the value its approval produced',
       `${terminalStep} A token cut at the pipe is usually a terminal reading it back: mint into a file or a secret store instead.`,
     )
+
   return Redacted.make(only)
 })
 

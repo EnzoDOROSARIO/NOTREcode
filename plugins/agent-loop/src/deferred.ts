@@ -45,6 +45,7 @@ const catalogOf = (agent: ResolvedAgent, always: ReadonlyArray<string>) =>
     const include = patterns.filter(pattern => !pattern.startsWith('!') && pattern !== exposedMark)
     const exposed = patterns.includes(exposedMark)
     const listed = yield* kernel.invoke(toolsIds, exposed ? { include, exclude } : { scope: 'all', exclude })
+
     const skip = new Set([...always, toolsSearch.id])
     return AgentPresets.filterTools(
       agent,
@@ -106,6 +107,7 @@ const resolveToolset = (
     const searchable = yield* registered(toolsSearch.id)
     const ids = [...new Set([...always, ...(catalog.length > 0 && searchable ? [toolsSearch.id] : []), ...catalog])]
     const all = yield* toolsetFor(ids)
+
     const specOf = new Map(all.specs.map(spec => [spec.name, spec]))
     const specsFor = (operationIds: ReadonlyArray<string>) =>
       operationIds.flatMap(id => {
@@ -152,6 +154,7 @@ const decodeSearchInput = Schema.decodeUnknownOption(SearchInput)
 const scopedSearchInput = (agent: ResolvedAgent, input: typeof Schema.Json.Type) =>
   Effect.gen(function* () {
     const catalog = yield* catalogOf(agent, yield* toolsFor(agent))
+
     const decoded = decodeSearchInput(input)
     if (catalog.length === 0 || Option.isNone(decoded)) return input
     const scoped: typeof Schema.Json.Type = { query: decoded.value.query, scope: 'all', operations: catalog }

@@ -13,6 +13,7 @@ const readRegistration = (fs: FileSystem.FileSystem, home: string) =>
     const file = path.join(home, 'processes', 'supervisor.json')
     if (!(yield* fs.exists(file))) return undefined
     const text = yield* fs.readFileString(file)
+
     return Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Registration))(text))
   })
 

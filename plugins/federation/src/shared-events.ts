@@ -326,6 +326,7 @@ const registeredSources = Effect.fn('shared events register sources')(function* 
     }
     byTopic.set(source.topic, source)
   }
+
   return byTopic
 })
 
@@ -370,6 +371,7 @@ export class SharedEvents {
               ),
             { discard: true },
           )
+
           return Stream.fromQueue(queue)
         }),
       ),
@@ -383,6 +385,7 @@ export class SharedEvents {
   static readonly contributions = Effect.fn('shared events contributions')(function* (options: SharedEventsOptions = {}) {
     const extra = yield* SharedEventSources
     const sources = yield* registeredSources(extra)
+
     const capacity = options.capacity ?? defaultCapacity
     const kinds = [...new Set([...sources.values()].map(source => source.resourceKind))].sort()
     return [
@@ -411,6 +414,7 @@ export class SharedEvents {
                   ),
                 )
               }
+
               return asSharedEventRun(SharedEvents.fanOut({ sources, selector: input, kernel, capacity }))
             }),
           ),
@@ -428,6 +432,7 @@ export class SharedEvents {
               if (servingPeer || (yield* hostedHere(kernel, input.resource))) {
                 return asSharedEventRun(SharedEvents.fanOut({ sources, selector: input, kernel, capacity }))
               }
+
               return asSharedEventRun(
                 kernel.stream(peersWatch, { resource: input.resource, operation: peersEventsWatch.id, input }).pipe(
                   Stream.mapEffect(json =>

@@ -54,6 +54,7 @@ export const makeNixFlakeOwner = (deps: { readonly fs: FileSystem.FileSystem; re
         }
       })
     yield* walk(root, 0)
+
     return found
   })
 
@@ -71,6 +72,7 @@ export const makeNixFlakeOwner = (deps: { readonly fs: FileSystem.FileSystem; re
     const texts = yield* Effect.forEach(files, file => readText(file).pipe(Effect.map(text => ({ file, text: Option.getOrElse(text, () => '') }))), {
       concurrency: 4,
     })
+
     // An input that ships the package itself wins over nixpkgs: that input is what a lock update has to move.
     for (const name of inputs.filter(each => each !== 'nixpkgs')) {
       const reference = inputReference(name, input.pname)

@@ -25,6 +25,7 @@ const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, PlatformE
     if (info.type !== 'Directory') return []
     const entries = (yield* fs.readDirectory(root)).filter(entry => !skipped.has(entry) && !entry.startsWith('.'))
     const nested = yield* Effect.forEach(entries, entry => listFiles(path.join(root, entry)), { concurrency: 8 })
+
     return nested.flat()
   })
 
@@ -57,6 +58,7 @@ const packagesUnder = (files: ReadonlyArray<string>, repoRoot: string) =>
       root =>
         Effect.gen(function* () {
           const hasReadme = yield* fs.exists(path.join(root, 'README.md'))
+
           const testFiles = files.filter(file => file.startsWith(path.join(root, 'test') + path.sep) && /\.test\.tsx?$/.test(file)).length
           return { root: path.relative(repoRoot, root) || '.', hasReadme, testFiles } satisfies PackageShape
         }),
@@ -80,6 +82,7 @@ const exposureIndex = (repoRoot: string) =>
       files.filter(file => file.includes(`${path.sep}src${path.sep}`)),
       repoRoot,
     )
+
     const reports = sources
       .filter(
         source =>

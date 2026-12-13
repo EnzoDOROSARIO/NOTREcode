@@ -121,5 +121,6 @@ export const checkUrl = (options: { readonly url: URL; readonly allow: AllowList
       Effect.map(found => ({ _tag: 'Found' as const, addresses: found })),
       Effect.catch(error => Effect.succeed<Resolution>({ _tag: 'Unresolved' as const, reason: error.reason })),
     )
+
     return checkAddresses({ host, addresses, allow: options.allow }).verdict
   })

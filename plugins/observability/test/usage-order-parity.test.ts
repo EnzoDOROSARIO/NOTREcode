@@ -68,6 +68,7 @@ const bothStores = (rows: ReadonlyArray<UsageRecordInput>, groupBy: UsageGroupBy
   Effect.gen(function* () {
     const memory = yield* reportOn(memoryUsageStore, rows, groupBy)
     const sql = yield* reportOn(sqlStore, rows, groupBy)
+
     return { memory, sql }
   })
 

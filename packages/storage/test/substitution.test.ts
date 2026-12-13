@@ -51,6 +51,7 @@ const notesPlugin = definePlugin({
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.catchTag('SqlError', error => Effect.fail(failed(error))),
     )
+
     return [
       contribute(notesAdd).impl({
         name: 'add',
@@ -113,6 +114,7 @@ const said = (exit: Exit.Exit<unknown, unknown>) => (Exit.isSuccess(exit) ? 'ok'
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'notes.db')
 })
 

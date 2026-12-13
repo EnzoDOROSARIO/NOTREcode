@@ -52,6 +52,7 @@ const decodeEmbedded = (assets: Record<string, string>): Effect.Effect<WebAssets
       if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
       map.set(normalizePath(path), { gz: decoded.success })
     }
+
     return map
   })
 
@@ -76,6 +77,7 @@ export const loadAssetsFrom = (
         }
       })
     yield* walk('')
+
     return Option.some(map)
   })
 

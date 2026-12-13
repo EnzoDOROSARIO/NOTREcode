@@ -25,6 +25,7 @@ const fakeTailscaleOnPath = Effect.gen(function* () {
   const program = path.join(bin, 'tailscale')
   yield* fs.writeFileString(program, `#!/bin/sh\n[ "$1" = "status" ] && cat '${statusFile}'\nexit 0\n`)
   yield* fs.chmod(program, 0o755)
+
   return bin
 })
 

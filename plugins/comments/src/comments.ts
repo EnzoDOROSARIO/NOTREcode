@@ -64,6 +64,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
       Effect.map(answer => answer.profiles.find(profile => profile.participant === participant.id)?.name ?? null),
       Effect.orElseSucceed(() => null),
     )
+
     return { id: participant.id, kind: participant.kind, installation: participant.installation ?? null, name } satisfies CommentAuthor
   })
 
@@ -100,6 +101,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
 
   const list = Effect.fn('comments list')(function* (request: typeof commentsList.input.Type) {
     const answer = yield* snapshot(request.thread, yield* canComment(request.thread))
+
     return request.message === undefined ? answer : { ...answer, comments: answer.comments.filter(comment => comment.anchor.id === request.message) }
   })
 
@@ -130,6 +132,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     }
     yield* store.insert(comment)
     yield* PubSub.publish(changes, request.thread)
+
     return comment
   })
 
@@ -151,6 +154,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
         const subscription = yield* PubSub.subscribe(changes)
         const may = yield* canComment(request.thread)
         const first = yield* snapshot(request.thread, may)
+
         return Stream.concat(
           Stream.make(first),
           Stream.fromSubscription(subscription).pipe(

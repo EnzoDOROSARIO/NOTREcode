@@ -99,6 +99,7 @@ const judgeLock = (paths: LockPaths, leaseMillis: number) =>
       }
     }
     const stat = yield* Effect.exit(fs.stat(paths.directory))
+
     if (Exit.isFailure(stat)) return { state: 'unknown', label: '', idle: 0 } as const
     const mtime = Option.getOrElse(stat.value.mtime, () => new Date(0)).getTime()
     return now - mtime > leaseMillis ? ({ state: 'stale', label: '', idle: now - mtime } as const) : ({ state: 'live', label: '', idle: now - mtime } as const)
@@ -139,6 +140,7 @@ const acquire = (options: LockOptions) =>
                       }
                     }),
                   )
+
                   const release = Effect.gen(function* () {
                     yield* Fiber.interrupt(heartbeat)
                     yield* fs

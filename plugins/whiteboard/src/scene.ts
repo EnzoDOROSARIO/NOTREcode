@@ -285,6 +285,7 @@ const drawShapes = Effect.fnUntraced(function* (input: { readonly existing: Scen
       bindTo(id, labelId, 'text')
     }
   }
+
   const elements = [...input.existing.map(element => replaced.get(String(field(element, 'id'))) ?? element), ...added]
   return { elements, ids }
 })

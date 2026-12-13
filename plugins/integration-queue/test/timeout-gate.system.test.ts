@@ -77,10 +77,12 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-gate-' })
+
   const write = (name: string, text: string) =>
     Effect.gen(function* () {
       const target = path.join(root, name)
       yield* fs.writeFileString(target, text)
+
       return target
     })
   return { timesReport: yield* write('timeout-only.txt', timeoutOnlyReport), mixedReport: yield* write('mixed.txt', mixedReport) }
@@ -107,6 +109,7 @@ const settleOne = (input: {
     const outcome = yield* Fiber.join(watched)
     const entry = [...outcome.latest.values()][0]
     const receipts = yield* kernel.invoke(checksRuns, { threadId: thread.id })
+
     return { entry, receipts, kernel, thread }
   })
 

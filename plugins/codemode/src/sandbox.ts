@@ -101,6 +101,7 @@ const resolvePsychoscript = (options: { readonly fs: FileSystem.FileSystem; read
     const acornLink = options.path.join(options.path.dirname(root), 'acorn')
     const acorn = yield* options.fs.realPath(acornLink)
     const entry = yield* options.path.toFileUrl(options.path.join(root, 'dist', 'index.js'))
+
     return { args: ['psychoscript', entry.href], reads: [root, acornLink, acorn] } satisfies InterpreterFiles
   }).pipe(Effect.mapError(notInstalled('psychoscript')))
 
@@ -118,6 +119,7 @@ const resolveQuickjs = (options: { readonly fs: FileSystem.FileSystem; readonly 
     const types = yield* options.fs.realPath(coreTypes)
     const coreEntry = yield* options.path.toFileUrl(options.path.join(core, 'dist', 'index.mjs'))
     const variantEntry = yield* options.path.toFileUrl(options.path.join(variant, 'dist', 'index.mjs'))
+
     return { args: ['quickjs', coreEntry.href, variantEntry.href], reads: [core, variant, coreTypes, variantTypes, types] } satisfies InterpreterFiles
   }).pipe(Effect.mapError(notInstalled('quickjs')))
 
@@ -297,6 +299,7 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
         )
         const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
         yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
+
         return Option.getOrElse(outcome, () =>
           failed('Timeout', `the program ran longer than ${request.limits.timeoutMs} ms and was stopped; do less per program or raise limits.timeoutMs`, [
             ...logs,

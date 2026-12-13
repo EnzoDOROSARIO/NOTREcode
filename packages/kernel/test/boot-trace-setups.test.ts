@@ -30,6 +30,7 @@ const probe = (id: string, overlap: Ref.Ref<Overlap>) =>
       yield* Effect.yieldNow
       yield* Effect.yieldNow
       yield* Ref.update(overlap, current => ({ ...current, inside: current.inside - 1 }))
+
       return []
     }),
   })
@@ -45,6 +46,7 @@ const boot = (traced: boolean) =>
     const overlap = yield* Ref.make<Overlap>({ inside: 0, highest: 0 })
     yield* Effect.scoped(makeKernel([probe('first', overlap), probe('second', overlap)]))
     const highest = (yield* Ref.get(overlap)).highest
+
     // Read before the finalizer drops the rows: the report is what that boot recorded, not what came after it.
     return { highest, report: BootTrace.report() }
   }).pipe(Effect.ensuring(Effect.sync(() => BootTrace.forget())))

@@ -36,6 +36,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'resume.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -66,6 +67,7 @@ const installation = (options: { readonly relayUrl: string; readonly headStarts:
       Effect.forkScoped,
     )
     yield* Deferred.await(connected)
+
     return kernel
   })
 
@@ -75,6 +77,7 @@ type Kernel = Effect.Success<ReturnType<typeof installation>>
 const offerOn = (kernel: Kernel) =>
   Effect.gen(function* () {
     const offer = yield* kernel.invoke(pairingOffer, { method: 'code', grant: { expose: ['@default'] }, ttlSeconds: 600 })
+
     return { offer, code: offer.present.find(present => present.kind === 'code')?.value ?? '' }
   })
 
@@ -100,6 +103,7 @@ const pairOverLan = (serving: Kernel) =>
     const decided = yield* approveNext(serving, offer.id)
     const paired = yield* Fiber.join(joining)
     if (decided.deviceId === null) return yield* Effect.die(new Error('the approval registered no device'))
+
     return { paired, deviceId: decided.deviceId, dialer }
   })
 

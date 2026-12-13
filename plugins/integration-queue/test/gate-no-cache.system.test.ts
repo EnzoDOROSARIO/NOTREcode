@@ -91,6 +91,7 @@ const cacheFor = (tag: CacheTrial['_tag']) =>
     : Effect.gen(function* () {
         const reached = yield* Deferred.make<void>()
         const answer = yield* Deferred.make<never>()
+
         return { _tag: 'stalled' as const, reached, answer }
       })
 
@@ -120,6 +121,7 @@ const land = (input: { readonly cache: CacheTrial }) =>
     const entry = [...outcome.latest.values()][0]
     const receipt = entry?.checkRunId === null || entry?.checkRunId === undefined ? null : yield* kernel.invoke(checksGet, { runId: entry.checkRunId })
     const main = yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root)
+
     return { entry, receipt, main, candidate, baseBefore }
   })
 

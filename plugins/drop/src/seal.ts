@@ -83,6 +83,7 @@ export const seal = (options: {
     const ciphertext = yield* aead
       .encrypt(aesKey, options.plaintext, { nonce, aad: headerBytes })
       .pipe(Effect.mapError(() => invalid('the drop could not be sealed', 'Retry; if it keeps failing, check the drop plugin version on both sides.')))
+
     return {
       v: 1,
       ephemeral: ephemeralPublic,

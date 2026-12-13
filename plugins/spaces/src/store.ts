@@ -217,6 +217,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       const row = yield* readPage(id)
       if (row === undefined) return undefined
       const space = yield* readSpace(row.space_id)
+
       if (space === undefined) return undefined
       return withPaths(space.slug, [...(yield* readPages(space.id))]).find(page => page.id === id)
     })
@@ -259,6 +260,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         yield* sql`INSERT INTO spaces (id, slug, title, scope_kind, scope_ref, created_by, created_at, updated_at)
           VALUES (${input.id}, ${input.slug}, ${input.title}, ${input.scope.kind}, ${input.scope.ref}, ${input.createdBy}, ${input.at}, ${input.at})`
+
         return { id: input.id, slug: input.slug, title: input.title, scope: input.scope, createdBy: input.createdBy, createdAt: input.at, updatedAt: input.at }
       }).pipe(Effect.catchTag('SqlError', failStorage)),
     deleteSpace: (id: string): Effect.Effect<void, SpacesStorageFailure> =>
@@ -358,6 +360,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           Effect.flatMap(decodePages),
           Effect.mapError(storageFailure),
         )
+
         const spaceId = all[0]?.space_id
         if (spaceId === undefined) return []
         const summaries = withPaths('', all)
@@ -402,6 +405,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* sql`DELETE FROM space_page_revisions WHERE page_id = ${input.pageId} AND rev <= ${rev - bounds.maxRevisionsPerPage}`.pipe(
           Effect.mapError(storageFailure),
         )
+
         return { rev, at: input.at, author: input.author, kind: input.kind, text: input.text }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
     revisions: (input: { readonly pageId: string; readonly limit: number }): Effect.Effect<ReadonlyArray<PageRevision>, SpacesStorageFailure> =>
@@ -440,6 +444,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           if (space === undefined) continue
           for (const page of withPaths(space.slug, group.pages)) paths.set(page.id, page)
         }
+
         return rows.flatMap(row => {
           const page = paths.get(row.id)
           return page === undefined ? [] : [{ page, text: row.text_cache }]

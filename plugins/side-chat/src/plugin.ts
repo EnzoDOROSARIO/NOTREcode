@@ -68,6 +68,7 @@ const lockFor = (sql: SqlClient.SqlClient) =>
     const existing = locks.get(sql)
     if (existing !== undefined) return existing
     const created = yield* Semaphore.make(1)
+
     locks.set(sql, created)
     return created
   })
@@ -147,6 +148,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             Effect.catchTag('ThreadLinkCycle', () => Effect.logDebug(`side chat ${thread.id}: the link cycled, so the side chat hangs under no parent`)),
             Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
           )
+
           return { threadId: thread.id, parentThreadId: parent.id, title: thread.title, created: true, parentSeq: 0 } satisfies SideChat
         }).pipe(Semaphore.withPermit(lock))
 
@@ -165,6 +167,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
               ),
               Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
             )
+
             return { sideChat, messages: [...page.messages].reverse() }
           }),
       })
@@ -238,6 +241,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
               Effect.catchTag('AgentLoopFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
             )
+
             return {
               sideChat: { ...sideChat, parentSeq: Math.max(sideChat.parentSeq, parentSeq) },
               messageId: message.id,
@@ -329,6 +333,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
                 Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               )
+
             const sideChat: SideChat = {
               threadId: record.sideThread,
               parentThreadId: parent.id,

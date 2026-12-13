@@ -91,6 +91,7 @@ const readCapped = (response: HttpClientResponse.HttpClientResponse, maxBytes: n
         return true
       }),
     )
+
     const body = new Uint8Array(size)
     let offset = 0
     for (const chunk of chunks) {
@@ -256,6 +257,7 @@ export const makeFetcher = (settings: FetchSettings) =>
         }
         if (outcome._tag === 'NotModified')
           return yield* failure(requested, 'http-status', `${url.host} answered 304 to an unconditional request`, 'Retry with fresh: true.')
+
         remember(key, { fetched: outcome.fetched, etag: outcome.etag, lastModified: outcome.lastModified, storedAt: now })
         return answer(outcome.fetched, 'miss')
       })
@@ -288,6 +290,7 @@ export const makeFetcher = (settings: FetchSettings) =>
           redirects: loaded.fetched.redirects.length,
           cache: loaded.cache,
         })
+
         const result: FetchResult = {
           url: input.url,
           finalUrl: loaded.fetched.finalUrl,

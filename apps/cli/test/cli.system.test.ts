@@ -23,6 +23,7 @@ const eagerChunks = (options: { readonly chunks: string; readonly entry: string 
     const sources = yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(options.chunks, name)), text => [name, text] as const), {
       concurrency: 'unbounded',
     })
+
     const importsOf = new Map(sources.map(([name, text]) => [name, [...text.matchAll(staticImport)].map(match => path.basename(match[1] ?? ''))]))
     const seen = new Set<string>()
     const queue = [options.entry]

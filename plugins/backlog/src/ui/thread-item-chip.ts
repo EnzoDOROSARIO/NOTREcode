@@ -52,6 +52,7 @@ export class Load extends Command.Service<Load>()('backlog-thread-item-chip/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         threadId === ''
           ? Effect.succeed(Message.Failed())

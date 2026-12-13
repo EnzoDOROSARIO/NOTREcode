@@ -16,6 +16,7 @@ const session = Effect.gen(function* () {
     onMessage: message => Queue.offer(received, message).pipe(Effect.asVoid),
     onReady: bot => Queue.offer(ready, bot.name).pipe(Effect.asVoid),
   }).pipe(Effect.forkScoped)
+
   return { gateway, received, ready, fiber, nextMessage: Queue.take(received).pipe(Effect.timeout('4 seconds')) }
 })
 

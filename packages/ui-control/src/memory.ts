@@ -121,6 +121,7 @@ export const makeMemoryUiController = (options: MemoryUiControllerOptions): Effe
         // The frame is published before the work runs: `settled()` is what says the work behind it is done.
         frame = next
         if (options.effect !== undefined) yield* options.effect({ snapshot: next, command, input: decoded })
+
         return { record, snapshot: frame }
       })
 

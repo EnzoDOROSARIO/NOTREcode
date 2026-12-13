@@ -67,12 +67,14 @@ const startProcess = (input: { readonly args: ReadonlyArray<string>; readonly en
         Effect.ignore,
       )
     yield* Effect.forkScoped(Effect.all([collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' }))
+
     return {
       /** Everything it wrote so far. */
       output: Ref.get(text),
       /** Ends it the way a service manager stops a unit: `SIGTERM`, then the code it exited with. */
       stop: Effect.gen(function* () {
         yield* Effect.ignore(handle.kill({ killSignal: 'SIGTERM' }))
+
         return Number(yield* handle.exitCode)
       }),
       /** The code it exited with, waiting for it to end on its own. */
@@ -102,6 +104,7 @@ const runCli = (input: { readonly home: string; readonly project: string; readon
         )
       }),
     )
+
     return { code: Number(code), stdout, stderr, output: `${stdout}${stderr}` }
   })
 
@@ -118,6 +121,7 @@ const git = (input: { readonly args: ReadonlyArray<string>; readonly cwd: string
       }),
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`git ${input.args.join(' ')} exited ${code}`))
+
     return stdout.trim()
   })
 
@@ -199,6 +203,7 @@ const waitUntil = <E, R>(label: string, probe: Effect.Effect<boolean, E, R>) =>
 const freePort = Effect.scoped(
   Effect.gen(function* () {
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
+
     const address = server.address
     return address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
   }),
@@ -247,6 +252,7 @@ describe('the persistent fleet coordinator lane', () => {
           Effect.gen(function* () {
             yield* waitUntil('`notre serve` to print the address it bound', coordinator.output.pipe(Effect.map(text => /^ws:\/\//mu.test(text))))
             const text = yield* coordinator.output
+
             const line = text.split('\n').find(candidate => candidate.startsWith('ws://')) ?? ''
             return Number(line.slice(line.lastIndexOf(':') + 1))
           })

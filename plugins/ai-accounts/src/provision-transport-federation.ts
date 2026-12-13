@@ -344,6 +344,7 @@ export const federatedProvisionIngress = (options: FederatedProvisionIngressOpti
           Effect.provideService(ProvisionInbound, { resource: input.target, installation: caller.installation }),
           Effect.catch(error => Effect.fail(ofPeerFailure(error, 'this machine'))),
         )
+
         return { receipt: received.receipt, state: received.state } satisfies ProvisionCopyReceipt
       }).pipe(Effect.withSpan('accounts provision inbound copy', { attributes: { resource: input.target, receipt: input.delivery.receipt } })),
   })

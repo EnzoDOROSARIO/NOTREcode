@@ -186,6 +186,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
 
           yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, following, host, owner, since, seen_at, expires_at)
             VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${following}, ${heartbeat.host}, ${heartbeat.owner}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+
           return { joined: true, focusChanged: false }
         }),
       ),

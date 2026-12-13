@@ -119,6 +119,7 @@ const mountWith = (host: typeof FailedHost, scene: string) =>
     document.body.append(element)
     yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
     yield* BrowserHost.mountEffect(host, {}, element, { head: false }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
+
     return element
   })
 

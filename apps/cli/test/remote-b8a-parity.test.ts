@@ -47,6 +47,7 @@ describe('B8a prints the same text locally and over --remote-url', () => {
         const unreadId = () =>
           Effect.gen(function* () {
             const listed = Schema.decodeUnknownSync(InboxItems)((yield* notre(dirs, ['inbox', '--json'], tokenEnv)).stdout)
+
             const unread = listed.items.find(item => item.status === 'unread')
             assert.isDefined(unread, 'a row to mark read')
             return unread?.id ?? '<none>'

@@ -28,6 +28,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -64,6 +65,7 @@ const hungTeammate = (prefix: string) =>
     yield* c.kernel.invoke(teamJoin, { url: a.url, code: toEve.code, name: 'eve' }).pipe(as(eve))
     const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Team plan', project }).pipe(as(owner))
     yield* a.kernel.invoke(teamVisibility, { team: created.roster.team, thread: thread.id, level: 'team' }).pipe(as(owner))
+
     return { a, b, c, team: created.roster.team, thread, owner, bob, eve }
   })
 

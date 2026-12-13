@@ -64,6 +64,7 @@ describe('LAN carrier', () => {
         const bytes = yield* openBytes(socket)
         const writer = yield* socket.writer
         yield* writer.write(Bytes.fromText('{'))
+
         return { bytes, writer }
       })
       const first = yield* openIncomplete

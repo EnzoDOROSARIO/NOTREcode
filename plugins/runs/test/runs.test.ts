@@ -37,6 +37,7 @@ const gate = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const plugin = definePlugin({
       id: 'gate',
       version: '1.0.0',
@@ -77,6 +78,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
         use: session =>
           Effect.gen(function* () {
             const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
+
             return { report, appended: session.appended() }
           }),
       })
@@ -316,6 +318,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
             yield* session.kernel.invoke(runsResume, { runId: 'run-1', rePin: true })
             const signalled = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+
             return { run: signalled.run, plugins: detail.pin.plugins }
           }),
       })
@@ -349,6 +352,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
           Effect.gen(function* () {
             const signalled = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
             const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+
             return { run: signalled.run, plugins: detail.pin.plugins }
           }),
       })
@@ -682,12 +686,14 @@ describe('a driving process keeps its lease through a failed heartbeat', () => {
         yield* sql`BEGIN EXCLUSIVE`
         yield* Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+
           return now > (yield* leaseUntil) + 5_500
         }).pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: failed => failed }))
         yield* sql`COMMIT`
 
         const extended = yield* Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+
           return (yield* leaseUntil) > now + 500
         }).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: live => live }), Effect.timeoutOption('2 seconds'))
         assert.isTrue(Option.isSome(extended), 'the driver extended its lease again once the lock was gone')

@@ -82,6 +82,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -97,6 +98,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })
 
@@ -177,6 +179,7 @@ describe('web: the commenter role and Share', () => {
                 (instance: BrowserContext) => Effect.promise(() => instance.close()),
               )
               const page = yield* Effect.promise(() => context.newPage())
+
               page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
               page.setDefaultTimeout(60_000)
               return page
@@ -338,6 +341,7 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.locator('[data-share="general"][data-access="anyone"]').waitFor({ state: 'visible', timeout: 30_000 }))
           const keptLink = Effect.gen(function* () {
             const listed = Schema.decodeUnknownSync(Invites)(yield* owner('invites.list', { thread }))
+
             const anyone = listed.invites.find(invite => invite.target === 'anyone' && (invite.status === 'pending' || invite.status === 'joined'))
             assert.isDefined(anyone, 'a live link for anyone')
             return Schema.decodeUnknownSync(KeptLink)(yield* owner('invites.link', { id: anyone?.id ?? '' })).link ?? ''

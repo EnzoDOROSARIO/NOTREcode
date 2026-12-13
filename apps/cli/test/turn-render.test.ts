@@ -132,6 +132,7 @@ const walked = (events: ReadonlyArray<TurnEvent>, settings: CliSettingsShape) =>
       const transcript = turns.transcript()
       yield* Effect.forEach(events, event => turnRender.textRenderer(transcript.push, progress)({ runId: 'run-1', event }), { discard: true })
     }).pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, settings))
+
     return { transcript: yield* buffered.text, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr }
   })
 

@@ -142,6 +142,7 @@ const walk = (options: {
           if (!steps.has(operationId))
             return yield* Effect.fail(cliErrors.failure(`${operationId} is not a step this walk runs`, 'Fix the test.', 'operation_failed'))
           yield* Ref.update(round, count => count + 1)
+
           // What the action answered: adopting found nothing to adopt, everything else ran.
           return operationId === operationOf(adoptStep) ? ({ adopted: [] } satisfies Schema.Json) : ({} satisfies Schema.Json)
         }),
@@ -160,6 +161,7 @@ const walk = (options: {
         }),
       ),
     )
+
     return { report, text: yield* buffered.text, frames: yield* Ref.get(frames) }
   })
 

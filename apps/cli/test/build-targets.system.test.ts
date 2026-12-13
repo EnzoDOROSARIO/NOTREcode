@@ -21,6 +21,7 @@ const readBundle = (fs: FileSystem.FileSystem, path: Path.Path, directory: strin
       const file = path.join(directory, name)
       return Effect.flatMap(fs.stat(file), info => (info.type === 'Directory' ? readBundle(fs, path, file) : fs.readFileString(file)))
     })
+
     return parts.join('\n')
   })
 
@@ -34,6 +35,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -67,6 +69,7 @@ const waitForExit = (pid: number) => {
       if (!alive()) return true
       yield* Effect.sleep('100 millis')
     }
+
     return !alive()
   })
 }
@@ -123,6 +126,7 @@ const serveFromSource = (options: { readonly project: string; readonly home: str
         Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(printed, line).pipe(Effect.asVoid) : Effect.void)),
       ),
     )
+
     return { url: yield* Deferred.await(printed) }
   })
 

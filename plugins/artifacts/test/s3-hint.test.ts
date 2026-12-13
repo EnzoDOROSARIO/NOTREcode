@@ -24,6 +24,7 @@ const failureOf = (exit: Exit.Exit<unknown, unknown>) => {
 const hintOf = (kind: 's3' | 'r2') =>
   Effect.gen(function* () {
     const failure = failureOf(yield* Effect.exit(Effect.scoped(artifactsPlugin({ root: '/tmp/artifacts-hint-test', store: kind }).setup)))
+
     assert.strictEqual(failure._tag, 'ArtifactStorageFailure')
     return failure.hint
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: ':memory:' }))))

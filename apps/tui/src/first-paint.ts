@@ -38,5 +38,6 @@ export const firstPaint = (options: {
       mouse,
       target: parsed.options.url,
     })
+
     return { mouse }
   })

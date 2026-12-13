@@ -54,6 +54,7 @@ const readWebAssets = (options: { readonly directory: string }): Effect.Effect<W
       gzipBytes += compressed.byteLength
       assets[key] = Base64.encode(compressed)
     }
+
     return { assets, files: files.length, gzipBytes }
   })
 

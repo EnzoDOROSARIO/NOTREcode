@@ -101,6 +101,7 @@ const spawnProcess = Effect.fn('process spawn')(function* (input: SpawnInput) {
     [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
     { concurrency: 'unbounded' },
   )
+
   return { code: Number(code), stdout, stderr }
 }, Effect.scoped)
 
@@ -184,6 +185,7 @@ const runAttempt = Effect.fn('jj attempt')(function* (context: Context, args: Re
       stderr: result.stderr,
     })
   }
+
   return result
 })
 
@@ -219,6 +221,7 @@ const write = Effect.fn('jj write')(function* (input: WriteStep) {
       ),
     ),
   )
+
   return result
 })
 
@@ -301,6 +304,7 @@ const tipOf = (context: Context, workspace: string) =>
         hint: `The workspace \`${workspace}\` holds no described commit above its base. Describe its work first, or land another workspace.`,
       })
     }
+
     return tip
   })
 
@@ -523,6 +527,7 @@ const restoreGenerated = (context: Context, found: ReadonlyArray<Commit>) =>
       })
       restored.push(...generated.filter(path => !restored.includes(path)))
     }
+
     return restored
   })
 
@@ -650,6 +655,7 @@ const foldRegeneratedOutput = (context: Context, tipChangeId: string) =>
         }
       }),
     })
+
     return changed
   })
 
@@ -733,6 +739,7 @@ const prepareStack = (context: Context, workspace: string) =>
     const restored = yield* restoreGenerated(context, stack)
     yield* assertNoConflicts(context, tip.changeId)
     yield* assertNoDivergence(context, stack)
+
     return { tip, stack: yield* stackOf(context, tip.changeId), restored }
   })
 
@@ -772,6 +779,7 @@ const refetchBase = (context: Context, input: { readonly tip: string; readonly s
     const restored = yield* restoreGenerated(context, stack)
     yield* assertNoConflicts(context, input.tip)
     yield* assertNoDivergence(context, stack)
+
     return { moved: true, base, changed, restored } satisfies BaseMove
   })
 
@@ -836,6 +844,7 @@ const sharedJjDirectory = (context: Context) =>
     const info = yield* fs.stat(pointer).pipe(Effect.catchTag('PlatformError', () => Effect.fail(notAWorkspace)))
     if (info.type === 'Directory') return path.join(context.cwd, '.jj')
     const target = yield* fs.readFileString(pointer).pipe(Effect.catchTag('PlatformError', () => Effect.fail(notAWorkspace)))
+
     return path.dirname(path.resolve(context.cwd, '.jj', target.trim()))
   })
 

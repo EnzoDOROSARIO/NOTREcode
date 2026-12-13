@@ -82,6 +82,7 @@ const record = (options: {
       const baseline = yield* fs.readFileString(file)
       if (baseline !== text) return yield* Effect.fail(new Error(`${options.name}\n--- baseline\n${baseline}\n--- now\n${text}`))
     }
+
     return result
   })
 
@@ -97,6 +98,7 @@ const seed = (dirs: Scratch) =>
     assert.isTrue(identity.success, identity.output)
     const did = identity.stdout.split('\n')[0] ?? ''
     const created = yield* notre(dirs, ['threads', 'new', 'shared from one installation'])
+
     assert.isTrue(created.success, created.output)
     const thread = created.stdout.split('\n')[0] ?? ''
     return { document, did, thread }

@@ -124,6 +124,7 @@ export class WebPush {
       const y = jwk.y === undefined ? undefined : WebPush.decodeBase64Url(jwk.y)
       if (x === undefined || y === undefined || x.length !== 32 || y.length !== 32)
         return yield* new InvalidSubscription({ message: 'the VAPID key is not a P-256 JWK: it needs 32-byte base64url `x` and `y`', hint: jwkHint })
+
       return WebPush.encodeBase64Url(concat(Uint8Array.of(0x04), x, y))
     })
 
@@ -143,6 +144,7 @@ export class WebPush {
       const claims = WebPush.encodeBase64Url(utf8.encode(JSON.stringify({ aud: options.audience, exp: options.expiresAt, sub: options.subject })))
       const signed = yield* signature.sign(privateKey, utf8.encode(`${header}.${claims}`))
       const publicKey = yield* WebPush.vapidPublicKey(options.jwk)
+
       return `vapid t=${header}.${claims}.${WebPush.encodeBase64Url(signed)}, k=${publicKey}`
     })
 

@@ -26,6 +26,7 @@ const values = (deliveries: ReadonlyArray<Delivery<{ readonly n: number }>>) =>
 const temporaryFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'bus.db')
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -42,6 +43,7 @@ const sqliteBus = (options: { readonly filename: string; readonly follow: boolea
     const parking: BusTransport = { ...transport, wait: Effect.andThen(Deferred.succeed(parked, undefined), Effect.never) }
     const bus = yield* EventBuses.overTransport({ transport: options.follow ? transport : parking })
     if (!options.follow) yield* Deferred.await(parked)
+
     return bus
   })
 
@@ -77,6 +79,7 @@ const turnTrace = (bus: EventBusShape) =>
         trace.push(delivery._tag === 'Event' ? ['event', delivery.value.kind, delivery.value.text].filter(Boolean).join(' ') : 'lagged')
       if (status !== undefined) trace.push(`status ${status}`)
     }
+
     return trace
   })
 
@@ -284,6 +287,7 @@ describe('events-bus', () => {
           const seen: Array<number | string> = []
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- reads in order until the follower caught up
           while (seen.length < wanted.length) seen.push(...values(yield* pull))
+
           return seen
         })
       yield* writer.publish(ticks, { n: 1 })

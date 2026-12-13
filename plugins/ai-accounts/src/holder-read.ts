@@ -183,6 +183,7 @@ const wordsOf = (error: unknown) => {
 const localDid = Effect.gen(function* () {
   const kernel = yield* Kernel
   const answered = yield* Effect.option(kernel.invokeEncoded('installation.info', {}))
+
   if (Option.isNone(answered)) return Option.none<string>()
   return Option.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))(answered.value), decoded => decoded.did)
 })
@@ -226,6 +227,7 @@ const select: (resource: string) => Effect.Effect<Selection, HolderReadRefused, 
       return refusal(words.message, words.hint)
     }),
   )
+
   const found = accounts.find(view => view.account.id === parsed.account)
   const answer = (detail: string) => ({
     _tag: 'Answered' as const,

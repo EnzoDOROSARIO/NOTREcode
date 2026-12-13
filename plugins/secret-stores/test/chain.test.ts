@@ -64,6 +64,7 @@ const session = (options: {
     const lookup = backendSecretsLookup({ kernel: Effect.succeed(Option.some(kernel)) })
     const layer = layerEnvSecrets({ lookup }).pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(options.env ?? {}))))
     const secrets = yield* Effect.service(Secrets).pipe(Effect.provide(layer))
+
     return { home, kernel, secrets } satisfies Session
   }).pipe(Effect.provide(NodeServices.layer))
 

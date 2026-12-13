@@ -36,6 +36,7 @@ const notre = (options: { readonly args: ReadonlyArray<string>; readonly env: Re
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Spawned
       }),
     )
@@ -89,6 +90,7 @@ const start = (options: { readonly args: ReadonlyArray<string>; readonly env: Re
       ),
     )
     yield* Effect.forkScoped(child.exitCode.pipe(Effect.flatMap(code => Deferred.succeed(running.exitCode, Number(code)))))
+
     return running
   })
 
@@ -141,6 +143,7 @@ const workspace = Effect.gen(function* () {
       { match: 'echo', text: ['Done.'] },
     ]),
   )
+
   const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NOTRECODE_SCRIPTED_MODEL: turns }
   return { home, project, turns, env }
 })
@@ -166,6 +169,7 @@ const park = (dirs: { readonly env: Record<string, string> }) =>
     assert.strictEqual(refused.exitCode, 1, refused.stderr)
     assert.include(refused.stderr, 'notre runs approve', `the refusal names the way out: ${refused.stderr}`)
     const run = parkedRun(yield* listed(dirs.env, 'waitingApproval'))
+
     assert.strictEqual(run.state, 'waitingApproval')
     return { run, refused }
   })

@@ -141,6 +141,7 @@ const makeResolver =
         if (own !== undefined) return result(own, 'thread')
       }
       const state = yield* options.state
+
       return result(info.effective(state.config), liveSource({ info, effective: info.effective(state.config), state }))
     })
 

@@ -183,6 +183,7 @@ const validateReadings = Effect.fn('fleet.quotaValidate')(function* (input: Quot
     }
     accountHost.set(reading.account, reading.host)
   }
+
   return input.readings
 })
 
@@ -309,6 +310,7 @@ const parseActiveCounts = Effect.fn('fleet.quotaCounts')(function* (raw: Readonl
     }
     counts.push({ host: match[1] ?? '', active: Number(match[2]) })
   }
+
   return counts
 })
 

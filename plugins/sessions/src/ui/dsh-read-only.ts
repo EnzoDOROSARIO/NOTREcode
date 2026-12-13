@@ -25,6 +25,7 @@ export class ConfigureLine extends Command.Service<ConfigureLine>()('dsh-read-on
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(ReadOnlyMessage.Configured({ thread: params['threadId'] ?? '' }))
     }),
   )

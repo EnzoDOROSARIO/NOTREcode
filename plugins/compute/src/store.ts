@@ -177,6 +177,7 @@ export const makeStore = Effect.gen(function* () {
             released_at = ${final ? at : row.value.released_at},
             cost_micros = ${final ? accrued(row.value.cost_rate, at - row.value.created_at) : row.value.cost_micros}
             WHERE id = ${machineId}`
+
           return { accepted: true, state: view.state }
         }),
       ).pipe(

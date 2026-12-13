@@ -27,6 +27,7 @@ const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unkno
           },
           { concurrency: 'unbounded' },
         )
+
         return parts.flat()
       })
     return yield* walk(directory)

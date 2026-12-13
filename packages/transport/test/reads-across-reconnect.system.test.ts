@@ -22,6 +22,7 @@ const set = defineOperation({ id: 'test.reconnect.set', kind: 'mutation', idempo
 const makePlugin = Effect.gen(function* () {
   const calls = yield* Ref.make(0)
   const inFlight = yield* Deferred.make<void>()
+
   const answer = Ref.updateAndGet(calls, count => count + 1).pipe(
     Effect.flatMap(count => (count === 1 ? Deferred.succeed(inFlight, undefined).pipe(Effect.andThen(Effect.never)) : Effect.succeed(count))),
   )

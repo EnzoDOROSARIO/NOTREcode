@@ -90,6 +90,7 @@ export class LoadOptions extends Command.Service<LoadOptions>()('start-bar/Optio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project, host }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
@@ -109,6 +110,7 @@ export class LoadHosts extends Command.Service<LoadHosts>()('start-bar/Hosts', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invokeById('web.servers', {}).pipe(
           Effect.flatMap(decodeServers),
@@ -128,6 +130,7 @@ export class Remember extends Command.Service<Remember>()('start-bar/Remember', 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project, host, mode, base }) =>
         HostCall.call(client, { host, operation: 'workspaces.startDefault', input: base === '' ? { project, mode } : { project, mode, base } }).pipe(
           Effect.as(StartBarMessage.Remembered({ error: '' })),

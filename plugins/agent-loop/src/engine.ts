@@ -102,6 +102,7 @@ export const callModel = (input: {
     )
     const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
     const steered = finishReason === undefined && !interrupted && cut !== undefined && (yield* Deferred.isDone(cut))
+
     const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted, steered, finish }
     return answer
   })

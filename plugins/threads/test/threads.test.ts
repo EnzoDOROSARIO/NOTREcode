@@ -168,6 +168,7 @@ describe('threads', () => {
           const kernel = yield* makeKernelWithBus([threadsPlugin])
           const created = yield* createThread(kernel)
           yield* send(kernel, created.id, 'one')
+
           return created
         }),
       )

@@ -32,6 +32,7 @@ const create = (dirs: Scratch, title: string, text: string) =>
       project: dirs.project,
       args: ['ops', 'run', 'messages.send', JSON.stringify({ thread: id, parts: [{ _tag: 'Text', text }] }), '--json'],
     })
+
     assert.isTrue(sent.success, sent.output)
     return id
   })
@@ -42,6 +43,7 @@ const seed = (dirs: Scratch) =>
     const older = yield* create(dirs, 'older thread', 'older question')
     const newest = yield* create(dirs, 'newest thread', 'new question')
     const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'] })
+
     const latest = Option.match(decodeThreadsPage(listed.stdout), { onNone: () => '', onSome: page => page.threads[0]?.id ?? '' })
     assert.notStrictEqual(latest, '', listed.stdout)
     return { older, newest, latest }

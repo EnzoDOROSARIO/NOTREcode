@@ -83,6 +83,7 @@ export const tweetContextPlugin = (options: TweetContextOptions = {}) =>
       const context = yield* Layer.build(options.http ?? FetchHttpClient.layer)
       const fetchTweet = yield* makeTweetFetch({ sampleFrames }).pipe(Effect.provideContext(context))
       const sampleAnimation = yield* makeAnimationFrames(runFfmpeg)
+
       const contributions = [
         contribute(tweetsContext).impl({ name: 'fxembed', run: input => fetchTweet(input).pipe(Effect.provideContext(context)) }),
         contribute(animationsFrames).impl({ name: 'ffmpeg', run: sampleAnimation }),

@@ -46,10 +46,12 @@ const makePushStub = Effect.gen(function* () {
       const entry: ReceivedPush = { path: new URL(request.url, 'http://stub').pathname, method: request.method }
       received.push(entry)
       yield* Queue.offer(arrivals, entry)
+
       return HttpServerResponse.empty({ status: 201 })
     }),
   ).pipe(Effect.provideContext(context))
   const origin = yield* HttpServer.addressFormattedWith(address => Effect.succeed(address)).pipe(Effect.provideContext(context))
+
   return { origin, received, next: Queue.take(arrivals) }
 })
 
@@ -65,6 +67,7 @@ const subscriptionKeys = Effect.gen(function* () {
   const agreement = yield* KeyAgreement.KeyAgreement
   const random = yield* SecureRandom.SecureRandom
   const device = yield* agreement.generateKeyPair(KeyAgreement.ecdhP256)
+
   return { p256dh: yield* KeyAgreement.toBytes(device.publicKey), auth: yield* random.randomBytes(16) }
 })
 
@@ -108,6 +111,7 @@ const publishFinding = (input: { readonly thread: string; readonly eventId: stri
       body: 'The notification dispatch test published this.',
       occurredAt: yield* Clock.currentTimeMillis,
     }).pipe(withInvocation(observabilityProducer))
+
     return receipt
   })
 

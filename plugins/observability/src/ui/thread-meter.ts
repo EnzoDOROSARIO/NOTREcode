@@ -54,6 +54,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('thread-meter/LoadUs
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const thread = params.threadId ?? ''
       return () =>
         thread === ''
@@ -74,6 +75,7 @@ export class LoadTiming extends Command.Service<LoadTiming>()('thread-meter/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         client
           .invoke(usageThreadTiming, { threadId })
@@ -90,6 +92,7 @@ export class LoadTurns extends Command.Service<LoadTurns>()('thread-meter/LoadTu
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const thread = (yield* IslandParams).threadId ?? ''
+
       return () => Effect.succeed(ThreadMeterMessage.TurnsRead({ turns: turnList.of(thread) }))
     }),
   )

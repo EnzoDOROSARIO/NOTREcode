@@ -28,6 +28,7 @@ export const commandBuiltins = (options: {
     if (entry === undefined || entry.target.kind !== 'operations') return Option.none()
     const { manifestFile } = yield* Effect.promise(() => import('./manifest-file.ts'))
     const table = yield* manifestFile.currentBootSets(options.bundled)
+
     if (table === undefined) return Option.none()
     const rows = entry.target.operations.map(operation => table.find(each => each.operation === operation))
     if (rows.some(row => row?.builtins === undefined)) return Option.none()

@@ -93,6 +93,7 @@ const mintLink = (options: { readonly server: string; readonly token: string }) 
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+
     return (yield* Schema.decodeUnknownEffect(MintedLink)(body)).link
   })
 
@@ -100,6 +101,7 @@ const mintLink = (options: { readonly server: string; readonly token: string }) 
 const expiryOf = (page: Page) =>
   Effect.gen(function* () {
     const value = yield* Effect.promise(() => page.locator('#session-expiry').getAttribute('data-session-expires'))
+
     assert.isNotNull(value, 'the section says when this browser signs out')
     return Number(value)
   })

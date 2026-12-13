@@ -232,6 +232,7 @@ describe('a row waiting on a tool that declares its answers', () => {
       yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
       assert.strictEqual((yield* ask(kernel, thread.id))._tag, 'Accepted')
       const [row] = (yield* listInbox(kernel, {})).items
+
       assert.strictEqual(row?.threadTitle, 'Docs style')
       return {
         choices: row?.choices?.map(choice => [choice.label, choice.command, choice.input]),
@@ -298,6 +299,7 @@ describe('a row waiting on a tool that declares its answers', () => {
       }
       yield* approve(kernel, run.runId)
       const finished = yield* takeUntil(inbox.next, upsertedByKind('finished'))
+
       return { status: finished._tag === 'Upserted' ? finished.item.status : undefined, unread: (yield* countsInbox(kernel)).unread }
     })
 

@@ -9,6 +9,7 @@ export const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-home-' })
+
   return { home, fs, path }
 }).pipe(Effect.provide(NodeServices.layer))
 
@@ -27,6 +28,7 @@ export const script = (body: string) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-script-' })
     const file = path.join(directory, 'process.mjs')
     yield* fs.writeFileString(file, body)
+
     return { file, directory }
   }).pipe(Effect.provide(NodeServices.layer))
 

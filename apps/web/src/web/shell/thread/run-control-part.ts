@@ -134,6 +134,7 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId, approval, approve, request, remember }) =>
         (approve
           ? client.invoke(runsApprove, approveInput({ runId, approval, request, remember }))
@@ -160,6 +161,7 @@ class NameDecider extends Command.Service<NameDecider>()('NameDecider', { args: 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ by }) => Effect.map(nameOf(client, by), name => RunControlMessage.NamedDecider({ by, name }))
     }),
   )
@@ -170,6 +172,7 @@ class RetryRun extends Command.Service<RetryRun>()('RetryRun', { args: { runId: 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId }) =>
         client.invoke(runsRetry, { runId }).pipe(
           Effect.map(run => RunControlMessage.Retried({ runId, state: run.state })),
@@ -184,6 +187,7 @@ class SignalRun extends Command.Service<SignalRun>()('SignalRun', { args: { runI
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId, event }) =>
         client.invoke(runsSignal, { runId, event }).pipe(
           Effect.as(RunControlMessage.Delivered()),
@@ -198,6 +202,7 @@ class StopRun extends Command.Service<StopRun>()('StopRun', { args: { runId: Sch
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId }) =>
         client.invoke(agentInterrupt, { runId }).pipe(
           Effect.as(RunControlMessage.Delivered()),
@@ -215,6 +220,7 @@ class InvokeDeclared extends Command.Service<InvokeDeclared>()('InvokeDeclared',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ operation, input }) =>
         client.invokeById(operation, input).pipe(
           Effect.as(RunControlMessage.Delivered()),
@@ -247,6 +253,7 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId, approval, reason, agent }) =>
         Effect.promise(() => import('../../views/waiting-question.ts')).pipe(
           Effect.flatMap(module => module.readWaitingQuestion({ invokeById: client.invokeById, runId, reason, agent })),
@@ -264,6 +271,7 @@ class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('An
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, approval, threadId, selected, custom }) =>
         Effect.promise(() => import('../../views/waiting-question.ts')).pipe(
           Effect.flatMap(module => module.answerWaitingQuestion({ invokeById: client.invokeById, id, threadId, selected, custom })),

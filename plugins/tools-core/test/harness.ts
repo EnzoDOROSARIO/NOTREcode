@@ -41,5 +41,6 @@ export const workspace = (
     // Built in the test scope, as an entry point would: background jobs outlive the call that started them.
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const kernel = yield* makeKernel(plugins).pipe(Effect.provide(services))
+
     return { kernel, root, fs, path }
   }).pipe(Effect.provide(NodeServices.layer))

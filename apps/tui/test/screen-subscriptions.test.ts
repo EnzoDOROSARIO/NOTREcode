@@ -70,6 +70,7 @@ const fixture = (rows: Ref.Ref<Rows>) => {
           Effect.gen(function* () {
             const thread = threadOf(input)
             const current = yield* Ref.get(rows)
+
             const edges = edgesOf(thread).filter(edge => !current.stopped.includes(pairKey(edge.subscriber, edge.target)))
             return {
               thread,
@@ -88,6 +89,7 @@ const fixture = (rows: Ref.Ref<Rows>) => {
               ...current,
               muted: input.muted ? [...new Set([...current.muted, key])] : current.muted.filter(each => each !== key),
             })
+
             return { changed: !current.stopped.includes(key), muted: input.muted }
           }),
       }),
@@ -98,6 +100,7 @@ const fixture = (rows: Ref.Ref<Rows>) => {
             const key = pairKey(input.subscriberThreadId ?? '', input.threadId)
             const current = yield* Ref.get(rows)
             yield* Ref.set(rows, { ...current, stopped: [...new Set([...current.stopped, key])] })
+
             return { removed: true }
           }),
       }),

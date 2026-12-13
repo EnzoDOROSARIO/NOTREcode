@@ -18,6 +18,7 @@ const fixture = Effect.gen(function* () {
   const path = yield* Path.Path
   const dirs = yield* scratch
   yield* dirs.writeJson(dirs.installationFile, { secrets: { openai: 'MY_OPENAI_KEY' }, approvals: { mode: 'ask' } })
+
   const destination = path.join(dirs.home, '..', 'destination')
   return { dirs, destination }
 })

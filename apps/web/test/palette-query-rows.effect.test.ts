@@ -92,6 +92,7 @@ const opened = (seed: Partial<PaletteProps> = {}) =>
   Effect.gen(function* () {
     yield* loadShellActions
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
+
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
       .resolve(HtmlCommand.Focus, { found: true })
       .resolve(ReadScopes, noHits(seed.query ?? ''))

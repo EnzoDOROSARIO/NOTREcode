@@ -96,6 +96,7 @@ const visionKernel = (options: { readonly vision?: boolean; readonly seer?: bool
     ]
     const kernel = yield* makeKernelWithBus(plugins).pipe(Effect.provideContext(context))
     const image = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'screen.png' }).pipe(withInvocation(alice))
+
     return { kernel, prompts, image, dir }
   })
 

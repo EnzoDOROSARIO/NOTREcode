@@ -111,6 +111,7 @@ const quotaAccounts = (input: {
             }
             if (next._tag === 'refused')
               return yield* refuse('the quota reading is unknown, so no headroom is proven', 'Read it once with accounts.quota, then retry the turn.', null)
+
             return lease(script.account, host)
           }),
       }),
@@ -154,6 +155,7 @@ const startTurn = (text: string) =>
     const thread = yield* kernel.invoke(threadsCreate, { title: 'quota wait' })
     yield* post(thread.id, text)
     const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
     return { threadId: thread.id, started }
   })
 
@@ -467,6 +469,7 @@ describe.concurrent('a wait recorded on disk', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'restart' })
           yield* post(thread.id, 'after a restart')
           const startedTurn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
           return { threadId: thread.id, startedTurn }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, true))),
       )
@@ -480,6 +483,7 @@ describe.concurrent('a wait recorded on disk', () => {
         { ...dirs, mode: 'claude', plugins },
         Effect.gen(function* () {
           const done = yield* settled(parked.startedTurn.runId)
+
           return { done, asked: yield* Ref.get(asked), messages: yield* messagesOf(parked.threadId) }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, true))),
       )

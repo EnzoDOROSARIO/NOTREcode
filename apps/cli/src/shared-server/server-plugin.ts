@@ -167,6 +167,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
     Stream.unwrap(
       Effect.gen(function* () {
         const opened = yield* Ref.make(Option.none<string>())
+
         const attached = Stream.fromEffect(
           Effect.gen(function* () {
             if (SubscriptionRef.getUnsafe(host.draining))
@@ -176,6 +177,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
               })
             const session = yield* sessions.open(input)
             yield* Ref.set(opened, Option.some(session.sessionId))
+
             return { _tag: 'Attached' as const, sessionId: session.sessionId }
           }),
         )
@@ -217,6 +219,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
                 hint: 'Reopen the terminal: a session ends with its connection.',
               })
             yield* sessions.bind({ sessionId: input.sessionId, thread: input.thread, runId: input.runId })
+
             return {}
           }),
       }),
@@ -225,6 +228,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
         run: input =>
           Effect.gen(function* () {
             yield* sessions.detach(input.sessionId)
+
             return {}
           }),
       }),
@@ -242,6 +246,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
                 .reload({ project: input.project, now })
                 .pipe(Effect.catchCause(cause => Effect.logWarning(`shared server: reload of ${input.project} failed`, cause))),
             )
+
             return {}
           }),
       }),
@@ -254,6 +259,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
             yield* Effect.forkDetach(
               host.unload(input.project).pipe(Effect.catchCause(cause => Effect.logWarning(`shared server: unload of ${input.project} failed`, cause))),
             )
+
             return {}
           }),
       }),

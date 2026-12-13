@@ -140,6 +140,7 @@ const startedThread = (title: string, text = 'Count the apples.') =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   }).pipe(Effect.provideService(CurrentInvocation, alice))
 

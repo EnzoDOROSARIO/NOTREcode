@@ -27,6 +27,7 @@ const workerHome = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return path.join(root, 'worker')
   })
 

@@ -74,6 +74,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
       }
       const call = yield* options.nextCall
       yield* options.writer.call(call, operationId, projection.value)
+
       return Option.some(call)
     })
 
@@ -115,6 +116,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
           return outcome.success
         }
         yield* options.writer.result(call.value, encoded.value)
+
         return outcome.success
       }),
     stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) =>
@@ -122,6 +124,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
         Effect.gen(function* () {
           const items = options.connection.stream(operation, input)
           const call = yield* recordCall(operation.id, operation.input, input)
+
           if (Option.isNone(call)) return items
           const id = call.value
           return items.pipe(
@@ -130,6 +133,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
                 const encoded = yield* encodedOf(operation.output, item)
                 if (Option.isSome(encoded)) yield* options.writer.item(id, encoded.value)
                 else yield* gapOn(operation.id, 'item')
+
                 return item
               }),
             ),
@@ -162,6 +166,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
         yield* options.onAnswered(call.value)
         if (Schema.is(Schema.Json)(outcome.success)) yield* options.writer.result(call.value, outcome.success)
         else yield* gapOn(operationId, 'output')
+
         return outcome.success
       }),
     streamEncoded: (operationId, input) =>
@@ -169,6 +174,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
         Effect.gen(function* () {
           const items = options.connection.streamEncoded(operationId, input)
           const call = yield* recordEncodedCall(operationId, input)
+
           if (Option.isNone(call)) return items
           const id = call.value
           return items.pipe(
@@ -176,6 +182,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): Connec
               Effect.gen(function* () {
                 if (Schema.is(Schema.Json)(item)) yield* options.writer.item(id, item)
                 else yield* gapOn(operationId, 'item')
+
                 return item
               }),
             ),

@@ -28,6 +28,7 @@ const serving = (routes: Readonly<Record<string, Schema.Json>>) =>
     const app = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       const body = yield* request.json.pipe(Effect.orElseSucceed(() => null))
+
       const path = request.url.replace(/^\/invoke\//u, '')
       seen.push({ path, authorization: request.headers['authorization'] ?? '', body })
       const answer = routes[path]
@@ -37,6 +38,7 @@ const serving = (routes: Readonly<Record<string, Schema.Json>>) =>
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* server.serve(app)
+
     return { url: HttpServer.formatAddress(server.address), seen }
   })
 

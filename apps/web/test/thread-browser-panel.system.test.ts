@@ -73,6 +73,7 @@ const serveFixture = (html: string) =>
         HttpServerResponse.text(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }),
       ),
     )
+
     return HttpServer.formatAddress(server.address)
   })
 
@@ -91,6 +92,7 @@ const processes = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-eww', '-o', 'pid=,ppid=,args=']))
   const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
   assert.strictEqual(Number(code), 0, '`ps` answers, so the sidecar and its profile can be checked')
   return out.split('\n').flatMap((line): ReadonlyArray<ProcessRow> => {
     const groups = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<args>.*)$/u.exec(line)?.groups

@@ -96,6 +96,7 @@ const prepareScript = Effect.fn('scratch script')(function* (options: { readonly
 const repoLayout = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..', '..')
+
   return {
     root,
     webDirectory: path.join(root, 'apps', 'web'),
@@ -120,6 +121,7 @@ const platformError =
 const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) =>
   Effect.gen(function* () {
     const env = yield* (yield* Host).env
+
     const inherited = ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
       const value = env[name]
       return value === undefined ? [] : [[name, value] as const]
@@ -193,6 +195,7 @@ const passedEnvironment = Effect.fn('scratch pass env')(function* (options: {
       return yield* fail(`--pass-env ${variable} is not set in this shell`, `Run \`export ${variable}=…\` (or drop it from --pass-env), then retry \`up\`.`)
     passed[variable] = value
   }
+
   return passed
 })
 
@@ -236,6 +239,7 @@ const seedConfig = Effect.fn('scratch seed config')(function* (options: {
         const [exitCode, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr)), Stream.runDrain(handle.stdout)], {
           concurrency: 'unbounded',
         })
+
         return { exitCode: Number(exitCode), stderr }
       }),
     ).pipe(Effect.mapError(platformError(`--config ${key}: could not run \`notre config set\``, 'Run `pnpm install`, then retry `up`.')))
@@ -249,6 +253,7 @@ const seedConfig = Effect.fn('scratch seed config')(function* (options: {
     }
     settings.push(key)
   }
+
   return settings
 })
 
@@ -263,6 +268,7 @@ const scratchMarkerFile = (dir: string) => `${dir}/owner`
 /** The installation ledger a scratch home is recorded in: `NOTRECODE_HOME`, else `$HOME/.notrecode`, else none. */
 const ledgerHome = Effect.gen(function* () {
   const env = yield* (yield* Host).env
+
   const explicit = env['NOTRECODE_HOME']
   if (explicit !== undefined && explicit !== '') return Option.some(explicit)
   const home = env['HOME']
@@ -301,6 +307,7 @@ const recordOwnership = Effect.fn('scratch record ownership')(function* (state: 
       marker,
     })
     .pipe(Effect.mapError(error => fail(error.message, error.hint ?? 'Check that the installation home is writable, then retry.')))
+
   return Option.some(id)
 })
 
@@ -476,6 +483,7 @@ const up = Effect.fn('scratch up')(function* (options: {
         yield* recordOwnership({ dir, devPid })
         // The instance must outlive this command: `unref` keeps the scope's release from killing its process group.
         yield* handle.unref
+
         return state
       })
       return yield* body.pipe(
@@ -546,6 +554,7 @@ const listProcesses = Effect.gen(function* () {
       `could not list processes: \`ps\` exited ${code}`,
       'Check that `ps -axo pid=,ppid=,command=` works here, then retry: a scan that cannot be read proves nothing.',
     )
+
   return parseProcesses(listing)
 }).pipe(Effect.scoped)
 
@@ -565,6 +574,7 @@ const leaderDoubt = (options: { readonly processes: ReadonlyArray<ProcessLine>; 
 /** Process lines that name `dir`, apart from this verifier's own: what a complete teardown must leave empty. */
 const leftovers = Effect.fn('scratch leftovers')(function* (dir: string) {
   const processes = yield* listProcesses
+
   return strayProcesses({ processes, self: (yield* Host).pid, dir }).map(entry => `${entry.pid} ${entry.command}`)
 })
 
@@ -587,6 +597,7 @@ const stopGroup = Effect.fn('scratch stop group')(function* (pid: number) {
   const polite = yield* waitGroupGone(pid, '15 seconds')
   if (!polite) yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
   const stopped = polite || (yield* waitGroupGone(pid, '10 seconds'))
+
   return { signalled, killed: !polite, stopped }
 })
 
@@ -638,6 +649,7 @@ const down = Effect.fn('scratch down')(function* (options: { readonly dir: strin
     )
   // Nothing outlives its owner here any more: the ledger row goes with the directory it named.
   yield* disown(state.dir)
+
   return { dir: state.dir, signalled, killed, removed, leftovers: left } satisfies DownReport
 })
 
@@ -666,6 +678,7 @@ const ownerOf = Effect.fn('scratch owner')(function* (options: { readonly explic
       options.explicit === undefined ? 'no caller process to own the scratch instance' : `--owner ${options.explicit} is not a running process`,
       'Pass --owner <pid> of the process that will run `down` (your agent or shell): a crashed owner is how `gc` knows the instance is abandoned.',
     )
+
   return { pid: found.pid, command: found.command } satisfies ScratchOwner
 })
 
@@ -678,6 +691,7 @@ const renew = Effect.fn('scratch renew')(function* (options: { readonly dir: str
   yield* fs
     .writeFileString(leaseFile(options.dir), `${now}\n`)
     .pipe(Effect.mapError(platformError(`could not renew the lease of ${options.dir}`, 'Check that the scratch directory still exists, then retry.')))
+
   return now
 })
 
@@ -752,6 +766,7 @@ const gc = Effect.fn('scratch gc')(function* (options: { readonly tmp?: string |
       problem: result._tag === 'Success' ? undefined : 'hint' in result.failure ? `${result.failure.message} → ${result.failure.hint}` : result.failure.message,
     })
   }
+
   return found
 })
 
@@ -778,6 +793,7 @@ const doctor = Effect.fn('scratch doctor')(function* (dir: string) {
   const config = yield* fs.exists(`${state.home}/config.json`).pipe(Effect.orElseSucceed(() => false))
   lines.push({ ok: config, what: `NOTRECODE_HOME ${state.home} holds the dev config`, fix: 'The dev entry did not write its config; restart the instance.' })
   const scripted = (yield* fs.readFileString(state.log).pipe(Effect.orElseSucceed(() => ''))).includes('scripted: true')
+
   lines.push({
     ok: scripted,
     what: 'the kernel booted on the scripted model (no provider, no tokens)',

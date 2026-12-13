@@ -63,6 +63,7 @@ const makeProject = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(project, 'src/staged.ts'), 'export const staged = true\n')
   yield* git(project, ['add', 'src/staged.ts'])
   yield* fs.writeFileString(path.join(project, 'NOTES.md'), 'notes\n')
+
   return project
 })
 
@@ -91,6 +92,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 

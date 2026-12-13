@@ -29,6 +29,7 @@ describe('the backend list a platform gets', () => {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backends-' })
       const backends = yield* defaultBackends({ home, platform })
+
       return backends.map(backend => ({ id: backend.id, order: backend.order, platforms: backend.platforms, writable: backend.set !== undefined }))
     }).pipe(Effect.scoped, live)
 

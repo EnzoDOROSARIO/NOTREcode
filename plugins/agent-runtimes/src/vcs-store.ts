@@ -26,6 +26,7 @@ export const vcsStoreDirs = Effect.fn('vcs store dirs')(function* (cwd: string) 
     Effect.gen(function* () {
       if (yield* present(path.join(dir, '.jj'))) return Option.some(dir)
       if (yield* present(path.join(dir, '.git'))) return Option.some(dir)
+
       const parent = path.dirname(dir)
       return parent === dir ? Option.none() : yield* rootOf(parent)
     })
@@ -36,6 +37,7 @@ export const vcsStoreDirs = Effect.fn('vcs store dirs')(function* (cwd: string) 
       if (Option.isNone(info)) return Option.none()
       if (info.value.type === 'Directory') return Option.some(file)
       const text = (yield* Effect.option(fs.readFileString(file))).pipe(Option.getOrElse(() => ''))
+
       const held = text.trim()
       return held === '' ? Option.none() : Option.some(path.resolve(base, held))
     })
@@ -63,5 +65,6 @@ export const vcsStoreDirs = Effect.fn('vcs store dirs')(function* (cwd: string) 
   if (held === undefined) return []
   const gitDir = path.resolve(workspace, held)
   const common = yield* targetOf(path.join(gitDir, 'commondir'), gitDir)
+
   return [...beside(workspace, gitDir), ...(Option.isNone(common) ? [] : beside(workspace, common.value))]
 })

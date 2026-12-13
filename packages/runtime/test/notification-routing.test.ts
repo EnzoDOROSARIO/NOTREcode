@@ -60,6 +60,7 @@ const replacementReceiver = (seen: Ref.Ref<ReadonlyArray<string>>) =>
             run: event =>
               Effect.gen(function* () {
                 yield* Ref.update(seen, events => [...events, `${event.producer}/${event.kind}:${event.eventId}`])
+
                 return { _tag: 'Accepted' } satisfies PublishReceipt
               }),
           }),

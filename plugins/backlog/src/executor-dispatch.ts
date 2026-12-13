@@ -163,6 +163,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
   const authorized = (lane: string) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
+
       return (
         (invocation.participant.kind === 'human' && invocation.participant.id === 'local') ||
         (invocation.participant.kind === 'automation' && invocation.participant.id === `automation:backlog-dispatch:${lane}`)
@@ -174,6 +175,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const preview = yield* Effect.result(kernel.invoke(plansPreviewOrders, lane.request))
+
       if (preview._tag === 'Failure') return heldPreview(held({ lane: lane.lane, reason: `the packet does not preview: ${reasonText(preview.failure)}` }))
       const packet = preview.success
       if (packet.digest !== lane.digest)
@@ -214,6 +216,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const readiness = yield* Effect.result(kernel.invoke(backlogReady, { id: itemId }))
+
       if (readiness._tag === 'Failure') return `the item's readiness could not be read: ${reasonText(readiness.failure)}`
       const entry = readiness.success.find(candidate => candidate.id === itemId)
       if (entry === undefined) return `b:${itemId} is not on the board`
@@ -226,6 +229,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const workers = yield* Effect.result(kernel.invoke(fleetWorkers, {}))
+
       if (workers._tag === 'Failure') return { _tag: 'held' as const, reason: `the fleet could not be read: ${reasonText(workers.failure)}` }
       const worker = workers.success.find(candidate => candidate.id === execution.workerId)
       if (worker === undefined) return { _tag: 'held' as const, reason: `worker ${execution.workerId} is not connected` }
@@ -253,6 +257,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
         'intent',
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
+
           return { at }
         }),
         { output: Schema.Struct({ at: Schema.Number }) },
@@ -300,6 +305,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
               wait: false,
             }),
           )
+
           if (started._tag === 'Failure') return { _tag: 'refused' as const, reason: reasonText(started.failure) }
           return {
             _tag: 'started' as const,
@@ -314,6 +320,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
         yield* activity('refused', Effect.succeed({ reason: outcome.reason }), { output: Schema.Struct({ reason: Schema.String }) })
         return reportOf({ ...base, state: 'held', reason: `backlog.start refused before launching: ${outcome.reason}` })
       }
+
       const replayed = committed.has('start')
       return reportOf({
         ...base,
@@ -340,6 +347,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
           })
       }
       const after = yield* Effect.option(kernel.invoke(runsGet, { runId }))
+
       if (Option.isNone(after) || !isFinal(after.value.state))
         return Option.some({
           report: held({ lane, digest, intentRunId: runId, reason: 'the intent run is still open; its own driver owns it' }),
@@ -417,6 +425,7 @@ const makeExecutorDispatch = (options: { readonly lanes: ReadonlyArray<DispatchL
           reason: 'the intent run left no report',
         })
       }
+
       return reportOf({
         lane: lane.lane,
         digest: packet.digest,

@@ -53,6 +53,7 @@ const makeProject = Effect.gen(function* () {
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
   yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
   yield* jj({ args: ['new'], cwd: project })
+
   return project
 })
 
@@ -84,6 +85,7 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
     // The one edit the panels show: `notes.txt` modified and a new file, both inside the thread workspace.
     yield* fs.writeFileString(path.join(workspace.path, 'panel.txt'), 'panel row\n')
     yield* fs.writeFileString(path.join(workspace.path, 'notes.txt'), 'hello world, edited\n')
+
     return { thread, workspace: workspace.path }
   })
 
@@ -168,6 +170,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

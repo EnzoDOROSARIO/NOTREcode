@@ -47,10 +47,12 @@ const queueThenDrain = (input: {
           discard: true,
           concurrency: 1,
         })
+
         return prepared
       }).pipe(Effect.provide(platform)),
     )
     const kernel = yield* boot({ filename: input.filename, ...input.options })
+
     return { kernel, threads }
   })
 

@@ -53,6 +53,7 @@ const makeRepository = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(worktree, 'feature.ts'), 'feature\n')
   yield* git(worktree, ['add', '-A'])
   yield* git(worktree, ['commit', '--no-verify', '-m', 'feat: the feature branch'])
+
   return { project, worktree }
 })
 
@@ -80,6 +81,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
       if (yield* attachedWithin(page, selector, 20_000)) return selector
     }
     yield* seeVisible(page, selector, 60_000)
+
     return selector
   })
 

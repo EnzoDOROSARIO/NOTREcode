@@ -54,6 +54,7 @@ const selectorOf = (options: { readonly pack: string; readonly plugin?: string |
       return { pack }
     }
     const isSource = (yield* fs.exists(options.pack)) || /^(?:github:|git\+|git@|https?:\/\/|npm:|file:\/\/)/.test(options.pack)
+
     return isSource ? { source: options.pack, ...extra } : { name: options.pack }
   })
 

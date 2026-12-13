@@ -58,6 +58,7 @@ const fakeGh = (initial: ReadonlyArray<GhIssue>) =>
     const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(GhState))
     yield* fs.writeFileString(file, yield* encode({ repo: 'acme/app', seq: 0, issues: initial, calls: [] }))
     const script = yield* path.fromFileUrl(new URL('./fixtures/fake-gh.mjs', import.meta.url))
+
     const source: TrackerSource = { id: 'gh', kind: 'github', repo: 'acme/app', command: globalThis.process.execPath, args: [script, '--state', file] }
     const read = Effect.flatMap(fs.readFileString(file), decode)
     const edit = (change: (state: GhState) => GhState) =>

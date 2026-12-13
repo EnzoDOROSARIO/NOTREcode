@@ -12,6 +12,7 @@ export const tree = (files: Readonly<Record<string, string>>) =>
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-instructions-' }))
     yield* write(root, files)
+
     return root
   })
 
@@ -30,6 +31,7 @@ export const write = (root: string, files: Readonly<Record<string, string>>) =>
 export const instructions = (options: InstructionsOptions = {}) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernel([instructionsPlugin({ home: '/nonexistent-home', ...options })])
+
     return {
       kernel,
       resolve: (input: ResolveInput) => kernel.invoke(instructionsResolve, input),

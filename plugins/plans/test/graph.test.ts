@@ -18,6 +18,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped()
+
   return { root, home: path.join(root, 'plans.db') }
 })
 

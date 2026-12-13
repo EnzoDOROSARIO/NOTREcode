@@ -79,6 +79,7 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
       const read = (threadId: string) =>
         Effect.gen(function* () {
           const writes = yield* store.recent(threadId)
+
           return viewOf(threadId, writes, yield* store.count(threadId), yield* Clock.currentTimeMillis)
         })
 

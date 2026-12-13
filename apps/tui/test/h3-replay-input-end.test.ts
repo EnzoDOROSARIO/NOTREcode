@@ -40,6 +40,7 @@ const replayToEnd = Effect.gen(function* () {
   // A bound, not a delay: it only elapses when the viewer does not end. It runs on the live clock because a
   // `TestClock.adjust` wakes its timers in one scheduler round, before the viewer's fiber has had a turn.
   const result: Option.Option<TuiReplayViewer> = yield* TestClock.withLive(Fiber.join(fiber).pipe(Effect.timeoutOption('1 second')))
+
   return { result, output }
 })
 

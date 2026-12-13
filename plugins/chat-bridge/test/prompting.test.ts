@@ -32,6 +32,7 @@ const bound = Effect.fnUntraced(function* (
   yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
   yield* chat.nextPost
   yield* serving(kernel)
+
   return thread.id
 })
 

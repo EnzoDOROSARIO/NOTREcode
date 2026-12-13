@@ -29,6 +29,7 @@ const fixtures = Effect.gen(function* () {
   const turnsFile = path.join(root, 'turns.json')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* fs.writeFileString(turnsFile, `${JSON.stringify(turns, null, 2)}\n`)
+
   return { project, turnsFile, tool: path.join(project, 'tool.txt') }
 })
 
@@ -49,6 +50,7 @@ const decodeOr = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value:
   Effect.gen(function* () {
     const decoded = Schema.decodeUnknownOption(schema)(value)
     if (decoded._tag === 'None') return yield* Effect.die(`${what} did not return the shape this test reads`)
+
     return decoded.value
   })
 

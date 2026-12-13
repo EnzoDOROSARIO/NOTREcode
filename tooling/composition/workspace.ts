@@ -53,9 +53,11 @@ const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage
         const file = path.join(root, 'plugins', directory, 'package.json')
         if (!(yield* fs.exists(file))) return undefined
         const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PluginManifest)))
+
         return { directory: `plugins/${directory}`, name: manifest.name } satisfies PluginPackage
       }),
     )
+
     return packages.filter((entry): entry is PluginPackage => entry !== undefined)
   })
 
@@ -65,6 +67,7 @@ const testKits = (root: string): Effect.Effect<ReadonlySet<string>, unknown, Fil
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const manifest = yield* fs.readFileString(path.join(root, 'apps/cli/package.json')).pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliManifest)))
+
     return new Set(Object.keys(manifest.devDependencies ?? {}))
   })
 
@@ -72,6 +75,7 @@ const testKits = (root: string): Effect.Effect<ReadonlySet<string>, unknown, Fil
 const context = (root: string): Effect.Effect<CompositionContext, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const [plugins, kits] = yield* Effect.all([pluginPackages(root), testKits(root)])
+
     // A plugin the CLI's tests load (`@notrecode/storage-sqlite`) is still a plugin: its import elsewhere is runtime code.
     const pluginNames = new Set(plugins.map(plugin => plugin.name))
     return { plugins, testKits: new Set([...kits].filter(name => !pluginNames.has(name))) }

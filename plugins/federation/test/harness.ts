@@ -24,6 +24,7 @@ export const startPair = Effect.gen(function* () {
   const directory = yield* temporaryDirectory
   const a = yield* startNamed(path, directory, 'a')
   const b = yield* startNamed(path, directory, 'b')
+
   return { directory, a, b, pathOf: (name: string) => path.join(directory, `${name}.sqlite`) }
 })
 
@@ -34,6 +35,7 @@ export const startTrio = Effect.gen(function* () {
   const a = yield* startNamed(path, directory, 'a')
   const b = yield* startNamed(path, directory, 'b')
   const c = yield* startNamed(path, directory, 'c')
+
   return { directory, a, b, c, pathOf: (name: string) => path.join(directory, `${name}.sqlite`) }
 })
 
@@ -84,6 +86,7 @@ export const watchMessages = (
       Effect.catch(error => Queue.fail(queue, error)),
       Effect.forkScoped,
     )
+
     const seqsUntil = (count: number) =>
       Effect.gen(function* () {
         const seqs: Array<number> = []
@@ -91,6 +94,7 @@ export const watchMessages = (
           const event = yield* Queue.take(queue)
           seqs.push(...seqsOf(event))
         }
+
         return seqs
       })
     const textsUntil = (count: number) =>
@@ -100,6 +104,7 @@ export const watchMessages = (
           const event = yield* Queue.take(queue)
           values.push(...textsOf(event))
         }
+
         return values
       })
     const messagesUntil = (count: number) =>
@@ -111,6 +116,7 @@ export const watchMessages = (
           for (const message of messages)
             delivered.push({ seq: message.seq, text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('') })
         }
+
         return delivered
       })
     return { take: Queue.take(queue), seqsUntil, textsUntil, messagesUntil }
@@ -175,6 +181,7 @@ export const postEnvelope = (options: {
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.post(`${options.url}${options.path}`).pipe(HttpClientRequest.bodyJsonUnsafe(options.body)))
+
     return { status: response.status, json: yield* response.json }
   }).pipe(Effect.orDie)
 

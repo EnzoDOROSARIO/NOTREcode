@@ -83,6 +83,7 @@ const vitestBin = await Effect.runPromise(
     const path = yield* Path.Path
     const candidate = path.join(globalThis.process.cwd(), 'node_modules', '.bin', 'vitest')
     const exists = yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))
+
     return exists ? candidate : undefined
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -144,6 +145,7 @@ const vitestProject = (files: { readonly [name: string]: string }) =>
     yield* Effect.forEach(Object.entries(written), ([name, content]) => fs.writeFileString(path.join(root, name), content), {
       discard: true,
     })
+
     return root
   })
 

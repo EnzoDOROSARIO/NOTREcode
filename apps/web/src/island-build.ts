@@ -203,6 +203,7 @@ const buildIsland = (options: { readonly root: string; readonly outDir: string; 
         }),
     })
     if (options.watch && 'close' in result) yield* Effect.addFinalizer(() => Effect.promise(() => result.close()))
+
     return { js: `${options.outDir}/${options.island.name}.js`, css: `${options.outDir}/${options.island.name}.css` }
   }).pipe(Effect.withSpan('island build', { attributes: { island: options.island.name, watch: options.watch } }))
 

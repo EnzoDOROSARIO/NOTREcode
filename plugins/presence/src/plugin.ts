@@ -188,6 +188,7 @@ const exposures = exposeTools({
 /** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
 const uiRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
@@ -338,6 +339,7 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const ids = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
       const names = yield* profilesOf(ids)
+
       return {
         names,
         watchers: watchers.map(watcher => {
@@ -359,6 +361,7 @@ const makePresence = (options: {
           onSuccess: answer => Option.some(answer.profiles),
         }),
       )
+
       return Option.isNone(decoded) ? new Map<string, string>() : new Map(decoded.value.map(profile => [profile.participant, profile.name] as const))
     })
 
@@ -378,6 +381,7 @@ const makePresence = (options: {
         ),
         Effect.catch(() => Effect.succeed<RunFacts>(null)),
       )
+
       if (factsOfRun.size >= rememberedRuns) factsOfRun.clear()
       factsOfRun.set(runId, facts)
       return facts
@@ -429,6 +433,7 @@ const makePresence = (options: {
       const distinctIds = [...new Set(ids.filter(id => id !== null))]
       if (distinctIds.length === 0) return watchers
       const faces = new Map(yield* Effect.forEach(distinctIds, id => Effect.map(faceOf(id), face => [id, face] as const), { concurrency: 'unbounded' }))
+
       return watchers.map((watcher, index) => {
         const id = ids[index]
         const face = id === null || id === undefined ? undefined : faces.get(id)
@@ -531,6 +536,7 @@ const makePresence = (options: {
       })
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
       const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
+
       // Hiding where also hides whom one follows: following someone is where one is.
       const masked = all.map(watcher =>
         hidden.has(watcher.participant) && (watcher.focus !== null || watcher.following !== null) ? { ...watcher, focus: null, following: null } : watcher,
@@ -581,6 +587,7 @@ const makePresence = (options: {
       })
       // A join and a move are presence changes; a plain renewal is not.
       if (joined.joined || joined.focusChanged) yield* announce(thread)
+
       return { ...(yield* read(thread, now, threadsLoaded)), joined: joined.joined, self: { participant: participant.id, session } }
     })
 
@@ -591,6 +598,7 @@ const makePresence = (options: {
       const participant = (yield* CurrentInvocation).participant
       const left = yield* store.leave({ thread, participant: participant.id, session: input.session ?? defaultSession })
       if (left) yield* announce(thread)
+
       return { thread, left }
     })
 
@@ -598,6 +606,7 @@ const makePresence = (options: {
   const visibility = () =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
+
       return { where: yield* store.sharesWhere(participant.id) }
     })
 
@@ -605,6 +614,7 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
       yield* store.setSharesWhere({ participant: participant.id, where: input.where })
+
       return { where: input.where }
     })
 
@@ -618,6 +628,7 @@ const makePresence = (options: {
       Effect.gen(function* () {
         yield* guard(thread)
         const notices = yield* bus.subscribe(presenceTopic)
+
         const first = Stream.fromEffect(list(thread))
         const updates = notices.pipe(
           Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === thread),
@@ -659,6 +670,7 @@ const makePresence = (options: {
         Effect.catch(() => Effect.succeed(Option.none<string>())),
       )
       if (Option.isNone(thread) || !(yield* readable(thread.value))) return nowhere
+
       return { participant, thread: thread.value, focus: null }
     })
 
@@ -694,6 +706,7 @@ const makePresence = (options: {
     Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
+
         const moves = Stream.concat(Stream.fromEffect(whereIs(participant)), notices.pipe(Stream.mapEffect(() => whereIs(participant))))
         return Stream.merge(moves, toolCalls(participant)).pipe(Stream.changesWith(sameWhere))
       }),

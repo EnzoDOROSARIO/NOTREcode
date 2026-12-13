@@ -184,6 +184,7 @@ const play = (input: {
       Effect.gen(function* () {
         if (Option.isSome(endedAt)) return true
         const reached = yield* archive.ended
+
         if (Option.isNone(reached)) return false
         // A stream the cut ended is not a session that ended: the prefix holds every record up to the cut, so they fold.
         if (Option.isSome(cutStream) && cutStream.value.seq === reached.value.seq && cutStream.value.operation === reached.value.operation) return false
@@ -480,6 +481,7 @@ const play = (input: {
           diverged({ kind: 'missing', seq: unread.seq, operation: 'tui', path: 'item', expected: `the delivery of ${unread.call}`, actual: 'nothing read it' }),
         )
       yield* draw()
+
       return {
         manifest: input.manifest,
         model,
@@ -505,6 +507,7 @@ export const tuiReplay = (options: TuiReplayOptions): Effect.Effect<TuiReplay, R
     const manifest = Archive.manifestOf(lines)
     if (manifest === undefined)
       return yield* Effect.die(new ReplayDefect({ message: 'the codec accepted an archive with no manifest: export the session again' }))
+
     const records = Archive.recordsOf(lines)
     const participant = options.participant ?? replayViewer
     const color = options.color ?? '256'

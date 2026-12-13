@@ -112,6 +112,7 @@ export class LoadDeliverables extends Command.Service<LoadDeliverables>()('deliv
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const thread = params[deliverablesThreadParam] ?? ''
       return () =>
         listPage(client, thread).pipe(
@@ -132,6 +133,7 @@ export class LoadPage extends Command.Service<LoadPage>()('deliverables-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, cursor }: { readonly thread: string; readonly cursor: string }) =>
         listPage(client, thread, cursor).pipe(
           Effect.match({
@@ -156,6 +158,7 @@ export class LoadPreview extends Command.Service<LoadPreview>()('deliverables-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         Effect.gen(function* () {
           const read = yield* client.invoke(artifactsGet, { id, include: 'text', maxChars: previewChars })
@@ -167,6 +170,7 @@ export class LoadPreview extends Command.Service<LoadPreview>()('deliverables-is
               preview: { id: read.artifact.id, kind, name, href, src: null, text: read.text, truncated: read.truncated },
             })
           const image = yield* client.invoke(artifactsGet, { id, include: 'base64' })
+
           return DeliverablesMessage.LoadedPreview({
             preview: {
               id: read.artifact.id,

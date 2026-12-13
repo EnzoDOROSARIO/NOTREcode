@@ -41,6 +41,7 @@ const scene = Effect.gen(function* () {
   yield* Effect.promise(() => Promise.all([registry.load('notes'), registry.load('counter')]))
   const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
   const s = yield* HtmlScene.make(Host, {})
+
   const { layout, notes, counter } = railed()
   const model: LayoutModel = { ...part.layoutInit().model, restored: true, layout, loaded: ['notes', 'counter'] }
   return { s: s.given(model), notes, counter }

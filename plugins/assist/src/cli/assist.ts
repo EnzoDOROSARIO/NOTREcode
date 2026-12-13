@@ -62,6 +62,7 @@ const relayOptionsOf = (caller: CallerShape) =>
   Effect.gen(function* () {
     const url = yield* settingOf(caller, 'relay.url')
     const appUrl = yield* settingOf(caller, 'relay.appUrl')
+
     return Schema.decodeUnknownOption(RelayOptions)({ url, appUrl })
   })
 
@@ -81,6 +82,7 @@ const requireRelay = (caller: CallerShape) =>
         'relay.url and relay.appUrl are not set',
         'Set them with `notre config set relay.url wss://…` and `notre config set relay.appUrl https://…`, or deploy the relay (deploy/README.md).',
       )
+
     return { url, appUrl }
   })
 
@@ -336,6 +338,7 @@ const noFields = Schema.Struct({})
 const prepareInvite = (): Effect.Effect<CliPreparation<Queue.Queue<AssistDelivery>>, never, PrepareServices> =>
   Effect.gen(function* () {
     const deliveries = yield* Queue.unbounded<AssistDelivery>()
+
     return { plugins: [assistInvitePlugin({ deliveries })], pluginLoad: 'off', value: deliveries }
   })
 

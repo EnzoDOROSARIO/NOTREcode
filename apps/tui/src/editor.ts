@@ -52,6 +52,7 @@ export const openEditor = Effect.fn('tui editor open')(function* (input: {
     )
     if (code !== 0) return failed(`${command} exited with ${code}; the draft is unchanged`)
     const text = yield* fs.readFileString(file)
+
     return { _tag: 'Edited', text: text.endsWith('\n') ? text.slice(0, -1) : text } as const
   })
   return yield* Effect.ensuring(

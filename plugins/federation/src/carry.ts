@@ -131,6 +131,7 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
   )
   const settings = threadValues.filter(setting => !holdsSecret(setting.value))
   yield* Effect.annotateCurrentSpan({ attachments: attachments.length, settings: settings.length })
+
   return {
     attachments: attachments.map(each => each.carried),
     attachmentBytes: attachments.reduce((sum, each) => sum + each.stored.artifact.size, 0),
@@ -200,6 +201,7 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
   )
   const settings = skipped.flat()
   yield* Effect.annotateCurrentSpan({ skippedSettings: settings.length })
+
   return settings
 })
 

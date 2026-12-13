@@ -45,11 +45,13 @@ const benchPlugin = definePlugin({
                     messages: fingerprint(prompt.messages),
                     tools: { fingerprint: fingerprint(prompt.tools), byName: Object.fromEntries(prompt.tools.map(tool => [tool.name, fingerprint(tool)])) },
                   })
+
                 return { step }
               }),
               { output: Schema.Struct({ step: Schema.Int }) },
             )
           }
+
           return { steps: input.steps }
         }),
     }),
@@ -63,6 +65,7 @@ const measure = (options: { readonly records: boolean; readonly steps: number; r
     yield* kernel.invoke(runsStart, { kind: 'bench.steps', input: { steps: 20 } })
     const start = performance.now()
     for (let index = 0; index < options.runs; index++) yield* kernel.invoke(runsStart, { kind: 'bench.steps', input: { steps: options.steps } })
+
     const elapsed = performance.now() - start
     return { records: options.records, usPerStep: Math.round((elapsed * 1000) / (options.steps * options.runs)) }
   }).pipe(Effect.scoped)

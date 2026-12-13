@@ -39,6 +39,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -85,6 +86,7 @@ const releaseFixture = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       const path = request.url.split('?')[0] ?? ''
       yield* Ref.update(requests, seen => [...seen, path])
+
       if (path === '/releases') {
         const release = {
           tag_name: `cli-v${fixtureVersion}`,
@@ -101,6 +103,7 @@ const releaseFixture = Effect.gen(function* () {
       return HttpServerResponse.text('not found', { status: 404 })
     }),
   )
+
   return { apiUrl: `${base}/releases`, requests } satisfies ReleaseFixture
 })
 
@@ -108,6 +111,7 @@ const answerAt = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
+
     return { status: response.status, body: yield* response.text }
   })
 

@@ -172,6 +172,7 @@ const resolveTemplates = (options: AgentsOptions) =>
         const known = catalogs.get(account)
         if (known !== undefined) return known
         const settings = settingsLoaded ? yield* Effect.option(kernel.invoke(accountsModelSettings, { account })) : Option.none()
+
         const ids: ReadonlySet<string> = new Set(Option.isSome(settings) ? settings.value.models.map(model => model.id) : [])
         catalogs.set(account, ids)
         return ids

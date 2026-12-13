@@ -76,6 +76,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     Effect.gen(function* () {
       const annotations = yield* store.list(owner)
       yield* PubSub.publish(changes, { owner, event: { _tag: 'Drafts', annotations } })
+
       return { threadId: owner.thread, annotations } satisfies AnnotationDrafts
     })
 
@@ -87,6 +88,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
 
   const list = Effect.fn('annotations list')(function* (request: { readonly threadId: string }) {
     const owner = yield* ownerOf(request.threadId)
+
     return { threadId: owner.thread, annotations: yield* store.list(owner) } satisfies AnnotationDrafts
   })
 
@@ -146,6 +148,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     const owner = yield* ownerOf(request.threadId)
     const annotation = yield* find(owner, request.id)
     yield* PubSub.publish(changes, { owner, event: { _tag: 'Reveal', annotation, at: yield* Clock.currentTimeMillis } })
+
     return annotation
   })
 
@@ -155,6 +158,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
         const owner = yield* ownerOf(request.threadId)
         const subscription = yield* PubSub.subscribe(changes)
         const first: AnnotationEvent = { _tag: 'Drafts', annotations: yield* store.list(owner) }
+
         return Stream.concat(
           Stream.make(first),
           Stream.fromSubscription(subscription).pipe(
@@ -179,6 +183,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       left.splice(at, 1)
       return false
     })
+
     return annotations.map((annotation): MessagePart => ({ _tag: 'Extension', kind: quotePartKind, data: { ...quoteOf(annotation) } }))
   })
 
@@ -280,6 +285,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
       )
     // The composer's Send is a post plus a turn; without an agent loop the message waits for whoever runs one.
     yield* kernel.invokeEncoded('agent.run', { threadId: target.id }).pipe(Effect.ignore)
+
     return { threadId: target.id, messageId: message.id }
   })
 

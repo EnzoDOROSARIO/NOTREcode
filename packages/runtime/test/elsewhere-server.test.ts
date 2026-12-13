@@ -34,11 +34,13 @@ const serving = (options: { readonly status?: number; readonly body?: unknown; r
         yield* Deferred.await(options.gate)
         return HttpServerResponse.jsonUnsafe('', { status: 200 })
       }
+
       if (options.location !== undefined) return HttpServerResponse.redirect(options.location, { status: options.status ?? 307 })
       return HttpServerResponse.jsonUnsafe(options.body ?? [], { status: options.status ?? 200 })
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* server.serve(app)
+
     return { url: HttpServer.formatAddress(server.address), seen, bodies } satisfies EndpointPeer
   })
 
@@ -78,6 +80,7 @@ const probeJobs = (
       }),
     ])
     const jobs = yield* elsewhereProbeJobs(options).pipe(Effect.provideService(Kernel, kernel))
+
     return { jobs, kernel }
   })
 

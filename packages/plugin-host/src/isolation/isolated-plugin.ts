@@ -232,6 +232,7 @@ export const makeIsolatedPlugin = (options: {
           )
         const failure = Cause.findErrorOption(exit.cause)
         if (Option.isSome(failure)) return { _tag: 'Failure', error: yield* Codec.encodeFailure(error, failure.value) } satisfies RemoteExit
+
         return { _tag: 'Defect', message: String(Cause.squash(exit.cause)) } satisfies RemoteExit
       })
 
@@ -368,6 +369,7 @@ export const makeIsolatedPlugin = (options: {
           Effect.ensuring(Effect.sync(() => (pending.delete(id), runs.delete(id)))),
           Effect.orDie,
         )
+
         return exit
       })
 
@@ -541,6 +543,7 @@ export const makeIsolatedPlugin = (options: {
     const contributions: ReadonlyArray<Contribution | EachContribution> = yield* Effect.forEach(declared.contributions, meta =>
       Effect.map(proxy(meta), contribution => (meta.conditional === true ? whenLoaded(contribution) : contribution)),
     )
+
     operations = declared.operations.map(operationOf)
     return contributions
   })

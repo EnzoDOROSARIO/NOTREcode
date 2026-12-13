@@ -128,6 +128,7 @@ const scratchParent = Effect.gen(function* () {
   const path = yield* Path.Path
   const probe = yield* fs.makeTempDirectory({ prefix: 'notrecode-received-probe-' })
   yield* fs.remove(probe, { recursive: true }).pipe(Effect.orDie)
+
   return path.dirname(probe)
 })
 
@@ -135,6 +136,7 @@ const stagesPresent = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const parent = yield* scratchParent
   const names = yield* fs.readDirectory(parent)
+
   return new Set(names.filter(name => name.startsWith(stagePrefix)))
 })
 

@@ -45,6 +45,7 @@ const repository = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped()
   yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'plans', 'work', 'asks.md'), asks)
+
   return root
 })
 

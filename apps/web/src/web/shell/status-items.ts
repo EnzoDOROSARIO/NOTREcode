@@ -66,6 +66,7 @@ class SaveRegionLayout extends Command.Service<SaveRegionLayout>()('shell/SaveRe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ layout }) =>
         configContracts.pipe(
           Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: 'web.regions', value: Schema.encodeSync(RegionLayout)(layout) })),

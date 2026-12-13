@@ -37,6 +37,7 @@ const turnThenIdle = (agentLoop: AgentLoopSettings) =>
         yield* Deferred.await(pinged)
       }),
     )
+
     return { pinged, requests }
   })
 

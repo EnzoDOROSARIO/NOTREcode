@@ -24,6 +24,7 @@ describe('notre pair, notre devices, notre relay', () => {
         const notre = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
             transcript.push(`$ notre ${args.join(' ')}\n${rendered}`)
             return result

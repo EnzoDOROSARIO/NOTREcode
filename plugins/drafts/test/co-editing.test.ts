@@ -99,6 +99,7 @@ describe('co-editing a shared draft', () => {
           editor.append(' one')
           yield* push(kernel, created.draft.id, editor)
           const updated = yield* takeUntil(watch.next, event => event._tag === 'Updated')
+
           assert.strictEqual(updated._tag, 'Updated')
           assert.strictEqual(updated._tag === 'Updated' ? updated.seq : -1, 1)
           assert.strictEqual(updated._tag === 'Updated' ? updated.text : '', 'start one')

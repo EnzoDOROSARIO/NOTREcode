@@ -65,6 +65,7 @@ const shared = (client: TransportClient): Stream.Stream<WebSettings> =>
             return Fiber.interrupt(fiber)
           }),
         )
+
         return SubscriptionRef.changes(follower.values).pipe(Stream.filter(settings => settings !== undefined))
       }),
     ),

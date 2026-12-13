@@ -29,6 +29,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
       const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, stdin: 'ignore' }))
       const stdout = yield* Stream.mkString(Stream.decodeText(handle.stdout))
       const code = Number(yield* handle.exitCode)
+
       assert.strictEqual(code, 0, `git ${args.join(' ')} must succeed in the fixture`)
       return stdout.trim()
     }),
@@ -47,6 +48,7 @@ const repository = Effect.gen(function* () {
   yield* git(root, ['config', 'core.fileMode', 'true'])
   yield* git(root, ['add', '.'])
   yield* git(root, [...commit, 'init'])
+
   const context: CacheContext = {
     cwd: root,
     stores: [],

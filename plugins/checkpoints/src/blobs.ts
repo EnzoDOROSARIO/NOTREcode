@@ -81,6 +81,7 @@ const walk = (deps: BlobDeps, root: string, relative: string): Effect.Effect<Rea
       },
       { concurrency: 1 },
     )
+
     return children.flat()
   })
 
@@ -92,6 +93,7 @@ const readFile = (deps: BlobDeps, root: string, relative: string): Effect.Effect
     const absolute = deps.path.join(root, relative)
     const bytes = yield* deps.fs.readFile(absolute).pipe(Effect.mapError(ioError(absolute)))
     const hash = yield* digestFile(deps, bytes)
+
     return { path: relative, hash, size: bytes.length, bytes }
   })
 
@@ -127,6 +129,7 @@ export const captureTree = (deps: BlobDeps, root: string, options?: { readonly r
       bytesPlanned += size
     }
     const files = yield* Effect.forEach(planned, relative => readFile(deps, root, relative))
+
     return { files, byteCount: files.reduce((total, file) => total + file.size, 0), truncated }
   })
 
@@ -184,5 +187,6 @@ export const restoreTree = <E>(deps: BlobDeps, input: RestoreInput<E>): Effect.E
       yield* deps.fs.remove(absolute).pipe(Effect.mapError(ioError(absolute)))
       removed += 1
     }
+
     return { restored, removed }
   })

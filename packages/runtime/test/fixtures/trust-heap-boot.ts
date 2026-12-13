@@ -12,6 +12,7 @@ const [home, project] = process.argv.slice(2)
 const program = Effect.gen(function* () {
   const trust = yield* makeProjectTrust({ home: home ?? '', policy: { default: 'ask', reaskOnChange: true } })
   const report = yield* trust.status(project ?? '')
+
   return { fingerprint: report.fingerprint, status: report.status, files: report.loads.files, large: report.loads.large }
 })
 

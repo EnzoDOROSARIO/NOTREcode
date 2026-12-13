@@ -150,6 +150,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       // Draw enough randomness up front: minting itself stays pure.
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a handful of draws, order irrelevant
       for (let index = 0; index < 40; index += 1) draws.push(yield* Random.nextIntBetween(0, 1_000_000))
+
       let cursor = 0
       return ItemRefs.mint({
         taken,
@@ -167,6 +168,7 @@ export const makeBacklog = (options: BacklogOptions) =>
         if (id === undefined) return yield* new ItemNotFound({ id: raw, hint: 'pass an item id such as k3f9 or b:k3f9; backlog.list shows them' })
         const found = yield* store.find(id)
         if (Option.isNone(found)) return yield* new ItemNotFound({ id, hint: 'the item does not exist (or was removed); backlog.list shows the current items' })
+
         return found.value
       })
 
@@ -200,6 +202,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           if (adviceAnswered.size > 256) adviceAnswered.clear()
           adviceAnswered.set(key, unspecific)
         })
+
         return unspecific
       }).pipe(Effect.withSpan('backlog readiness advice', { attributes: { itemId: item.id } }))
 
@@ -252,6 +255,7 @@ export const makeBacklog = (options: BacklogOptions) =>
         if (activity !== null) yield* record(written.id, activity)
         yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
         if (written.parent !== null && board.isClosed(written) && !(Option.isSome(before) && board.isClosed(before.value))) yield* rollup(written)
+
         return written
       })
 
@@ -284,6 +288,7 @@ export const makeBacklog = (options: BacklogOptions) =>
             return yield* new ItemInvalid({ message: 'that parent is a descendant of this item', hint: 'pick a parent outside its subtree' })
           ancestor = ancestor.parent === null ? undefined : Option.getOrUndefined(yield* store.find(ancestor.parent))
         }
+
         return target.id
       })
 
@@ -296,6 +301,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           if (ref === item.id || Option.isNone(yield* store.find(ref))) continue
           next = withLink(next, { type: 'item', target: ref, relation: 'related', at })
         }
+
         return next
       })
 
@@ -337,6 +343,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const all = yield* store.all()
+
         const at = board.index(all)
         const search = input.search?.toLowerCase()
         const items = all
@@ -368,6 +375,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           const [entry] = ordered
           if (entry !== undefined && entry.reasons.length === 0) yield* askReadiness(entry.item)
         }
+
         return ordered.map(({ item, reasons }) => ({
           id: item.id,
           title: item.title,
@@ -384,6 +392,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       Effect.gen(function* () {
         const item = yield* load(raw)
         const [comments, activity, receipts, all] = yield* Effect.all([store.comments(item.id), store.activity(item.id), store.receipts(item.id), store.all()])
+
         const spent = receipts.reduce(
           (sum, receipt) => ({
             calls: sum.calls + receipt.calls,
@@ -490,6 +499,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           }
           const ids = children.map(child => `b:${child.id}`).join(', ')
           const written = yield* commit(parent, { actor, kind: 'updated', text: `split into ${ids}` })
+
           return {
             parent: written,
             children: yield* Effect.forEach(children, child => load(child.id)),
@@ -562,6 +572,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           Effect.timeoutOption('30 seconds'),
           Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the triage judge abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
         )
+
         return Option.isSome(answer) && Option.exists(DecisionAdvice.reasoned(answer.value), verdict => verdict.verdict === 'pass')
       }).pipe(Effect.withSpan('backlog triage judge', { attributes: { itemId: item.id } }))
 
@@ -621,6 +632,7 @@ export const makeBacklog = (options: BacklogOptions) =>
             const reason = prioritised ? `a ${item.priority} ${item.tags.includes('bug') ? 'bug' : 'task'}` : 'the judge read it as actionable work'
             if (mode === 'preview') return entry(item.id, 'accepted', reason)
             yield* moveTo({ id: item.id, status: board.columnFor('todo') })
+
             return entry(item.id, 'accepted', reason)
           }),
         )
@@ -676,6 +688,7 @@ export const makeBacklog = (options: BacklogOptions) =>
               const written: Item = { ...item, revision: item.revision + 1 }
               yield* store.put(written)
               yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
+
               return written
             }),
           )
@@ -808,6 +821,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           const created: Comment = { id: WallClock.randomId(), item: item.id, author: actor, body: input.body, at, externalId: null }
           yield* store.addComment(created)
           yield* commit(yield* refLinks(item, input.body, at), { actor, kind: 'commented', text: input.body.slice(0, 120) })
+
           return created
         }),
       )
@@ -818,6 +832,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           const item = yield* load(input.id)
           yield* store.remove(item.id)
           yield* PubSub.publish(changes, { _tag: 'Changed', id: item.id, revision: item.revision + 1, removed: true })
+
           return { removed: item.id }
         }),
       )
@@ -858,6 +873,7 @@ export const makeBacklog = (options: BacklogOptions) =>
             until: current.until,
             hint: `b:${item.id} is claimed by ${current.holder.id}; do not retry, pick other work (backlog.list ready: true) or ask them to release it`,
           })
+
         return { ...item, claim: { holder, at: now, until: now + (minutes === undefined ? leaseMillis : minutes * minute) } } satisfies Item
       })
 
@@ -907,6 +923,7 @@ export const makeBacklog = (options: BacklogOptions) =>
                 Effect.orElseSucceed(() => Option.none<string>()),
               )
         const comments = yield* store.comments(item.id)
+
         const text = renderTemplate(
           Option.getOrElse(workflow, () => settings.promptTemplate ?? defaultPrompt),
           {
@@ -1112,6 +1129,7 @@ export const makeBacklog = (options: BacklogOptions) =>
                 return yield* move(withRun, 'doing', actor, `started run ${run.runId}`, { assignee: holder, attention: 'none', attentionNote: null })
               }),
             )
+
             return { item, threadId: thread.id, runId: run.runId, workspace, reviewMode: settings.reviewMode ?? 'human' }
           }).pipe(Effect.mapError(asStartError)),
         )
@@ -1185,6 +1203,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded, so nothing was integrated' } satisfies Integration
         const kernel = yield* Kernel
         const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: threadId }))
+
         if (result._tag === 'Failure')
           return {
             baseAdvanced: false,
@@ -1375,6 +1394,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           }).pipe(Effect.catchTag('ItemNotFound', error => Effect.logDebug(`backlog: b:${error.id} was removed during reconcile`))),
         { discard: true },
       )
+
       return { runs: flags, expired }
     })
 

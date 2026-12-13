@@ -62,6 +62,7 @@ const pythonOnPath = Effect.gen(function* () {
   const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
   const executable = out.trim()
   if (Number(code) !== 0 || executable === '') return yield* Effect.fail(new Error('the pty runner spawns python3, which this PATH cannot run'))
+
   return executable
 }).pipe(Effect.scoped)
 

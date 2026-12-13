@@ -55,6 +55,7 @@ const fakeTailscale = (options: { readonly dir: string }) =>
       ].join('\n'),
     )
     yield* fs.chmod(binary, 0o755)
+
     return { binary, log }
   })
 
@@ -94,6 +95,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     )
     if (Option.isNone(line))
       return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${said.join('').slice(-1500)}`))
+
     return { child, url: line.value }
   })
 
@@ -104,6 +106,7 @@ const call = (options: { readonly url: string; readonly token?: string; readonly
     const response = yield* Effect.tryPromise(() =>
       fetch(`${options.url}/invoke/${options.operation}`, { method: 'POST', headers, body: JSON.stringify(options.body) }),
     )
+
     return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
   }).pipe(Effect.orDie)
 
@@ -184,6 +187,7 @@ describe('web: Share reaches a friend outside this computer', () => {
                 (instance: BrowserContext) => Effect.promise(() => instance.close()),
               )
               const page = yield* Effect.promise(() => context.newPage())
+
               page.setDefaultTimeout(60_000)
               return page
             })

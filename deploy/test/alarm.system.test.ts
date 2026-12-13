@@ -66,6 +66,7 @@ const fixture = (directory: string) =>
         vars: { NOTRECODE_TOKEN: 'local-test-token' },
       }),
     )
+
     return { config, persist: path.join(directory, 'state') }
   })
 
@@ -127,6 +128,7 @@ const firedAtLeast = (worker: DevWorker, count: number, attempts = 200) =>
       yield* Effect.sleep('25 millis')
       log = yield* fired(worker)
     }
+
     return log.fired
   })
 
@@ -179,6 +181,7 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
               const scheduledAt = Date.now()
               const first = yield* schedule(worker, { at: scheduledAt + 1_000, thread: 'thread-first', payload: { kind: 'reminder' } })
               const second = yield* schedule(worker, { at: scheduledAt + 8_000, thread: 'thread-second' })
+
               return { first: first.wake, second: second.wake, cancelled: [later.wake.id, last.wake.id] }
             }),
           )

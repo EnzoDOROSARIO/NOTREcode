@@ -77,6 +77,7 @@ const localAuthors = (deps: FederationDeps, messages: ReadonlyArray<Message>): E
       Effect.gen(function* () {
         if (!did.startsWith('did:key:')) return did
         if (!names.has(did)) names.set(did, yield* deps.store.nameByDid(did).pipe(Effect.orElseSucceed(() => undefined)))
+
         const name = names.get(did)
         // Only agent keys: a human acting as a did keeps the did, which is its id everywhere.
         return name?.startsWith('participant:agent:') === true ? name.slice('participant:'.length) : did
@@ -200,6 +201,7 @@ const signedRequest = (
       nonce: yield* deps.random.uuidV4(),
       issuedAt: Date.now(),
     })
+
     return { payload, signature: yield* signer.key.sign(payload) }
   })
 
@@ -406,6 +408,7 @@ export class RemoteThreads {
             }),
             Effect.forkScoped,
           )
+
           return Stream.fromQueue(queue).pipe(Stream.mapError(toReadError))
         }),
       ),

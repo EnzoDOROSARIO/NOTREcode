@@ -12,6 +12,7 @@ const scriptWithSuffix = Effect.fn('script copy')(function* (suffix: string) {
   const target = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-interop-' }), 'text_plugin.py')
   const source = yield* fs.readFileString((yield* pythonPaths).textPluginScript)
   yield* fs.writeFileString(target, source.replace('SUFFIX = ""', `SUFFIX = "${suffix}"`))
+
   return target
 })
 

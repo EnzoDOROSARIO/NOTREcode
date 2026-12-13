@@ -207,6 +207,7 @@ const readAccounts = (client: Kernel) =>
       view => client.invoke(accountsLogin, { account: view.account.id }),
       { concurrency: 'unbounded' },
     )
+
     return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh, now: yield* Clock.currentTimeMillis })
   }).pipe(Effect.catch(error => failed(error)))
 
@@ -218,6 +219,7 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('accounts/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => readAccounts(client)
     }),
   )
@@ -234,6 +236,7 @@ export class AddFound extends Command.Service<AddFound>()('accounts/AddFound', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ kinds, dsh }: { readonly kinds: ReadonlyArray<CliKind>; readonly dsh: ReadonlyArray<string> }) =>
         Effect.gen(function* () {
           const adopted = kinds.length === 0 ? [] : (yield* client.invoke(accountsAdopt, { kinds })).adopted.map(account => account.id)
@@ -245,6 +248,7 @@ export class AddFound extends Command.Service<AddFound>()('accounts/AddFound', {
                 )
           // Each new account is checked once, so its card opens on its state rather than "Not checked yet".
           yield* Effect.forEach([...adopted, ...imported], account => Effect.ignore(client.invoke(accountsStatus, { account })), { concurrency: 'unbounded' })
+
           return AccountsMessage.Imported()
         }).pipe(Effect.catch(error => failed(error)))
     }),
@@ -260,6 +264,7 @@ export class CheckAccount extends Command.Service<CheckAccount>()('accounts/Chec
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ account }: { readonly account: string }) =>
         Effect.gen(function* () {
           yield* client.invoke(accountsStatus, { account })

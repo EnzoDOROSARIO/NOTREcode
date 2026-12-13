@@ -19,6 +19,7 @@ const tracked = Effect.gen(function* () {
   const opened = yield* Ref.make(0)
   const closed = yield* Ref.make(0)
   const released = yield* Deferred.make<void>()
+
   const resource = Effect.acquireRelease(
     Ref.update(opened, n => n + 1),
     () =>

@@ -43,6 +43,7 @@ const repoVcs = (deps: ProjectDeps, directory: string): Effect.Effect<Vcs | unde
     const { fs, path } = deps
     if (yield* fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false))) return 'jj'
     if (yield* fs.exists(path.join(directory, '.git')).pipe(Effect.orElseSucceed(() => false))) return 'git'
+
     return undefined
   })
 
@@ -131,6 +132,7 @@ const parseCodeWorkspace = (deps: ProjectDeps, file: string): Effect.Effect<Read
     const parsed = yield* Schema.decodeUnknownEffect(DecodedCodeWorkspace)(stripJsonComments(text)).pipe(
       Effect.mapError(error => invalid(`it is not readable JSON: ${error.message}`)),
     )
+
     return parsed.folders.flatMap(entry => (typeof entry === 'string' ? [{ path: entry, name: undefined }] : [{ path: entry.path, name: entry.name }]))
   })
 
@@ -141,6 +143,7 @@ const submodulePaths = (deps: ProjectDeps, repository: string): Effect.Effect<Re
     const file = path.join(repository, '.gitmodules')
     if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return []
     const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
     return text
       .split('\n')
       .map(line => line.trim())
@@ -272,6 +275,7 @@ const fromCodeWorkspace = (deps: ProjectDeps, file: string): Effect.Effect<Resol
         project: file,
         hint: 'None of its `folders` is a repository. Point each folder at a jj or git repository root, or pass the folder that holds the repositories.',
       })
+
     // A .code-workspace file always names an explicit set, even with one folder: the workspace root holds the worktrees.
     return { root, kind: 'multi', source: 'code-workspace', repos, skipped }
   })

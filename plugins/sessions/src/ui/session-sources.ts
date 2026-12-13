@@ -35,6 +35,7 @@ export class LoadSources extends Command.Service<LoadSources>()('session-sources
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(sessionsSources, {}).pipe(
           Effect.match({
@@ -54,6 +55,7 @@ export class EnableSource extends Command.Service<EnableSource>()('session-sourc
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly source: SessionSource; readonly enabled: boolean }) =>
         client.invoke(sessionsEnable, input).pipe(
           Effect.match({
@@ -73,6 +75,7 @@ export class IndexSource extends Command.Service<IndexSource>()('session-sources
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly source: SessionSource }) =>
         client.invoke(sessionsIndex, input).pipe(
           Effect.match({

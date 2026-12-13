@@ -114,6 +114,7 @@ const makeStore = Effect.fn('test history open')(function* (options: { readonly 
     Effect.gen(function* () {
       if (!(yield* fs.exists(file))) return []
       const decoded = decodeHistory(yield* fs.readFileString(file))
+
       return Option.isSome(decoded) ? decoded.value.runs : []
     }).pipe(Effect.orElseSucceed((): ReadonlyArray<RecordedRun> => []))
 
@@ -190,6 +191,7 @@ const contributions = (store: TestHistoryStore) => [
       Effect.gen(function* () {
         const workspace = yield* workspaceOf(input)
         const recorded = yield* store.durations(workspace)
+
         return {
           workspace,
           entries: yield* store.list({ workspace, file: input.file, limit: input.limit ?? 50 }),
@@ -204,6 +206,7 @@ const contributions = (store: TestHistoryStore) => [
     map: input =>
       Effect.gen(function* () {
         const durations = yield* store.durations(yield* workspaceOf(input))
+
         return {
           workspace: input.workspace,
           files: PlacementPlanner.applyHistory({ files: input.files, durations }).files,
@@ -217,6 +220,7 @@ const contributions = (store: TestHistoryStore) => [
     map: (output, input) =>
       Effect.gen(function* () {
         const durations = yield* store.durations(yield* workspaceOf(input))
+
         const known = input.files.filter(file => durations.has(file.path)).length
         return { ...output, summary: `${output.summary}; ${PlacementPlanner.historyNote({ known, total: input.files.length })}` }
       }),

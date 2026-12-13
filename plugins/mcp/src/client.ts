@@ -224,6 +224,7 @@ const resolveValues = (values: Readonly<Record<string, string>> | undefined) =>
     const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
       isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
     )
+
     return Object.fromEntries(entries)
   })
 
@@ -363,6 +364,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       })
       const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, http))
       const listed = yield* client.listTools()
+
       return { client, tools: listed, alive: true, error: null, problem: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
     }).pipe(Effect.provide(FetchHttpClient.layer), Scope.provide(scope), Effect.withSpan('mcp server connect', { attributes: { server: config.name } }))
 
@@ -384,6 +386,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const exit = yield* Effect.exit(connect(config, handle, scope, resolved.value).pipe(Effect.timeout(options.connectTimeout)))
       if (Exit.isSuccess(exit)) return { opened: Option.some(exit.value), unauthorized: false }
       yield* Scope.close(scope, Exit.void)
+
       const cause = Cause.squash(exit.cause)
       const unauthorized = isUnauthorized(cause)
       const message = Predicate.isTagged(cause, 'TimeoutError') ? 'timed out' : messageOf(cause)
@@ -398,6 +401,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
     Effect.gen(function* () {
       const first = yield* attempt(config, handle)
       if (!first.unauthorized || options.reauthorize === undefined || !(yield* options.reauthorize({ server: config.name, handle }))) return first.opened
+
       return (yield* attempt(config, handle)).opened
     })
 
@@ -449,6 +453,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           entry.live = opened.value
           entry.stale = false
           yield* retire(expired)
+
           return Option.some(opened.value)
         })
       }),
@@ -544,6 +549,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const held = entry
       held.refs++
       yield* Effect.addFinalizer(() => releaseEntry(held))
+
       const wanted = config.tools === undefined ? undefined : new Set(config.tools)
       const seen = new Set<string>()
       const bindings = held.live.tools

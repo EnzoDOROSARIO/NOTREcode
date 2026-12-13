@@ -65,6 +65,7 @@ const lineReader = (bytes: SocketBytes) =>
     const pull = bytes.pull
     const empty: Uint8Array = new Uint8Array(0)
     const pending = yield* Ref.make(empty)
+
     const read = Effect.gen(function* () {
       while (true) {
         const buffered = yield* Ref.get(pending)
@@ -88,6 +89,7 @@ const carrierOn = (options: { readonly path: CarrierPath; readonly socket: Socke
     const writer = yield* options.socket.writer
     const remaining: Uint8Array = options.pending
     const buffer = yield* Ref.make(remaining)
+
     const receive = Effect.gen(function* () {
       while (true) {
         const buffered = yield* Ref.get(buffer)
@@ -248,6 +250,7 @@ const listenOn = (settings: ReturnType<typeof bound>) => (input: ListeningIdenti
         }),
       )
       .pipe(Effect.forkScoped)
+
     return { reach, accept: Queue.take(accepted) }
   })
 
@@ -272,6 +275,7 @@ const acceptPreface = Effect.fn('lan preface accept')(function* (options: {
     bytes,
     pending: yield* Ref.get(lines.pending),
   })
+
   return { carrier, closed: bytes.closed }
 })
 

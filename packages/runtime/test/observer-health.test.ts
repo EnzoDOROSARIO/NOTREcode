@@ -28,6 +28,7 @@ describe('observer failures', () => {
           const kernel = yield* Kernel
           yield* kernel.invoke(runtimeInfo, {})
           yield* Deferred.await(reported)
+
           return (yield* kernel.invoke(healthList, {})).entries
         }).pipe(Effect.provide(local({ project: null, pluginLoad: 'off', plugins: [broken] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
         const entry = entries.find(each => each.source === 'observer:broken-observer/die')

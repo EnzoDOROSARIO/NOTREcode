@@ -219,6 +219,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
     const environment = Effect.gen(function* () {
       if (options.shell?.environment !== undefined) return withoutSecrets(options.shell.environment)
       const kernel = yield* Kernel
+
       return withoutSecrets((yield* kernel.invoke(shellEnvironment, {})).env)
     })
 
@@ -260,6 +261,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           // status always, the exit code only when the child exited. Nothing else of the call goes with it.
           yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
           if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
+
           return outcome
         }),
       ).pipe(
@@ -339,6 +341,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
           yield* Effect.raceFirst(Deferred.await(spawned), Deferred.await(job.done))
           if (failure !== undefined && !(yield* Deferred.isDone(spawned))) return yield* failure
+
           registry.jobs.set(job.id, job)
           return { _tag: 'Started', jobId: job.id } as const
         }),
@@ -368,6 +371,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
           if (input.wait === true)
             yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0))
+
           return snapshot(job)
         }),
     })
@@ -382,6 +386,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           // A fiber interrupted before its first step runs no handlers: settle the job here too.
           if (job.status === 'running') job.status = 'killed'
           yield* Deferred.succeed(job.done, undefined)
+
           return snapshot(job)
         }),
     })

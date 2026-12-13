@@ -106,6 +106,7 @@ const segmentsOf = (options: { readonly entry: ArchiveEntry | ArchiveFile; reado
       return segments
     }
     const fs = yield* FileSystem.FileSystem
+
     let read = 0
     segments.push(
       Stream.make(header({ name: short, size: entry.size, type: '0', mtime: options.mtime })),
@@ -196,6 +197,7 @@ const write = (options: { readonly target: string; readonly mtime: number; reado
         }),
         Stream.run(fs.sink(options.target)),
       )
+
       return { bytes, sha256: hasher.digestHex() }
     }),
   )
@@ -205,6 +207,7 @@ const hash = <E>(source: Stream.Stream<Uint8Array, E>) =>
   Effect.gen(function* () {
     const hasher = Sha256.hasher()
     yield* Stream.runForEach(source, chunk => Effect.sync(() => hasher.update(chunk)))
+
     return hasher.digestHex()
   })
 
@@ -212,6 +215,7 @@ const readAt = (file: string, offset: number, size: number) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const chunks = yield* Stream.runCollect(fs.stream(file, { offset, bytesToRead: size }))
+
     const out = new Uint8Array(size)
     let at = 0
     for (const chunk of chunks) {
@@ -261,6 +265,7 @@ const open = (archive: string) =>
       offset += block + Math.ceil(size / block) * block
     }
     if (!closed) return yield* invalid('the archive has no end marker')
+
     const rangeOf = (entryPath: string) => {
       const range = ranges.get(entryPath)
       if (range === undefined) return Effect.fail(invalid(`${entryPath} is not in the archive`))

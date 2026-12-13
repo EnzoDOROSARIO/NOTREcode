@@ -126,6 +126,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
             refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
           ),
         )
+
         return rows.map(convert)
       }),
     create: (input: { readonly title: string; readonly body: string; readonly head: string; readonly base: string }) =>
@@ -139,6 +140,7 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
             refused('GitLab answered a merge request this operation does not recognize.', 'Retry once; if it keeps happening the GitLab API changed.'),
           ),
         )
+
         return convert(row)
       }),
   }

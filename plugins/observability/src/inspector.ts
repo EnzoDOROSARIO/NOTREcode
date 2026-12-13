@@ -150,6 +150,7 @@ export const inspectRun = (options: {
               ),
             ),
           )
+
     // The change whose model call answered for this run, else the thread's model as it stood when the run settled.
     const own = changes.filter(change => change.runId === options.runId)
     const picked = own.at(-1) ?? (run.ok ? changes.filter(change => change.at <= run.value.updatedAt).at(-1) : undefined)

@@ -192,6 +192,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
                 VALUES (${workspace.thread}, ${repo.name}, ${repo.project}, ${repo.path}, ${repo.vcs}, ${repo.base}, ${repo.role})`,
               { discard: true },
             )
+
             return { ...stored, repos: workspace.repos }
           }),
         )
@@ -281,6 +282,7 @@ const toStoredRecipe = (row: RecipeRow): Effect.Effect<StoredRecipe, WorkspaceSt
     const stored = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(RecipeDefinitionJson))(row.definition), storageFailure)
     const files = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.files), storageFailure)
     const withheld = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.withheld), storageFailure)
+
     return {
       thread: row.thread_id,
       project: row.project,

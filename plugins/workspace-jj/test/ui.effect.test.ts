@@ -43,6 +43,7 @@ const recordedPullRequests = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const fixture = decodeGitHubPulls(yield* fs.readFileString(path.join(import.meta.dirname, 'fixtures', 'github-pulls.json')))
+
   return Schema.decodeUnknownSync(Schema.Array(RecordedPull))(fixture.list.body).map((recorded): PullRequestSummary => ({
     number: recorded.number,
     title: recorded.title,
@@ -62,6 +63,7 @@ const loaded = (pullRequests: ReadonlyArray<PullRequestSummary>) => PullRequestM
 const opened = (message: typeof PullRequestMessage.Type = loaded([])) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PullRequestNoDeps, {})
+
     return s.resolve(LoadPullRequest, message)
   })
 

@@ -139,6 +139,7 @@ const catalogs = Effect.fn('features catalogs')(function* (repoRoot: string) {
       const file = path.join(plugins, name, 'features.json')
       if (yield* fs.exists(file)) found.add(file)
     }
+
   return [...found].sort()
 })
 
@@ -179,6 +180,7 @@ const readCaps = Effect.fn('features caps')(function* (repoRoot: string) {
   const file = path.join(repoRoot, ...capsPath)
   if (!(yield* fs.exists(file))) return {} satisfies Caps
   const decoded = yield* Effect.result(decodeCaps(yield* fs.readFileString(file)))
+
   if (decoded._tag === 'Success') return decoded.success
   return {} satisfies Caps
 })
@@ -190,6 +192,7 @@ const readSurfacesCap = Effect.fn('features surfaces cap')(function* (repoRoot: 
   const file = path.join(repoRoot, ...surfacesCapPath)
   if (!(yield* fs.exists(file))) return undefined
   const decoded = yield* Effect.result(GeneratedEvidence.decodeCap(yield* fs.readFileString(file)))
+
   return decoded._tag === 'Success' ? decoded.success.uncovered : undefined
 })
 
@@ -292,9 +295,11 @@ const capture = Effect.fn('features capture')(function* (options: {
       const open = yield* Effect.result(fs.open(resolved))
       if (open._tag === 'Failure') return undefined
       const read = yield* Effect.result(open.success.readAlloc(30))
+
       return read._tag === 'Success' ? read.success : undefined
     }),
   )
+
   const size = header === undefined || header._tag === 'None' ? undefined : captureSize(header.value, webp)
   if (size === undefined || size.width <= 0 || size.height <= 0)
     return refused(
@@ -645,6 +650,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   )
   // The ratchet covers the whole repository: a run narrowed to one plugin reports its counts but never fails on it.
   const surfaces: Surfaces = { ...surfaceCounts, cap: options.plugin === undefined ? yield* readSurfacesCap(options.repoRoot) : undefined }
+
   return { catalogs: paths.length, surfaces, findings, plugins, overCaps, citations } satisfies Report
 })
 

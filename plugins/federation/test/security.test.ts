@@ -29,6 +29,7 @@ const setup = Effect.gen(function* () {
   const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: allOperations, ttlMs: 60_000 })
   yield* b.kernel.invoke(capabilitiesAccept, invitation)
   const signer = yield* b.signer('bob')
+
   return { a, b, pathOf, bob, thread, resource, invitation, signer }
 })
 

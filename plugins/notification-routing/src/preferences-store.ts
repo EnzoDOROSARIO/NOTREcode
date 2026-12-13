@@ -230,6 +230,7 @@ export const makePreferencesStore = (options: { readonly sql: SqlClient.SqlClien
       const rows = yield* sql`SELECT kind, subject_kind, subject_id, channel, decision, device, updated_at
         FROM notification_routing_rules WHERE participant = ${participant} AND installation = ${installation}`
       const decoded = yield* Schema.decodeUnknownEffect(Schema.Array(RuleRow))(rows).pipe(Effect.mapError(storageFailure))
+
       return decoded.map((row): RuleRecord => ({
         kind: row.kind,
         subject: row.subject_id === '' ? null : { kind: row.subject_kind, id: row.subject_id },

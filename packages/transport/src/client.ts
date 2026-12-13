@@ -556,6 +556,7 @@ export const connect = Effect.fn('client connect')(function* (
         const pressed = SubscriptionRef.changes(retries).pipe(Stream.drop(1), Stream.runHead)
         yield* Effect.raceFirst(Effect.sleep(duration), pressed)
         yield* SubscriptionRef.set(nextAttempt, undefined)
+
         return Duration.zero
       }),
     ),
@@ -691,6 +692,7 @@ export const connect = Effect.fn('client connect')(function* (
             requests.set(key, shared)
             shared.fiber = yield* Effect.forkIn(pump(requests, key, shared, options.source), scope)
           }
+
           return Stream.concat(Stream.fromIterable(missed), Stream.fromQueue(listener))
         }),
       ),
@@ -770,6 +772,7 @@ export const connect = Effect.fn('client connect')(function* (
           }),
         )
         yield* Effect.flatMap(awaitConnection, connection => subscribeOn(connection, subscription))
+
         const resume = (lagged: StreamLag) =>
           Effect.andThen(
             requestOptions?.onLagged?.(lagged) ?? Effect.void,
@@ -791,6 +794,7 @@ export const connect = Effect.fn('client connect')(function* (
     Stream.unwrap(
       Effect.gen(function* () {
         const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+
         const source = subscribe(operation, encoded, requestOptions)
         const shareable =
           operation.kind === 'subscription' &&

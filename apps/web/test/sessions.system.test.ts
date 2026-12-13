@@ -83,6 +83,7 @@ const mintLink = (options: { readonly server: string; readonly token: string }) 
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+
     return (yield* Schema.decodeUnknownEffect(MintedLink)(body)).link
   })
 

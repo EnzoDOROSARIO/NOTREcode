@@ -76,6 +76,7 @@ export const memoryLedger: Check = {
             cwd: context.repoRoot,
             timeoutMs: 120_000,
           })
+
           const rows = compared.stdout
             .split('\n')
             .filter(line => line.startsWith('['))
@@ -113,6 +114,7 @@ export const memoryLedger: Check = {
           hint: 'If the regression is deliberate, run `node bench/memory/run.ts --runs 5 --record` and say why in the change description; otherwise find what allocates more.',
           evidence: `first pass:\n${first.evidence}\nsecond pass:\n${second.evidence}`,
         })
+
       return Checks.passed(
         `${first.rows.length} scenario(s) within 10 % / 5 MB of the last recorded commit on this machine (${scenarios.join(', ')} re-measured once)`,
         tailOf(first.evidence),

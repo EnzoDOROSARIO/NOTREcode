@@ -130,6 +130,7 @@ export const importClosure = (options: ImportClosureOptions) =>
         lines.push(`${path.relative(root, file)}:${yield* options.hash(text.value)}`)
       }
     }
+
     const files = [...seen].map(file => path.relative(root, file)).sort()
     return { hash: yield* options.hash(lines.sort().join('\n')), files } satisfies ImportClosure
   })

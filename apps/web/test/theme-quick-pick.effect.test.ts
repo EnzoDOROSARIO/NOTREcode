@@ -54,6 +54,7 @@ const opened = (query: string) =>
     yield* loadShellActions
     yield* loadPaletteTools
     const s = yield* HtmlScene.make(PaletteNoDeps, props({ query }))
+
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
       .resolve(HtmlCommand.Focus, { found: true })
       .resolve(ReadScopes, PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '' } }))
@@ -64,6 +65,7 @@ const opened = (query: string) =>
 const openedPage = () =>
   Effect.gen(function* () {
     const s = yield* opened('theme')
+
     s.resolve(themeRead, PaletteMessage.RowsRead({ name: 'theme.choose', answer: themeCatalog }))
     s.click(row('action:theme.choose:page:pick'))
       .resolve(HtmlCommand.Focus, { found: true })

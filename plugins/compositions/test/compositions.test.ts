@@ -48,6 +48,7 @@ const setup = (options: { readonly project?: string | null; readonly trusted?: R
       ...(options.trusted === undefined ? {} : { projectTrusted: Ref.get(options.trusted) }),
     })
     const kernel = yield* makeKernel([greeter, plugin], { arrangers: ['compositions'] })
+
     return { kernel, home }
   })
 

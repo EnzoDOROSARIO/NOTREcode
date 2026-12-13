@@ -132,6 +132,7 @@ describe('fleet lock', () => {
               expect(yield* fs.readFileString(pidFile)).toBe(holderIdentity(pid))
             }),
           )
+
           return pid
         }),
       )

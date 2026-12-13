@@ -194,6 +194,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       const flags = yield* Effect.forEach(all, source => trustOf(source).pipe(Effect.catchCause(() => Effect.succeed(false))), {
         concurrency: 'unbounded',
       })
+
       return all.filter((_, index) => flags[index] === true)
     })
     const active = yield* evaluate
@@ -249,6 +250,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           Effect.provideService(Scope.Scope, graphScope),
           Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
         )
+
         moduleGraphs.set(directory, graph)
         return graph
       })
@@ -318,6 +320,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         settingsOf: isolation.settingsOf ?? (() => Effect.succeed(undefined)),
         network: yield* networkDenial(isolation.network ?? {}),
       }
+
       return isolationSettings
     })
 
@@ -349,6 +352,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           const refusal = yield* probeNetworkWrapper([program, ...rest])
           if (Option.isSome(refusal)) return unavailable(refusal.value)
         }
+
         return { _tag: 'Wrapped', prefix: [program, ...rest] } satisfies NetworkDenial
       })
 
@@ -358,6 +362,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const files = yield* Effect.forEach([import.meta.resolve('effect'), import.meta.resolve('@notrecode/kernel')], url =>
           Effect.flatMap(Effect.orDie(path.fromFileUrl(new URL(url))), file => fs.realPath(file)),
         )
+
         const roots: Array<string> = []
         for (const file of [...files, runner]) {
           const at = file.indexOf(`${path.sep}node_modules${path.sep}`)
@@ -388,6 +393,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
         const grant = { ...spec.grant, read: yield* Effect.forEach(spec.grant.read, real), write: yield* Effect.forEach(spec.grant.write, real) }
         const entryUrl = (yield* Effect.orDie(path.toFileUrl(path.resolve(root, spec.entry)))).href
+
         const version = `${spec.version}+${request.identity.slice(0, 12)}`
         const owner = `${spec.id}@${version}`
         const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings: childSettings, api: pluginApiChild })
@@ -416,6 +422,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const plugin = yield* request.loader
           .load({ key: request.key, file: request.file, hash: request.hash, value: request.value })
           .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${error.reason}` })))
+
         const version = `${plugin.version}+${request.identity.slice(0, 12)}`
         const owner = `${plugin.id}@${version}`
         const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
@@ -460,6 +467,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const plugin = module.default
         if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
         if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })
+
         // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
         const version = `${plugin.version}+${identity.slice(0, 12)}`
         const owner = `${plugin.id}@${version}`
@@ -639,6 +647,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
               )
         yield* Ref.set(serving, Option.some({ entry, plugins }))
         yield* retainDefectCounts(plugins)
+
         return { info, entry, changed, imported, before, plugins }
       })
 
@@ -705,6 +714,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const ensureSystem = Effect.gen(function* () {
       if ((yield* kernel.generation).plugins.some(plugin => plugin.id === systemPlugin.id)) return []
       const installed = yield* Effect.result(kernel.reload(everything([])))
+
       return installed._tag === 'Failure' ? [`plugins.history and plugins.revert are unavailable: ${installed.failure.message}`] : []
     })
 
@@ -745,6 +755,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       if (sameSources(yield* history.available, next)) return false
       yield* history.setSources(next)
       yield* SubscriptionRef.set(watching, next)
+
       return true
     })
 
@@ -791,6 +802,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       }
       // The first load in a process is the baseline it booted with; only later edits are on probation.
       if (Option.isSome(current)) yield* startProbations(attempt.success)
+
       return {
         _tag: 'Reloaded',
         entry: attempt.success.entry.id,
@@ -858,6 +870,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
                 reason: rebuilt.failure.errors.map(each => each.message).join('; '),
               } satisfies ReloadOutcome
             }
+
             return {
               _tag: 'Reloaded',
               entry: Option.isSome(current) ? current.value.entry.id : 0,
@@ -934,6 +947,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           const rejected = yield* reject(files, failure)
           return { _tag: 'Kept', entry: rejected.id, generation: (yield* kernel.generation).id, reason: failure } as const
         }
+
         const reverted = {
           _tag: 'Reverted',
           target: input.to,

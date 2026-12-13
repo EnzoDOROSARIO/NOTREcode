@@ -37,6 +37,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -66,6 +67,7 @@ const installation = Effect.gen(function* () {
   yield* Deferred.await(connected)
   const store = makeDeviceStore(yield* SqlClient.SqlClient)
   const status = yield* kernel.invoke(relayStatus, {})
+
   /** A minted door, as the `code` method's offer prints it: where the installation is, and which door to ask at. */
   const doorOf = (options: { readonly ttlMs?: number; readonly deviceTtlMs?: number | null } = {}) =>
     Effect.gen(function* () {
@@ -75,6 +77,7 @@ const installation = Effect.gen(function* () {
         deviceTtlMs: options.deviceTtlMs ?? Duration.toMillis(Duration.hours(1)),
         approve: false,
       })
+
       const door: PairingDoor = {
         relay: relay.wsUrl,
         rendezvous: status.rendezvous,
@@ -89,6 +92,7 @@ const installation = Effect.gen(function* () {
     Effect.gen(function* () {
       const code = yield* Deferred.make<string>()
       const fiber = yield* Effect.forkChild(pairByCode({ door, name, onCode: sas => Deferred.succeed(code, sas) }))
+
       return { fiber, code: yield* Deferred.await(code).pipe(Effect.timeout(Duration.seconds(2))) }
     })
   /** The whole join, to its end: the handshake, the wait for the owner and the answer (or the refusal that ends it). */

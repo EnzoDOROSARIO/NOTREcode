@@ -27,6 +27,7 @@ const turnOff = Effect.fn('plugins turnOff')(function* (dirs: Scratch, ids: Read
 
 const statusOf = Effect.fn('plugins statusOf')(function* (dirs: Scratch, id: string) {
   const listed = yield* notre(dirs, ['plugins', 'list', '--json'])
+
   assert.isTrue(listed.success, listed.output)
   return (yield* Schema.decodeUnknownEffect(Listed)(listed.stdout)).find(plugin => plugin.id === id)?.status
 })

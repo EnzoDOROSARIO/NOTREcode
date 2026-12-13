@@ -311,6 +311,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           ),
         ),
       )
+
       return decoded.files
     })
 
@@ -319,6 +320,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const path = yield* Path.Path
       const file = path.join(deps.packsDirectory, 'before', `${scope}.json`)
       yield* Store.writeJson(file, { scope, files })
+
       return file
     })
 
@@ -333,6 +335,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           failed(`${file} is not a pack installation record: ${error.message}`, 'Restore it from a backup, or delete it to forget the installation.'),
         ),
       )
+
       return Option.some(record)
     })
 
@@ -342,6 +345,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     const directory = installedDirectory(path)
     if (!(yield* fs.exists(directory))) return []
     const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.json')).sort()
+
     return (yield* Effect.forEach(names, name => readRecord(name.slice(0, -'.json'.length)))).flatMap(each => (Option.isSome(each) ? [each.value] : []))
   })
 
@@ -350,6 +354,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const path = yield* Path.Path
       const file = recordFile(path, record.name)
       yield* Store.writeJson(file, toJson(Schema.encodeSync(PackRecord)(record)))
+
       return file
     })
 
@@ -364,6 +369,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const pack = yield* Schema.decodeUnknownEffect(AnyPackJson)(yield* fs.readFileString(file)).pipe(
           Effect.mapError(error => failed(`${file} is not a valid pack: ${error.message}`, 'Fix it (packs.export writes a valid one) or remove it.')),
         )
+
         return upgrade(pack)
       }),
     )
@@ -398,6 +404,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const texts = yield* Effect.forEach(listed, each => Effect.map(fs.readFileString(path.join(folder, each)), text => [each, text] as const), {
             concurrency: 8,
           })
+
           return [{ name, files: Object.fromEntries(texts) }]
         }),
       )
@@ -428,6 +435,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const stage = path.join(options.stage, `fetch-${WallClock.randomFloat().toString(36).slice(2)}`)
           yield* fs.makeDirectory(stage, { recursive: true })
           const fetched = yield* Sources.fetchSource({ source: parsed, stage })
+
           return { root: fetched.root, describe: Sources.describeSource(parsed) }
         }).pipe(Effect.withSpan('pack fetch'))
       const isFile = (yield* fs.exists(local)) && (yield* fs.stat(local)).type === 'File'
@@ -527,6 +535,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           `no pack named ${input.name ?? '(none given)'}`,
           '`notre packs list` shows the packs; pass a name, a pack document, or a source (a pack directory, a Claude Code plugin folder, a git URL).',
         )
+
       return {
         document: found.document,
         origin: 'notrecode',
@@ -635,6 +644,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const filesAction = yield* Effect.gen(function* () {
         if (fileCopy === null) return 'unchanged' as const
         if (!(yield* fs.exists(filesRoot))) return 'add' as const
+
         return (yield* Store.contentHash(filesRoot)) === (yield* Store.contentHash(fileCopy.from)) ? ('unchanged' as const) : ('change' as const)
       })
       if (filesAction === 'unchanged') carry('files', name)
@@ -775,6 +785,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               onSome: each => (each.origin === 'installed' ? { files: each.contents, pack: each.pack } : null),
             })
             yield* call(skillsAdd, { name: skill.name, files: skill.files, pack: name, replace: true })
+
             return { kind: 'skill', id: skill.name, previous: previousOf('skill', skill.name, before), applied: { name: skill.name } }
           }),
         })
@@ -812,6 +823,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           apply: Effect.gen(function* () {
             const before = (yield* call(mcpServersConfig, {})).find(each => each.server.name === server.name)
             yield* call(mcpServersAdd, { server, replace: true })
+
             return {
               kind: 'mcp',
               id: server.name,
@@ -847,6 +859,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           apply: Effect.gen(function* () {
             const before = yield* Effect.option(call(triggersGet, { id }))
             yield* applyTrigger(id, trigger, Option.isSome(before))
+
             return {
               kind: 'trigger',
               id,
@@ -893,6 +906,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
                 `the prompt library refused "${prompt.title}" (${saved.kind})`,
                 'Remove some saved prompts (notre prompts list) or raise prompt-stash maxPrompts, then retry.',
               )
+
             const added = saved.prompts.find(each => !before.has(each.id))
             if (added === undefined) return null
             return { kind: 'prompt', id: prompt.title, previous: null, applied: { id: added.id, revision: added.revision } }
@@ -952,6 +966,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (current.revision !== applied.value.revision)
         return { outcome: 'kept' as const, reason: 'edited since the pack saved it; remove it by hand (notre prompts) if it should go' }
       yield* call(promptsRemove, { id: applied.value.id, expectedRevision: current.revision, confirm: true })
+
       return { outcome: 'removed' as const, reason: null }
     })
 
@@ -1149,6 +1164,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         })
       const result = yield* deps.transact({ edits, extra })
       for (const id of uninstall) yield* fs.remove(path.join(deps.pluginsDirectory, id), { recursive: true, force: true })
+
       return {
         files: [...uninstall.map(id => Store.describeChange(deps.lockFile, `${id} removed`)), ...result.files],
         generation: deps.changeOf(result.info),
@@ -1172,6 +1188,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       }
       const config = items.filter(each => each.kind === 'plugin' || each.kind === 'agent')
       const result = yield* revertConfig(config, scope, options)
+
       for (const item of config)
         reverted.push({
           kind: item.kind,
@@ -1194,6 +1211,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     Effect.gen(function* () {
       const view = yield* deps.collect
       const digest = yield* Digest.Digest
+
       const state = view.known
         .map(known => ({ id: known.id, kind: known.kind, enabled: known.configured, config: deps.effectiveConfig(view, known) }))
         .sort((left, right) => left.id.localeCompare(right.id))
@@ -1243,6 +1261,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const planned = yield* planFor(resolved, input.scope, previous)
         const scope = input.scope ?? planned.scope
         const fingerprint = yield* fingerprintOf({ scope, document: resolved.document, previous })
+
         return toPlan(resolved, planned, Option.isSome(previous), scope, fingerprint)
       }),
     ).pipe(Effect.withSpan('pack preview', { attributes: { source: input.source === undefined ? 'name' : 'source' } }))
@@ -1294,6 +1313,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               const granted = Grants.merge(plugin.lock?.grant, plugin.grant, grant)
               if (plugin.enabled !== false)
                 yield* deps.checkGrant({ id: plugin.id, manifest: result.manifest, granted, retry: `notre packs install ${resolved.document.name}` })
+
               return { id: plugin.id, entry: { ...result.entry, grant: granted } }
             }),
           { concurrency: 4 },
@@ -1360,6 +1380,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const file = yield* writeRecord(record)
       files.push(Store.describeChange(file, `${TextKit.plural({ count: record.items.length, one: 'item' })} recorded`))
       if (before !== undefined) files.push(Store.describeChange(yield* writeBefore(recordScope, before), 'config files before the pack recorded'))
+
       const contents = contentsOf(resolved.document)
       return {
         pack: resolved.document.name,
@@ -1419,6 +1440,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const snapshot = path.join(deps.packsDirectory, 'before', `${record.value.scope}.json`)
       yield* fs.remove(file, { force: true })
       yield* fs.remove(snapshot, { force: true })
+
       return { pack: input.name, items: result.reverted, files: [...result.files, Store.describeChange(file, 'deleted')], generation: result.generation }
     }).pipe(Effect.withSpan('pack remove'))
 
@@ -1478,6 +1500,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     const view = yield* deps.collect
     const known = yield* knownPacks
     const installed = yield* records
+
     const byName = new Map(installed.map(record => [record.name, record]))
     return [
       ...known.map(each => summarize(each.document, each.origin, view, byName.get(each.document.name))),

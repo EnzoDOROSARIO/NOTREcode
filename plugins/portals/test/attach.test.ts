@@ -33,6 +33,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'portals.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -47,10 +48,12 @@ const fixturePort = Effect.gen(function* () {
   yield* server.serve(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+
       if ((request.url.split('?')[0] ?? '') === '/hello') return HttpServerResponse.text('hello through the portal')
       return HttpServerResponse.text('missing', { status: 404 })
     }),
   )
+
   return Number(new URL(HttpServer.formatAddress(server.address)).port)
 })
 
@@ -73,6 +76,7 @@ const ownerInstallation = (relay: { readonly wsUrl: string }) =>
     )
     yield* Deferred.await(connected)
     yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice))
+
     return { kernel, registry }
   })
 
@@ -84,6 +88,7 @@ const pairViewer = (kernel: KernelShape) =>
     const pairing = yield* kernel.invoke(devicesPair, { peer: true }).pipe(withInvocation(alice))
     const link = Option.getOrThrowWith(PairingLinks.parse(pairing.link), () => new Error('devices.pair returned an unparseable link'))
     yield* pairDevice({ link, name: 'viewer', device })
+
     return device
   })
 
@@ -103,6 +108,7 @@ const startAttach = (kernel: KernelShape, link: string) =>
       Stream.runForEach(event => Queue.offer(events, event)),
       Effect.forkScoped,
     )
+
     return { events, fiber }
   })
 

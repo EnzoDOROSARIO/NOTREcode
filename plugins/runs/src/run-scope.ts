@@ -239,6 +239,7 @@ export const activity = <A, E, R, RC = never>(
     const result: A = options.retry === undefined ? yield* once : yield* Effect.retry(once, { schedule: options.retry, while: error => !isRunControl(error) })
     const encoded = yield* Effect.orDie(Effect.flatMap(Schema.encodeUnknownEffect(codec)(result), value => encodeEnvelope({ value })))
     yield* scope.commit(name, idempotencyKey, encoded, options.compensate !== undefined)
+
     return result
   }).pipe(Effect.withSpan('run activity', { attributes: { name } }))
 
@@ -304,6 +305,7 @@ export function awaitApproval(
     if (options.live === true && options.request !== undefined) return yield* scope.liveApproval(key, reason, options.request, options.settledElsewhere)
     const onReject = options.onReject ?? 'fail'
     const decision = yield* scope.approval(key, reason, onReject, options.request)
+
     if (onReject === 'return') return decision
     return decision._tag === 'Approved' ? { by: decision.by } : decision
   })

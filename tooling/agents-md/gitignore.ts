@@ -44,12 +44,14 @@ const parseGitignore = (input: { readonly base: string; readonly text: string })
 export const makeIgnoreCheck = Effect.fn('gitignore make check')(function* (input: { readonly root: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   const cached = new Map<string, ReadonlyArray<IgnoreRule>>()
   const rulesIn = (base: string) =>
     Effect.gen(function* () {
       const known = cached.get(base)
       if (known !== undefined) return known
       const text = yield* fs.readFileString(path.join(input.root, base, '.gitignore')).pipe(Effect.orElseSucceed(() => ''))
+
       const rules = parseGitignore({ base, text })
       cached.set(base, rules)
       return rules
@@ -60,6 +62,7 @@ export const makeIgnoreCheck = Effect.fn('gitignore make check')(function* (inpu
       const ancestors = ['']
       for (let index = 1; index < segments.length; index++) ancestors.push(segments.slice(0, index).join('/'))
       const rules = (yield* Effect.forEach(ancestors, rulesIn, { concurrency: 1 })).flat()
+
       return isIgnored({ rules, path: target.path, directory: target.directory })
     })
 })

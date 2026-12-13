@@ -33,6 +33,7 @@ const program = Effect.gen(function* () {
     return { command, fresh: plan.fresh, verified: plan.verified, files: plan.files, booted, ...usage() }
   }
   const written = yield* kernel.invoke(installationBackup, { out: archive ?? '' })
+
   return { command, bytes: written.bytes, sha256: written.sha256, files: written.files, database: written.database, booted, ...usage() }
 })
 

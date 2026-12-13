@@ -63,6 +63,7 @@ export const planFromTodos = () =>
             `thread ${threadId} has no open todo to promote`,
             'Write the steps with todos.write first, then draft again; or pass `plan` to plans.start with the steps you want.',
           )
+
         return draft
       }).pipe(Effect.withSpan('plans from-todos')),
   })

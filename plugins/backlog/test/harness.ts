@@ -29,6 +29,7 @@ export const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backlog-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+
   return { root, home: path.join(root, 'home'), workspace }
 })
 
@@ -113,6 +114,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -131,6 +133,7 @@ export const initRepo = (root: string) =>
     yield* jj(['describe', '-m', 'base'], project)
     yield* jj(['bookmark', 'create', 'main', '-r', '@'], project)
     yield* jj(['new'], project)
+
     return project
   })
 

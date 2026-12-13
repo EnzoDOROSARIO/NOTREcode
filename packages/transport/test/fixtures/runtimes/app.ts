@@ -113,6 +113,7 @@ export const makeRuntimeApp = (options: { readonly runtime: string }) =>
     const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       of(effect).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const app = yield* provided(makeTransportApp({ expose, streamBuffer, health: true }))
+
     const running: RuntimeApp = {
       // `makeTransportApp` answers with the platform's own `HttpServerResponse`; the runtime wants the web one.
       handler: (request: Request) =>

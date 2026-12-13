@@ -125,6 +125,7 @@ const signatureOf = Effect.fn('sigv4 signature')(function* (input: {
   const digest = yield* Digest.Digest
   const mac = yield* Mac.Mac
   const stringToSign = [algorithm, input.amzDate, input.scope, yield* digest.digestHex(Digest.sha256, utf8.encode(input.canonicalRequest))].join('\n')
+
   return Hex.encode(yield* mac.sign(yield* Mac.key(Mac.hmacSha256, input.signingKey), utf8.encode(stringToSign)))
 })
 
@@ -192,6 +193,7 @@ export const presign = Effect.fn('sigv4 presign')(function* (input: PresignInput
   ].join('\n')
   const signingKey = yield* signingKeyOf({ secretAccessKey: input.secretAccessKey, date, region: input.region, service: input.service })
   url.searchParams.set('X-Amz-Signature', yield* signatureOf({ canonicalRequest, amzDate, scope, signingKey }))
+
   return { url: url.href, headers: sent, expiresAt: input.now.getTime() + expires * 1000 } satisfies PresignedRequest
 })
 
@@ -248,5 +250,6 @@ export const verifyPresigned = Effect.fn('sigv4 verify presigned')(function* (in
     unsignedPayload,
   ].join('\n')
   const signingKey = yield* signingKeyOf({ secretAccessKey: input.secretAccessKey, date: amzDate.slice(0, 8), region: input.region, service: input.service })
+
   return sameString(yield* signatureOf({ canonicalRequest, amzDate, scope, signingKey }), presented)
 })

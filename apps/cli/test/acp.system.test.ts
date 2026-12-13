@@ -34,6 +34,7 @@ const notre = (options: { readonly args: ReadonlyArray<string>; readonly script:
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { stdout, stderr, exitCode: Number(exitCode) }
   })
 

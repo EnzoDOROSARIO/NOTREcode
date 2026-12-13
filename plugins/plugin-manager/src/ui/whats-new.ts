@@ -37,6 +37,7 @@ export class LoadUnread extends Command.Service<LoadUnread>()('whats-new-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(pluginsWhatsNew, {}).pipe(
           Effect.match({
@@ -56,6 +57,7 @@ export class Ack extends Command.Service<Ack>()('whats-new-island/Ack', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ through }: { readonly through: string }) =>
         client.invoke(pluginsWhatsNewAck, { through }).pipe(
           Effect.match({

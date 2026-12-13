@@ -69,6 +69,7 @@ const scan = (criteria: Criteria) =>
         }),
       { concurrency: 4 },
     )
+
     return found.filter((item): item is Leftover => item !== undefined)
   }).pipe(Effect.withSpan('leftovers scan workspaces'), Effect.mapError(leftoverFailure))
 

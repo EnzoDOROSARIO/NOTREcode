@@ -57,6 +57,7 @@ const startFailedTurn = (threadTitle: string) =>
     const thread = yield* kernel.invoke(threadsCreate, { title: threadTitle })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'read the readme' }] })
     const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
     return { threadId: thread.id, runId: run.runId, state: (yield* kernel.invoke(runsGet, { runId: run.runId })).state }
   })
 
@@ -76,6 +77,7 @@ describe('turn-end delivery under a keeper', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsRetry, { runId: failed.runId, rePin: true })
+
           return { run, messages: yield* messagesOf(failed.threadId) }
         }),
       )
@@ -102,6 +104,7 @@ describe('turn-end delivery under a keeper', () => {
           // The keeper holds the CLI's end until a server says Done: it dies here instead.
           yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
           yield* gone(record.pid)
+
           return started
         }),
       )
@@ -114,6 +117,7 @@ describe('turn-end delivery under a keeper', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsRetry, { runId: failed.runId, rePin: true })
+
           return { run, messages: yield* messagesOf(failed.threadId) }
         }),
       )

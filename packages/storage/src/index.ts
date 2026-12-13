@@ -45,6 +45,7 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
           yield* migration.run
           yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${Date.now()})`
         }
+
         return pending.map(migration => migration.id)
       }),
     )
@@ -109,5 +110,6 @@ export const openStorage = (options: {
         known: options.drivers.map(candidate => candidate.id),
         hint: `Set storage.driver to one of the loaded drivers (${options.drivers.map(candidate => candidate.id).join(', ')}), or load the plugin that provides it.`,
       })
+
     return driver.open({ filename: options.filename, readonly: options.readonly, synchronous: options.settings?.sqlite?.synchronous })
   })

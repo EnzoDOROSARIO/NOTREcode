@@ -63,6 +63,7 @@ const setup = (fixture: Fixture = {}) =>
       history: yield* ConfigHistory.file(path.join(home, 'data', 'config-history.json')),
       home,
     })
+
     const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
     return {
       service,

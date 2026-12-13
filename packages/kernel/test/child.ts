@@ -41,6 +41,7 @@ export const runChild = (options: ChildOptions): Effect.Effect<ChildRun, Platfor
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     )
@@ -82,5 +83,6 @@ export const invokeOperation = (options: {
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })

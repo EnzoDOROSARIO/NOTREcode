@@ -128,6 +128,7 @@ const openPortalChannel = (options: {
         'Ask the portal’s thread manager to grant this installation read on the thread, or pair this installation again if the owner revoked it.',
       )
     if (answer._tag !== 'Resumed') return yield* refused('invalid', 'the owner installation answered something other than a portal channel', attachHint)
+
     return { send: channel.send, receive: channel.next, path: channel.path }
   })
 
@@ -177,11 +178,13 @@ export const attachPortal = (options: PortalAttachOptions) => (input: { readonly
           const conversation = yield* Effect.result(
             client.request({ method: request.method, path: request.url, headers: request.headers, body: request.stream }),
           )
+
           if (conversation._tag === 'Failure')
             return PortalBrowserResponses.refusal({ status: 502, title: 'The portal is not reachable', reason: conversation.failure.message, hint })
           return PortalBrowserResponses.of(conversation.success)
         }),
       )
+
       return Stream.concat(
         Stream.make({ url: `http://${link.value.portal}.portal.localhost:${port}`, address: origin }),
         Stream.never,

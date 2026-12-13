@@ -131,6 +131,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     // Read first: a DELETE takes the write lock even when it removes nothing, which stalls a boot behind another writer.
     const orphaned = yield* sql`SELECT 1 FROM sessions_fts WHERE key NOT IN (SELECT key FROM sessions_index) LIMIT 1`
     if (orphaned.length > 0) yield* sql`DELETE FROM sessions_fts WHERE key NOT IN (SELECT key FROM sessions_index)`
+
     return true
   }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
 
@@ -290,6 +291,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             FROM sessions_chunks c JOIN sessions_index i ON i.key = c.key
             WHERE (${sql.or(likes)}) AND ${bySource}
             LIMIT ${maxMatchedRows}`
+
           return [...(yield* decodeMatches(rows)), ...byTitle]
         }),
       ),

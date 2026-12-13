@@ -22,6 +22,7 @@ const latest = (threadId: string) =>
       if (read.next === null) return null
       cursor = read.next
     }
+
     return null
   })
 

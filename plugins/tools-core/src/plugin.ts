@@ -93,6 +93,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         run: () =>
           Effect.gen(function* () {
             const home = (yield* (yield* Host).env).HOME
+
             return { roots: expandedRoots(options.readRoots ?? [], home === '' ? undefined : home) }
           }),
       })
@@ -109,6 +110,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         options.home === undefined
           ? Effect.gen(function* () {
               const env = yield* (yield* Host).env
+
               return env.HOME === undefined || env.HOME === '' ? '/' : env.HOME
             })
           : Effect.succeed(options.home)
@@ -124,6 +126,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         run: () =>
           Effect.gen(function* () {
             const env = yield* (yield* Host).env
+
             return { env: Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))) }
           }),
       })
@@ -132,6 +135,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       // process environment is the only answer and nothing is added.
       const sessions = yield* Effect.serviceOption(SharedServerEnvironment)
       const context = options.turnContext === undefined ? [] : [yield* contextEnv(options.turnContext)]
+
       return [
         root,
         reads,

@@ -74,6 +74,7 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
     const envelope = yield* notre(dirs, ['envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--path', 'src/**', '--max-calls', '3'])
     assert.isTrue(envelope.success, envelope.output)
     const woken = yield* notre(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
+
     assert.isTrue(woken.success, woken.output)
     const trigger = /(trg_\w+)/u.exec(woken.stdout)?.[1] ?? ''
     assert.notStrictEqual(trigger, '', 'the trigger the remove cases delete')

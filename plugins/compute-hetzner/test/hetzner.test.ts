@@ -86,6 +86,7 @@ const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPl
     computePlugin({ enrollTimeoutMs: 5_000 }),
     hetznerComputePlugin({ resolveSecret, pollIntervalMs: 5, costMicrosPerHour: 1_000_000, ...options, apiUrl: stub.apiUrl }),
   ]).pipe(Effect.provideContext(services))
+
   return { kernel, stub, workspace }
 })
 

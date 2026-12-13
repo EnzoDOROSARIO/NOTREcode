@@ -80,9 +80,11 @@ const treeResidentSet = (pid: number) =>
         const child = yield* spawner.spawn(ChildProcess.make('ps', ['-Ao', 'pid=,ppid=,rss='], { stdin: 'ignore' }))
         const text = yield* Stream.mkString(Stream.decodeText(child.stdout))
         yield* child.exitCode
+
         return text
       }),
     )
+
     const rows = handle
       .split('\n')
       .map(line => line.trim().split(/\s+/u))
@@ -119,6 +121,7 @@ const peakResidentSet = (
         Effect.asVoid,
       )
     const fiber = yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Effect.sleep('25 millis'), () => sample())))
+
     return { peak: () => peak, stop: Fiber.interrupt(fiber) }
   })
 
@@ -147,6 +150,7 @@ const measure = (scenario: Scenario) =>
               })
               const code = yield* child.exitCode
               yield* sampling.stop
+
               return { stdout, code, peak: sampling.peak() }
             }),
           )

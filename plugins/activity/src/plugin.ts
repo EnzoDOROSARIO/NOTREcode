@@ -142,6 +142,7 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
           const window = input.since === undefined ? Option.none<number>() : sinceMillis(input.since)
           const cutoff = Option.isNone(window) ? null : (yield* Clock.currentTimeMillis) - window.value
           const buckets = yield* Effect.forEach(requested, kind => readKind(kind, cutoff, limit), { concurrency: 4 })
+
           const level = input.level
           const filtered = buckets
             .flatMap(bucket => bucket.entries)

@@ -159,6 +159,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
             changes: yield* changeHubOf(store),
           })
+
           const profiles = makeProfileService({
             config,
             registry,
@@ -171,6 +172,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
           return { config, profiles }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, environment), Effect.orDie),
       )
+
       const settingsOf = Effect.map(service, each => each.config)
       const profiles = Effect.map(service, each => each.profiles)
       return [

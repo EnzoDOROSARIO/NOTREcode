@@ -67,6 +67,7 @@ const startedRun = Effect.scoped(
   Effect.gen(function* () {
     const kernel = yield* makeKernel([runsPlugin(), noopTurn])
     const run = yield* kernel.invoke(runsStart, { kind: 'panel.chat', input: {}, threadId: thread }).pipe(asBuilder)
+
     return run.runId
   }),
 )

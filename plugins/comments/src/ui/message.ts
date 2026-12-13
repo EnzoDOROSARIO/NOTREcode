@@ -43,6 +43,7 @@ export class Configure extends Command.Service<Configure>()('comments/Configure'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.succeed(
           CommentsMessage.Configured({ threadId: params['threadId'] ?? '', messageId: params['messageId'] ?? '', excerpt: params['excerpt'] ?? '' }),
@@ -64,6 +65,7 @@ export class WriteComment extends Command.Service<WriteComment>()('comments/Writ
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, write }) =>
         (write._tag === 'Add'
           ? client.invoke(
@@ -91,6 +93,7 @@ const watched = Stream.unwrap(
   Effect.gen(function* () {
     const client = yield* KernelClient
     const thread = (yield* IslandParams)['threadId'] ?? ''
+
     if (thread === '') return Stream.empty
     return client
       .stream(commentsWatch, { thread }, { replay: true })

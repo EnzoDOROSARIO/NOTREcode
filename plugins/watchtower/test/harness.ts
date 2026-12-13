@@ -16,6 +16,7 @@ export const copyFixture = (name: string, target: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     yield* fs.copy(yield* fixturePath(name), target)
+
     return target
   })
 

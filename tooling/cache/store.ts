@@ -48,6 +48,7 @@ const sign = Effect.fn('cache entry sign')(function* (input: { readonly entry: E
   const privateKey = yield* Signature.privateKey(Signature.ed25519, input.signer.seed)
   const unsigned = { ...input.entry, signer: input.signer.name }
   const signature = yield* service.sign(privateKey, signedBytes(unsigned))
+
   return { ...unsigned, signature: toBase64(signature) } satisfies Entry
 })
 
@@ -71,6 +72,7 @@ const verify = Effect.fn('cache entry verify')(function* (input: { readonly entr
 const generateSigner = Effect.fn('cache signer generate')(function* () {
   const service = yield* Signature.Signature
   const pair = yield* service.generateKeyPair(Signature.ed25519)
+
   return { seed: toBase64(yield* Signature.toBytes(pair.privateKey)), publicKey: toBase64(yield* Signature.toBytes(pair.publicKey)) }
 })
 
@@ -98,6 +100,7 @@ const localStore = (dir: string): Store => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const text = yield* fs.readFileString(fileOf(path, key))
+
         return Option.some(yield* decodeEntry(text))
       }).pipe(Effect.orElseSucceed(() => Option.none<Entry>())),
     put: entry =>
@@ -117,6 +120,7 @@ const localStore = (dir: string): Store => {
         const file = fileOf(path, key)
         if (!(yield* fs.exists(file))) return true
         yield* fs.remove(file)
+
         return true
       }).pipe(Effect.orElseSucceed(() => false)),
   }
@@ -142,6 +146,7 @@ const httpStore = (input: {
       Effect.gen(function* () {
         const client = yield* HttpClient.HttpClient
         const response = yield* client.execute(HttpClientRequest.get(urlOf(key)).pipe(HttpClientRequest.bearerToken(input.token)))
+
         if (response.status !== 200) return Option.none<Entry>()
         return Option.some(yield* decodeEntry(yield* response.text))
       }).pipe(
@@ -168,6 +173,7 @@ const httpStore = (input: {
         ? Effect.gen(function* () {
             const client = yield* HttpClient.HttpClient
             const response = yield* client.execute(HttpClientRequest.make('DELETE')(urlOf(key)).pipe(HttpClientRequest.bearerToken(input.token)))
+
             return response.status === 200 || response.status === 202 || response.status === 204 || response.status === 404
           }).pipe(
             Effect.timeout(readTimeout),
@@ -200,6 +206,7 @@ const lookup = (input: { readonly stores: ReadonlyArray<Store>; readonly key: st
         const found = yield* store.get(input.key)
         if (Option.isNone(found) || found.value.key !== input.key || !found.value.ok) return Option.none<Lookup>()
         const signed = yield* verify({ entry: found.value, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
+
         const accepted = signed || (input.trust === 'any' && index === 0 && found.value.signature === undefined)
         return accepted ? Option.some({ entry: found.value, from: store.name } satisfies Lookup) : Option.none<Lookup>()
       })
@@ -212,6 +219,7 @@ const lookup = (input: { readonly stores: ReadonlyArray<Store>; readonly key: st
     const hit = answers.find(Option.isSome)
     if (hit === undefined) return Option.none<Lookup>()
     yield* local?.put(hit.value.entry) ?? Effect.void
+
     return hit
   })
 

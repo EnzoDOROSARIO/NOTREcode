@@ -26,6 +26,7 @@ const digestOf = (bytes: Uint8Array) =>
 const releaseDirectory = (options: { readonly sums: string; readonly asset?: Uint8Array }) =>
   Effect.gen(function* () {
     const hits = yield* Ref.make(0)
+
     const fetch: ReleaseFetcher = url =>
       Ref.updateAndGet(hits, count => count + 1).pipe(
         Effect.flatMap(() => {
@@ -42,6 +43,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-npx-' })
+
   return { fs, path, root, cache: path.join(root, 'cache'), marker: path.join(root, 'argv.txt') }
 })
 

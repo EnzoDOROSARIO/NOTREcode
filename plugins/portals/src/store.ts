@@ -278,6 +278,7 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
       const moved = written[0]
       if (moved === undefined) return null
       yield* sql`UPDATE portals SET port = ${input.port} WHERE id = ${input.id}`
+
       return routeOf(moved)
     }).pipe(sql.withTransaction, Effect.mapError(storageFailure))
 

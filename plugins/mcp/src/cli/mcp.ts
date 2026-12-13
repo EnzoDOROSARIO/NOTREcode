@@ -91,6 +91,7 @@ const transportOf = (options: { readonly command: ReadonlyArray<string>; readonl
         'missing_required',
       )
     if (url !== undefined) return { _tag: 'Http' as const, url, ...(headers.length === 0 ? {} : { headers: yield* pairs(headers, 'header') }) }
+
     return {
       _tag: 'Stdio' as const,
       command: command ?? '',
@@ -159,6 +160,7 @@ export const login = defineCliCommand({
             if (url.pathname !== '/callback') return HttpServerResponse.empty({ status: 404 })
             const answer = { code: url.searchParams.get('code') ?? '', state: url.searchParams.get('state') ?? '', error: url.searchParams.get('error') }
             yield* Deferred.succeed(answered, answer)
+
             return HttpServerResponse.html(
               answer.error === null ? `Signed in to ${args.name}. You can close this tab.` : `The sign-in to ${args.name} was refused. You can close this tab.`,
             )

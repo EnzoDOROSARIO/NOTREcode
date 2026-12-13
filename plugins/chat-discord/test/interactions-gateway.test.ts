@@ -48,6 +48,7 @@ const connected = Effect.gen(function* () {
   yield* gateway.hello(60_000)
   yield* gateway.next
   yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' }, application: { id: 'app-1' } } })
+
   return { gateway, discord, commands, presses }
 })
 

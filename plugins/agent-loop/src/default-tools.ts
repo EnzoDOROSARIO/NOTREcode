@@ -12,5 +12,6 @@ export const toolsFor = (agent: ResolvedAgent) =>
     if (!agent.usesDefaultTools) return agent.tools
     const kernel = yield* Kernel
     const extras = yield* Effect.filter(optionalDefaultTools, operationId => Effect.map(Effect.option(kernel.operation(operationId)), Option.isSome))
+
     return [...agent.tools, ...extras]
   })

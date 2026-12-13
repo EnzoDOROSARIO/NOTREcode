@@ -57,6 +57,7 @@ export const backlogMentions = Effect.fn('backlog mentions')(function* (get: (id
         ),
       ].slice(0, maxMentioned)
       const items = yield* Effect.forEach(ids, id => Effect.option(get(id)))
+
       return items.flatMap((item): ReadonlyArray<Mentioned> =>
         Option.isNone(item) ? [] : [{ kind: 'mention', key: `backlog:${item.value.item.id}`, source: '@notrecode/backlog', text: itemText(item.value) }],
       )

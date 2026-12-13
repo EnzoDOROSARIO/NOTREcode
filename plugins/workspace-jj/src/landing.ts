@@ -106,6 +106,7 @@ export const landingContributions = (deps: {
           Effect.map(marks => marks.length),
           Effect.orElseSucceed(() => null),
         )
+
       return { ...pending, behind }
     }).pipe(Effect.orElseSucceed((): RepoFacts => ({ pending: 0, conflicted: 0, undescribed: 0, behind: null, changedAt: null })))
 
@@ -117,6 +118,7 @@ export const landingContributions = (deps: {
     const kernel = yield* Kernel
     const runs = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 }).pipe(Effect.option)
     const questions = yield* kernel.invoke(questionsList, { status: 'open', limit: 200 }).pipe(Effect.option)
+
     const working = new Set<string>()
     const waiting = new Map<string, 'question' | 'approval'>()
     for (const run of runs._tag === 'Some' ? runs.value : []) {
@@ -155,6 +157,7 @@ export const landingContributions = (deps: {
         Effect.map(thread => thread.title),
         Effect.orElseSucceed(() => ''),
       )
+
       return {
         thread: workspace.thread,
         title,
@@ -180,6 +183,7 @@ export const landingContributions = (deps: {
         recorded => Effect.map(rowOf(recorded, live, staleAfterDays), row => ({ project: recorded.project, row })),
         { concurrency: readConcurrency },
       )
+
       const byProject = Map.groupBy(rows, entry => entry.project)
       const projects = [...byProject].map(([project, entries]): LandingProject => {
         const ordered = LandingModel.order(entries.map(entry => entry.row))
@@ -218,6 +222,7 @@ export const landingContributions = (deps: {
         return { outcome: 'conflicted' as const, note: `${landed.value.conflicts.length} conflicted revision(s) against ${landed.value.base}; nothing moved.` }
       if (!landed.value.baseAdvanced) return skipped(landed.value.note ?? `${landed.value.base} did not move.`)
       yield* announce({ row, project: recorded.project, revisions: landed.value.revisions })
+
       return { outcome: 'landed' as const, note: `Landed ${landed.value.revisions.length} revision(s) on ${landed.value.base}.` }
     })
 
@@ -229,6 +234,7 @@ export const landingContributions = (deps: {
       run: input =>
         Effect.gen(function* () {
           yield* store.setAutoLand({ project: input.project, enabled: input.enabled, at: yield* Clock.currentTimeMillis })
+
           return { project: input.project, enabled: input.enabled }
         }),
     }),
@@ -277,6 +283,7 @@ export const landingContributions = (deps: {
               ),
             { concurrency: 1 },
           )
+
           return { project: input.project, outcomes }
         }),
     }),

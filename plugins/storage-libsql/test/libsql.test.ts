@@ -136,6 +136,7 @@ const bootLocal = <A, E>(options: {
 const titles = Effect.gen(function* () {
   const kernel = yield* Kernel
   const page = yield* Effect.flatMap(kernel.invokeEncoded('threads.list', {}), Schema.decodeUnknownEffect(ThreadPage))
+
   return page.threads.map(thread => thread.title).toSorted()
 })
 

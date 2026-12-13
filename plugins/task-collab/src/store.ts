@@ -226,6 +226,7 @@ export const makeStore = Effect.gen(function* () {
       const completed = input.to === 'completed' ? (input.at ?? null) : null
       const rows = yield* sql`UPDATE collab_tasks SET state = ${input.to}, completed_at = COALESCE(${completed}, completed_at)
         WHERE id = ${input.id} AND state = ${input.from} RETURNING id`
+
       return rows.length > 0
     }).pipe(Effect.mapError(storage('update task')))
 

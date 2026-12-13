@@ -135,6 +135,7 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
         // takes the new run now, so their detach can no longer find a replacement entry to remove.
         yield* Ref.update(entries, map => new Map(map).set(options.key, entry))
         yield* Effect.forkIn(pump({ entry, subscribers, source: options.source, operationId: options.operationId }), scope)
+
         return entry
       })
 
@@ -152,6 +153,7 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
               next.delete(key)
               return next
             })
+
             return true
           }),
         )
@@ -164,6 +166,7 @@ export const makeStreamHub = (options: { readonly buffer?: number } = {}): Effec
         Effect.gen(function* () {
           const subscriber: Subscriber = { queue: yield* Queue.bounded<HubEvent, StreamConsumerLagged>(buffer), queued: undefined }
           const entry = yield* lock.withPermit(attach({ key, subscriber, source, operationId }))
+
           return Stream.fromQueue(subscriber.queue).pipe(
             Stream.takeWhile(event => event._tag !== 'End'),
             Stream.mapEffect(event => (event._tag === 'Element' ? Effect.succeed(event.element) : Effect.fail(event.error))),

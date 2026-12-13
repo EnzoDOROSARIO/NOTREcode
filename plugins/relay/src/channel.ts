@@ -48,6 +48,7 @@ const base32Of = (bytes: Uint8Array, at: number) => [...bytes.subarray(at, at + 
 export const sasOf = Effect.fn('relay match code')(function* (transcriptHash: string) {
   const digest = yield* Digest.Digest
   const raw = yield* Effect.orDie(digest.digest(Digest.sha256, utf8.encode(`${protocolId} sas${transcriptHash}`)))
+
   return `${base32Of(raw, 0)}-${base32Of(raw, 4)}`
 })
 
@@ -205,6 +206,7 @@ const makeSession = Effect.fn('relay session make')(function* (options: {
           const plaintext = yield* aead
             .decrypt(receiving.key, record.subarray(8), { nonce: nonceOf(1 - options.sendDirection, counter), aad: record.subarray(0, 8) })
             .pipe(Effect.mapError(() => channelError('tampered', 'a record failed authentication; the session ends')))
+
           receiving.counter += 1n
           return plaintext
         }),
@@ -242,6 +244,7 @@ const ephemeral = Effect.gen(function* () {
   const agreement = yield* KeyAgreement.KeyAgreement
   const pair = yield* Effect.orDie(agreement.generateKeyPair(KeyAgreement.x25519))
   const publicBytes = yield* Effect.orDie(KeyAgreement.toBytes(pair.publicKey))
+
   return { pair, publicKey: Base64Url.encode(publicBytes) }
 })
 
@@ -278,6 +281,7 @@ export const startClient = Effect.fn('relay client handshake')(function* (
   const random = yield* SecureRandom.SecureRandom
   const own = yield* ephemeral
   const nonce = Base64Url.encode(yield* random.randomBytes(16))
+
   const hello: ClientHello = {
     v: 1,
     mode: options.mode,
@@ -359,6 +363,7 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
   const shared = yield* sharedSecret(own.pair.privateKey, hello.e)
   const session = yield* deriveSession({ transcript, shared, psk, side: 'host', rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery })
   const signature = yield* options.identity.sign(transcript)
+
   const accepted: HostAccepted = {
     mode: hello.mode,
     pairing: hello.pairing,

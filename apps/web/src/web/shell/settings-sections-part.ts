@@ -128,6 +128,7 @@ const FocusSearch = Command.make('FocusSettingsSearch', { args: {} }, () => {
       }
       yield* nextFrame
     }
+
     return Component.noop
   }).pipe(
     Effect.ensuring(

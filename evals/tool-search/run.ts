@@ -59,6 +59,7 @@ const measureOne = (kernel: KernelShape, one: ToolSearchCase) =>
     const raw = yield* kernel.invokeEncoded('tools.search', { query: one.query, limit })
     const micros = Number((yield* Clock.monotonicTimeNanos) - started) / 1_000
     const { tools } = yield* Schema.decodeUnknownEffect(SearchOutput)(raw)
+
     const returned = tools.map(tool => tool.operation)
     const index = returned.findIndex(id => one.expect.includes(id))
     const measurement: Measurement = { query: one.query, expect: one.expect, note: one.note, returned, micros, bytes: bytesOf(tools) }

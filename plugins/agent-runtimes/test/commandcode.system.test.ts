@@ -206,6 +206,7 @@ const writeFake = (dirs: Scratch) =>
     yield* fs.makeDirectory(dirs.home, { recursive: true })
     const file = path.join(dirs.home, 'fake-cmd.mjs')
     yield* fs.writeFileString(file, fakeCmd)
+
     return { binary: process.execPath, args: [file] }
   })
 

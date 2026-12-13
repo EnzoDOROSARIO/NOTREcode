@@ -111,6 +111,7 @@ const readStdin = (takeAll: boolean) =>
     const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
       Effect.mapError(() => failure('stdin could not be read', 'Pipe the text in (`printf %s /etc/hosts | notre drop phone -`).')),
     )
+
     if (takeAll) return text
     return text.endsWith('\n') ? (text.endsWith('\r\n') ? text.slice(0, -2) : text.slice(0, -1)) : text
   })
@@ -132,6 +133,7 @@ const readSecret = () =>
     }
     const typed = yield* Prompt.run(Prompt.Password({ message: 'Secret (hidden):' })).pipe(Effect.catchTag('QuitError', () => Effect.fail(noSecret)))
     if (Redacted.value(typed).length === 0) return yield* noSecret
+
     return typed
   })
 
@@ -213,6 +215,7 @@ const payloadOf = (options: DropSendOptions, maxBytes: number) =>
         'Send a smaller file, or raise `drop.maxBytes` in Settings › Plugins › Drop.',
         'invalid_value',
       )
+
     const name = fileNameOf(options.source)
     return { kind: 'file' as const, base64: Base64.encode(bytes), name, mediaType: mediaTypeOf(name) }
   })

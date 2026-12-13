@@ -33,6 +33,7 @@ export const makeUiReader = Effect.gen(function* () {
   const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
   const path = yield* Effect.serviceOption(Path.Path)
   const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+
   return Effect.fn('ui module read')(function* (root: string | undefined, input: { readonly plugin: string; readonly path: string }) {
     const match = uiPath.exec(input.path)
     if (match === null || input.path.split('/').some(segment => segment === '..'))
@@ -51,6 +52,7 @@ export const makeUiReader = Effect.gen(function* () {
     const file = yield* fs.value.realPath(path.value.join(root, input.path)).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
     if (!file.startsWith(realRoot + path.value.sep)) return yield* unavailable(input.plugin, input.path, 'the path leaves the ui/ folder')
     const bytes = yield* fs.value.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
+
     return { source: new TextDecoder().decode(bytes), sha256: yield* digest.digestHex(Digest.sha256, bytes), contentType: contentTypeOf(match[1] ?? 'js') }
   })
 })

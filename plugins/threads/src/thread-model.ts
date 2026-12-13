@@ -21,6 +21,7 @@ const messagesOf = (thread: string) =>
       if (read.next === null) break
       cursor = read.next
     }
+
     return all
   })
 
@@ -29,6 +30,7 @@ const parentOf = (thread: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const tree = yield* kernel.invoke(threadsTree, { threadId: thread }).pipe(Effect.option)
+
     if (tree._tag === 'None') return null
     return tree.value.nodes.find(node => node.thread.id === thread)?.parent ?? null
   })
@@ -47,6 +49,7 @@ const report = (input: { readonly thread: string }) =>
       edge === null
         ? null
         : modelAt(ModelChanges.changesOf(yield* messagesOf(edge.threadId).pipe(Effect.orElseSucceed(() => []))), first?.at ?? Number.POSITIVE_INFINITY)
+
     const origin: ThreadModel['origin'] =
       edge === null || first === undefined || parentModel === null ? 'own' : parentModel.model === first.to.model ? 'inherited' : 'overridden'
     return {

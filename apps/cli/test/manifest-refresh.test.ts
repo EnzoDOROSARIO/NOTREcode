@@ -31,6 +31,7 @@ describe('exposed manifest refresh', () => {
             run: () =>
               Effect.gen(function* () {
                 yield* Ref.update(calls, current => current + 1)
+
                 return { tools: [], resources: [] }
               }),
           }),
@@ -170,6 +171,7 @@ describe('exposed manifest refresh', () => {
             run: () =>
               Effect.gen(function* () {
                 yield* Ref.update(calls, current => current + 1)
+
                 return { tools: [], resources: [] }
               }),
           }),

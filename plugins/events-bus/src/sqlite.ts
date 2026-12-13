@@ -131,6 +131,7 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
         const byRows = pastRows.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE offset <= ${keepAfter} RETURNING offset`
         const pastAge = yield* sql`SELECT 1 FROM bus_events WHERE at < ${now - maxAgeMs} LIMIT 1`
         const byAge = pastAge.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
+
         return byRows.length + byAge.length
       }).pipe(Effect.mapError(failure('pruning')), Effect.withSpan('events-bus prune', { attributes: { transport: 'sqlite' } })),
     }

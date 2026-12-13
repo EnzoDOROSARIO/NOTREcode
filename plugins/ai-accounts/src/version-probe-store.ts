@@ -97,6 +97,7 @@ export const makeProbeStore = (sql: SqlClient.SqlClient): ProbeStore => ({
             const shadowedPaths = yield* decodeShadowed(row.shadowed_paths)
             const location = yield* decodeLocation(row.location)
             const state = yield* decodeState(row.state)
+
             return Option.some<CachedProbe>({ executable: row.executable, fingerprints, shadowedPaths, location, state })
           }),
         ).pipe(Effect.map(rows => rows[0] ?? Option.none<CachedProbe>())),

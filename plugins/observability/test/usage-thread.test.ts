@@ -133,6 +133,7 @@ const toolTurns = definePlugin({
         Effect.gen(function* () {
           yield* activity('step:0:tool:0:shell.run', TestClock.adjust('3 seconds'), { output: Schema.Void })
           yield* activity('step:1:tool:0:fs.read', TestClock.adjust('2 seconds'), { output: Schema.Void })
+
           return {}
         }),
     }),

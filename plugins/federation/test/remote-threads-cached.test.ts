@@ -43,6 +43,7 @@ const startPairWithThread = Effect.gen(function* () {
   const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: ['messages.list'], ttlMs: 600_000 })
   yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
   const listed = yield* b.kernel.invoke(threadsList, {}).pipe(as(bob))
+
   assert.deepStrictEqual(
     listed.threads.map(row => row.id),
     [resource],
@@ -125,6 +126,7 @@ const startPairWithGrant = Effect.gen(function* () {
   const resource = ResourceIds.of({ owner: a.did, thread: created.id })
   const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: ['messages.list'], ttlMs: 600_000 })
   yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
   return { a, b, bob, resource }
 })
 
@@ -237,6 +239,7 @@ const startProbeFixture = Effect.gen(function* () {
         ttlMs: 600_000,
       })
       yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
       return invitation
     })
   // Accepted here and never listed: nothing but the grant itself says B may ask A about it.
@@ -265,6 +268,7 @@ const startProbeFixture = Effect.gen(function* () {
   // Another participant key on B: its grants are never bob's to dial.
   const carols = yield* threadOn("carol's thread, never bob's")
   yield* share({ resource: carols, grantee: carol.id })
+
   return { a, b, bob, carol, unlisted, listed, feedOnly, revoked, carols }
 })
 

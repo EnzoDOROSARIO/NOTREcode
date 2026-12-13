@@ -25,6 +25,7 @@ const onPath = (name: string) =>
     const handle = yield* spawner.spawn(ChildProcess.make('sh', ['-c', `command -v ${name}`])).pipe(Effect.orElseSucceed(() => undefined))
     if (handle === undefined) return undefined
     const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
     const found = stdout.trim()
     return Number(exitCode) === 0 && found !== '' ? found : undefined
   })
@@ -43,6 +44,7 @@ const tsserverOf = (server: string) =>
       const found = yield* fs.exists(path.join(candidate, 'tsserver.js')).pipe(Effect.orElseSucceed(() => false))
       if (found) return candidate
     }
+
     return undefined
   })
 
@@ -56,6 +58,7 @@ const resolved = await Effect.runPromise(
       const explicit = globalThis.process.env['TYPESCRIPT_LANGUAGE_SERVER']
       const fromPath = yield* onPath('typescript-language-server')
       const server = explicit !== undefined && (yield* exists(explicit)) ? explicit : (fromPath ?? ((yield* exists(local)) ? local : undefined))
+
       if (server === undefined) return { server: undefined, tsserver: undefined }
       return { server, tsserver: yield* tsserverOf(server) }
     }),

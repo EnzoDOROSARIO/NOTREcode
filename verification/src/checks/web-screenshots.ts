@@ -254,6 +254,7 @@ export const webScreenshots: Check = {
       const gate = WebScreenshots.gate({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr })
       // One gate, in the order a person fixes it: the suite, the drift, then the pictures the run never reported.
       yield* Checks.requireThat(gate.passed, gate.message, gate.evidence.join('\n') || Checks.quote(output, 12))
+
       return Checks.passed(gate.message, Checks.quote(gate.kept.map(name => `kept ${name}`).join('\n'), 8))
     }),
 }

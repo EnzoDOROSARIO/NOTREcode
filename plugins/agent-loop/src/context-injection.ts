@@ -87,6 +87,7 @@ const postContextInjection = (input: {
         { _tag: 'Extension', kind: partKind, data: { agent: recipient, changed, removed } },
       ],
     })
+
     return true
   })
 

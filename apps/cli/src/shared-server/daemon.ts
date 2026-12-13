@@ -30,6 +30,7 @@ const readServerLock = (paths: SlotPaths) =>
         () => Effect.succeed(undefined),
       ),
     )
+
     if (text === undefined) return Option.none<number>()
     return Option.map(Schema.decodeUnknownOption(decodeServerLock)(text), lock => lock.pid)
   })
@@ -223,6 +224,7 @@ const defaults: SharedServerSettings = { idleMs: 5 * 60_000, projectIdleMs: 10 *
 const readSettings = (options: { readonly home: string; readonly env: Readonly<Record<string, string | undefined>> }) =>
   Effect.gen(function* () {
     const read = yield* readFileSettings({ home: options.home })
+
     const cli = read.settings.cli
     const minutes = (value: number | undefined, fallback: number) => (value === undefined ? fallback : value * 60_000)
     return {
@@ -351,6 +353,7 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
         yield* Ref.set(emptySince, Option.some(at))
         return false
       }
+
       const idleFor = at - since.value
       // Draining: exit as soon as nothing is loaded or attached, whatever the idle window (plan §2.9).
       return idleFor >= (SubscriptionRef.getUnsafe(draining) ? 0 : options.settings.idleMs)
@@ -366,6 +369,7 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
       // A clean stop: the slot goes, and so does the record that named this daemon a leftover.
       Effect.ensuring(Effect.all([releaseServer(options.paths), disownDaemon({ home: options.home })], { discard: true })),
     )
+
     return 0
   })
 

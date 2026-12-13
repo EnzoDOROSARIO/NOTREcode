@@ -70,6 +70,7 @@ describe('thread-scoped settings', () => {
               yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'hi' }] })
               const started = yield* kernel.invoke(agentRun, { threadId: thread, wait: true })
               const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+
               return (yield* Schema.decodeUnknownEffect(ModelOf)(run.input)).model
             })
           assert.strictEqual(yield* runModel(own.id), 'scripted/thread-model')

@@ -26,6 +26,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
   yield* migrate({ plugin: 'config-store', migrations })
   // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
   const written = yield* PubSub.unbounded<ConfigTarget>()
+
   const location = (target: ConfigTarget) => `sqlite:config_documents/${ConfigStores.keyOf(target)}`
   const failure = (target: ConfigTarget, verb: 'read' | 'write') => (error: { readonly message: string }) =>
     new ConfigStoreFailure({
@@ -39,6 +40,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
     read: target =>
       Effect.gen(function* () {
         const rows = yield* sql<{ readonly document: string }>`SELECT document FROM config_documents WHERE target = ${ConfigStores.keyOf(target)}`
+
         const row = rows[0]
         if (row === undefined) return Option.none<JsonObject>()
         return Option.some(
@@ -72,6 +74,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
         const rows = yield* sql<{
           readonly target: string
         }>`SELECT target FROM config_documents WHERE substr(target, 1, ${prefix.length}) = ${prefix} ORDER BY target`
+
         return rows.map(row => row.target.slice(prefix.length))
       }).pipe(Effect.catchTag('SqlError', failure({ scope: 'profile', name: '*', project: where.project }, 'read'))),
     remove: target =>

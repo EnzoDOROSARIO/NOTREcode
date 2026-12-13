@@ -63,6 +63,7 @@ const installation = Effect.gen(function* () {
   // The checkout the running code lives in, not the working directory's: a global install run inside a checkout is still npm.
   const checkout = Option.isSome(here) ? yield* Checkout.find(here) : Option.none<string>()
   const updateCommand = yield* Config.option(Config.String('NOTRE_UPDATE_COMMAND')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
   return detectInstallation({
     script: host.script,
     execPath: host.execPath,
@@ -80,6 +81,7 @@ const installation = Effect.gen(function* () {
 const releaseOrigin = Effect.gen(function* () {
   const apiUrl = yield* Config.option(Config.String('NOTRECODE_RELEASE_API'))
   const repository = yield* Config.option(Config.String('NOTRECODE_RELEASE_REPO'))
+
   return { apiUrl: Option.getOrUndefined(apiUrl), repository: Option.getOrUndefined(repository) }
 })
 
@@ -193,6 +195,7 @@ const previewCandidate = (options: { readonly dist: string; readonly node: strin
     const known = opened.exitCode === 0 ? yield* LkgData.readMigrations(path.join(fresh, 'data', 'notrecode.sqlite')) : []
     const database = yield* LkgData.liveDatabase(options.home)
     const data = yield* LkgData.readMigrations(database)
+
     const applied = new Set(named(data))
     return {
       version: candidate,

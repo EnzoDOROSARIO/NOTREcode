@@ -642,6 +642,7 @@ class LoadContext extends Command.Service<LoadContext>()('LoadContext', { args: 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(agentsList, {}).pipe(
           Effect.orElseSucceed(() => []),
@@ -666,6 +667,7 @@ class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { arg
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ ids }) =>
         client.invokeById('participants.resolve', { ids }).pipe(
           Effect.flatMap(answer => Effect.fromOption(decodeProfiles(answer))),
@@ -694,6 +696,7 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, cursor, opened }) =>
         client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
@@ -711,11 +714,13 @@ class LoadReplay extends Command.Service<LoadReplay>()('LoadReplay', { args: { t
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, at }) =>
         Effect.gen(function* () {
           const replay = yield* client.invoke(threadsReplay, { thread: threadId })
           const seq = (replay.markers.find(marker => marker.id === at) ?? replay.markers.at(-1))?.seq ?? replay.through
           const page = yield* client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize })
+
           return ThreadViewMessage.Replay({ event: ThreadReplayEvent.Loaded({ replay, messages: page.messages.toReversed() }) })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))))
     }),
@@ -730,6 +735,7 @@ class LoadReplayPage extends Command.Service<LoadReplayPage>()('LoadReplayPage',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, seq }) =>
         client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }).pipe(
           Effect.map(page => ThreadViewMessage.Replay({ event: ThreadReplayEvent.Paged({ messages: page.messages.toReversed() }) })),
@@ -812,11 +818,13 @@ class RestoreCopied extends Command.Service<RestoreCopied>()('RestoreCopied', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ files, threadId }) =>
         Effect.gen(function* () {
           const selection = composerSelection(threadId)
           const restore = yield* pasteRestore
           const restored = yield* restore.restoredFiles(client, { files })
+
           const read = { items: restored.items, tooLarge: [], unreadable: restored.unreadable, restored: true }
           return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not bring the files back: ${describeError(error)}` }))))
@@ -829,6 +837,7 @@ const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(Picked
     const selection = composerSelection(threadId)
     const io = yield* attachmentIo
     const read = yield* io.readFiles(files)
+
     return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
   }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}` })))),
 )
@@ -842,6 +851,7 @@ class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri:
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ uri, threadId }) =>
         attachmentIo.pipe(
           Effect.flatMap(io => io.loadImage(client, { uri, threadId, size: 'thumbnail' })),
@@ -865,12 +875,14 @@ class RefreshImage extends Command.Service<RefreshImage>()('RefreshImage', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ uri, src, threadId }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const io = yield* attachmentIo
           if (!io.ImageHandles.expired({ src, now })) return ThreadViewMessage.UnreadableImage({ uri, reason: 'the server did not send this picture' })
           const dataUrl = yield* io.loadImage(client, { uri, threadId, size: 'thumbnail' })
+
           return ThreadViewMessage.LoadedThumb({ uri, dataUrl })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))))
     }),
@@ -885,6 +897,7 @@ class LoadFull extends Command.Service<LoadFull>()('LoadFull', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ uri, threadId, after }) =>
         attachmentIo.pipe(
           Effect.flatMap(io => io.loadImage(client, { uri, threadId, size: 'full' })),
@@ -950,6 +963,7 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ uri }) =>
         imageActions.pipe(
           Effect.flatMap(actions => actions.ImageActions.reveal(client, uri)),
@@ -982,6 +996,7 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // The start chunk loads only when a new thread drafted a setting: most first messages carry none.
       const settle = (threadId: string, settings: Readonly<Record<string, string>>, correlationId: string) =>
         Object.keys(settings).length === 0
@@ -1036,6 +1051,7 @@ class SetThreadFolder extends Command.Service<SetThreadFolder>()('SetThreadFolde
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, project }) =>
         startChunk.pipe(
           Effect.flatMap(chunk => chunk.ThreadStart.setFolder(client, { threadId, project })),
@@ -1065,6 +1081,7 @@ class PairMachine extends Command.Service<PairMachine>()('PairMachine', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, url, code }) =>
         client.invokeById('servers.add', code === '' ? { name, url } : { name, url, code }).pipe(
           Effect.flatMap(decodePairedMachine),
@@ -1083,6 +1100,7 @@ class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ host, project }) =>
         HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` } }).pipe(
           Effect.flatMap(decodeFolderListing),
@@ -1145,6 +1163,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim, posted }) => {
         const idempotencyKey = kept === '' ? Intent.fresh() : kept
         return Effect.gen(function* () {
@@ -1184,6 +1203,7 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId, text, mode, correlationId, claim }) =>
         claimFirst(client, claim).pipe(
           Effect.flatMap(lost =>
@@ -1227,6 +1247,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, text, files, correlationId, claim }) =>
         Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
@@ -1239,6 +1260,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
           const input: Types.Mutable<typeof agentQueueAdd.input.Type> = { threadId, text, clientId }
           if (attachments.length > 0) input.attachments = attachments
           yield* client.invoke(agentQueueAdd, input, correlated(clientId))
+
           return ThreadViewMessage.QueuedMessage()
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))))
     }),
@@ -1253,6 +1275,7 @@ class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, seq }) =>
         document.visibilityState !== 'visible'
           ? Effect.succeed(ThreadViewMessage.Saw({ seq: 0 }))
@@ -1269,6 +1292,7 @@ class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId }) =>
         client.invoke(agentInterrupt, { runId }).pipe(
           Effect.map(() => ThreadViewMessage.Interrupted()),
@@ -2506,6 +2530,7 @@ const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never,
               ],
               { concurrency: 'unbounded' },
             )
+
             // The CLI whose runtime prefixes the id, else the one whose recorded catalog lists it (OpenCode's `provider/model`).
             const runtime =
               agents.find(agent => agent.external === true && agent.id === prefix)?.id ??
@@ -3418,6 +3443,7 @@ const FindMarks = Mount.make(
         if (marks.paint({ root, owner, query: args.query, messageId: args.messageId, occurrence: args.occurrence })) break
         yield* Effect.sleep(Duration.millis(50))
       }
+
       return Component.noop
     }),
 )
@@ -3427,6 +3453,7 @@ const FindCleared = Mount.make('ThreadFindCleared', { args: { root: Schema.Strin
   Effect.gen(function* () {
     const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
     yield* Effect.sync(() => marks.clear(findOwnerOf(args.root)))
+
     return Component.noop
   }),
 )

@@ -80,6 +80,7 @@ const scratchHome = (prefix: string) => Effect.flatMap(FileSystem.FileSystem, fs
 /** `NOTRECODE_SMOKE_WORKSPACE`, or the directory the smoke was started in. */
 const workspaceOf = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SMOKE_WORKSPACE')), () => path.resolve('.'))
 })
 
@@ -197,6 +198,7 @@ const ranHere = (binary: string, args: ReadonlyArray<string>) =>
       const [stdout] = yield* Effect.all([child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.stderr.pipe(Stream.decodeText(), Stream.mkString)], {
         concurrency: 'unbounded',
       })
+
       return { stdout, code: Number(yield* child.exitCode) }
     }),
   )
@@ -219,6 +221,7 @@ const probe = (cli: { readonly binary: string; readonly help: ReadonlyArray<stri
     const help = yield* Effect.option(ranHere(cli.binary, cli.help))
     if (Option.isNone(help) || help.value.code !== 0) return { ready: false, version: null }
     const version = yield* Effect.option(ranHere(cli.binary, ['--version']))
+
     return { ready: true, version: Option.isSome(version) ? versionIn(version.value.stdout) : null }
   })
 

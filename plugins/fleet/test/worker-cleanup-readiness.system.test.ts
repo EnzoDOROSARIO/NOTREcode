@@ -36,6 +36,7 @@ const fixture = () =>
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cleanup-readiness-' })
     const home = path.join(root, 'worker-1')
     yield* fs.makeDirectory(home, { recursive: true })
+
     return { home, fs, path }
   })
 
@@ -81,6 +82,7 @@ const seedOldEpoch = (home: string, seed: Seed) =>
     }
     yield* fs.writeFileString(path.join(cleanupDirectory, 'generation.json'), '{"generation":0}\n')
     yield* fs.writeFileString(path.join(cleanupDirectory, 'ledger.json'), `${JSON.stringify([entry], null, 2)}\n`)
+
     return { entry, markerFile }
   })
 
@@ -91,6 +93,7 @@ const ledgerIds = (home: string) =>
     const path = yield* Path.Path
     const text = yield* fs.readFileString(path.join(home, 'cleanup', 'ledger.json'))
     const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(CleanupEntry)))(text)
+
     return decoded.map(entry => entry.id)
   })
 
@@ -138,6 +141,7 @@ const greetingCoordinator = () =>
         )
         .pipe(Effect.ignore),
     )
+
     const address = server.address
     const port = address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
     return { url: `ws://127.0.0.1:${port}`, frames, closed }

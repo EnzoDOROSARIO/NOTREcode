@@ -208,6 +208,7 @@ describe('config merge', () => {
         const dirs = yield* scratch
         const boot = Effect.gen(function* () {
           const kernel = yield* Kernel
+
           return {
             ids: (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin,
             listing: yield* Effect.option(kernel.operation('integrations.list')),

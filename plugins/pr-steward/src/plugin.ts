@@ -254,6 +254,7 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
                   })),
                 { concurrency: 1 },
               )
+
               return { ...primary, also: summaries }
             }),
         }),

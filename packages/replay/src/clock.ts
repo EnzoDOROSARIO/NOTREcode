@@ -67,6 +67,7 @@ const makeVirtualClock = (options: VirtualClockOptions): Effect.Effect<VirtualCl
   Effect.gen(function* () {
     const now = yield* Ref.make(0n)
     const waiting = yield* Ref.make<ReadonlyArray<Waiter>>([])
+
     const outOfOrder = (current: bigint, requested: number) =>
       new ReplayOutOfOrder({
         currentNanos: Number(current),
@@ -125,6 +126,7 @@ const withVirtualTimeOf = <A, E, R>(options: {
 const seededIdsOf = (options: { readonly prefix: string }): Effect.Effect<Effect.Effect<string>> =>
   Effect.gen(function* () {
     const counter = yield* Ref.make(0)
+
     return Effect.map(
       Ref.getAndUpdate(counter, current => current + 1),
       index => `${options.prefix}:${index}`,

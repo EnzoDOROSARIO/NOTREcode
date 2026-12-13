@@ -175,6 +175,7 @@ export const queueContributions = Effect.gen(function* () {
         const order = rows.filter(row => row.id !== id)
         order.splice(Math.min(index, order.length), 0, moving)
         yield* Effect.forEach(Array.zip(order, rows), ([row, slot]) => sql`UPDATE message_queue SET seq = ${slot.seq} WHERE id = ${row.id}`, { discard: true })
+
         return { moved: true, messages: order.map(toMessage) }
       }),
     )
@@ -186,6 +187,7 @@ export const queueContributions = Effect.gen(function* () {
   const turnKinds = Effect.gen(function* () {
     const kernel = yield* Kernel
     const kinds = yield* kernel.invoke(runsKinds, {})
+
     return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
   })
 
@@ -194,6 +196,7 @@ export const queueContributions = Effect.gen(function* () {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 1 }), { concurrency: 'unbounded' })
+
       return Array.reduce(latest.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
         Option.isSome(last) && last.value.updatedAt >= run.updatedAt ? last : Option.some(run),
       )
@@ -230,6 +233,7 @@ export const queueContributions = Effect.gen(function* () {
         if (read.next === null) return false
         cursor = read.next
       }
+
       return false
     })
 
@@ -268,6 +272,7 @@ export const queueContributions = Effect.gen(function* () {
           const model = 'model' in request ? request.model : undefined
           const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
+
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type =
             agent === undefined
@@ -294,6 +299,7 @@ export const queueContributions = Effect.gen(function* () {
               Effect.map(steered => steered.runId),
             )
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
+
       return { runId: started }
     }).pipe(Effect.tapError(error => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)} WHERE id = ${row.id}`.pipe(Effect.ignore)))
 
@@ -396,6 +402,7 @@ export const queueContributions = Effect.gen(function* () {
                 if (existing !== undefined) return { row: existing, fresh: false }
                 const id = crypto.randomUUID()
                 yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson})`
+
                 const row: Row = {
                   id,
                   thread_id: input.threadId,
@@ -413,6 +420,7 @@ export const queueContributions = Effect.gen(function* () {
             const last = yield* lastTurn(input.threadId)
             if (Option.isSome(last) && activeStates.includes(last.value.state)) return { queued: toMessage(stored.row), sent: null }
             const claimed = yield* claim(input.threadId, stored.row.id)
+
             if (Option.isNone(claimed)) return { queued: null, sent: null }
             return { queued: null, sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('queueing the message'))),
@@ -437,6 +445,7 @@ export const queueContributions = Effect.gen(function* () {
         run: input =>
           Effect.gen(function* () {
             const claimed = yield* claim(input.threadId, input.id)
+
             if (Option.isNone(claimed)) return { sent: null }
             return { sent: yield* send(claimed.value) }
           }).pipe(Effect.mapError(failure('sending the message'))),

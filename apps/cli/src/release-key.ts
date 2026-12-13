@@ -34,6 +34,7 @@ const signedBy = (input: { readonly sums: string; readonly signature: string; re
     const key = yield* Signature.publicKey(Signature.ed25519, fromBase64(input.publicKey)).pipe(Effect.option)
     if (Option.isNone(key)) return false
     const verified = yield* service.verify(key.value, fromBase64(input.signature), encoder.encode(input.sums)).pipe(Effect.option)
+
     return Option.getOrElse(verified, () => false)
   }).pipe(Effect.provide(cryptography))
 
@@ -63,6 +64,7 @@ const signatureAt = (url: string) =>
         `${url} answered HTTP ${String(status)}`,
         'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
       )
+
     return Option.some(yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error))))
   })
 
@@ -99,5 +101,6 @@ export const verifyReleaseSums = (input: {
         'not_applied',
       )
     }
+
     return 'verified' as const
   }).pipe(Effect.provide(FetchHttpClient.layer))

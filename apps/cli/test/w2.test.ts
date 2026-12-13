@@ -61,6 +61,7 @@ const stdoutUntilFirstLine = (options: CliRunOptions) =>
         Fiber.await(fiber).pipe(Effect.map(exit => ({ _tag: 'exit' as const, exit }))),
       )
       yield* Fiber.interrupt(fiber)
+
       return { text: (yield* Ref.get(chunks)).join(''), finishedEarly: outcome._tag === 'exit' }
     }).pipe(Effect.provide(layer))
   })

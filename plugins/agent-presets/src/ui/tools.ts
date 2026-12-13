@@ -74,6 +74,7 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       const threadId = params.threadId ?? ''
       const picked = params.agent ?? ''
       // The page's pick for the next turn wins; an open thread with none names the agent its next turn runs.

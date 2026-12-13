@@ -8,6 +8,7 @@ const perCallUs = (kernel: KernelShape, options: { readonly calls: number; reado
     const inputs = Array.makeBy(options.calls, index => ({ text: `Note number ${index}` }))
     const started = performance.now()
     yield* Effect.forEach(inputs, input => kernel.invoke(textSlugify, input), { concurrency: options.concurrency, discard: true })
+
     return Math.round((((performance.now() - started) * 1000) / options.calls) * 10) / 10
   })
 
@@ -25,6 +26,7 @@ export const measureOverhead = (options: { readonly calls: number }) =>
       const pythonConcurrentUs = yield* perCallUs(python, { calls: options.calls, concurrency: 16 })
       const reloadStarted = performance.now()
       yield* python.reload([notesPlugin, pyTextPlugin({ version: '1.0.1' })])
+
       const reloadMs = Math.round((performance.now() - reloadStarted) * 10) / 10
       return {
         calls: options.calls,

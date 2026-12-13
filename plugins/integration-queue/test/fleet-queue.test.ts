@@ -42,6 +42,7 @@ const copyFixtures = Effect.gen(function* () {
   const fleet: FleetPaths = { queue: path.join(directory, 'land-queue.txt'), ledger: path.join(directory, 'ledger.tsv') }
   yield* fs.copy(path.join(fixtures, 'land-queue.txt'), fleet.queue)
   yield* fs.copy(path.join(fixtures, 'ledger.tsv'), fleet.ledger)
+
   return fleet
 })
 

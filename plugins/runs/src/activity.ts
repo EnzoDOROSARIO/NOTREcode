@@ -24,6 +24,7 @@ const scan = (input: typeof activityScan.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const runs = yield* kernel.invoke(runsList, { limit: input.limit })
+
     return runs
       .filter(run => input.since === null || run.updatedAt >= input.since)
       .map((run): ActivityEntry => ({

@@ -52,11 +52,13 @@ export const makeKeptStreams = <A>(options: { readonly grace: Duration.Input }) 
               if (created !== undefined && running.get(key) === created) running.delete(key)
             })
             const fiber = yield* Stream.runIntoQueue(source, queue).pipe(Effect.ensuring(forget), Effect.forkDetach)
+
             const entry: Running<A> = { queue, source: fiber, consumers: 0, generation: 0 }
             created = entry
             running.set(key, entry)
             return entry
           }))
+
         entry.consumers += 1
         entry.generation += 1
         return Stream.fromQueue(entry.queue).pipe(Stream.ensuring(release(key, entry)))

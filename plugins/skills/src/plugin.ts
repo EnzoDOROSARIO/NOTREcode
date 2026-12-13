@@ -67,6 +67,7 @@ const makeSkills = (options: SkillsOptions) =>
         const kinds = yield* Effect.forEach(entries, entry => Effect.map(fs.stat(path.join(folder, entry)), info => ({ entry, file: info.type === 'File' })), {
           concurrency: 8,
         })
+
         const files = kinds.filter(each => each.file).map(each => each.entry)
         return ['SKILL.md', ...files.filter(file => file !== 'SKILL.md')].slice(0, maxSkillFiles)
       })
@@ -94,6 +95,7 @@ const makeSkills = (options: SkillsOptions) =>
             onSome: target => `link:${target}`,
           }),
         }
+
         return Option.some({ summary, instructions: parsed.body.trim() })
       })
 
@@ -103,9 +105,11 @@ const makeSkills = (options: SkillsOptions) =>
           if (!(yield* fs.exists(each.root))) return []
           const names = (yield* fs.readDirectory(each.root)).filter(name => !name.startsWith('.')).sort()
           const skills = yield* Effect.forEach(names, name => read(each.root, each.origin, name), { concurrency: 8 })
+
           return skills.flatMap(skill => (Option.isSome(skill) ? [skill.value] : []))
         }),
       )
+
       // An earlier root wins a name: installed skills, then the project roots in their configured order.
       const seen = new Set<string>()
       return perRoot.flat().filter(skill => {
@@ -145,6 +149,7 @@ const makeSkills = (options: SkillsOptions) =>
           instructions: skill.instructions,
           contents: input.files === true ? yield* contentsOf(skill.summary) : null,
         }
+
         return detail
       })
 
@@ -171,6 +176,7 @@ const makeSkills = (options: SkillsOptions) =>
         const skill = yield* read(options.installed, 'installed', input.name)
         if (Option.isNone(skill))
           return yield* new SkillsStorageFailure({ message: `${input.name} was written but cannot be read back`, hint: `Check ${folder}.` })
+
         return skill.value.summary
       }).pipe(
         Effect.catchTag('PlatformError', failed(`the skill ${input.name} could not be written`)),
@@ -181,6 +187,7 @@ const makeSkills = (options: SkillsOptions) =>
     const removeFolder = (folder: string) =>
       Effect.gen(function* () {
         const link = yield* Effect.option(fs.readLink(folder))
+
         return Option.isSome(link) ? yield* fs.remove(folder) : yield* fs.remove(folder, { recursive: true })
       })
 
@@ -189,6 +196,7 @@ const makeSkills = (options: SkillsOptions) =>
         const folder = path.join(options.installed, input.name)
         if (!(yield* fs.exists(path.join(folder, 'SKILL.md')))) return yield* notFound(input.name)
         yield* removeFolder(folder)
+
         return { name: input.name, removed: true }
       }).pipe(Effect.catchTag('PlatformError', failed(`the skill ${input.name} could not be removed`)))
 
@@ -237,6 +245,7 @@ const makeSkills = (options: SkillsOptions) =>
             message: `${skill.name} was linked but cannot be read back`,
             hint: `Check ${folder} and the folder it points at (${skill.path}).`,
           })
+
         return linked.value.summary
       }).pipe(Effect.catchTag('PlatformError', failed(`the skill ${skill.name} could not be linked`)))
 
@@ -259,6 +268,7 @@ const makeSkills = (options: SkillsOptions) =>
             })
           summaries.push(input.mode === 'link' ? yield* linkImported(skill, input.replace) : yield* copyImported(skill, input.replace))
         }
+
         return summaries
       })
 
@@ -307,6 +317,7 @@ export const skillsPlugin = (options: SkillsOptions) =>
         contribute(skillsImport).impl({ name: 'folders', run: skills.importSkills }),
       ]
       const slash = options.slash === false ? [] : yield* slashSkills(skills.get)
+
       return options.expose === false ? [...contributions, ...slash] : [...contributions, ...slash, exposures]
     }),
   })

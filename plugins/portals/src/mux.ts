@@ -545,6 +545,7 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
           yield* release
           return yield* Effect.fail(started.failure)
         }
+
         return { streamId, stream, release }
       })
 
@@ -584,6 +585,7 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
           if (total < windowStepBytes) return bytes
           yield* write({ _tag: 'Window', stream: streamId, bytes: total })
           yield* Ref.set(stream.consumed, 0)
+
           return bytes
         })
       return Stream.fromQueue(stream.body).pipe(Stream.mapEffect(credit), Stream.ensuring(release))
@@ -601,6 +603,7 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
         // The body goes out while the answer may already come back: a form POST is answered after its body, not before.
         yield* Effect.forkIn(upload(streamId, stream, request.body), scope)
         const head = yield* Deferred.await(stream.head).pipe(Effect.catch(error => release.pipe(Effect.andThen(Effect.fail(error)))))
+
         return { head, body: conversation(streamId, stream, release) } satisfies PortalConversation<E>
       })
 
@@ -614,6 +617,7 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
           protocols: request.protocols ?? [],
         })
         const head = yield* Deferred.await(stream.head).pipe(Effect.catch(error => release.pipe(Effect.andThen(Effect.fail(error)))))
+
         if (head.status !== 101) return { _tag: 'Refused', head, body: conversation(streamId, stream, release) } satisfies PortalUpgrade<E>
         return {
           _tag: 'Upgraded',

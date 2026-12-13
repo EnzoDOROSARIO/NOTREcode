@@ -53,6 +53,7 @@ export class LoadTriggers extends Command.Service<LoadTriggers>()('triggers-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(triggersList, {}).pipe(
           Effect.match({
@@ -73,6 +74,7 @@ export class LoadHistory extends Command.Service<LoadHistory>()('triggers-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(triggersHistory, { id, limit: historySize }).pipe(
           Effect.match({
@@ -96,6 +98,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('triggers-island/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         title,
         body,
@@ -128,6 +131,7 @@ export class SetEnabled extends Command.Service<SetEnabled>()('triggers-island/S
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, enabled }: { readonly id: string; readonly enabled: boolean }) =>
         client.invoke(enabled ? triggersEnable : triggersDisable, { id }).pipe(
           Effect.match({

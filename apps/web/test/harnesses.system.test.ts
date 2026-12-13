@@ -43,6 +43,7 @@ const machine = (root: string) =>
     yield* fs.makeDirectory(bin, { recursive: true })
     yield* fs.symlink(claude, path.join(bin, 'claude'))
     yield* fs.symlink(opencode, path.join(bin, 'opencode'))
+
     return { bin }
   })
 

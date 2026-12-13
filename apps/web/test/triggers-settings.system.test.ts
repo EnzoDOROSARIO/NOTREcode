@@ -48,6 +48,7 @@ const invoke = (options: { readonly server: string; readonly token: string; read
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })
 
@@ -70,6 +71,7 @@ const create = (options: { readonly server: string; readonly token: string; read
         action: { _tag: 'Invoke', operation: 'threads.list', input: {} },
       },
     })
+
     return (yield* Schema.decodeUnknownEffect(Created)(body)).id
   })
 

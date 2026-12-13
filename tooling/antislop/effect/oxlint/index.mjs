@@ -199,9 +199,92 @@ const testsEmptiness = ({ left, operator, right }) =>
   (lengthOperand(right) &&
     lengthOnTheRight.some(([op, n]) => op === operator && isNumberLiteral(left, n)));
 
+// Ported from effect-traits `oxlint/effect/separate-yields-from-the-return.ts` at commit b85cebc
+// (https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect/separate-yields-from-the-return.ts),
+// adapted to this plugin's plain-JS shape. Provenance: the upstream repo ships no LICENSE file, so its rules were
+// read and reimplemented here rather than copied verbatim; the rule text and examples are its `separate-yields-
+// from-the-return.md`, and its `../source.ts` helpers are inlined above.
+// Self-contained (its helpers live inside), so it can be inserted into the plugin whatever else main defines.
+const separateYieldsFromTheReturn = (() => {
+  const isFunctionNode = (node) =>
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionDeclaration";
+
+  const containsDelegatedYield = (node) => {
+    let found = false;
+    const visit = (value) => {
+      if (found || value === null || typeof value !== "object") return;
+      if (globalThis.Array.isArray(value)) {
+        value.forEach(visit);
+        return;
+      }
+      if (typeof value.type !== "string") return;
+      if (value.type === "YieldExpression" && value.delegate) {
+        found = true;
+        return;
+      }
+      if (isFunctionNode(value)) return;
+      for (const [key, entry] of Object.entries(value)) {
+        if (key !== "parent") visit(entry);
+      }
+    };
+    visit(node);
+    return found;
+  };
+
+  const isBlankLineBetween = (context, from, to) =>
+    /\n[ \t]*\r?\n/u.test(context.sourceCode.text.slice(from, to));
+
+  const startOfNextLine = (context, offset) => {
+    const newline = context.sourceCode.text.indexOf("\n", offset);
+    return newline === -1 ? context.sourceCode.text.length : newline + 1;
+  };
+
+  const isSameLine = (context, from, to) => !context.sourceCode.text.slice(from, to).includes("\n");
+
+  return {
+    meta: {
+      type: "layout",
+      fixable: "whitespace",
+      docs: {
+        description:
+          "Put a blank line between a generator's last `yield*` and its `return` (separate-yields-from-the-return).",
+      },
+    },
+    create(context) {
+      const check = (fn) => {
+        if (!fn.generator || fn.body?.type !== "BlockStatement") return;
+        const statements = fn.body.body;
+        statements.forEach((statement, index) => {
+          if (statement.type !== "ReturnStatement") return;
+          if (statement.argument?.type === "YieldExpression") return;
+          const lastYield = statements.slice(0, index).findLast(containsDelegatedYield);
+          if (lastYield === undefined) return;
+          if (isBlankLineBetween(context, lastYield.range[1], statement.range[0])) return;
+          const message =
+            "Put a blank line between the last `yield*` and the `return` (separate-yields-from-the-return).";
+          if (isSameLine(context, lastYield.range[1], statement.range[0])) {
+            context.report({ node: statement, message });
+            return;
+          }
+          const lineStart = startOfNextLine(context, lastYield.range[1]);
+          context.report({
+            node: statement,
+            message,
+            fix: (fixer) => fixer.insertTextBeforeRange([lineStart, lineStart], "\n"),
+          });
+        });
+      };
+      return { FunctionExpression: check, FunctionDeclaration: check };
+    },
+  };
+})();
+
 const plugin = {
   meta: { name: "effect-antislop" },
   rules: {
+    "separate-yields-from-the-return": separateYieldsFromTheReturn,
     "use-named-combinators": {
       create(context) {
         const report = (node, instead) =>

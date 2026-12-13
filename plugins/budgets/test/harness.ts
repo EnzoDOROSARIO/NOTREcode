@@ -33,6 +33,7 @@ const captureReceiver = (seen: Ref.Ref<ReadonlyArray<string>>) =>
               ...events,
               `${event.producer}/${event.kind}:${event.audience._tag}:${event.audience._tag === 'Participant' ? event.audience.participant : ''}`,
             ])
+
             return { _tag: 'Accepted' } as const
           }),
       }),

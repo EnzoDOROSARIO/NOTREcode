@@ -207,6 +207,7 @@ export const stdioPlugin = <R>(options: StdioPluginOptions<R>) =>
             : contribute(operation).finalize({ name: entry.name, map: (output, input) => remote({ input, output }) }),
         )
       })
+
       options.onConnected?.(connection)
       return contributions
     }),

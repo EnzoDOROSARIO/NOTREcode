@@ -68,6 +68,7 @@ const localBinaries = (input: ResolveServersInput): Effect.Effect<Readonly<Recor
         })),
       { concurrency: 'unbounded' },
     )
+
     return Object.fromEntries(
       found.flatMap(candidate =>
         candidate.exists ? [[candidate.binary, input.path.join(input.root, 'node_modules', '.bin', candidate.binary)] as const] : [],
@@ -88,6 +89,7 @@ const resolveTypescript = (input: ResolveServersInput, spec: LanguageServerSpec 
         source: 'configured',
       }
     const locals = yield* localBinaries(input)
+
     const local = typescriptCandidates.find(candidate => locals[candidate.binary] !== undefined)
     if (local !== undefined)
       return {
@@ -141,6 +143,7 @@ export const resolveServers = (input: ResolveServersInput): Effect.Effect<Server
       spec => Effect.sync(() => resolveConfigured(spec)),
       { concurrency: 'unbounded' },
     )
+
     const resolved = [...typescript, ...others.flatMap(Option.toArray)]
     const unresolved = enabled.filter(spec => spec.language !== defaults.symbolsLanguage && !resolved.some(server => server.language === spec.language))
     return {
@@ -241,6 +244,7 @@ export const makeServerPool = (input: {
       const servers = yield* serversFor(root)
       const server = servers.servers.find(entry => entry.language === language)
       if (server !== undefined) return yield* outcome(servers, server, root)
+
       const missing = servers.unavailable.find(entry => entry.language === language)
       return {
         _tag: 'Unavailable' as const,

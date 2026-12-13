@@ -45,6 +45,7 @@ export const replayGitHub = (fixture: GitHubPullsFixture, options: { readonly ra
   const client = HttpClient.make(request =>
     Effect.gen(function* () {
       const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit)
+
       requests.push(request.method + ' ' + request.url)
       redirects.push(Option.isSome(init) ? init.value.redirect : undefined)
       const recorded = answer(request.method)

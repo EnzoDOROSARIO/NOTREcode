@@ -122,6 +122,7 @@ const exec = (input: { readonly dir: string; readonly command: string; readonly 
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr } satisfies Run
     }),
   )
@@ -129,6 +130,7 @@ const exec = (input: { readonly dir: string; readonly command: string; readonly 
 const execOk = (input: { readonly dir: string; readonly command: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const result = yield* exec(input)
+
     assert.strictEqual(result.code, 0, `${input.command} ${input.args.join(' ')} must succeed: ${result.stderr}`)
     return result
   })
@@ -229,6 +231,7 @@ const named = (shardNumber: number) =>
     const exists = yield* fixture.fs.exists(file)
     if (!exists) return []
     const text = (yield* fixture.fs.readFileString(file)).trim()
+
     // SAFETY: the fixture's recorder prints its own argv, one NUL-separated line, so every split entry is one argument.
     const arguments_ = text === '' ? [] : text.split('\u0000')
     return arguments_.filter(argument => !argument.startsWith('--'))
@@ -238,6 +241,7 @@ const named = (shardNumber: number) =>
 const selection = () =>
   Effect.gen(function* () {
     const result = yield* execOk({ dir: fixture.dir, command: 'node', args: ['--run', 'test:select', '--', '--json', '--base', fixture.head] })
+
     // SAFETY: the fixture selector prints `JSON.stringify` of the landed `Selection`, whose only tags are `Selected`
     // and `Full`; the assertions below read `files` only after `_tag` says `Selected`.
     return JSON.parse(result.stdout.trim()) as { readonly _tag: string; readonly files?: ReadonlyArray<string> }

@@ -25,6 +25,7 @@ const callIn = (args: ReadonlyArray<string>, builtins?: ReadonlyArray<string>) =
     const invocation = builtins === undefined ? { home: dirs.home, project: dirs.project, args } : { home: dirs.home, project: dirs.project, args, builtins }
     const start = performance.now()
     const result = yield* runCliIn(invocation)
+
     return { ms: performance.now() - start, ok: result.success }
   }).pipe(Effect.scoped)
 
@@ -59,6 +60,7 @@ describe('what one in-process CLI call pays', () => {
             if (!result.success) failed += 1
             samples.push(performance.now() - start)
           }
+
           return samples
         }).pipe(Effect.scoped)
         report('migrated-call', migrated)
@@ -79,6 +81,7 @@ describe('what one in-process CLI call pays', () => {
             if (!result.success) failed += 1
             samples.push(performance.now() - start)
           }
+
           return samples
         }).pipe(Effect.scoped)
         report('narrow-call', narrow)
@@ -92,6 +95,7 @@ describe('what one in-process CLI call pays', () => {
             if (!result.success) failed += 1
             samples.push(performance.now() - start)
           }
+
           return samples
         }).pipe(Effect.scoped)
         report('bare-call', bare)
@@ -104,6 +108,7 @@ describe('what one in-process CLI call pays', () => {
             yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
             samples.push(performance.now() - start)
           }
+
           return samples
         }).pipe(Effect.scoped)
         report('runMain-call', viaMain)
@@ -119,6 +124,7 @@ describe('what one in-process CLI call pays', () => {
             samples.push(performance.now() - start)
             yield* fs.remove(target, { recursive: true, force: true })
           }
+
           return samples
         }).pipe(Effect.scoped)
         report('copy-home', copies)

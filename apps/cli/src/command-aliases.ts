@@ -470,6 +470,7 @@ const readConfig = (
   Effect.gen(function* () {
     const path = yield* Path.Path
     const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* homeEnv, path, home: options.home }) })
+
     if (read.malformed !== undefined)
       return {
         configured: undefined,

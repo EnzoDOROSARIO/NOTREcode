@@ -62,6 +62,7 @@ describe('wake', () => {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'remind me' })
             const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Time to check the deploy.' })
+
             return { thread, woken }
           }),
         )

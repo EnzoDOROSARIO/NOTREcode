@@ -34,6 +34,7 @@ const listFiles = (root: string) =>
         }
       })
     yield* walk('')
+
     return out
   })
 
@@ -53,6 +54,7 @@ const contentHash = (root: string) =>
         ),
       { concurrency: 16 },
     )
+
     return `sha256-${yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join('\n')))}`
   })
 

@@ -193,6 +193,7 @@ const fixturePlugin = (fixtures: Fixtures) =>
             if (fixtures.gate !== undefined) yield* Deferred.await(fixtures.gate)
             const refused = yield* Ref.get(fixtures.refusal)
             if (refused !== undefined) return yield* Effect.fail(new BacklogFailure({ message: refused, hint: 'Fix the account, then retry the dispatch.' }))
+
             const result: StartResult = {
               item: itemOf(request.id),
               threadId: `thread-${request.id}`,
@@ -244,6 +245,7 @@ const harness = (input: {
       setup: Effect.succeed(executorDispatchContributions({ lanes })),
     })
     const kernel = yield* makeKernel([runsPlugin(), fixturePlugin(fixtures), underTest]).pipe(Effect.provideContext(services))
+
     return { kernel, fixtures, lanes } satisfies Harness
   })
 

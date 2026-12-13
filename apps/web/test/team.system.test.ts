@@ -38,6 +38,7 @@ const makeProject = (remote: string) =>
     yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
     yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
     yield* jj({ args: ['new'], cwd: project })
+
     return project
   })
 
@@ -73,6 +74,7 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     yield* call('team.comment', { thread, text: 'The race is in the ready line.' })
     // A second team, on another repository: one installation, several teams, and the picker between them.
     const other = yield* decode(Roster, yield* call('team.create', { project: options.otherProject, name: 'globex' }))
+
     return { thread, team, owner: owner.name, other: other.roster.team }
   })
 

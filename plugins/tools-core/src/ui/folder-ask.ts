@@ -23,6 +23,7 @@ class ReadThread extends Command.Service<ReadThread>()('folder-ask/ReadThread', 
     Effect.gen(function* () {
       const params = yield* IslandParams
       const client = yield* KernelClient
+
       return () => {
         const threadId = params['threadId'] ?? ''
         if (threadId === '' || params['status'] !== 'failed' || !bodyTools.includes(params['tool'] ?? ''))

@@ -167,6 +167,7 @@ const fetchUrl = (options: {
         },
       ),
     )
+
     const bytes = new Uint8Array(chunks.size)
     let offset = 0
     for (const part of chunks.parts) {

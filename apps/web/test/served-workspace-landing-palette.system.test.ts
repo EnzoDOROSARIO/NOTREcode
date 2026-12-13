@@ -77,6 +77,7 @@ const invoke = (options: { readonly url: string; readonly token: string; readonl
       }),
     )
     const body = yield* Effect.tryPromise(() => response.text())
+
     return { status: response.status, body }
   })
 

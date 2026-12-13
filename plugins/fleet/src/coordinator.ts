@@ -482,6 +482,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     Effect.gen(function* () {
       if (kept.size === 0) return undefined
       const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+
       const stored = kept.get(sha256)
       return stored === undefined ? undefined : { sha256, issued: { expiresAt: stored.expiresAt, workerId: stored.workerId } }
     })
@@ -594,6 +595,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         tokens.set(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
         session.rejoinToken = token
         yield* keepToken(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
+
         return token
       })
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
@@ -806,6 +808,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     const stats: SyncStats = { workerId, blobs, bytes }
     publish({ _tag: 'SnapshotSynced', workerId, snapshotId: snapshot.id, blobs: stats.blobs, bytes: stats.bytes })
     yield* Effect.annotateCurrentSpan({ blobs: stats.blobs, bytes: stats.bytes, batches: batches.length })
+
     return stats
   })
 
@@ -850,6 +853,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     }
     const done = yield* request(session, frame)
     if (done._tag !== 'ShardDone') return yield* unexpectedReply(session, done)
+
     return done.results
   })
 
@@ -894,6 +898,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       input.admission,
     )
     if (done._tag !== 'CommandDone') return yield* unexpectedReply(session, done)
+
     return done.result
   })
 
@@ -949,6 +954,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         yield* session.connection.send(frame)
         const finished = yield* Ref.make(false)
         const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
+
         return Stream.fromQueue(queue).pipe(
           Stream.tap(frame => (frame._tag === 'StreamDone' || frame._tag === 'Failed' ? Ref.set(finished, true) : Effect.void)),
           Stream.ensuring(
@@ -1049,6 +1055,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       if (denial !== undefined) return yield* denial
       return yield* unexpectedReply(session, committed)
     }
+
     publish({
       _tag: 'WorkspaceStaged',
       workerId: input.workerId,
@@ -1087,6 +1094,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       if (denial !== undefined) return yield* denial
       return yield* unexpectedReply(session, activated)
     }
+
     publish({ _tag: 'WorkspaceActivated', workerId: input.workerId, workspaceId: input.workspaceId, epoch: input.epoch, root: activated.root })
     return { root: activated.root, previousEpoch: activated.previousEpoch }
   })
@@ -1174,6 +1182,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const token = toHex(bytes)
         tokens.set(token, { expiresAt: now + ttlMs, workerId: issue.workerId })
         yield* keepToken(token, { expiresAt: now + ttlMs, workerId: issue.workerId })
+
         return token
       }),
     liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => liveSessions().map(infoOf)),
@@ -1197,6 +1206,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             yield* PubSub.take(joined)
             session = sessions.get(workerId)
           }
+
           return infoOf(session)
         }),
       ),
@@ -1233,6 +1243,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         // Revoked before the close frame: a worker that cannot read the code still finds its rejoin refused.
         if (session.rejoinToken !== undefined) yield* revokeToken(session.rejoinToken)
         yield* markLost(session, 'drained', workerDrainedCloseCode)
+
         return left
       }),
     /**

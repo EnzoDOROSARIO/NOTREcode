@@ -26,6 +26,7 @@ const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })
 `,
   )
+
   return {
     home,
     project,
@@ -51,6 +52,7 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     const live = yield* LiveConfig
     const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
     yield* trigger
+
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 

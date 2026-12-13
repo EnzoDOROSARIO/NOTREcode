@@ -45,12 +45,14 @@ const releaseServer = (initial: Uint8Array) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest
           if (request.url.endsWith('/SHA256SUMS')) return HttpServerResponse.text(yield* Ref.get(sumsRef))
+
           return HttpServerResponse.uint8Array(yield* Ref.get(asset))
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
     const sumsRef = yield* Ref.make('')
+
     return { baseUrl, asset, sumsRef }
   })
 
@@ -59,6 +61,7 @@ const runLine = (script: string, marker: string) =>
     Effect.gen(function* () {
       const child = yield* ChildProcess.make('sh', ['-c', script], { env: { MARKER: marker }, extendEnv: true, stdin: 'ignore' })
       const [exitCode, stderr] = yield* Effect.all([child.exitCode, Stream.mkString(Stream.decodeText(child.stderr))], { concurrency: 'unbounded' })
+
       return { exitCode: Number(exitCode), stderr }
     }),
   ).pipe(Effect.provide(NodeServices.layer))

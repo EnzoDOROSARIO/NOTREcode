@@ -509,6 +509,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               ? Effect.succeed(models)
               : Effect.gen(function* () {
                   if (input.read === true && spec.listModels !== undefined) yield* readList(spec.listModels)
+
                   return [...models, ...(yield* listed)]
                 }),
         }),

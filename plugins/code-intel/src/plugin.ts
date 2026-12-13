@@ -56,6 +56,7 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
       const scope = yield* Effect.scope
       const pool = makeServerPool({ fs, path, spawner, settings, scope })
       const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+
       const deps = {
         fs,
         path,

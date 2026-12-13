@@ -75,6 +75,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
             .filter(directory => directory !== '')
           const candidates = configured === undefined ? [...directories.map(directory => path.join(directory, tool)), ...extraLocations[tool]] : [configured]
           for (const candidate of candidates) if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) return Option.some(candidate)
+
           return Option.none<string>()
         })
 
@@ -84,6 +85,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(ChildProcess.make(binary, [...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }))
             const text = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
+
             return text.slice(Math.max(0, text.indexOf('{')))
           }),
         ).pipe(
@@ -95,6 +97,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
       const funnelWhy = (binary: string) =>
         Effect.gen(function* () {
           const raw = yield* readTailscale(binary, ['status', '--json'])
+
           const status = Option.flatMap(raw, text => Schema.decodeUnknownOption(TailnetStatus)(text))
           if (Option.isNone(status)) return { usable: false, why: 'Tailscale did not answer: open the Tailscale app, or run `tailscale up`' }
           if (status.value.BackendState !== 'Running') return { usable: false, why: 'Tailscale is not connected: run `tailscale up`' }
@@ -108,6 +111,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
       const probe = Effect.gen(function* () {
         const [tailscale, cloudflared] = yield* Effect.all([find('tailscale'), find('cloudflared')], { concurrency: 'unbounded' })
         const funnel = Option.isNone(tailscale) ? { usable: false, why: 'Tailscale is not installed' } : yield* funnelWhy(tailscale.value)
+
         return [
           { id: 'tailscale-funnel' as const, binary: Option.getOrNull(tailscale), ...funnel },
           {
@@ -135,6 +139,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
       const statusOf = (probed: ReadonlyArray<Probed>) =>
         Effect.gen(function* () {
           const running = Option.getOrUndefined(yield* SynchronizedRef.get(active))
+
           return {
             url: running?.url ?? null,
             provider: running?.provider ?? null,
@@ -155,6 +160,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
         const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(RuntimeServer)), Effect.orDie)
         if (info.server === null) return yield* notServing()
         if (!info.plugins.builtin.includes('web-auth')) return yield* signInOff()
+
         return Number(new URL(info.server.url).port)
       })
 
@@ -172,6 +178,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
               )
               const text = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
               const status = yield* Schema.decodeUnknownEffect(ServeStatus)(text.slice(Math.max(0, text.indexOf('{'))))
+
               return Object.keys(status.TCP ?? {})
             }),
           ).pipe(
@@ -180,6 +187,7 @@ export const makeTunnelPlugin = (options: TunnelOptions = {}) =>
             Effect.orElseSucceed((): ReadonlyArray<string> => []),
             Effect.withSpan('tunnel funnel ports'),
           )
+
           return funnelPorts.find(port => !taken.includes(String(port))) ?? 8443
         })
 

@@ -75,6 +75,7 @@ export const runSetupCommands = (options: SetupOptions): Effect.Effect<void, Wor
               }),
             )
             const [exitCode] = yield* Effect.all([handle.exitCode, drain(handle.all)], { concurrency: 'unbounded' })
+
             return Number(exitCode)
           }),
         ).pipe(Effect.timeoutOption(Duration.millis(options.timeoutMs)), Effect.exit)

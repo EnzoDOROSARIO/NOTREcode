@@ -61,6 +61,7 @@ const host = () => {
 const resolve = (layout: Layout) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(host(), {})
+
     return s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
   })
 

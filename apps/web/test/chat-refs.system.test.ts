@@ -44,6 +44,7 @@ const makeProject = Effect.gen(function* () {
   yield* commit('shots/before.png', yield* Effect.fromResult(Base64.decode(before)), 'test(web): the rail before')
   yield* commit('shots/after.png', yield* Effect.fromResult(Base64.decode(after)), 'test(web): the rail after')
   const changeId = yield* jj({ args: ['log', '-r', 'r3-c7-rail', '--no-graph', '-T', 'change_id'], cwd: project })
+
   return { project, changeId: changeId.trim() }
 })
 

@@ -201,6 +201,7 @@ const fingerprintOf = (plan: Omit<RequirementInstallPlan, 'planId'>) => {
 const searchDirectories = (path: Path.Path) =>
   Effect.gen(function* () {
     const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+
     return [
       ...new Set(
         searchPath
@@ -239,6 +240,7 @@ const readJsonObject = (deps: Pick<Deps, 'fs'>) =>
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(JsonObject))),
       Effect.orElseSucceed(() => undefined),
     )
+
     return Option.fromUndefinedOr(decoded)
   })
 
@@ -248,6 +250,7 @@ const manifestOf = (deps: Pick<Deps, 'fs' | 'path'>) =>
     const own = yield* readJsonObject(deps)(deps.path.join(directory, 'notrecode.plugin.json'))
     if (Option.isSome(own)) return Option.some(own.value)
     const packageFile = yield* readJsonObject(deps)(deps.path.join(directory, 'package.json'))
+
     const notrecode = Option.flatMap(packageFile, content => Option.fromUndefinedOr(content['notrecode']))
     return Option.flatMap(notrecode, value => (isJsonObject(value) ? Option.some(value) : Option.none<typeof JsonObject.Type>()))
   })
@@ -282,6 +285,7 @@ const isMet = (deps: Pick<Deps, 'fs' | 'path'>) =>
     if (item.kind === 'package')
       return yield* deps.fs.exists(deps.path.join(directory, 'node_modules', item.name, 'package.json')).pipe(Effect.orElseSucceed(() => false))
     const found = yield* findOnPath(deps)(item.name)
+
     return Option.isSome(found)
   })
 
@@ -290,6 +294,7 @@ const unmetOf = (deps: Pick<Deps, 'fs' | 'path'>) =>
   Effect.fnUntraced(function* (directory: string, requires: Schema.Json | undefined) {
     const declared = declaredOf(requires)
     const met = yield* Effect.forEach(declared, item => Effect.map(isMet(deps)(directory, item), found => ({ item, found })), { concurrency: 4 })
+
     return met.filter(each => !each.found).map(each => each.item)
   })
 
@@ -308,6 +313,7 @@ const resolveManager = (deps: Pick<Deps, 'fs' | 'path'>) =>
         concurrency: 2,
       },
     )
+
     return Option.getOrUndefined(Option.firstSomeOf(found))
   })
 
@@ -324,6 +330,7 @@ const harnessAnswer = (item: RequirementItem): Effect.Effect<Option.Option<Harne
         Effect.logWarning(`the harness install plan for ${item.name} is unavailable: ${error._tag}`, error).pipe(Effect.as(Option.none<Schema.Json>())),
       ),
     )
+
     if (Option.isNone(encoded)) return Option.none<HarnessAnswer>()
     const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded.value)
     if (Option.isNone(plan)) return Option.none<HarnessAnswer>()
@@ -369,6 +376,7 @@ const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
       item => Effect.map(harnessAnswer(item), answer => [item.name, Option.getOrUndefined(answer)] as const),
       { concurrency: 4 },
     )
+
     const harnessOf = new Map(harness)
     const steps: Array<RequirementInstallStep> = []
     const manual: Array<RequirementGap> = []
@@ -454,6 +462,7 @@ const runStep = (deps: Pick<Deps, 'spawner'>) =>
               { exitCode: child.exitCode, stdout: boundedText(child.stdout, outputLimit), stderr: boundedText(child.stderr, outputLimit) },
               { concurrency: 'unbounded' },
             )
+
             return { exitCode: captured.exitCode, said: redact(`${captured.stdout}${captured.stderr}`.trim()) }
           }).pipe(
             Effect.scoped,
@@ -467,6 +476,7 @@ const runStep = (deps: Pick<Deps, 'spawner'>) =>
             ),
             Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ exitCode: null, said: `${binary} could not be started` })),
           )
+
     return { name: options.step.name, argv: [...options.step.argv], exitCode: answered.exitCode, ok: answered.exitCode === 0, said: answered.said }
   })
 
@@ -480,6 +490,7 @@ const runPlan = (deps: Deps) =>
     const env = Object.fromEntries(pairs)
     const ran: Array<RequirementStepResult> = []
     for (const step of plan.steps) ran.push(yield* runStep(deps)({ step, cwd: plan.directory, env, timeoutMs: options.timeoutMs }))
+
     return ran
   })
 

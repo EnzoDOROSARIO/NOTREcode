@@ -137,11 +137,13 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
       if (record === undefined) return undefined
       yield* Ref.update(cursor, current => current + 1)
       yield* Ref.update(delivered, records => [...records, record])
+
       return record
     })
     /** The next record still unclaimed, for a player inspecting where the replay stands. */
     const peek = Effect.gen(function* () {
       const at = yield* Ref.get(cursor)
+
       return options.records[at]
     })
 
@@ -209,6 +211,7 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
             expected: record.kind,
             actual: shapeOf(input),
           })
+
         return record
       })
 
@@ -238,6 +241,7 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
         const call = yield* expectCall(operationId, input)
         const record = yield* expectUnary(operationId, call.call)
         if (record.kind === 'fail') return yield* Effect.fail(wireError(operationId, record.error))
+
         return record.output
       })
 
@@ -256,6 +260,7 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
               }),
             )
           const call = yield* expectCall(operationId, input)
+
           return streamItems(operationId, call.call)
         }),
       )
@@ -271,6 +276,7 @@ export const replayConnection = (options: ReplayConnectionOptions): Effect.Effec
           // The call record was claimed already: a stream reads the deliveries that follow it for its own call.
           const positions = options.records.flatMap((record, index) => (isStreamDelivery(record) && record.call === call ? [index] : []))
           const cursor = yield* Ref.make(0)
+
           return Stream.fromEffectRepeat(
             Effect.gen(function* () {
               const step = yield* Ref.getAndUpdate(cursor, current => current + 1)

@@ -14,6 +14,7 @@ const fakeHome = (layout: ReadonlyArray<string>) =>
       yield* fs.makeDirectory(path.join(home, directory), { recursive: true })
       yield* fs.writeFileString(path.join(home, directory, '.credentials.json'), JSON.stringify({ token: sentinel }))
     }
+
     return home
   }).pipe(Effect.provide(NodeServices.layer))
 

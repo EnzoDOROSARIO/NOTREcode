@@ -67,6 +67,7 @@ const started = (kernel: KernelShape, firstMessage: string) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: ThreadTitles.fromMessage(firstMessage) }).pipe(withInvocation(alice))
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: firstMessage }] }).pipe(withInvocation(alice))
+
     return thread
   })
 

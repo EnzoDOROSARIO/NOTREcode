@@ -85,6 +85,7 @@ const exportLayouts = Effect.fn('config export layouts')(function* (kernel: Sect
   const names = yield* call(kernel, 'docklayout.presets.list', {}, PresetNames)
   const presets = yield* Effect.forEach(names.presets, preset => call(kernel, 'docklayout.presets.get', { name: preset.name }, Preset))
   const current = device === undefined ? null : (yield* call(kernel, 'docklayout.get', { device }, DeviceLayout)).document
+
   const section: LayoutsSection = {
     version: 1,
     presets: [
@@ -115,6 +116,7 @@ const exportSkills = Effect.fn('config export skills')(function* (kernel: Sectio
       ),
     })),
   )
+
   const section: SkillsSection = { version: 1, skills }
   return section
 })
@@ -166,6 +168,7 @@ const exportSections = Effect.fn('config export sections')(function* (options: {
       ),
     )
   }
+
   return { sections, skipped }
 })
 
@@ -311,6 +314,7 @@ const planSections = Effect.fn('config import sections')(function* (options: {
       )),
     )
   }
+
   const apply = Effect.forEach(
     planned.flatMap(item => (item.apply === null ? [] : [item.apply])),
     effect =>

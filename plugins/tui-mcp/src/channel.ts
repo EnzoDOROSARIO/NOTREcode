@@ -83,6 +83,7 @@ const caller = (operation: string): Effect.Effect<Caller, TuiUnavailable> =>
       .pipe(Effect.mapError(() => unavailable('This connection no longer grants the terminal channel. Reconnect and pair again.')))
     if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
       return yield* unavailable('The caller is not the principal authenticated on this session.')
+
     return { session, authority }
   })
 
@@ -104,6 +105,7 @@ const sameConnection = (terminal: Terminal, who: Caller): boolean => {
 const approvals = Effect.gen(function* () {
   const kernel = yield* Kernel
   const operations = yield* kernel.operations
+
   return new Set(operations.filter(operation => operation.approval === true).map(operation => operation.id))
 })
 
@@ -133,6 +135,7 @@ export const makeTuiChannel = () => {
       const terminal = matches[0]
       if (terminal === undefined || terminal.expiresAt <= now || terminal.generation !== generation.id || terminals.get(terminal.id) !== terminal)
         return yield* unavailable('This terminal pairing is missing, revoked, expired or from an earlier plugin generation.')
+
       return terminal
     })
 
@@ -226,6 +229,7 @@ export const makeTuiChannel = () => {
       }
       if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.answer)))
         return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
+
       return { _tag: 'Done' }
     })
 
@@ -238,6 +242,7 @@ export const makeTuiChannel = () => {
       yield* checked({ terminal, who, channel: tuiToolsOp.id })
       if (answer._tag !== 'Listed') return yield* unavailable('The paired terminal did not provide an action list.')
       const declared = yield* approvals
+
       const offered = answer.tools.filter(tool => !Policies.control({ action: tool.name, approvals: declared }))
       return { terminal: { pairing: terminal.id, participant: terminal.participant }, tools: offered }
     })
@@ -259,6 +264,7 @@ export const makeTuiChannel = () => {
       if (offered._tag === 'Refused') return yield* unavailable(offered.message)
       if (offered._tag !== 'Called') return yield* unavailable('The paired terminal did not complete the action.')
       if (offered.text.length > 65_536) return yield* unavailable('The action output exceeds the terminal channel’s response limit.')
+
       const answered = {
         terminal: { pairing: terminal.id, participant: terminal.participant },
         action: target.action,

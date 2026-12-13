@@ -23,6 +23,7 @@ const fromStdin = Effect.gen(function* () {
       ),
     ),
   )
+
   const trimmed = text.endsWith('\n') ? text.slice(0, -1) : text
   return trimmed.endsWith('\r') ? trimmed.slice(0, -1) : trimmed
 })
@@ -45,6 +46,7 @@ const readValue = Effect.gen(function* () {
   )
   const text = Redacted.value(typed)
   if (text.length === 0) return yield* noValue
+
   return Redacted.make(text)
 })
 

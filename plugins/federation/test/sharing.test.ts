@@ -41,6 +41,7 @@ const databaseText = (file: string) =>
     const parts = yield* Effect.forEach([file, `${file}-wal`], candidate =>
       Effect.flatMap(fs.exists(candidate), exists => (exists ? Effect.map(fs.readFile(candidate), bytes => decoder.decode(bytes)) : Effect.succeed(''))),
     )
+
     return parts.join('')
   })
 
@@ -54,6 +55,7 @@ const start = (
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notre-share-${name}-` })
     const databasePath = path.join(directory, `${name}.sqlite`)
     const installation = yield* startInstallation({ databasePath, federation: options.federation, plugins: options.plugins })
+
     return { ...installation, directory }
   })
 
@@ -71,6 +73,7 @@ const startWithWorker = (name: string, workerId: string) =>
       ).pipe(Effect.provide(workerPlatformLayer)),
     )
     yield* Deferred.await(joined)
+
     return installation
   })
 

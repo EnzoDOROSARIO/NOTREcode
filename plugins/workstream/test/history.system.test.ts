@@ -29,6 +29,7 @@ const scratchRepository = (extra = 0) =>
             concurrency: 2,
           })
           assert.strictEqual(Number(yield* handle.exitCode), 0, `jj ${args.join(' ')}`)
+
           return stdout.trim()
         }),
       )
@@ -57,6 +58,7 @@ const scratchRepository = (extra = 0) =>
       yield* jj('bookmark', 'set', 'main', '-r', '@-')
     }
     const last = yield* jj('log', '--no-graph', '-r', 'main', '-T', 'commit_id')
+
     return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), last, commits: 3 + extra }
   })
 

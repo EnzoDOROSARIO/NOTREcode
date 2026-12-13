@@ -70,6 +70,7 @@ const wire = (options: WireOptions) =>
             return yield* Effect.gen(function* () {
               // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the stand-in's own latency is what overlaps the two ticks; the test waits on the POST count, not this sleep
               if (options.postDelayMs !== undefined) yield* Effect.sleep(`${options.postDelayMs} millis`)
+
               const mode = options.post ?? 'accepted'
               if (mode === 'refused') return HttpServerResponse.text('{"message":"nope"}', { status: 422, contentType: 'application/json' })
               /**
@@ -110,11 +111,13 @@ const wire = (options: WireOptions) =>
             }
             return HttpServerResponse.text(evidence.body, { status: evidence.status, contentType: 'application/json' })
           }
+
           return HttpServerResponse.text('{"message":"not found"}', { status: 404, contentType: 'application/json' })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { url, posts, insightsReads, pipelineReads, concurrency }
   })
 
@@ -128,6 +131,7 @@ const run = (input: { readonly args: ReadonlyArray<string>; readonly env: Record
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -139,6 +143,7 @@ const git = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
       [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
       { concurrency: 'unbounded' },
     )
+
     if (Number(code) !== 0) throw new Error(`git ${input.args.join(' ')} failed: ${stderr}`)
     return stdout
   })
@@ -170,6 +175,7 @@ const checkout = () =>
     yield* git({ cwd: work, args: ['remote', 'add', 'origin', origin], env })
     yield* git({ cwd: work, args: ['push', '--quiet', 'origin', 'HEAD:main'], env })
     const main = (yield* git({ cwd: work, args: ['rev-parse', 'HEAD'], env })).trim()
+
     return { dir, home, work, main, env, stateFile: path.join(dir, 'state.json') }
   })
 
@@ -212,6 +218,7 @@ const stateOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file)
+
     const decoded = decodeState(text)
     if (Option.isNone(decoded)) throw new Error(`the state file is not what the tool writes: ${text}`)
     return decoded.value

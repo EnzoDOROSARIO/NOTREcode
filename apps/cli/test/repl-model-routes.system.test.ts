@@ -95,6 +95,7 @@ const scriptedTerminal = (lines: ReadonlyArray<string>) =>
       const queue = yield* Queue.unbounded<string, Terminal.QuitError>()
       for (const line of lines) yield* Queue.offer(queue, line)
       yield* Queue.fail(queue, new Terminal.QuitError({}))
+
       return Terminal.make({
         columns: Effect.succeed(100),
         rows: Effect.succeed(30),

@@ -33,6 +33,7 @@ const scratch = (editors: ReadonlyArray<string>) =>
         yield* fs.chmod(file, 0o755)
       }),
     )
+
     return { root, bin, home, argv }
   })
 
@@ -40,6 +41,7 @@ const argvOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
     return text.split('\n').filter(line => line !== '')
   })
 

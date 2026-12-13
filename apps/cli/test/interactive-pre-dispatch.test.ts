@@ -61,6 +61,7 @@ const run = (dirs: Scratch, args: ReadonlyArray<string>) =>
         Effect.provide(Layer.mergeAll(buffered.layer, environment(dirs), sinks)),
         Effect.exit,
       )
+
       const refusal = Exit.isFailure(exit)
         ? Option.match(Option.map(Cause.findErrorOption(exit.cause), cliErrors.renderError), {
             onNone: () => '',

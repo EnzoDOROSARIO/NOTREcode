@@ -54,10 +54,12 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, env: identity, extendEnv: true, stdin: 'ignore' }))
         const [code, stdout] = yield* Effect.all([handle.exitCode, handle.stdout.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 2 })
+
         return { code: Number(code), stdout }
       }),
     )
     if (ran.code !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${ran.code}: ${ran.stdout}`))
+
     return ran.stdout
   })
 
@@ -92,6 +94,7 @@ const ListedEntries = Schema.fromJsonString(Schema.Array(Entry))
 const entriesOf = (dirs: Scratch) =>
   Effect.gen(function* () {
     const listed = yield* run(dirs, ['integrations', 'list', '--json'])
+
     const entries = Option.getOrThrow(Schema.decodeUnknownOption(ListedEntries)(listed.stdout.trim()))
     return entries
   })
@@ -108,6 +111,7 @@ const preparedThread = (dirs: Scratch, input: { readonly title: string; readonly
     assert.isNotEmpty(path, `notre workspaces create printed nothing: ${workspace.output}`)
     yield* fs.writeFileString(`${path}/${input.file}`, `${input.title}\n`)
     const snapshotted = yield* run(dirs, ['workspaces', 'snapshot', thread, '--message', input.title])
+
     assert.strictEqual(snapshotted.success, true, `notre workspaces snapshot failed: ${snapshotted.output}`)
     return { thread, path }
   })

@@ -78,6 +78,7 @@ const tunnelProcesses = (script: string) =>
       ),
     )
     yield* ps.exitCode
+
     return output.split('\n').filter(line => line.includes(script) && !/\bsh -c /.test(line))
   })
 

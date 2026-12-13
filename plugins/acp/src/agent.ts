@@ -142,6 +142,7 @@ const partsOf = (blocks: ReadonlyArray<ContentBlock>) =>
   Effect.gen(function* () {
     if (blocks.some(block => block.type === 'image' || block.type === 'audio')) return yield* unsupportedContent
     if (blocks.length === 0) return yield* new AcpRpcError({ code: -32602, message: 'a prompt needs at least one text or resource block' })
+
     return blocks.map(partOf)
   })
 
@@ -166,6 +167,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
       const request = yield* Schema.decodeUnknownEffect(InitializeRequest)(params).pipe(Effect.mapError(invalidParams))
       if (request.protocolVersion !== protocolVersion)
         yield* Effect.logInfo(`acp: the client asked for protocol ${request.protocolVersion}; serving ${protocolVersion}`)
+
       return initializeResponse
     })
 
@@ -180,6 +182,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
           message: `notrecode serves ${project}; start \`notre acp\` from ${project} or set NOTRECODE_PROJECT (the editor asked for ${cwd})`,
         })
       const thread = yield* options.kernel.invoke(threadsCreate, { title: 'ACP session', project }).pipe(Effect.mapError(rpcErrorOf))
+
       return { sessionId: thread.id }
     })
 
@@ -191,6 +194,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
         .invoke(threadsGet, { thread: request.sessionId })
         .pipe(Effect.mapError(error => (error._tag === 'ThreadNotFound' ? notFoundSession(request.sessionId) : rpcErrorOf(error))))
       yield* replay(options.kernel, request.sessionId, update => emit(request.sessionId, update))
+
       return {}
     })
 
@@ -200,6 +204,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
       const cursor = request.cursor ?? undefined
       const first: typeof threadsList.input.Type = { project }
       const page = yield* options.kernel.invoke(threadsList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
+
       const sessions = page.threads.map(thread => ({
         sessionId: thread.id,
         cwd: thread.project ?? project,
@@ -224,6 +229,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
         model: options.model,
         active,
       })
+
       return { stopReason }
     })
 

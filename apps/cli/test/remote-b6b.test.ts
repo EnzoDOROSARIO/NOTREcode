@@ -58,6 +58,7 @@ const transcriptOf = (options: {
     const read: Array<string> = []
     for (let index = 0; index < options.lines; index += 1) read.push(yield* stream.nextLine)
     const stopped = yield* stream.stop
+
     return scrub([head, ...read, '[interrupted]', stopped.stderr].join('\n'), options.dirs, options.url)
   }).pipe(Effect.scoped)
 
@@ -72,6 +73,7 @@ const recorder = (dirs: Scratch, env: Readonly<Record<string, string>>) =>
     )
     const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'render-parity')
     yield* fs.makeDirectory(directory, { recursive: true })
+
     const mismatches: Array<string> = []
     const check = (name: string, args: ReadonlyArray<string>, options: { readonly lines?: number; readonly url?: string } = {}) =>
       Effect.gen(function* () {
@@ -102,6 +104,7 @@ const seed = (dirs: Scratch, env: Readonly<Record<string, string>>) =>
     assert.notStrictEqual(draft, '<none>', 'drafts.create answered a draft')
     yield* Effect.addFinalizer(() => Effect.ignore(notre(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env)))
     assert.isTrue((yield* notre(dirs, ['processes', 'start', 'parity', printTwoLines], env)).success)
+
     return { thread, runId, draft }
   })
 

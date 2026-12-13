@@ -120,12 +120,14 @@ const capture = (command: Command, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const output = yield* spawner.string(ChildProcess.make(command[0], command.slice(1), { cwd, stdin: 'ignore' }))
+
     return output.trim()
   })
 
 const run = (command: Command, extra: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
     return Number(yield* spawner.exitCode(ChildProcess.make(command[0], [...command.slice(1), ...extra], { cwd, stdin: 'ignore' })))
   })
 
@@ -185,6 +187,7 @@ const landStack = (options: DrainOptions, planned: ReadonlyArray<string>) =>
         ),
       ),
     )
+
     return { planned: [], members, remaining, written: true } satisfies DrainResult
   })
 

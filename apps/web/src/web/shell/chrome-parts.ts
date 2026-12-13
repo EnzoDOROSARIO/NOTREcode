@@ -136,6 +136,7 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.promise(() => import('@notrecode/plugin-manager/contracts')).pipe(
           Effect.flatMap(({ onboardingStatus }) => client.invoke(onboardingStatus, {})),

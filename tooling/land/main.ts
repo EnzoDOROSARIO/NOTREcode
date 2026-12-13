@@ -41,6 +41,7 @@ const parseArgs = (args: ReadonlyArray<string>) =>
     if (workspace === undefined) {
       return yield* new LandUsage({ message: 'Missing the agent workspace to land.', hint: usage })
     }
+
     return {
       workspace,
       testFiles: positional.slice(1),
@@ -79,6 +80,7 @@ const scriptOf = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string, name:
     const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })))(
       yield* fs.readFileString(path.join(cwd, 'package.json')),
     )
+
     return manifest.scripts[name]
   })
 
@@ -102,6 +104,7 @@ const remoteWorkersConfigured = (context: Context) =>
 const regenerationCommands = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string) =>
   Effect.gen(function* () {
     const regen = yield* scriptOf(fs, path, cwd, 'regen')
+
     if (regen !== undefined) return [['node', '--run', 'regen']] satisfies ReadonlyArray<ReadonlyArray<string>>
     // Older stacks may not have the `regen` script yet; the same generated-path fence still applies.
     return [
@@ -123,6 +126,7 @@ const trace = <A, E, R>(step: string, effect: Effect.Effect<A, E, R>, detail: (v
       return yield* Effect.failCause(exit.cause)
     }
     yield* Land.report(step, true, millis, detail(exit.value))
+
     return exit.value
   })
 
@@ -269,6 +273,7 @@ const land = (options: Options, context: Context) =>
       }),
     )
     if (regenerated.length === 0) yield* Console.log('land: the regeneration changed nothing at the tip.')
+
     return proved.flaky
   })
 

@@ -69,6 +69,7 @@ const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
                   const receipt = yield* next(input)
                   yield* Deferred.succeed(gate.entered, undefined)
                   yield* Deferred.await(gate.release)
+
                   return receipt
                 }),
       }),

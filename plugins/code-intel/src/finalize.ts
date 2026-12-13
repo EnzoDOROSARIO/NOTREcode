@@ -70,6 +70,7 @@ const formatTargets = (deps: FinalizeDeps, files: ReadonlyArray<string>): Effect
       timeoutMs: formatTimeoutMs(deps),
     })
     if (outcome.formatted) yield* refreshReceipts(deps, files)
+
     return formatExtras(outcome)
   })
 
@@ -93,6 +94,7 @@ const diagnosticsTargets = (deps: FinalizeDeps, files: ReadonlyArray<string>): E
       timeoutMs: deps.settings.diagnostics?.timeoutMs ?? defaults.diagnosticsTimeoutMs,
       limit: deps.settings.diagnostics?.limit ?? defaults.diagnosticsLimit,
     })
+
     // Nothing answered: omit the field so "no diagnostics" never reads as "clean".
     if (diagnosis.checked.length === 0) return {}
     return { diagnostics: diagnosis.diagnostics }

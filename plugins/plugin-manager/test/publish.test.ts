@@ -36,6 +36,7 @@ const repository = Effect.gen(function* () {
   yield* git(working, 'remote', 'set-url', '--push', 'origin', bare)
   yield* git(working, 'add', '.')
   yield* git(working, 'commit', '--quiet', '-m', 'greeter 1.2.0')
+
   return { working, bare }
 })
 

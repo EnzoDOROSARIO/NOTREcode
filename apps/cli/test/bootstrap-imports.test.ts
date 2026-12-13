@@ -28,6 +28,7 @@ const read = (root: string, name: string): Effect.Effect<SourceFile, unknown, Fi
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return { path: name, text: yield* fs.readFileString(path.join(root, name)) }
   })
 
@@ -51,6 +52,7 @@ const crossings = (root: string, files: Effect.Effect<ReadonlyArray<SourceFile>,
   Effect.gen(function* () {
     const context = yield* CompositionWorkspace.context(root)
     const sources = yield* files
+
     return CompositionImports.cross({ files: sources, context }).map(CompositionImports.describe)
   })
 
@@ -64,6 +66,7 @@ const declaredEntries = (root: string) =>
   Effect.gen(function* () {
     const plugins = yield* CompositionWorkspace.packages(root)
     const manifests = yield* Effect.forEach(plugins, plugin => read(root, `${plugin.directory}/package.json`), { concurrency: 'unbounded' })
+
     return manifests.flatMap(manifest =>
       Object.entries(Schema.decodeUnknownSync(Manifest)(manifest.text).notrecode?.entries ?? {}).map(([name, module]) => ({
         file: manifest.path,

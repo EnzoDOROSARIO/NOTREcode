@@ -118,6 +118,7 @@ export const makeAttention = (options: { readonly home: string }) =>
         Effect.gen(function* () {
           const handle = yield* fs.open(log)
           const chunk = yield* handle.readAlloc(Math.min(size - from, logWindow.maxTailBytes), { position: BigInt(from) })
+
           return Option.getOrElse(chunk, () => new Uint8Array())
         }),
       ).pipe(Effect.orElseSucceed(() => new Uint8Array()))
@@ -170,6 +171,7 @@ export const makeAttention = (options: { readonly home: string }) =>
               )
             }
             if (changed) yield* write({ entries })
+
             return sent
           }),
         )

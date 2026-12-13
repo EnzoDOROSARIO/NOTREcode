@@ -62,6 +62,7 @@ export const pluginModules = (options: {
           events.push(event)
         },
       })
+
       return element
     })
   return { mount, events }

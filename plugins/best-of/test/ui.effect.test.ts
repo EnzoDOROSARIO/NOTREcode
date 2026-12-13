@@ -146,6 +146,7 @@ const inCandidate = (index: number, locator: Parameters<typeof Locator.inside>[1
 const opened = (message: typeof BestOfMessage.Type = loaded([])) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(BestOfNoDeps, {})
+
     return s.resolve(LoadBatches, message)
   })
 
@@ -153,6 +154,7 @@ const opened = (message: typeof BestOfMessage.Type = loaded([])) =>
 const openedBatchOf = (compared: BestOfComparison) =>
   Effect.gen(function* () {
     const s = yield* opened(loaded([batch()]))
+
     return s
       .click(inBatch('b-0001', Locator.attr('data-best-of-action', 'open')))
       .resolve(OpenBatch, BestOfMessage.Opened({ batch: batch(), comparison: compared }))

@@ -280,6 +280,7 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
   const info = yield* Effect.option(kernel.invokeEncoded('runtime.info', {}))
   const project = Option.flatMap(info, decodeRuntimeInfo)
   if (Option.isNone(project) || project.value.project === null) return yield* noRoot
+
   return project.value.project
 })
 
@@ -359,6 +360,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const history = yield* WorkstreamRepo.history({ root, from, to })
           const before = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: from, roots }))
           const after = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: to, roots }))
+
           return { from, to, before, after, ...WorkstreamRecap.compute({ history, before, after }) }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream recap'))
 
@@ -386,6 +388,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             backend => kernel.invoke(workstreamBackendApply, { backend: backend.id, kind: backend.kind, projections, dryRun }),
             { concurrency: 1 },
           )
+
           return {
             from: window.from,
             to: window.to,
@@ -413,6 +416,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               message: `no work file under ${roots.join(', ')} holds ${missing.join(', ')}`,
               hint: 'Check the id (`^id` on a checklist line, `id:` in front matter); `notre workstream check` lists the work files it reads.',
             })
+
           return ids.flatMap(id => {
             const node = nodes.get(id)
             return node === undefined ? [] : [node]
@@ -487,6 +491,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const parsed = unread.map(commit => [commit, WorkstreamHistory.diffChanges(diffs.get(commit) ?? [])] as const)
           for (const [commit, changes] of parsed) commitChanges.set(commit, changes)
           yield* history.rememberChanges({ roots: rootsKey, changes: parsed })
+
           return { entries: entriesOf(commits, input.root), commits: commits.length }
         }).pipe(Effect.provideContext(services))
 
@@ -536,6 +541,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             known ?? WorkstreamHistory.diffChanges((yield* WorkstreamRepo.workDiffs({ root: input.root, roots, commits: [commit] })).get(commit) ?? [])
           const found = changes[Number(committed[2])]
           if (found === undefined) return yield* missing
+
           return found
         }).pipe(Effect.provideContext(services))
 
@@ -551,6 +557,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           Effect.gen(function* () {
             const threadId = yield* threadOf(input)
             const links = yield* store.all()
+
             return { threadId, roots: new Map(links.filter(link => link.threadId === threadId).map(link => [link.nodeId, link.root] as const)) }
           }),
         )
@@ -571,6 +578,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               message: `no ask ^${id} in the work files under ${roots.join(', ')}`,
               hint: 'Capture it first (`notre workstream asks capture --apply`), or list the asks `node --run plans:check` reads.',
             })
+
           return { files, ...found }
         }).pipe(Effect.provideContext(services))
 
@@ -587,6 +595,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const answerMessage = answerSeq === null ? null : (input.messages?.find(message => message.seq === answerSeq) ?? null)
           const proven = yield* WorkstreamRepo.ancestors({ root: input.root, revisions: input.ask.revs })
           const threads = yield* store.threadsOf(input.ask.id)
+
           return {
             id: input.ask.id,
             text: input.ask.text,
@@ -624,6 +633,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
           // to the full read inside it, so the board never reads less than it did.
           const revisions = input.jj ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.since }) : []
+
           return {
             error: null,
             ...WorkstreamBoard.compute({
@@ -662,6 +672,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }
             if (input.roots !== undefined) return input.roots
             const projects = Option.flatMap(yield* readOptional('projects.list', {}), decodeProjectList)
+
             if (Option.isSome(projects) && projects.value.projects.length > 0) return projects.value.projects.map(project => project.path)
             return [yield* rootOf(undefined)]
           })
@@ -751,6 +762,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Option.flatMap(yield* readOptional('questions.list', { status: 'open', limit: 200 }), decodeOpenQuestions),
             (): ReadonlyArray<Question> => [],
           )
+
           const waiting = filtered.map(row =>
             row.kind === 'item' ? { ...row, waitingQuestions: waitingQuestionsOf({ id: row.id, questions: openQuestions }) } : row,
           )
@@ -793,6 +805,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const asks = askRowsOf(read.rows).filter(row => status === 'all' || row.status === status)
                 const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]
                 const board = questionBoardOf(rows, { now: yield* Clock.currentTimeMillis, viewer: output.viewer })
+
                 return { ...board, rows: board.rows.slice(0, input.limit ?? 100) }
               }).pipe(Effect.withSpan('questions board asks')),
           }),
@@ -825,6 +838,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const files = yield* WorkstreamRepo.workingFiles({ root, roots })
               const revisions = yield* WorkstreamRepo.pending({ root, revset: 'trunk()..@' })
               const proven = yield* WorkstreamRepo.ancestors({ root, revisions: WorkstreamCheck.landedRevs(files) })
+
               return { files: files.length, revisions: revisions.length, issues: WorkstreamCheck.run({ files, revisions, proven }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream check')),
         }),
@@ -903,6 +917,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const endsWithNewline = current.endsWith('\n')
               const firstLine = current.split('\n').length + (endsWithNewline ? 0 : 1)
               yield* fs.writeFileString(fullPath, `${current}${endsWithNewline ? '' : '\n'}${lines.join('\n')}\n`).pipe(Effect.mapError(asksFileFailure))
+
               return {
                 applied: true,
                 proposed: [...result.proposed],
@@ -921,6 +936,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const asks = files.flatMap(file => file.asks)
               const revs = yield* WorkstreamRepo.commitTimes({ root, revisions: asks.flatMap(ask => ask.revs) })
               const now = input.now ?? (yield* Clock.currentTimeMillis)
+
               const view = WorkstreamStale.compute({
                 asks,
                 messages: input.messages ?? [],
@@ -971,6 +987,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(next).split('\n'))
               yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks close')),
         }),
@@ -1022,6 +1039,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     hint: `Pass one of the options as --option (${labels.join(', ')}).`,
                   })
                 const date = input.date ?? new Date(yield* Clock.currentTimeMillis).toISOString().slice(0, 10)
+
                 const questions = found.ask.questions.map((each, index) =>
                   index === at ? { ...each, decision: { option, date, by: 'owner' as const } } : each,
                 )
@@ -1040,6 +1058,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
               yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: settled, path: found.path }) }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks decide')),
         }),
@@ -1091,6 +1110,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = current.split('\n')
               lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(merged).split('\n'))
               yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+
               return {
                 applied: true,
                 merged: yield* viewOfAsk({ root, files: found.files, ask: merged, path: found.path }),
@@ -1130,6 +1150,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const total = recordedTotal + committed.length
               const merged = [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit)
               const titles = merged.length === 0 ? new Map<string, string>() : yield* titlesOf(project.root)
+
               const titleOf = (entry: HistoryEntry) =>
                 titles.get(entry.item) ??
                 // A row about a line's words carries them (an item changed and later removed may be gone from the files).
@@ -1208,6 +1229,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 operation: workstreamRestore.id,
                 changes: [{ item: change.item, field: change.field, before: current, after: change.before }],
               })
+
               return { applied: true, ...result }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream restore')),
         }),
@@ -1227,6 +1249,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   operation: workstreamAsksClose.id,
                   changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
+
               return output
             }),
         }),
@@ -1242,6 +1265,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   operation: workstreamAsksDecide.id,
                   changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
+
               return output
             }),
         }),
@@ -1265,6 +1289,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     }),
                   ],
                 })
+
               return output
             }),
         }),
@@ -1280,6 +1305,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 operation: workstreamAsksCapture.id,
                 changes: output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
               })
+
               return output
             }),
         }),
@@ -1298,6 +1324,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   .filter(node => !before.value.roots.has(node.id))
                   .map(node => ({ item: node.id, field: 'thread', before: null, after: threadId })),
               })
+
               return output
             }),
         }),
@@ -1324,6 +1351,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   operation: workstreamUnlink.id,
                   changes: nodes.map(([node]): FieldChange => ({ item: node, field: 'thread', before: threadId, after: null })),
                 })
+
               return output
             }),
         }),

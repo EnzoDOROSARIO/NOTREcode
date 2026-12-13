@@ -52,6 +52,7 @@ const openDiscover = (page: Page, tools: Effect.Success<ReturnType<typeof paired
         .first()
         .waitFor({ timeout: 30_000 }),
     )
+
     return { first: one[0] ?? '', second: id ?? '' }
   })
 

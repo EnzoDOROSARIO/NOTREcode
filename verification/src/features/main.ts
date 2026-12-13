@@ -36,6 +36,7 @@ class FeaturesFailed extends Schema.TaggedError<FeaturesFailed>()('FeaturesFaile
 /** The repository root: `verification/src/features/main.ts` is three directories below it. */
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
 })
 
@@ -95,12 +96,14 @@ const parse = (args: ReadonlyArray<string>) =>
     }
     if (parsed.command !== 'check' && parsed.command !== 'report')
       return yield* new UsageError({ message: `unknown command ${parsed.command ?? '(none)'}`, hint: usage })
+
     return parsed satisfies Parsed
   })
 
 const visionOf = Effect.fn('features vision')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(`${root}/VISION.md`).pipe(Effect.orElseSucceed(() => ''))
+
   return Features.visionLines(text)
 })
 

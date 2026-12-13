@@ -57,6 +57,7 @@ const keeperCommand = Effect.gen(function* () {
   const host = yield* Host
   const source = yield* path.fromFileUrl(new URL('./keeper-main.ts', import.meta.url)).pipe(Effect.option)
   if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false)))) return [host.execPath, source.value]
+
   if (host.script === undefined) return undefined
   if (host.script.includes('/$bunfs/')) return [host.execPath, '__keeper']
   if (host.script.endsWith('.mjs')) return [host.execPath, host.script, '__keeper']
@@ -75,6 +76,7 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
   const path = yield* Path.Path
   const host = yield* Host
   const text = yield* fs.readFileString(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.option)
+
   const record = Option.flatMap(text, decodeKeeperRecord)
   if (Option.isNone(record)) return Option.none<KeeperRecord>()
   return (yield* host.isAlive(record.value.pid)) ? record : Option.none<KeeperRecord>()
@@ -108,6 +110,7 @@ const start = Effect.fn('keeper start')(function* (
       )
       yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record, spool })}\n`)), child.stdin)
       yield* child.unref
+
       return child.pid
     }),
   ).pipe(Effect.mapError(error => keeperFailure(`the keeper for this turn could not be started: ${error.message}`)))
@@ -127,6 +130,7 @@ const start = Effect.fn('keeper start')(function* (
       hint: 'Retry the run. On a loaded host, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',
     })
   }
+
   return listening.value
 })
 
@@ -172,6 +176,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
     const line = yield* Queue.take(frames).pipe(Effect.option)
     const frame = Option.flatMap(line, decodeKeeperFrame)
     if (Option.isNone(frame)) return yield* closed
+
     return frame.value
   })
   yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: options.after === undefined ? 0 : options.after }))
@@ -266,6 +271,7 @@ const readSpool = Effect.fn('keeper spool read')(function* (options: { readonly 
 const readSpoolFile = Effect.fn('keeper spool file read')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(file).pipe(Effect.option)
+
   if (Option.isNone(text)) return Option.none<Spooled>()
   const lines: Array<{ readonly seq: number; readonly text: string }> = []
   let acked = 0

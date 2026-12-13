@@ -72,10 +72,12 @@ export class LoadNotificationRules extends Command.Service<LoadNotificationRules
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const view = yield* client.invoke(notificationsPreferences, {})
           const zones = yield* pageZones
+
           return NotificationRulesMessage.Loaded({ view, ...zones })
         }).pipe(Effect.catch(failedTo('Your notification settings could not be read; reload Settings to retry')))
     }),
@@ -90,6 +92,7 @@ export class SetQuietHours extends Command.Service<SetQuietHours>()('notificatio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client: Client = yield* KernelClient
+
       return ({ quiet }) =>
         client.invoke(notificationsSetQuietHours, { quiet }).pipe(
           Effect.map(view => NotificationRulesMessage.Saved({ view })),
@@ -107,6 +110,7 @@ export class SetChannelRule extends Command.Service<SetChannelRule>()('notificat
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client: Client = yield* KernelClient
+
       return input =>
         client.invoke(notificationsSetPreference, input).pipe(
           Effect.map(view => NotificationRulesMessage.Saved({ view })),
@@ -124,6 +128,7 @@ export class SendTestNotification extends Command.Service<SendTestNotification>(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client: Client = yield* KernelClient
+
       return ({ kind }: { readonly kind: string }) =>
         client.invoke(notificationsSendTest, kind === '*' ? {} : { kind }).pipe(
           Effect.map(sent =>
@@ -150,6 +155,7 @@ export class UnmuteSubject extends Command.Service<UnmuteSubject>()('notificatio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client: Client = yield* KernelClient
+
       return ({ subject }) =>
         client.invoke(notificationsUnmute, { subject }).pipe(
           Effect.map(view => NotificationRulesMessage.Saved({ view })),

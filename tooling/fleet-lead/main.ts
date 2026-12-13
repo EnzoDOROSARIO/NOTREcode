@@ -118,6 +118,7 @@ const configFile = (args: ReadonlyArray<string>) =>
         }),
       )
     }
+
     return path.join(home, '.config', 'notrecode-fleet', 'fleet.json')
   })
 
@@ -137,6 +138,7 @@ const loadFleet = (args: ReadonlyArray<string>) =>
       ),
     )
     const fleet = yield* FleetConfig.decode(text)
+
     return { fleet, file }
   })
 
@@ -144,6 +146,7 @@ const readOptional = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const exit = yield* Effect.exit(fs.readFileString(file))
+
     return Exit.isSuccess(exit) ? exit.value : ''
   })
 
@@ -171,6 +174,7 @@ const queueFile = (fleet: Fleet, args: ReadonlyArray<string>) =>
         code: 2,
       }),
     )
+
     return ''
   })
 
@@ -340,6 +344,7 @@ const conflictCommand: Command = ['jj', 'log', '--no-graph', '-r', 'conflicts()'
 const ownPid = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const printed = yield* spawner.string(ChildProcess.make('sh', ['-c', 'echo $PPID'], { stdin: 'ignore' }))
+
   return Number.parseInt(printed.trim(), 10)
 })
 

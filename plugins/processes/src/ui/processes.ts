@@ -72,6 +72,7 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
     Effect.gen(function* () {
       const client = yield* KernelClient
       const focus = (yield* IslandParams).process ?? ''
+
       const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
         Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
         Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
@@ -99,6 +100,7 @@ export class LoadLogs extends Command.Service<LoadLogs>()('processes-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesLogs, { name, tail: logTail }).pipe(
           Effect.match({
@@ -118,6 +120,7 @@ export class Start extends Command.Service<Start>()('processes-island/Start', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, command }: { readonly name: string; readonly command: string }) =>
         client.invoke(processesStart, { name, command }).pipe(
           Effect.match({
@@ -137,6 +140,7 @@ export class Stop extends Command.Service<Stop>()('processes-island/Stop', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesStop, { name }).pipe(
           Effect.match({
@@ -156,6 +160,7 @@ export class Restart extends Command.Service<Restart>()('processes-island/Restar
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesRestart, { name }).pipe(
           Effect.match({

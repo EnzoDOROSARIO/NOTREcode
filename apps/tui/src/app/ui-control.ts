@@ -688,6 +688,7 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
               hint: 'Fix the Message this command sends: `uiSnapshotFindings` names the field the frame breaks.',
             }),
           )
+
         const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
         log.push(record)
         frame = next

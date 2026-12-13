@@ -381,6 +381,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
             now,
           })
           if (settled !== undefined) yield* PubSub.publish(changes, settled)
+
           return settled ?? entry
         })
 
@@ -392,6 +393,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
         Effect.gen(function* () {
           const requeued = yield* store.requeue({ id: entry.id, note })
           if (requeued !== undefined) yield* PubSub.publish(changes, requeued)
+
           return requeued ?? entry
         })
 
@@ -443,6 +445,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               ),
             ),
           )
+
           return true
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`integration ${entry.id}: the recovery was not posted`, cause), false)))
 
@@ -489,6 +492,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           if (settings.checks !== undefined) return [...settings.checks]
           if (Option.isNone(yield* Effect.option(kernel.operation(checksList.id)))) return []
           const listed = yield* Effect.result(kernel.invoke(checksList, { threadId: thread }))
+
           return listed._tag === 'Success' ? listed.success.checks.map(check => check.id) : []
         })
 
@@ -509,6 +513,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           if (consulted._tag === 'Failure') return Option.none<ChecksOutput>()
           const answer = consulted.success
           if (answer.trouble !== null) yield* Effect.logWarning(`integration queue: ${answer.trouble}; every check runs for ${tree}`)
+
           if (answer.run.length > 0 || answer.cached.length === 0) return Option.none<ChecksOutput>()
           const signers = [...new Set(answer.cached.map(pass => pass.signer))].join(', ')
           return Option.some({
@@ -551,6 +556,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
             const selection = checkIds === undefined ? base : { ...base, checks: [...checkIds] }
             const receipt = yield* kernel.invoke(checksRun, isolated === undefined ? selection : { ...selection, isolatedTimeoutChecks: [...isolated] })
             const done = yield* kernel.invoke(checksDone, { threadId: thread })
+
             return { receipt, done }
           })
         /** A receipt's verdict as the gate reports it: what a bisection, a refusal and a landing all read. */
@@ -897,6 +903,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           if (submitOnly) return entry
           // `runs.start` drives synchronously: never on the caller's fiber, or a one-shot CLI would exit before the landing.
           yield* Effect.forkIn(drain(kernel, entry.target), forkScope)
+
           return entry
         })
 
@@ -939,6 +946,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               message: `no integration ${resolution.id}`,
               hint: 'List the queue with `notre integrations list`.',
             })
+
           return entry
         })
 
@@ -961,6 +969,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           if (entry.runId !== null) yield* kernel.invoke(runsCancel, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
           // A driver that is gone applies nothing: the cancel settles the row here, without waiting for another boot.
           if (!live) return yield* settle(entry, { status: 'cancelled', note: 'cancelled: its driver is gone' })
+
           // A live landing applies the signal at its next activity boundary: the row says so until it does.
           return (yield* store.get(entry.id)) ?? entry
         })
@@ -1007,6 +1016,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           const at = before === undefined ? line.length : line.indexOf(before.id)
           const moved = yield* store.reorder(entry.target, [...line.slice(0, at), entry.id, ...line.slice(at)])
           yield* Effect.forEach(moved, each => PubSub.publish(changes, each), { discard: true })
+
           return moved
         })
 
@@ -1015,6 +1025,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           Effect.gen(function* () {
             const subscription = yield* PubSub.subscribe(changes)
             const current = yield* store.list({ ...input, limit: 500 })
+
             return Stream.concat(
               Stream.fromIterable(current),
               Stream.fromSubscription(subscription).pipe(
@@ -1159,6 +1170,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                   const beganAt = yield* Clock.currentTimeMillis
                   const value = yield* work
                   book((yield* Clock.currentTimeMillis) - beganAt)
+
                   return value
                 })
               /** Books `took` ms of `phase` onto every entry it covered: a stack or a landing that served several. */
@@ -1314,6 +1326,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                             ? kernel.invoke(workspacesStack, { bookmark, units, fetch: { remote: remoteName } })
                             : kernel.invoke(workspacesStack, { bookmark, units }),
                         )
+
                         if (called._tag === 'Failure')
                           return {
                             error: describeFailure(called.failure),
@@ -1369,6 +1382,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                         const result = yield* runChecks(kernel, last.thread, tree, trustedKeys)
                         if (!FlakeAdvice.due({ advice: flakeAdvice, size: batch.length, flaky: result.flaky })) return result
                         const advice = yield* FlakeAdvice.ask(kernel, { checks: result.flaky, size: batch.length, firstLine: result.firstLine })
+
                         return Option.isSome(advice) ? { ...result, advice: advice.value } : result
                       }),
                     ),
@@ -1393,6 +1407,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                         // that moved sends the entries back to the queue, which stacks and gates them again.
                         const landInput = pushBase ? { ...bounded, push: { remote: remoteName } } : bounded
                         const called = yield* Effect.result(kernel.invoke(workspacesStackLand, landInput))
+
                         if (called._tag === 'Failure')
                           return {
                             advanced: false,
@@ -1444,6 +1459,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                         const called = yield* Effect.result(
                           kernel.invoke(workspacesIntegrate, unit.description === undefined ? rebaseInput : { ...rebaseInput, description: unit.description }),
                         )
+
                         if (called._tag === 'Failure')
                           return { upToDate: false, conflicts: [], baseCommits: {}, note: null, error: describeFailure(called.failure) } satisfies RebaseOutput
                         return {
@@ -1471,6 +1487,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                         const called = yield* Effect.result(
                           kernel.invoke(workspacesIntegrate, unit.description === undefined ? landInput : { ...landInput, description: unit.description }),
                         )
+
                         if (called._tag === 'Failure')
                           return {
                             advanced: false,
@@ -1554,6 +1571,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                       checkRunId: gateResult.checkRunId,
                       failedChecks: gateResult.flaky,
                     })
+
                   return true
                 })
 
@@ -1788,6 +1806,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                       ),
                     )
               yield* holdOnHost(body)
+
               const output: BatchRunOutput = { results: [...results.values()] }
               return output
             }).pipe(

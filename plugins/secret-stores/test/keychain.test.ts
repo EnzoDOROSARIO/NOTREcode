@@ -32,6 +32,7 @@ const session = Effect.gen(function* () {
   const namespace = `notrecode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
   const backend = yield* keychainBackend({ home, namespace })
   const written = yield* Ref.make<ReadonlyArray<string>>([])
+
   const remove = backend.remove
   const store = (alias: string, secret: string) =>
     Effect.gen(function* () {

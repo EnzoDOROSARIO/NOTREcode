@@ -111,6 +111,7 @@ const run = (
       [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { stdout, stderr, exitCode: Number(exitCode) }
   })
 
@@ -164,6 +165,7 @@ const filesystemOf = (directory: string) =>
     const columns = df?.stdout.trim().split('\n')[1]?.split(/\s+/u) ?? []
     if (df !== undefined && df.exitCode === 0 && columns.length > 1) return columns[1] ?? 'unknown'
     const mounts = yield* output('mount', []).pipe(Effect.orElseSucceed(() => ''))
+
     const matching = mounts
       .split('\n')
       .flatMap(line => {
@@ -182,6 +184,7 @@ const hardware = Effect.gen(function* () {
     darwin ? output('sysctl', ['-n', 'machdep.cpu.brand_string']) : output('sh', ['-c', "lscpu | sed -n 's/^Model name: *//p' | head -1"])
   ).pipe(Effect.orElseSucceed(() => 'unknown cpu'))
   const cores = yield* (darwin ? output('sysctl', ['-n', 'hw.ncpu']) : output('nproc', [])).pipe(Effect.orElseSucceed(() => '?'))
+
   return { platform, cpu: cpu.trim(), cores: cores.trim(), node: globalThis.process.version }
 })
 
@@ -218,6 +221,7 @@ const program = Effect.gen(function* () {
       const createMs = performance.now() - started
       const dstAllocBytes = yield* allocatedBytes(workspace.path)
       yield* kernel.invoke(workspacesRemove, { thread, confirm: true, force: true })
+
       return { createMs: round(createMs), dstAllocBytes }
     })
 
@@ -341,6 +345,7 @@ const program = Effect.gen(function* () {
         )
         if (result !== undefined && result.exitCode === 0) return candidate
       }
+
       return undefined
     })
     yield* Console.log(JSON.stringify({ kind: 'clone', flag: cloneFlag ?? null }))
@@ -363,6 +368,7 @@ const program = Effect.gen(function* () {
             message: `cp -R ${flags.join(' ')} exited ${result.exitCode}: ${result.stderr.trim()}`,
             hint: `Run \`cp -R ${flags.join(' ')} vendor <dir>\` by hand to see why.`,
           })
+
         return { copyMs, dstAllocBytes, spaceDeltaBytes }
       })
     for (let index = 0; index < options.runs; index++) {

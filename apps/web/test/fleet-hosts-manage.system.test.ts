@@ -52,6 +52,7 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: (yield* Schema.decodeUnknownEffect(Endpoints)(line.value)).url }
   })
 

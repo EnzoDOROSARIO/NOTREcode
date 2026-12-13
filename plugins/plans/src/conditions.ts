@@ -48,6 +48,7 @@ const checksOutcome = (input: { readonly plan: PlanRunInput; readonly condition:
     const receiptId = ran.id
     if (ran.status !== 'passed') return failed(ran.summary, receiptId)
     const done = yield* kernel.invoke(checksDone, { threadId: input.plan.threadId })
+
     // The receipt proves the checks passed; `checks.done` adds the one thing a receipt cannot: nothing moved since.
     return done.done ? ({ _tag: 'Passed', reason: ran.summary, receiptId } satisfies ConditionOutcome) : failed(`${ran.summary}, but ${done.reason}`, receiptId)
   }).pipe(
@@ -78,6 +79,7 @@ const judgeOutcome = (input: {
       evidence: input.evidence,
     }
     const verdict = yield* kernel.invoke(decideAsk, input.condition.model === undefined ? question : { ...question, model: input.condition.model })
+
     return verdict.verdict === 'pass' ? ({ _tag: 'Passed', reason: verdict.reason, receiptId: null } satisfies ConditionOutcome) : failed(verdict.reason, null)
   }).pipe(
     Effect.catch(error =>
@@ -106,6 +108,7 @@ const approvalOutcome = (input: {
     // The gate binds like a tool call (multiplayer M6): an approve names the digest of the plan, step and attempt it read.
     const request = { tool: 'plans.step', input: { plan: input.plan.planId, step: input.step.key, attempt: input.attempt, reason }, cwd: null, agent: null }
     const decision = yield* scope.approval(PlanKeys.approvalKeyOf(input.plan.planId, input.step.key, input.attempt), reason, 'return', request)
+
     return decision._tag === 'Approved'
       ? ({ _tag: 'Passed', reason: `approved by ${decision.by}`, receiptId: null } satisfies ConditionOutcome)
       : ({

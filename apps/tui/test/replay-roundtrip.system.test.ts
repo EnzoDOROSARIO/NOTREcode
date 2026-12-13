@@ -60,6 +60,7 @@ const recordSession = Effect.gen(function* () {
   const outcome = yield* recording.finish({ durationMillis: 0 })
   assert.strictEqual(outcome.kind, 'written', 'the capture finished')
   if (outcome.kind !== 'written') return yield* Effect.die(new Error('the capture was refused'))
+
   return { archive: outcome.bytes, frames: recorded }
 })
 
@@ -81,6 +82,7 @@ describe('replay: record then play', () => {
               // `end` paints every frame from the first, so the terminal receives the whole recording in order.
               yield* term.press(viewerControls.last, viewerControls.quit)
               const viewer = yield* Fiber.join(fiber)
+
               return { frames: viewer.frames, written: term.output.join('') }
             })
 

@@ -145,6 +145,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               ),
             )
           if (recommendation.recommended === null) return yield* missing
+
           return recommendation.recommended
         })
       /** The first signed-in subscription's agent, when its runtime is loaded; undefined without one or without models. */
@@ -182,6 +183,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           lockFor(input.threadId).withPermit(
             Effect.gen(function* () {
               const pending = yield* hasPending({ threadId: input.threadId, seenThrough: input.seenThrough, selfId: input.selfId })
+
               if (!pending) ended.add(input.runId)
               return pending
             }),
@@ -247,6 +249,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             if (activeStates.some(candidate => candidate === state)) return Option.some({ runId: local, state })
           }
           const runs = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId, states: [...activeStates], limit: 5 })
+
           return Option.map(Option.fromNullishOr(runs.find(run => !ended.has(run.runId))), run => ({ runId: run.runId, state: run.state }))
         })
 
@@ -267,6 +270,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 return Option.some(next)
               }
             }
+
             releaseClaim(threadId, run.runId)
             return Option.none<string>()
           }),
@@ -307,6 +311,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const preset = yield* AgentPresets.presetFor(input.threadId, input.agent.presetId)
           const model = yield* modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+
           return { preset, model }
         })
 
@@ -320,6 +325,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           if (namespace === model || namespace === '' || settings.servesAgent(namespace)) return undefined
           const kernel = yield* Kernel
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+
           return agents.some(agent => agent.id === namespace) ? namespace : undefined
         })
 
@@ -331,12 +337,14 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const runtimesListing = (model: string) =>
         Effect.gen(function* () {
           const known = yield* listingIn(model, false)
+
           return known.length > 0 ? known : yield* listingIn(model, true)
         })
       const listingIn = (model: string, readModels: boolean) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const agents = yield* kernel.invoke(agentsList, { includeModels: true, readModels }).pipe(Effect.orElseSucceed(() => []))
+
           return agents
             .filter(
               agent =>
@@ -467,6 +475,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const since = yield* lastOwnSeq(thread.id, agent)
               if (!(yield* hasPending({ threadId: thread.id, seenThrough: since, selfId: agent.participantId })))
                 return yield* new NothingToRun({ thread: thread.id, hint: 'Post a message with messages.send (or agent.steer), then call agent.run.' })
+
               const runId = input.runId ?? WallClock.randomId()
               active.set(thread.id, runId)
               return { _tag: 'Claimed' as const, runId, posted }
@@ -504,6 +513,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               }),
             ),
           )
+
           return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         }).pipe(Effect.catchTag(runErrorTags, runsFailure))
 
@@ -513,6 +523,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           const detail = yield* kernel.invoke(runsGet, { runId })
           if (detail.kind !== turnRunKind)
             return yield* new AgentRunNotFound({ runId, hint: `run ${runId} is a ${detail.kind} run, not an agent turn; use runs.* for it` })
+
           return { detail, turn: yield* decodeTurnInput(detail.input) }
         }).pipe(
           Effect.catchTag('RunNotFound', () => Effect.fail(new AgentRunNotFound({ runId, hint: 'List agent turns with runs.list { kind: "agent.turn" }.' }))),
@@ -532,6 +543,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               available: Option.isSome(operation) && isUnaryOperation(operation.value),
             })),
           )
+
           const info: AgentInfo = {
             id: agent.id,
             name: agent.name,
@@ -588,6 +600,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: input.thread, limit: 1 })
+
               if (last === undefined || last.state !== 'failed') return output
               return {
                 holds: [
@@ -713,6 +726,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 agentRun,
                 model === undefined ? { threadId: turn.threadId, agent: turn.agent } : { threadId: turn.threadId, agent: turn.agent, model },
               )
+
               return {
                 runId: started.runId,
                 ...sent,
@@ -733,6 +747,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               )
               const abort = aborts.get(input.runId)
               if (abort !== undefined) yield* Deferred.succeed(abort, undefined)
+
               return { runId: input.runId, state: cancelled.run.state }
             }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
         }),
@@ -751,6 +766,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 if (threadId === undefined || invocation.participant.kind !== 'agent') return input
                 // A broken preset must not break a search: the ranking falls back to every note.
                 const preset = yield* AgentPresets.presetFor(threadId).pipe(Effect.orElseSucceed(() => undefined))
+
                 return preset?.memory === 'own' ? { ...input, role: preset.id } : input
               }),
           }),
@@ -771,6 +787,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               // The agent `agent.run` picks when the caller names none: the thread's own, else the installation's default,
               // which may be another runtime's agent the loop does not hold and so names by id alone.
               const id = Option.getOrUndefined((yield* ThreadSettings.overrides(input.thread)).agent) ?? settings.defaultAgentId
+
               const held = settings.agents.find(agent => agent.id === id)
               return held === undefined ? { id } : { id, name: held.name, glyph: held.glyph, tone: held.tone ?? null }
             }),
@@ -819,6 +836,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const agent = overrides === undefined ? named : AgentPresets.withPreset(ThreadSettings.agentFor(named, overrides), preset)
               const messages = threadId === undefined ? [] : yield* threadMessages(threadId)
               const resolved = yield* DeferredTools.resolve(agent, messages)
+
               const toolset: AgentToolset = {
                 agent: agent.id,
                 mode: resolved.mode,
@@ -873,6 +891,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const mode = input.mode === 'toggle' ? (previous === 'plan' ? 'build' : 'plan') : input.mode
               if (mode === undefined || mode === previous) return { threadId: input.threadId, mode: previous, previous }
               yield* setThreadMode(input.threadId, mode)
+
               return { threadId: input.threadId, mode, previous }
             }),
         }),
@@ -908,6 +927,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 agent: agent.id,
                 ...(input.model === undefined ? {} : { model: input.model }),
               })
+
               return { threadId: input.threadId, mode: 'build' as const, planSeq: plan.seq, messageSeq: message.seq, runId: started.runId }
             }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
         }),
@@ -949,6 +969,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       // A headless runtime (a server, a Durable Object, a CLI) has no web shell, so it loads no views for one: its setup
       // needs no FileSystem and no Path to run a turn.
       const web = yield* Effect.serviceOption(WebUi)
+
       if (Option.isNone(web)) return contributions
       const entries = web.value.entries.filter(entry => (entry.id === 'questions.card' ? questions.length > 0 : turnSummary.length > 0))
       return [...contributions, ...(yield* web.value.views({ root: web.value.root, entries }))]

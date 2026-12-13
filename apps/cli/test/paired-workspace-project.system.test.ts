@@ -89,6 +89,7 @@ const post = (url: string, body: Schema.Json, bearer: string) =>
       HttpClientRequest.setHeader('authorization', `Bearer ${bearer}`),
     )
     const response = yield* client.execute(request)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -154,6 +155,7 @@ const paired = Effect.gen(function* () {
   )
   yield* fs.makeDirectory(path.join(client.home, 'secrets'), { recursive: true, mode: 0o700 })
   yield* fs.writeFileString(path.join(client.home, 'secrets', 'VPS'), `${ownerToken}\n`, { mode: 0o600 })
+
   return { host, client, recorded, url, fs, path }
 })
 

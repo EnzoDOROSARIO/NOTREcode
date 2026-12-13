@@ -76,6 +76,7 @@ const hangingTurn = (home: string) =>
         host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore),
       ),
     )
+
     return { threadId: thread.id, runId, record, drive }
   })
 

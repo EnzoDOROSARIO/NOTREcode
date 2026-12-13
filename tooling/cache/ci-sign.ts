@@ -61,6 +61,7 @@ const signerOf = (input: { readonly signer: string; readonly seed: string }) =>
         message: 'NOTRECODE_CACHE_SIGNING_KEY is not the base64 seed a keygen wrote',
         hint: 'Store the `seed` field of the signer file verbatim: `node tooling/cache/main.ts keygen --name <ci> --write` prints a file whose `seed` is that value.',
       })
+
     return { name, seed: Uint8Array.from(atob(input.seed), character => character.charCodeAt(0)) } satisfies Signer
   })
 

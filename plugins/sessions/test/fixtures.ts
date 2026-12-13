@@ -187,6 +187,7 @@ export const writeFixtureHome = (home: string) =>
     yield* write(path.join(home, '.dsh', 'storages', 'thread_attention', 'sessions', 'session-dsh-1.json'), JSON.stringify({ version: 1, record: {} }))
     const storage = path.join(home, '.local', 'share', 'opencode', 'storage')
     yield* Effect.forEach(Object.entries(opencodeFiles), ([file, content]) => write(path.join(storage, file), JSON.stringify(content)), { discard: true })
+
     return { claude, codex, pi, dsh, opencode: path.join(storage, 'session', 'proj1', 'ses_1.json') }
   })
 
@@ -216,5 +217,6 @@ export const writeClaudeSession = (input: {
       }),
     )
     yield* input.fs.utimes(file, new Date(input.mtime), new Date(input.mtime))
+
     return file
   })

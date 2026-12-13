@@ -267,6 +267,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               Stream.runCollect,
               Effect.mapError(failure(`models.invoke ${model}`, 'Check the model with `notre models list`, or hand off without modelSummary.')),
             )
+
           return parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
         }).pipe(Effect.withSpan('handoff summarize', { attributes: { model: input.model ?? options.modelSummary?.model ?? null } }))
 
@@ -313,6 +314,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
       }) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
+
           return Brief.build({
             thread: input.thread,
             messages: input.messages,
@@ -412,6 +414,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           yield* record(handoff)
           const message = yield* post(target.id, [{ _tag: 'Text', text: brief.brief }, marker], source.id)
           const run = input.run === false ? null : yield* startRun(target.id, to)
+
           return {
             handoff,
             messageSeq: message.seq,
@@ -474,6 +477,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               yield* threadOf(input.threadId)
+
               return { owner: Option.getOrNull(yield* ownerOf(input.threadId)), handoffs: yield* rowsWhere(input.threadId) }
             }),
         }),

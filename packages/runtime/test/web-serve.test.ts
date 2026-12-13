@@ -24,6 +24,7 @@ const get = (url: string) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
+
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -31,6 +32,7 @@ const getAccepting = (options: { readonly url: string; readonly accept: string }
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(options.url).pipe(HttpClientRequest.setHeader('accept', options.accept)))
+
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -40,6 +42,7 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
     const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
     const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
     const response = yield* client.execute(sent)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 
@@ -66,6 +69,7 @@ const mintLogin = (options: { readonly origin?: string | undefined; readonly inv
     const minted = yield* kernel
       .invoke(webLogin, options.origin === undefined ? {} : { origin: options.origin })
       .pipe(withInvocation(options.invocation ?? alice))
+
     return { running, minted, code: codeOf(minted.link) }
   })
 
@@ -180,6 +184,7 @@ describe('the served web UI on the server profile', () => {
                 assert.strictEqual(session.revokedAt, null)
                 yield* kernel.invoke(webRevoke, { id: session.id, confirm: true }).pipe(withInvocation(alice))
                 const refused = yield* Effect.flip(client.invoke(threadsList, {}))
+
                 assert.strictEqual(refused._tag, 'OperationDenied', 'a revoked session is refused on its next call')
                 return page
               }),
@@ -207,6 +212,7 @@ describe('the served web UI on the server profile', () => {
                 body: JSON.stringify({ code }),
                 headers: { origin: running.url, 'content-type': 'application/json' },
               })
+
               assert.strictEqual(exchanged.status, 200)
               return { url: running.url, session: Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body).token }
             }).pipe(Effect.provide(serverLayer(dirs.home))),

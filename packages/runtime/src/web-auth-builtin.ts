@@ -88,6 +88,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
                 }),
               ),
             )
+
             return contributed
           }),
         }),

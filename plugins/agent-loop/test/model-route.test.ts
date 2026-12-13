@@ -44,6 +44,7 @@ describe('a thread’s model route', () => {
               thread: created.id,
             })
             yield* ask(created.id)
+
             return created.id
           }),
         )

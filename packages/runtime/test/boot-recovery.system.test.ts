@@ -15,6 +15,7 @@ const fixtureClock = Effect.gen(function* () {
   const base = yield* Clock.Clock
   const offset = yield* Ref.make(0)
   const waiters = yield* Ref.make<ReadonlyArray<{ readonly target: number; readonly resume: Deferred.Deferred<void> }>>([])
+
   const now = () => base.currentTimeMillisUnsafe() + Ref.getUnsafe(offset)
   const sleep = (duration: Duration.Duration) =>
     Effect.gen(function* () {
@@ -105,6 +106,7 @@ const stalledOwner = (options: {
       }),
     )
     yield* Deferred.await(started)
+
     return lifetime
   })
 
@@ -175,6 +177,7 @@ describe('boot recovery of runs another process leases', () => {
           )
           assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'each step ran once across both lifetimes')
           assert.strictEqual(yield* Queue.size(passes), 0, 'two passes and no more: the boot pass and one recheck')
+
           return report
         }),
       }).pipe(Effect.ensuring(Effect.andThen(Deferred.succeed(settle, undefined), Effect.ignore(Fiber.join(owner)))))
@@ -226,6 +229,7 @@ describe('boot recovery of runs another process leases', () => {
             yield* clock.advance(200)
             yield* clock.advance(2_900)
             const second = Option.getOrThrow(yield* Effect.timeoutOption(Queue.take(passes), '5 seconds'))
+
             assert.deepStrictEqual([second.resumed.length, second.leased.map(lease => lease.runId)], [0, ['run-1']], 'the recheck left the renewed lease alone')
             return second
           }),
@@ -249,6 +253,7 @@ describe('boot recovery of runs another process leases', () => {
         use: Effect.gen(function* () {
           const runtime = yield* Runtime
           const kernel = yield* Kernel
+
           return { recovery: yield* runtime.recovery, state: (yield* kernel.invoke(runsGet, { runId: 'run-1' })).state }
         }),
       })

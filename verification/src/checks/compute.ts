@@ -25,6 +25,7 @@ export const dockerReal: Check = {
       })
       yield* Checks.requireThat(result.exitCode === 0, `the docker compute run exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(/\b1 passed\b/u.test(result.stdout), 'the run did not report the container test passing', Checks.quote(result.stdout, 12))
+
       return Checks.passed('a real container worker joined, ran a command (uname: Linux) and was removed', Checks.quote(result.stdout, 6))
     }),
 }
@@ -149,6 +150,7 @@ export const sshReal: Check = {
           `the run did not report the machine directory gone on ${target}; CP2 needs the host-side absence of a directory under ${root}`,
           Checks.quote(result.stdout, 20),
         )
+
         return Checks.passed(
           `a worker provisioned on demand over ssh on ${target} (${probe.stdout.trim().split('\n').at(-1) ?? ''}, ${node.split('/').find(part => part.startsWith('v')) ?? 'node'}) joined, ran \`fleet.run\` on the cloned workspace (${ranOn ?? '?'}), the idle release removed it and ${target} confirmed ${gone?.[1] ?? '?'} is gone; the attempt root ${relative} was removed`,
           Checks.quote(result.stdout, 6),
@@ -186,6 +188,7 @@ export const hetznerReal: Check = {
       })
       yield* Checks.requireThat(result.exitCode === 0, `the hetzner run exited ${result.exitCode}`, Checks.tail(result.stdout, result.stderr))
       yield* Checks.requireThat(/\b1 passed\b/u.test(result.stdout), 'the run did not report the hetzner test passing', Checks.quote(result.stdout, 12))
+
       return Checks.passed('a real Hetzner server booted, its worker enrolled, ran a command and the server was deleted', Checks.quote(result.stdout, 6))
     }),
 }

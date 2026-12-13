@@ -319,6 +319,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           const record: HostRecord = { resource, installation: self.did, url: local.url, version: 1, issuedAt: yield* now }
           const signed = yield* signHostRecord(record)
           yield* store.saveHostRecord(signed)
+
           return signed
         })
 
@@ -330,6 +331,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           // Agents and workers never move: the owner is the host, version 1, for good.
           const signed = yield* signHostRecord({ resource, installation: self.did, url: local.url, version: 1, issuedAt: yield* now })
           yield* store.saveHostRecord(signed)
+
           return signed
         })
 
@@ -344,6 +346,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           const peer = Option.isSome(yield* Effect.serviceOption(FederatedRequest))
           if (peer) return 'peer-only' as const
           const known = yield* hostRecordOf(resource)
+
           if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
           return parsed.owner === self.did ? ('local' as const) : ('remote' as const)
         })
@@ -358,6 +361,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             })
           }
           const known = yield* hostRecordOf(resource)
+
           if (known === undefined) return parsed.owner === self.did ? ('local' as const) : ('refused' as const)
           return known.record.installation === self.did ? ('local' as const) : ('refused' as const)
         })
@@ -537,6 +541,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             thread =>
               Effect.gen(function* () {
                 const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: remoteSearchMessageLimit })
+
                 const matched = SharedThread.match({ title: thread.title, messages: page.messages.map(messageText), query: input.query })
                 return matched === undefined ? undefined : { thread, snippet: matched.snippet, matches: matched.matches }
               }).pipe(
@@ -545,6 +550,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               ),
             { concurrency: 4 },
           )
+
           return hits.filter((hit): hit is ThreadSearchHit => hit !== undefined)
         })
 
@@ -604,6 +610,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.ensuring(Queue.end(out)),
               )
             }).pipe(Effect.forkScoped)
+
             return Stream.fromQueue(out)
           }),
         )
@@ -646,6 +653,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (revoked) return Option.none()
               const row = cached.get(resource)
               const host = yield* store.hostRecord(resource)
+
               const cachedTitle = row === undefined ? Option.none<string>() : Option.map(decodeCachedTitle(row.thread), each => each.title)
               const answer: (typeof remoteThreadsCached.output.Type)[number] = {
                 resource,
@@ -714,6 +722,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                     online: null,
                   })),
                 )
+
                 return [...machines, ...peers]
               }).pipe(Effect.orElseSucceed(() => machines)),
           }),
@@ -757,6 +766,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   if (!held.has(row.resource)) return Option.none()
                   // A cached row that no longer decodes is left out, never the whole answer.
                   const thread = yield* Effect.option(decodeThread(row.thread))
+
                   return Option.map(thread, each => ({ ...answer, title: each.title }))
                 }),
               ).pipe(Effect.map(decoded => decoded.flatMap(Option.toArray)))
@@ -778,6 +788,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 rows: input.rows,
                 fetchedAt: yield* now,
               })
+
               return { recorded }
             }),
         }),
@@ -796,6 +807,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               }
               const signed = yield* signHostRecord(record)
               yield* store.saveHostRecord(signed).pipe(Effect.mapError(asThreadsFailure))
+
               return output
             }),
         }),
@@ -842,6 +854,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 operations: input.operations,
                 expiresAt: (yield* now) + input.ttlMs,
               }
+
               return {
                 capability: { capability, signature: yield* self.sign(capability) },
                 host,
@@ -1030,6 +1043,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
               )
               yield* PubSub.publish(events.moved, host)
+
               return {
                 _tag: 'Exported',
                 bundle: signed.bundle,
@@ -1140,6 +1154,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                     }),
                 ),
               )
+
               // The project is the owner's; tools here run in this installation's own workspace.
               return { ...thread, id: input.thread, project: null }
             }),
@@ -1154,6 +1169,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
               const remote = yield* remoteThreadsFor(invocation.participant)
+
               if (remote.length === 0) return output
               return ThreadPages.merge({
                 local: output,
@@ -1175,6 +1191,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
               const remote = yield* remoteSearchHits(invocation.participant, { query: input.query, includeArchived: input.includeArchived === true })
+
               if (remote.length === 0) return output
               const known = new Set(output.hits.map(hit => hit.thread.id))
               const hits = [...output.hits, ...remote.filter(hit => !known.has(hit.thread.id))]
@@ -1191,6 +1208,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 if (options.remoteThreads?.enabled === false || input.project !== undefined || input.localOnly === true) return next(input)
                 if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return next(input)
                 const invocation = yield* CurrentInvocation
+
                 return watchSharedThreads(next(input), invocation.participant, input.includeArchived === true)
               }),
             ),
@@ -1296,6 +1314,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   return parsed === undefined ? stream : stream.pipe(Stream.map(event => resourceEvent(input.thread, event)))
                 }
                 const invocation = yield* CurrentInvocation
+
                 return RemoteThreads.watch(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
               }),
             )
@@ -1316,6 +1335,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 correlationId: invocation.correlationId,
                 timeoutMs: peerTimeoutMs,
               })
+
               return answer.answer
             }),
         }),
@@ -1327,6 +1347,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const raw = yield* Effect.option(kernel.invokeEncoded('config.schema', {}))
+
               const keys = Option.match(raw, {
                 onNone: () => new Set<string>(),
                 onSome: value =>

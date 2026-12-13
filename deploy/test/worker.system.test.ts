@@ -188,6 +188,7 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
               assert.strictEqual(otherPrompts.status, 200)
               assert.isEmpty((yield* Schema.decodeUnknownEffect(promptsList.output)(otherPrompts.json)).prompts)
               const updated = yield* call(worker, '/invoke/threads.get', { thread: thread.id }, owner)
+
               assert.strictEqual(updated.status, 200)
               return { thread: yield* decodeThread(updated.json), message, library }
             }),

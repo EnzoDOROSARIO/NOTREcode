@@ -56,6 +56,7 @@ const turnsWith = (checks: ReadonlyArray<CheckDefinition>, replies: ReadonlyArra
         return yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
       }),
     )
+
     assert.deepInclude(run, { started: true, state: 'completed' })
     return requests
   })

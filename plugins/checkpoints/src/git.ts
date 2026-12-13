@@ -108,6 +108,7 @@ export const makeGit = (options: GitOptions = {}) =>
       state: (cwd: string) =>
         Effect.gen(function* () {
           const commitId = yield* text(['rev-parse', 'HEAD'], cwd)
+
           return { operationId: null, changeId: commitId, commitId } satisfies GitCheckpointState
         }),
       diff: (cwd: string, fromCommit: string) =>
@@ -125,6 +126,7 @@ export const makeGit = (options: GitOptions = {}) =>
               return { path, change: code.startsWith('A') ? 'added' : code.startsWith('D') ? 'removed' : 'modified' } satisfies FileChange
             })
           const untracked = yield* text(['ls-files', '--others', '--exclude-standard'], cwd)
+
           for (const path of untracked
             .split('\n')
             .map(entry => entry.trim())

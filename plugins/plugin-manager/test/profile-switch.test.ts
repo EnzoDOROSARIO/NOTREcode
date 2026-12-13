@@ -18,6 +18,7 @@ const homeWith = (profile: string) =>
     yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
     yield* fs.writeFileString(path.join(dirs.home, 'profiles', 'alex.json'), JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex' }))
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: profile } }))
+
     const read = (file: string) => Effect.flatMap(fs.readFileString(file), Schema.decodeUnknownEffect(Schema.fromJsonString(JsonObject)))
     return { dirs, read, profileFile: path.join(dirs.home, 'profiles', 'alex.json'), installationFile: path.join(dirs.home, 'config.json') }
   })

@@ -308,6 +308,7 @@ const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: Tu
         }),
     ),
   )
+
   return directory
 })
 
@@ -435,6 +436,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               )
               if (decision?._tag !== 'Approved') return false
               if (decision.remember === 'thread') yield* deps.remembered.keep(rememberKey, decision.by)
+
               return true
             })
     /** Whether this CLI can ask that person mid-turn: a permission prompt, an app-server, or Codex's app-server under a mode that asks. */
@@ -496,6 +498,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             )
             for (const left of open.filter(row => row.question === asked))
               yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
+
             return unanswered
           })
       : undefined
@@ -664,6 +667,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       // The first answer names who handled it (owner round 37): the machine the CLI ran on and the account leased for it.
       const ranOn = yield* Ref.get(currentHost)
       const machine = ranOn === 'local' ? ((yield* (yield* Host).hostname) ?? 'this machine') : ranOn
+
       return { ...change, via: { machine, account: yield* Ref.get(currentAccount) } }
     })
 
@@ -970,6 +974,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (Result.isFailure(bytes)) return yield* Effect.fail(`${picture.uri} is not valid base64`)
             const path = deps.path.join(directory, imageFileName(index, picture.name))
             yield* deps.fileSystem.writeFile(path, bytes.success)
+
             return { path, mediaType: picture.mediaType, base64: base64.value }
           }),
         )
@@ -1093,6 +1098,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
+
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
 
@@ -1149,6 +1155,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             },
           },
         }).pipe(withPlatform)
+
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
       })
 
@@ -1323,6 +1330,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             // A remote turn's report was saved into the same directory by `fleet.exec`'s `Collected`, and read the same way.
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
+
             return outcome
           })
         const ran = yield* withReportDir(exportDir =>
@@ -1402,6 +1410,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ? { ...accountRequest([]), ...policy, strictQuota: true }
                 : { ...accountRequest([]), ...policy, strictQuota: true, requiredAccount }
             const answer = yield* kernel.invoke(agentExternalAccount, asked).pipe(withInvocation(as), Effect.result)
+
             if (answer._tag === 'Failure') {
               // Only a confirmed finite quota hold names a reset: every other refusal is final, and nothing starts.
               if (answer.failure._tag === 'ExternalAccountUnavailable' && answer.failure.resetAt !== undefined)
@@ -1506,6 +1515,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             : ExternalReceipt.neverLaunched(earlier.intent.value)
         const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
         yield* scope.record(intentStep, intent)
+
         dispatched = intent
         return intent
       })
@@ -1536,6 +1546,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       () =>
         Effect.gen(function* () {
           const result = Option.getOrUndefined(yield* reattached) ?? (yield* attempts)
+
           return ExternalReceipt.of({
             intent: dispatched,
             result,
@@ -1595,6 +1606,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       })
     // A live reader waits for this before it closes the answer it streamed (`notre chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })
+
     const output = {
       sessionId: storedSession,
       exitCode: outcome.exitCode,

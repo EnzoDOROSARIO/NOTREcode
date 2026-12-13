@@ -152,6 +152,7 @@ describe('switching named layouts', () => {
             view: (h, each) => view(h, each, { wrap: message => message, part: 'status' }),
           })
           yield* BrowserHost.mountEffect(Host, {}, element, { head: false })
+
           return element
         })
       const closed = yield* draw(current())
@@ -193,6 +194,7 @@ describe('switching named layouts', () => {
             view: (h, each) => view(h, each, { wrap: message => message, part: 'status' }),
           })
           yield* BrowserHost.mountEffect(Host, {}, element, { head: false })
+
           return element
         })
       const open = yield* draw(current())

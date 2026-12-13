@@ -76,6 +76,7 @@ export const notesPlugin = definePlugin({
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const slugged = yield* kernel.invoke(textSlugify, { text: input.title })
+
             const note: Note = {
               id: `n${notes.length + 1}`,
               title: input.title,

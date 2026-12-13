@@ -17,6 +17,7 @@ const unshareFixture = (fixture: string) =>
     const script = yield* fs.readFileString(yield* path.fromFileUrl(new URL(`./fixtures/${fixture}`, import.meta.url)), 'utf8')
     yield* fs.writeFileString(binary, script)
     yield* fs.chmod(binary, 0o755)
+
     const log = path.join(directory, 'unshare-probe.log')
     /** The wrapper prefix the host resolves on Linux, pointed at the fixture. */
     const prefix = [binary, '--user', '--map-root-user', '--net']

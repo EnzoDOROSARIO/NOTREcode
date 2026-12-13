@@ -89,6 +89,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
         return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
+
       return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })), probe, processUi]
     }),
   })

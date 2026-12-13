@@ -118,6 +118,7 @@ const inEntry = (id: string, locator: Parameters<typeof Locator.inside>[1]) => L
 const opened = (entries: ReadonlyArray<IntegrationEntry> = [], titles: Record<string, string> = {}) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(QueueNoDeps, {})
+
     return s.resolve(LoadQueue, textOf(entries, titles))
   })
 

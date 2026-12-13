@@ -45,6 +45,7 @@ const run = (args: ReadonlyArray<string>) =>
       const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' }).pipe(
         Effect.timeout(Duration.seconds(60)),
       )
+
       return Number(code) === 0 ? Option.some(stdout) : Option.none()
     }),
   ).pipe(Effect.orElseSucceed(() => Option.none<string>()))
@@ -82,6 +83,7 @@ const readTraces = (path: string | undefined) =>
     if (info.type === 'File') return TestSelectCore.foldTraces({ merged: Option.some(yield* fs.readFileString(path)), files: [] })
     const entries = yield* fs.readDirectory(path)
     const texts = yield* Effect.forEach(entries, entry => fs.readFileString(`${path}/${entry}`), { concurrency: 32 })
+
     return TestSelectCore.foldTraces({ merged: Option.none(), files: texts })
   })
 
@@ -146,6 +148,7 @@ const program = Effect.gen(function* () {
         before: show(input.from),
         after: show(input.to),
       })
+
       const work = selection._tag === 'Full' ? undefined : selection.files.reduce((sum, file) => sum + (times.get(file) ?? median), 0) / 1000
       const local = work === undefined ? undefined : vitestStart + work / throughput.lander
       // The lander shards a selection over 60 s of its own time (tooling/land-shard), like the whole project.

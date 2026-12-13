@@ -37,6 +37,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -60,6 +61,7 @@ const installations = (prefix: string) =>
     const created = yield* a.kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(as(owner))
     const invited = yield* a.kernel.invoke(teamInvite, { team: created.roster.team }).pipe(as(owner))
     yield* b.kernel.invoke(teamJoin, { url: a.url, code: invited.code, name: 'bob' }).pipe(as(bob))
+
     return { a, b, owner, bob, team: created.roster.team, project }
   })
 
@@ -68,6 +70,7 @@ const sharedThread = (world: { readonly a: Installation; readonly owner: Partici
   Effect.gen(function* () {
     const thread = yield* world.a.kernel.invoke(threadsCreate, { title: 'Team plan', project: world.project }).pipe(as(world.owner))
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: thread.id, level: 'team' }).pipe(as(world.owner))
+
     return { thread, resource: `notre://${world.a.did.slice('did:key:'.length)}/thread/${thread.id}` }
   })
 
@@ -88,6 +91,7 @@ const openWatch = (world: { readonly b: Installation; readonly bob: Participant 
       Queue.take(elements),
       Fiber.await(fiber).pipe(Effect.flatMap(exit => Effect.die(new Error(`the watch never opened: ${JSON.stringify(exit)}`)))),
     )
+
     return fiber
   })
 

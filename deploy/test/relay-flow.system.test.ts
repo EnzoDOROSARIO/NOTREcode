@@ -30,6 +30,7 @@ const makeFlow = Effect.gen(function* () {
   const pulled = yield* Ref.make(0)
   // audit-justified unbounded-queue: test signal, one entry per ended subscription
   const ended = yield* Queue.unbounded<void>()
+
   const plugin = definePlugin({
     id: 'relay-flow-fixtures',
     version: '1.0.0',
@@ -69,6 +70,7 @@ const bootRelay = Effect.gen(function* () {
     started => Effect.promise(() => started.dispose()),
   )
   const relay = (yield* Effect.promise(() => worker.url)).origin.replace(/^http/, 'ws')
+
   return { relay, persist, path }
 })
 

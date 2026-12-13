@@ -29,6 +29,7 @@ export const toolsCoreFsPlugin = (options: ToolsCoreFsOptions) =>
       const resolve = yield* makeResolver
       const root = contribute(workspaceRoot).impl({ name: 'installation-root', strength: 'default', run: () => Effect.succeed({ root: options.root }) })
       const files = yield* fsContributions({ resolve, ledger: makeReadLedger(), limits })
+
       return [root, ...files]
     }),
   })

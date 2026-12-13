@@ -158,6 +158,7 @@ export const makeFrameSampler = Effect.fn('tweet context make frame sampler')(fu
     const frames = yield* readFrames(request.frameDirectory).pipe(Effect.mapError(() => FrameSamplingFailed.of('frames-unreadable')))
     if (frames.length === 0) return yield* FrameSamplingFailed.of('no-frames')
     yield* Effect.annotateCurrentSpan({ 'tweet_context.frames': frames.length })
+
     return frames.map((data, index): SampledFrame => ({
       atSeconds: Math.round((startSeconds + (selected[index]?.index ?? 0) / scanFps) * 1_000) / 1_000,
       data,

@@ -100,6 +100,7 @@ const effectiveMode = Effect.gen(function* () {
   const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
   if (registered._tag === 'None') return Option.getOrElse(yield* resolveSetting({ key: 'approvals.mode', schema: ApprovalMode }), (): string => 'ask')
   const output = yield* kernel.invokeEncoded('approvals.getMode', {})
+
   return (yield* decodeMode(output)).mode
 }).pipe(Effect.orElseSucceed(() => 'ask'))
 
@@ -143,6 +144,7 @@ const callerWritesAsk = (standing: StandingApprovals) =>
               return Verdict.ask(
                 `${operation.id} is destructive, so MCP callers always ask, even under standing approval ${covering.id} (${covering.operations}). Approve this call.`,
               )
+
             return Verdict.allow
           }),
       }
@@ -254,6 +256,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.gen(function* () {
       const rows = yield* sql<{ readonly name: string; readonly config: string; readonly tools: string }>`SELECT name, config, tools FROM mcp_tool_lists`
       const current = new Map(yield* Effect.forEach(configs, config => Effect.map(encodeConfig(config), text => [config.name, text] as const)))
+
       return new Map(rows.filter(row => current.get(row.name) === row.config).map(row => [row.name, row.tools]))
     }).pipe(Effect.mapError(SqlFailure.of)),
   saveTools: (config: ServerConfig, tools: string) =>
@@ -367,6 +370,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const oauth = yield* Effect.promise(() => import('./oauth.ts'))
       const tokens = yield* oauth.McpOAuth.refresh(input.server, client.value, Redacted.value(refreshToken))
       yield* storeTokens(kernel, input.server, tokens).pipe(withInvocation(refresher()))
+
       return true
     }).pipe(Effect.catch(error => Effect.as(Effect.logWarning(`the token of MCP server ${input.server} could not be refreshed: ${error._tag}`), false)))
   /** Imported on the first generation that has a server configured, so an installation without MCP servers never loads the client. */
@@ -449,6 +453,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           yield* refreshKernel
           const found = statusOf(name)
           if (found === undefined) return yield* new McpStorageFailure({ message: `${name} was switched but not loaded; run mcp.servers.refresh` })
+
           return found
         })
       const contributions: ReadonlyArray<Contribution> = [
@@ -475,6 +480,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                   name: input.name,
                   message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
                 })
+
               return selected.map(redactConfig)
             }),
         }),
@@ -492,6 +498,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const status = statusOf(input.server.name)
               if (status === undefined)
                 return yield* new McpStorageFailure({ message: `${input.server.name} was saved but not loaded; run mcp.servers.refresh` })
+
               return status
             }),
         }),
@@ -506,6 +513,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                   message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
                 })
               yield* refreshKernel
+
               return { name: input.name, removed }
             }),
         }),
@@ -548,6 +556,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 redirectUri: input.redirectUri,
                 clientId: input.clientId,
               })
+
               const now = WallClock.currentTimeMillis()
               for (const [state, waiting] of pending) if (waiting.expiresAt < now) pending.delete(state)
               pending.set(started.state, { ...started.pending, expiresAt: now + pendingMillis })
@@ -582,6 +591,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               yield* refreshKernel
               const status = statusOf(name)
               if (status === undefined) return yield* new McpStorageFailure({ message: `${name} signed in but was not loaded; run mcp.servers.refresh` })
+
               return status
             }),
         }),
@@ -608,6 +618,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               )
               yield* Effect.flatMap(poolFor, connections => connections.invalidate(input.name))
               yield* refreshKernel
+
               return { name: input.name, signedOut }
             }),
         }),

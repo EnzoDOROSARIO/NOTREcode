@@ -166,6 +166,7 @@ export class UrlStateCheck {
         for (const entry of entries.filter(name => name.endsWith('.ts') && !name.endsWith('.gen.ts')).toSorted())
           files.push({ path: path.join(directory, entry), text: yield* fs.readFileString(path.join(absolute, entry)) })
       }
+
       return files
     })
   }

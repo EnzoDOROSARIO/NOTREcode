@@ -42,6 +42,7 @@ const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'compositions-ui-' })
   const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), layoutPlugin({})], { arrangers: ['compositions'] })
+
   return { kernel, home }
 })
 

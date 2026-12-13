@@ -179,6 +179,7 @@ describe('watchtower advisory', () => {
             Effect.gen(function* () {
               const detections = Extractors.detect(catalog, row.signals)
               const result = yield* Extractors.advise({ features: catalog, detections, mode: 'decide', judge })
+
               const detection = result.get(row.feature)
               if (detection === undefined) throw new Error(`no detection for ${row.feature}`)
               return { row, detection, rule: detections.get(row.feature) }

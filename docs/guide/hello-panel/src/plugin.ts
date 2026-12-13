@@ -14,6 +14,7 @@ export default definePlugin({
   version: '1.0.0',
   setup: Effect.gen(function* () {
     const path = yield* Path.Path
+
     const root = path.resolve(import.meta.dirname, '..')
     return [
       yield* serveUiFolder({ plugin: 'scratchpad', root }),

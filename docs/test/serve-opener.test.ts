@@ -40,6 +40,7 @@ const servingDocs = (env: Readonly<Record<string, string>>) =>
     )
     // A missing line is a failure of this test, not a wait: the branch's whole point is that it prints one.
     const line = yield* Deferred.await(browser).pipe(Effect.timeoutOption('30 seconds'))
+
     return { base, line: Option.getOrThrowWith(line, () => new Error('docs/src/serve.ts printed no `browser:` line within 30 s')) }
   })
 

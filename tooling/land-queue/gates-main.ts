@@ -42,6 +42,7 @@ const enrich = Effect.fn('gate record enrich')(function* (record: GateRecord, di
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = yield* Effect.option(fs.readFileString(path.join(directory, 'select.json')))
+
   const selection = Option.flatMap(text, Schema.decodeUnknownOption(Schema.fromJsonString(Selection)))
   if (Option.isNone(selection)) return record
   const value = selection.value

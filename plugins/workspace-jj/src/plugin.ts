@@ -169,6 +169,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
               apiBase: options.pullRequests.apiBase,
               http: options.pullRequests.http ?? Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient),
             }
+
       return [
         ...workspaceContributions({
           store,
@@ -241,6 +242,7 @@ export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'en
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
       return [
         ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
         ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),

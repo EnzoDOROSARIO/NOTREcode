@@ -160,6 +160,7 @@ const build = Effect.gen(function* () {
   yield* git(['init'])
   yield* git([...identity, 'add', '-A'])
   yield* git([...identity, 'commit', '-m', 'base'])
+
   const marker = path.join(root, 'executed.marker')
   // The `unit` project, all of it: the recording run that writes the map the entry reads back.
   const record = Effect.gen(function* () {
@@ -213,6 +214,7 @@ const selected = Effect.gen(function* () {
   const answer = yield* fixture.entry(['--json'])
   expect(answer.code, `the entry: ${answer.stdout}${answer.stderr}`).toBe(0)
   const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Selection))(answer.stdout.trim()))
+
   expect(Option.isSome(decoded), `the entry printed: ${answer.stdout}`).toBe(true)
   return Option.getOrThrow(decoded)
 })
@@ -249,6 +251,7 @@ const loadedBy = (file: string) =>
         if (module !== undefined) loaded.add(module)
       }
     }
+
     return loaded
   })
 

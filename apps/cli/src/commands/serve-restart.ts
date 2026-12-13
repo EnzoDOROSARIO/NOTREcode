@@ -61,6 +61,7 @@ const locate = (input: { readonly platform: string; readonly userHome: string; r
     if (unit === null) return null
     const fs = yield* FileSystem.FileSystem
     const found = yield* fs.exists(unit.file).pipe(Effect.orElseSucceed(() => false))
+
     return found ? unit : null
   })
 
@@ -109,6 +110,7 @@ const restartManagedService = <R = never>(options: {
     const argv = restartCommand({ flavor: unit.flavor, uid: options.uid })
     yield* options.drain
     const result = yield* options.run(argv)
+
     if (result.code !== 0)
       return {
         _tag: 'NotRestarted',
@@ -150,6 +152,7 @@ const afterUpdate = <R = never>(options: {
     if (unit === null) return []
     // A launchd domain is `gui/<uid>/…`: the OS user's id, read through the same runner, so a test sees every spawn.
     const uid = unit.flavor === 'launchd' ? (yield* options.run(['id', '-u'])).output.trim() : ''
+
     return receiptLines(yield* restartManagedService({ ...options, uid, drain: Effect.void }))
   })
 

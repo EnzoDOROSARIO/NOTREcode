@@ -66,6 +66,7 @@ const flag = (args: ReadonlyArray<string>, name: string) => {
 const readTraces = Effect.fn('verdict notes read traces')(function* (file: string) {
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
   if (text === '') return Option.none<TraceFile.Type>()
   return Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile))(text)
 })
@@ -88,12 +89,14 @@ const run = (input: { readonly cwd: string; readonly args: ReadonlyArray<string>
 
 const changed = Effect.fn('verdict notes changed files')(function* (input: { readonly cwd: string; readonly base: string }) {
   const result = yield* run({ cwd: input.cwd, args: ['diff', '--name-status', '-z', '--no-renames', input.base, 'HEAD'] })
+
   return result.exitCode === 0 ? parseStatus(result.stdout) : []
 })
 
 /** `git diff -U0 <base> HEAD -- <file>`: the skip markers the line added, minus the ones it removed. */
 const skipCount = Effect.fn('verdict notes skip count')(function* (input: { readonly cwd: string; readonly base: string; readonly file: string }) {
   const result = yield* run({ cwd: input.cwd, args: ['diff', '-U0', input.base, 'HEAD', '--', input.file] })
+
   if (result.exitCode !== 0) return { added: 0, removed: 0 }
   let added = 0
   let removed = 0

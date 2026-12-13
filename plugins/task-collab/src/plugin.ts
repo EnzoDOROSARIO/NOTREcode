@@ -219,6 +219,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           const entries = yield* kernel
             .invoke(backlogReady, { id })
             .pipe(Effect.mapError(failure(`backlog.ready b:${id}`, 'Enable the backlog plugin, or check the item with backlog.ready.')))
+
           const reasons = entries.find(entry => entry.id === itemIdOf(id))?.reasons ?? []
           return reasons.flatMap(reason => (reason._tag === 'BlockedBy' ? [reason.item] : []))
         })
@@ -285,6 +286,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
             receipt: signed,
           }
           yield* store.saveContribution({ ...contribution, receipt: signed.id })
+
           return contribution
         }).pipe(Effect.withSpan('task contribute'))
 
@@ -296,6 +298,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           const raw = yield* kernel
             .invokeEncoded('shell.run', shell)
             .pipe(Effect.mapError(failure('shell.run', 'Load tools-core (it runs the verification command), or verify with a reviewer agent.')))
+
           const result = decodeShell(raw)
           if (Option.isNone(result)) return { passed: false, output: 'the command did not complete', thread: null }
           const output = [result.value.stdout, result.value.stderr]
@@ -337,6 +340,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           const page = yield* kernel
             .invoke(messagesList, { thread: thread.id, order: 'desc', limit: 20 })
             .pipe(Effect.mapError(failure('messages.list', 'Retry.')))
+
           const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
           const output = answer === undefined ? `the reviewer's turn ended ${run.state} without an answer` : textOf(answer).slice(0, 4_000)
           return { passed: run.state === 'completed' && verdictPasses(output), output, thread: thread.id }
@@ -429,6 +433,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           yield* store.saveVerification({ ...result, receipt: signed.id })
           yield* store.setState({ id: task.id, from: 'verifying', to: outcome.passed ? 'completed' : 'open', at })
           yield* handBack({ task, result, invocation })
+
           return result
         }).pipe(Effect.withSpan('task verify'))
 
@@ -447,6 +452,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
         Effect.gen(function* () {
           const task = yield* loadNow(input.task)
           const receipts = new Map((yield* Effect.forEach(yield* store.receipts(task.id), verify)).map(row => [row.id, row]))
+
           const of = (id: string) => Effect.fromNullishOr(receipts.get(id)).pipe(Effect.orDie)
           return {
             task,

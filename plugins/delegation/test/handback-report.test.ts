@@ -152,6 +152,7 @@ const awaitReport = (kernel: KernelShape, threadId: string) =>
       Stream.runHead,
       Effect.timeoutOption('15 seconds'),
     )
+
     return (yield* kernel.invoke(messagesList, { thread: threadId, limit: 500 })).messages
   })
 

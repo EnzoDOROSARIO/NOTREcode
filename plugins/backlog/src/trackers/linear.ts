@@ -113,6 +113,7 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
         if (body.errors !== undefined && body.errors.length > 0)
           return yield* fail(`linear: ${body.errors.map(error => error.message).join('; ')}`, 'check the team key and the API key permissions')
         if (body.data === undefined || body.data === null) return yield* fail('linear answered without data', 'retry later')
+
         return body.data
       }).pipe(Effect.withSpan('linear graphql', { attributes: { source: source.id } }))
 
@@ -126,6 +127,7 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
     const fetch = (source: TrackerSource) =>
       Effect.gen(function* () {
         const data = yield* call(source, linearIssuesQuery, { team: yield* teamOf(source) }, IssuesData)
+
         const labels = source.labels ?? []
         return {
           // Every page was read (the client fails rather than stopping short), so the label filter is the only narrowing.
@@ -164,6 +166,7 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
             message: `linear rejected the state change of ${key} to ${target.type}`,
             hint: `check that the API key may move ${key} in its team and that no workflow rule blocks it, then run backlog.sync again`,
           })
+
         return { externalId: null }
       })
 

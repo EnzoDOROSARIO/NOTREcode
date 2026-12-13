@@ -93,6 +93,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, paired: Ref.Ref<ReadonlyAr
             if (found === undefined) return yield* Effect.die(new Error(`no device ${input.id}`))
             const revoked: Device = { ...found, revokedAt: at + 120_000 }
             yield* Ref.update(paired, all => all.filter(row => row.id !== input.id))
+
             return revoked
           }),
       }),

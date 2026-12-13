@@ -167,6 +167,7 @@ const manifestsOf = (root: string) =>
         })
       }
     }
+
     return found
   })
 

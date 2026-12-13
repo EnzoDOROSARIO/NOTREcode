@@ -53,6 +53,7 @@ const signerFor = Effect.fn('cache bundle signer')(function* (
   if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
   const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
   const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
+
   return Option.isNone(stored) ? undefined : signerOf(stored.value)
 })
 

@@ -62,6 +62,7 @@ const requestedFile = (url: string) => {
 const makeDocsApp = Effect.fn('docs app')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   const text = (status: number, body: string) => HttpServerResponse.text(body, { status, contentType: 'text/plain; charset=utf-8' })
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
@@ -74,6 +75,7 @@ const makeDocsApp = Effect.fn('docs app')(function* (root: string) {
       if (Option.isSome(bytes)) return HttpServerResponse.uint8Array(bytes.value, { contentType: contentTypeOf(candidate) })
     }
     const notFound = yield* Effect.option(fs.readFile(path.join(root, '404.html')))
+
     if (Option.isSome(notFound)) return HttpServerResponse.uint8Array(notFound.value, { status: 404, contentType: contentTypeOf('404.html') })
     return text(404, `not found: /${requested}\n`)
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logError(`${root} failed`, cause), text(500, 'internal error\n'))))
@@ -84,6 +86,7 @@ const serveDocs = Effect.fn('docs serve')(function* (options: { readonly root: s
   const app = yield* makeDocsApp(options.root)
   const server = yield* makeNodeHttpServer({ port: options.port, host: options.host })
   yield* server.serve(app)
+
   return { url: HttpServer.formatAddress(server.address) }
 })
 
@@ -93,6 +96,7 @@ const portArgument = (value: string | undefined) =>
     const port = Number(value)
     if (!Number.isInteger(port) || port < 0 || port > 65_535)
       return yield* new ServeFailed({ message: `--port must be a port number, not ${value}`, hint: usage })
+
     return port
   })
 

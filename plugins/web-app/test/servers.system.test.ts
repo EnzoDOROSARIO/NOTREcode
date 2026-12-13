@@ -27,11 +27,13 @@ const serving = (answer: { readonly status: number; readonly body: unknown }) =>
     const seen: Array<string> = []
     const app = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+
       seen.push(`${request.method} ${request.url} ${request.headers['authorization'] ?? ''}`)
       return HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status })
     })
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     yield* server.serve(app)
+
     return { url: HttpServer.formatAddress(server.address), seen }
   })
 

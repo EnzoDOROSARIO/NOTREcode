@@ -11,6 +11,7 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
+
   const writeJson = (file: string, value: Schema.Json) =>
     Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
   return {
@@ -98,6 +99,7 @@ export const shoutPlugin = (options: {
             if (input.text === 'hold') yield* options.hold
             yield* options.executed(input.text)
             if (options.capture !== undefined) yield* options.capture(invocation, input.text)
+
             return { text: input.text.toUpperCase() }
           }),
       }),

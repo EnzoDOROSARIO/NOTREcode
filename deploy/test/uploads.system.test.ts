@@ -135,6 +135,7 @@ const expectedSignatureOf = (url: URL, method: string, headers: Readonly<Record<
     const regionKey = yield* hmac(dateKey, region)
     const serviceKey = yield* hmac(regionKey, service)
     const signingKey = yield* hmac(serviceKey, 'aws4_request')
+
     return Hex.encode(yield* hmac(signingKey, stringToSign))
   })
 

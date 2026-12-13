@@ -30,6 +30,7 @@ const call = (options: { readonly url: string; readonly method: 'GET' | 'HEAD' |
     const withBody = options.body === undefined ? base : HttpClientRequest.bodyText(base, options.body, 'application/json')
     const request = options.token === undefined ? withBody : HttpClientRequest.setHeader(withBody, 'authorization', `Bearer ${options.token}`)
     const response = yield* client.execute(request)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 

@@ -58,6 +58,7 @@ const ownerCaller: Effect.Effect<boolean> = Effect.gen(function* () {
   if ((yield* CallerGrant) !== undefined) return false
   if ((yield* CallerSession) !== undefined) return false
   const { participant } = yield* CurrentInvocation
+
   if (participant.installation !== undefined || participant.onBehalfOf !== undefined) return false
   return participant.kind === 'human'
 })
@@ -117,6 +118,7 @@ const elsewhere = () =>
     const [paired, coordinated, connected, held] = yield* Effect.all([servers, owner ? machines : Effect.succeed(null), workers, cache], {
       concurrency: 'unbounded',
     })
+
     const rows = held === null ? null : cacheRows(held)
     return {
       servers: paired,
@@ -150,6 +152,7 @@ export const elsewhereChecked = (input: { readonly probe?: boolean | undefined }
     const rows = new Map<string, ElsewhereCacheRow>((targets ?? []).map(row => [`shared:${row.owner}:${row.resource}`, row] as const))
     const jobs = [...(targets ?? []).map(shareProbeJob), ...runtime]
     const probes = yield* scheduleElsewhereProbes({ jobs, startedAt, budgets: options.budgets })
+
     // One running row per target the scan found live, joined to the cached row that already named it by its owner and
     // thread id: the report never lists the same thread twice.
     const running = [...new Set(jobs.flatMap(job => (probes[job.rowId]?.state === 'running' ? [job.rowId] : [])))]

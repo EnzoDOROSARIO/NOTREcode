@@ -32,6 +32,7 @@ export class Load extends Command.Service<Load>()('workspace-jj-thread-pr-chip/L
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
+
       return () =>
         thread === ''
           ? Effect.succeed(Message.Loaded({ pr: null }))

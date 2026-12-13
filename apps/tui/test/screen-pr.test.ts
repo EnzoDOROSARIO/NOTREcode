@@ -66,6 +66,7 @@ const initRepo = Effect.gen(function* () {
   yield* jj(root, ['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(root, ['git', 'remote', 'add', 'origin', 'git@github.com:example/project.git'])
   yield* jj(root, ['new'])
+
   return { root, jj }
 })
 
@@ -163,6 +164,7 @@ const startedThread = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>
       seen => seen.model.selected !== null && settled(seen) && seen.model.run === null && seen.text.includes('noted'),
       'the thread and its settled turn',
     )
+
     return created.model.selected ?? ''
   })
 

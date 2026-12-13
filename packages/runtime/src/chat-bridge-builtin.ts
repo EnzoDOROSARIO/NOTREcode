@@ -26,6 +26,7 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     } as const
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
+
   if (token._tag === 'None')
     return {
       _tag: 'Unconfigured',

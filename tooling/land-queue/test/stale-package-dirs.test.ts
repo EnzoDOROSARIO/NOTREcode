@@ -35,6 +35,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -43,6 +44,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 const mustRun = (command: string, args: ReadonlyArray<string>, options: { readonly cwd?: string } = {}) =>
   Effect.gen(function* () {
     const ran = yield* run(command, args, options)
+
     assert.strictEqual(ran.exitCode, 0, `${command} ${args.join(' ')} exited ${ran.exitCode}: ${ran.stderr}`)
     return ran
   })
@@ -83,6 +85,7 @@ const fixture = (root: string) =>
     ]
     const config = join('lander.conf')
     yield* fs.writeFileString(config, `${keys.map(key => `${key}=${join(key)}`).join('\n')}\n`)
+
     return { config }
   })
 

@@ -40,6 +40,7 @@ export const ProfileBuiltins = Context.Reference<ReadonlyArray<string> | undefin
 const onSharedRuntime = <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) =>
   Effect.gen(function* () {
     const shared = yield* SharedRuntime
+
     if (shared === undefined) return undefined
     return { value: yield* use(shared.services).pipe(Effect.provideContext(shared.context), Effect.mapError(cliErrors.renderError)) }
   })
@@ -88,6 +89,7 @@ const oneShotPluginLoad = <R>(project: string, options: { readonly withPluginHos
         ),
       { concurrency: 'unbounded' },
     )
+
     return holdsPlugins.some(Boolean) || (yield* options.withPluginHost) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
@@ -152,6 +154,7 @@ const commandOnlyBuiltins: Effect.Effect<Option.Option<CommandBoot>, never, Stdi
   const target = commandEntry(command.join(' '))?.target
   const operations = target?.kind === 'operations' ? target.operations : []
   const only = yield* unlessWidened({ operations, only: yield* commandBuiltins({ command, bundled: globalThis.NOTRE_BUILD_ID !== undefined }) })
+
   return Option.map(only, only => ({ only, command: command.join(' '), operations }))
 })
 

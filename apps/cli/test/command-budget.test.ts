@@ -18,6 +18,7 @@ const readBudgets = Effect.gen(function* () {
   const exists = yield* fs.exists(file)
   assert.isTrue(exists, `there is no budget file at ${file}: record one with NOTRE_COMMAND_BUDGET=write`)
   const text = yield* fs.readFileString(file)
+
   const decoded = Schema.decodeUnknownOption(BudgetsSchema)(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(text))
   assert.isTrue(Option.isSome(decoded), 'the budget file does not have the shape a budget row has')
   return Option.getOrElse(decoded, () => emptyBudgets)

@@ -80,6 +80,7 @@ const rendezvousLabel = new TextEncoder().encode(`${relayProtocol} rendezvous`)
 /** The rendezvous id of an installation: base64url SHA-256 of a label and its raw Ed25519 public key, 32 characters. */
 export const rendezvousOf = Effect.fn('relay rendezvous')(function* (publicKey: Uint8Array) {
   const digest = yield* Digest.Digest
+
   const input = new Uint8Array(rendezvousLabel.length + publicKey.length)
   input.set(rendezvousLabel)
   input.set(publicKey, rendezvousLabel.length)
@@ -173,6 +174,7 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
         return false
       }
       yield* waitForTurn(bucket, limits)
+
       return true
     })
 
@@ -266,6 +268,7 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
       const random = yield* SecureRandom.SecureRandom
       const id = Base64Url.encode(yield* random.randomBytes(12))
       const slot: ClientSlot = { peer, bucket: yield* newBucket, backlog: [], backlogBytes: 0 }
+
       room.clients.set(id, slot)
       toHost(room, { _tag: 'Open', client: id })
       const connection: HubConnection = {

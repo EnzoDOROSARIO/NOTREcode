@@ -36,6 +36,7 @@ export const drainObserversOnClose = <R>(plugin: Plugin<R>, options: { readonly 
       const contributions = yield* plugin.setup
       // Registered after the plugin's own setup, so it runs before the plugin's finalizers release what the taps use.
       yield* Effect.addFinalizer(() => settled.pipe(Effect.timeoutOption(options.timeout), Effect.asVoid))
+
       return contributions.map((contribution): Contribution | EachContribution => {
         if (!('spec' in contribution) || contribution.spec.phase !== 'observe') return contribution
         const tap = contribution.spec.tap

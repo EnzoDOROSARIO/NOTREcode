@@ -22,6 +22,7 @@ const start = (options: { readonly protocol?: ProtocolRange } = {}) =>
       Effect.provideService(Kernel, kernel),
       Effect.provide(layerStaticTokens(tokens)),
     )
+
     return { ...fixtures, kernel, server }
   })
 
@@ -56,6 +57,7 @@ const slowConsumer = (options: {
       Stream.runDrain,
       Effect.forkScoped,
     )
+
     return { seen, largest, fiber }
   })
 

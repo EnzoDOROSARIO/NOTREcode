@@ -51,6 +51,7 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
       Effect.catch(error => Queue.fail(events, error)),
       Effect.forkScoped,
     )
+
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 
@@ -87,6 +88,7 @@ export const fixtureKinds = () =>
         run: input =>
           Effect.gen(function* () {
             yield* awaitApproval(`approve ${input.label}`)
+
             return input
           }),
       }),

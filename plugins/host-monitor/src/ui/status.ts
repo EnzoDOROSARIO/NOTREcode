@@ -86,6 +86,7 @@ class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ metric }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
@@ -100,6 +101,7 @@ class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost
               Effect.orElseSucceed(() => metersByDefault),
             ),
           ])
+
           shared = { at: now, metrics, meters }
           return Message.Loaded({ reading: readingOf(metric, metrics), meters })
         }).pipe(

@@ -33,6 +33,7 @@ const rowsShown = 8
 const targetKey = (target: string): Effect.Effect<string> =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
+
     let origin = target
     try {
       origin = new URL(target).origin
@@ -55,6 +56,7 @@ const cacheFile = (options: {
 }): Effect.Effect<string | undefined, never, Path.Path> =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     const home = installationHomeOf({ env: options.env, path, home: options.home })
     if (home === undefined) return undefined
     const directory = path.join(home, 'tui')
@@ -71,6 +73,7 @@ const readFirstFrame = (options: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const file = yield* cacheFile(options)
+
     if (file === undefined) return undefined
     return Option.getOrUndefined(decodeFirstFrame(yield* fs.readFileString(file)))
   }).pipe(Effect.orElseSucceed(() => undefined))

@@ -18,6 +18,7 @@ export const missingOf = (options: { readonly requires: Requirement; readonly co
       const found = yield* Commands.findBinary({ name, repoRoot: options.context.repoRoot, env: options.context.env })
       if (found === undefined) reasons.push(`${name} is not on PATH`)
     }
+
     const platforms: ReadonlyArray<Platform> | undefined = requires.platforms
     if (platforms !== undefined && !platforms.includes(options.context.platform))
       reasons.push(`runs on ${platforms.join(' or ')} only (this is ${options.context.platform})`)

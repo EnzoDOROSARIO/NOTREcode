@@ -56,6 +56,7 @@ const invoke = (options: { readonly server: string; readonly token: string; read
     )
     const body = yield* Effect.tryPromise(() => response.text())
     if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
+
     return body
   })
 
@@ -78,12 +79,14 @@ const propose = (options: { readonly server: string; readonly token: string }) =
     const open = yield* Schema.decodeUnknownEffect(Listed)(yield* invoke({ ...options, operation: 'improve.proposals', input: { status: 'open' } }))
     const proposal = open.proposals.find(item => item.key === key)
     if (proposal === undefined) return yield* Effect.die(new Error(`improve.review raised no proposal for ${key}: ${JSON.stringify(open.proposals)}`))
+
     return proposal.id
   })
 
 const statusOf = (options: { readonly server: string; readonly token: string; readonly id: string }) =>
   Effect.gen(function* () {
     const all = yield* Schema.decodeUnknownEffect(Listed)(yield* invoke({ ...options, operation: 'improve.proposals', input: { status: 'all' } }))
+
     return all.proposals.find(item => item.id === options.id)?.status
   })
 

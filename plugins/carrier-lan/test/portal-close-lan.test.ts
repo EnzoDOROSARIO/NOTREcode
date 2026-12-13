@@ -35,6 +35,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'portal-close-lan.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -58,9 +59,11 @@ const fixturePort = () =>
           yield* Deferred.await(release)
           return HttpServerResponse.text('hello slowly')
         }
+
         return HttpServerResponse.text('hello through the LAN')
       }),
     )
+
     return { port: Number(new URL(HttpServer.formatAddress(server.address)).port), asked, release }
   })
 
@@ -84,6 +87,7 @@ const ownerInstallation = (relay: { readonly wsUrl: string }) =>
     )
     yield* Deferred.await(connected)
     yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice))
+
     return { kernel, registry }
   })
 
@@ -94,6 +98,7 @@ const pairViewer = (kernel: KernelShape) =>
     const pairing = yield* kernel.invoke(devicesPair, { peer: true }).pipe(withInvocation(alice))
     const link = Option.getOrThrowWith(PairingLinks.parse(pairing.link), () => new Error('devices.pair returned an unparseable link'))
     yield* pairDevice({ link, name: 'viewer', device })
+
     return device
   })
 
@@ -133,6 +138,7 @@ const portalAcrossLan = (port: number) =>
     const { link } = yield* owner.invoke(portalsLink, { id: portal.id }).pipe(withInvocation(alice))
     const listening = yield* attach(viewer, link)
     if (listening === undefined) return yield* Effect.die(new Error('attach printed nowhere to serve the portal'))
+
     return { owner, viewerIdentity, thread, portal, listening }
   })
 

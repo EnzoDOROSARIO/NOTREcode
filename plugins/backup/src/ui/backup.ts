@@ -40,6 +40,7 @@ export class BackUp extends Command.Service<BackUp>()('backup-island/BackUp', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(installationBackup, {}).pipe(
           Effect.match({
@@ -60,6 +61,7 @@ export class PreviewRestore extends Command.Service<PreviewRestore>()('backup-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ archive }: { readonly archive: string }) =>
         client.invoke(installationRestorePreview, { archive }).pipe(
           Effect.match({
@@ -80,6 +82,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('backup-island/Ask
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         title,
         body,
@@ -112,6 +115,7 @@ export class Restore extends Command.Service<Restore>()('backup-island/Restore',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ archive }: { readonly archive: string }) =>
         client.invoke(installationRestore, { archive, confirm: true }).pipe(
           Effect.match({

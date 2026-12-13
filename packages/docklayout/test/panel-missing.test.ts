@@ -25,6 +25,7 @@ const scene = (registryReady: boolean, knownKind?: (kind: string) => { readonly 
 const missing = (Host: ReturnType<typeof scene>) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(Host, {})
+
     const layout = Layouts.openPanel(emptyLayout, { kind: 'gone', params: {} })
     s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
     return s

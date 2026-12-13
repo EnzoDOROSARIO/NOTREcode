@@ -26,6 +26,7 @@ const run = (args: ReadonlyArray<string>) =>
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, [entry, ...args], { stdin: 'ignore' }))
       const [code, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+
       return { code: Number(code), output }
     }),
   )

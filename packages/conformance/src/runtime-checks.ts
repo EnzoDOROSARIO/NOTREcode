@@ -186,6 +186,7 @@ export const runtimeChecks = <R>(options: RuntimeCheckOptions<R>): Effect.Effect
         if (target.counts.setups !== round + 1) fail(`load ${round + 1} did not run the setup again`, 'Keep all per-generation state inside setup.')
         reloadFindings.push(...(yield* smoke(kernel, options.smoke, `after reload ${round}`)))
       }
+
       return { isolated: Results.of('isolated-setup', isolatedFindings), hotReload: Results.of('hot-reload', reloadFindings), exposures }
     }),
   )

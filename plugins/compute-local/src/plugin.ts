@@ -73,6 +73,7 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
       Effect.gen(function* () {
         const home = path.join(homeRoot, input.machineId)
         yield* fs.makeDirectory(home, { recursive: true })
+
         return home
       }).pipe(Effect.mapError(failed(input.machineId, 'create its directory'))),
     start: input =>
@@ -140,6 +141,7 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
           yield* Effect.forkScoped(Stream.run(handle.stderr, fs.sink(path.join(input.home, 'worker.log'))).pipe(Effect.ignore))
         }).pipe(Effect.provideContext(services)),
       )
+
       return registerAdapter(adapter)
     }),
   })
@@ -173,6 +175,7 @@ export const inProcessComputePlugin = (options: Omit<LocalComputeOptions, 'nodeP
           ),
         ),
       )
+
       return registerAdapter(adapter)
     }),
   })

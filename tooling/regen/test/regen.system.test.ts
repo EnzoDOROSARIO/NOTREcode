@@ -17,6 +17,7 @@ const regen = (args: ReadonlyArray<string>) =>
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 2,
       })
+
       return { code: yield* handle.exitCode, output: `${stdout}${stderr}` }
     }),
   )
@@ -38,6 +39,7 @@ describe('typecheck cache', () => {
               const output = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
                 concurrency: 2,
               })
+
               return { code: yield* handle.exitCode, output: output.join('') }
             }),
           )

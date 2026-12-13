@@ -286,6 +286,7 @@ describe.concurrent('the Vibe session a model selects', () => {
               yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
               const asked = model === undefined ? { threadId, agent: 'vibe', wait: true } : { threadId, agent: 'vibe', model, wait: true }
               const run = yield* kernel.invoke(agentRun, asked)
+
               assert.strictEqual(run.state, 'completed')
               return textOf(yield* messagesOf(threadId))
             })

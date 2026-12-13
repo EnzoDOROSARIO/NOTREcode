@@ -123,6 +123,7 @@ const homeOf = (root: string, path: Path.Path, cell: Case): string =>
 export const planOf = (options: { readonly artifact: string; readonly root: string; readonly runs: number }): Effect.Effect<Plan, never, Path.Path> =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     const project = path.join(options.root, 'project')
     const primedCache = path.join(options.root, 'compile-cache')
     return {
@@ -170,6 +171,7 @@ export const validatePlan = (plan: Plan): Result.Result<Plan, Refusal> =>
       if (planned.case.cache === 'primed' && planned.cache === null)
         return yield* Result.fail(refused(`${label} is primed but names no cache directory`, 'Point every primed cell at the one cache this run primed.'))
     }
+
     return plan
   })
 
@@ -206,6 +208,7 @@ export const parseRequest = (argv: ReadonlyArray<string>): Result.Result<Request
       return yield* Result.fail(
         refused(`--runs must be a whole number of samples, not ${String(rawRuns)}`, `Pass --runs 7 for seven samples per cell: ${usage}`),
       )
+
     return { artifact, root, runs } satisfies Request
   })
 
@@ -334,6 +337,7 @@ const runOnce = (options: {
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode }
       }),
     ).pipe(Effect.mapError(error => spawnRefusal(options.cell, error)))
@@ -348,6 +352,7 @@ const runOnce = (options: {
         `${idOf(options.cell.case)} created the home ${options.cell.home}`,
         'The control reads no home: if `--version` boots a runtime, it is not a control and the row it lands in means nothing.',
       )
+
     return {
       cell: options.cell,
       sample: { millis: Number(finished - started) / 1_000_000, bytes: encoded.encode(run.stdout).length, threads, homeExists },
@@ -381,6 +386,7 @@ export const checkPrimed = (plan: Plan): Effect.Effect<number, Refusal, FileSyst
         `the compile cache ${plan.primedCache} is empty`,
         'Node writes it on the first run of the artifact: a primed cell that finds it empty is measuring a cold cache under a warm name.',
       )
+
     return files.length
   })
 
@@ -424,6 +430,7 @@ export const prime = (plan: Plan): Effect.Effect<Priming, Refusal, ChildProcessS
               `priming ${home} failed with exit ${exitCode}`,
               `${stderr.trim().slice(0, 400)}: the artifact must run before it can be measured.`,
             )
+
           return stdout
         }),
       ).pipe(
@@ -434,6 +441,7 @@ export const prime = (plan: Plan): Effect.Effect<Priming, Refusal, ChildProcessS
     const seeded = (yield* run(plan.reusedHome, null, ['threads', 'new', 'cold-home-seed'])).split('\n')[0]?.trim() ?? ''
     if (plan.cases.some(planned => planned.cache === plan.primedCache)) yield* run(plan.primingHome, plan.primedCache, threadsList.argv)
     const cached = yield* checkPrimed(plan)
+
     return { seeded, cached } satisfies Priming
   })
 
@@ -444,6 +452,7 @@ export const measure = (options: {
   Effect.gen(function* () {
     const measurements: Array<Measurement> = []
     for (const round of roundsOf(options.plan)) for (const cell of round) measurements.push(yield* runOnce({ plan: options.plan, cell }))
+
     return measurements
   })
 

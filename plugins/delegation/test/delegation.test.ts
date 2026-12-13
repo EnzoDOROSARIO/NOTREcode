@@ -157,6 +157,7 @@ const whoamiFixture = (seen: Queue.Queue<ReadonlyArray<string>>) =>
             const invocation = yield* CurrentInvocation
             const chain = delegationChain(invocation.participant).map(hop => hop.id)
             yield* Queue.offer(seen, chain)
+
             return { chain }
           }),
       }),

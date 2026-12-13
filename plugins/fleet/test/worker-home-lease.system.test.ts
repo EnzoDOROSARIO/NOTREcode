@@ -113,6 +113,7 @@ const spawnWorker = (input: { readonly url: string; readonly id: string; readonl
       )
     yield* Effect.forkScoped(collect(handle.stdout))
     yield* Effect.forkScoped(collect(handle.stderr))
+
     return {
       pid: handle.pid,
       /** Everything the process has printed so far, both streams, in order. */
@@ -134,6 +135,7 @@ const cachedHome = (prefix: string) =>
     yield* fs.makeDirectory(path.join(home, 'runs', 'snapshot-1'), { recursive: true })
     yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(10))
     yield* fs.writeFileString(path.join(home, 'runs', 'snapshot-1', 'test.mjs'), 'y'.repeat(6))
+
     return home
   })
 
@@ -152,6 +154,7 @@ const ownerOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file)
+
     return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, nonce: Schema.String })))(text)
   })
 

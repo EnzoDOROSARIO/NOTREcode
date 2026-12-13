@@ -69,6 +69,7 @@ const checkHeaderMenu = (page: Page) =>
     assert.strictEqual(yield* Effect.promise(() => button.getAttribute('data-scratchpad-status')), 'free')
     yield* Effect.promise(() => button.click())
     yield* Effect.promise(() => chips.locator('[data-wb-slot-item="palette-proof.4"] [data-scratchpad-status="pinned"]').waitFor({ timeout: 5_000 }))
+
     return { toggle }
   })
 

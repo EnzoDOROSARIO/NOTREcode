@@ -64,6 +64,7 @@ const bothStores = (groupBy: string) =>
   Effect.gen(function* () {
     const memory = yield* reportAt(memoryUsageStore, rows, groupBy)
     const sql = yield* reportAt(sqlStore, rows, groupBy)
+
     return { memory, sql }
   })
 

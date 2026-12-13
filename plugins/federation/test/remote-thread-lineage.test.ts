@@ -32,6 +32,7 @@ const lineagePlugin = definePlugin({
     const client = yield* HttpClient.HttpClient
     const random = yield* SecureRandom.SecureRandom
     const redactor = yield* makeRedactor(undefined)
+
     return remoteThreadLineage({
       self: local.identity,
       store,
@@ -52,6 +53,7 @@ const startGroup = (names: ReadonlyArray<string>) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-lineage-' })
     const installations: Array<Installation> = []
     for (const name of names) installations.push(yield* startLineage(path, directory, name))
+
     return { path, directory, installations }
   })
 
@@ -79,6 +81,7 @@ const share = (options: {
       .invoke(capabilitiesGrant, { resource: options.resource, grantee: options.grantee, operations: [...options.operations], ttlMs: 3_600_000 })
       .pipe(as(options.as))
     yield* options.to.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
     return invitation
   })
 

@@ -140,6 +140,7 @@ const summarize = Effect.fn('context compact summarize')(function* (input: {
     })
     previous = answer.text
   }
+
   return previous ?? ''
 })
 

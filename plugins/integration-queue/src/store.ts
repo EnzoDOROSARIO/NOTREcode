@@ -148,6 +148,7 @@ const toEntry = (row: Row) =>
     const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
     const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
     const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
+
     return {
       id: row.id,
       thread: row.thread,
@@ -283,6 +284,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
             sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
               WHERE ${sql.in('id', selected)} RETURNING *`,
           )
+
           const byId = new Map(updated.map(row => [row.id, row]))
           return selected.flatMap(id => {
             const row = byId.get(id)

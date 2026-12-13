@@ -97,6 +97,7 @@ export const decodeTailnetStatus = Effect.fn('tailnet status read')(function* (r
     return yield* Effect.fail(
       unavailable('failed', '`tailscale status --json` answered no Self', 'Run `tailscale status --json` by hand to see what it prints.'),
     )
+
   const self = machineOf(selfJson)
   const peers = Object.values(status.Peer ?? {}).filter(peer => {
     const peerDnsName = withoutTrailingDot(peer.DNSName ?? '')

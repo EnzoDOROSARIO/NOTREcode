@@ -85,6 +85,7 @@ const deliver = (connection: Local, tui: Driven, commands: ReadonlyArray<Paramet
   Effect.gen(function* () {
     const answered: Array<Msg> = []
     for (const command of commands) yield* runCommand(connection, command, msg => Effect.sync(() => void answered.push(msg)))
+
     for (const msg of answered) tui.send(msg)
     return answered
   })

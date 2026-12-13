@@ -272,6 +272,7 @@ const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOp
         const thread = yield* kernel.invoke(threadsCreate, { title: task.id })
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: task.prompt }] })
         const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'eval', wait: true })
+
         return run.state
       }).pipe(
         Effect.provide(runtime.pipe(Layer.provide(environment))),
@@ -281,6 +282,7 @@ const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOp
       )
       const wallMs = (yield* Clock.currentTimeMillis) - started
       const check = yield* task.check(workspace)
+
       const result: EvalResult = {
         task: task.id,
         category: task.category,
@@ -371,5 +373,6 @@ export const runEval = (options: EvalOptions) =>
     yield* fs.writeFileString(json, `${yield* encodeReport(report)}\n`)
     const summary = summarize(report)
     yield* fs.writeFileString(markdown, summary)
+
     return { report, json, markdown, summary }
   })

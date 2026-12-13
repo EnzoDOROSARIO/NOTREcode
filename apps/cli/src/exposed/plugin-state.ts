@@ -25,6 +25,7 @@ export const locate = Effect.gen(function* () {
         '.notrecode',
       )
   const project = yield* projectPath
+
   return {
     home,
     project,
@@ -142,6 +143,7 @@ const builtinPluginState = (options: {
             module => module.enabledUnderConfig({ id: options.id, config }),
           )
         : placement.enabled
+
     return enabled === false ? ('builtin-off' as const) : ('absent' as const)
   })
 
@@ -171,6 +173,7 @@ export const pluginState = (id: string): Effect.Effect<PluginState, never, FileS
     }
     if (state !== 'absent') return state
     const builtin = yield* builtinPluginState({ id, settings: builtinSettings(id, layers) })
+
     if (builtin !== 'absent') return builtin
     // A plugin this build declares off while no distribution entry here carries it (`codemode`, the same table the
     // refusals place its operations from): nothing recorded means off, not a word nobody knows.
@@ -217,6 +220,7 @@ const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>):
  */
 const placements = Effect.gen(function* () {
   const exposed = yield* Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(Effect.orElseSucceed(() => undefined))
+
   const declared = (exposed?.builtinPlacements ?? []).flatMap(entry =>
     entry.operations.map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix), offWhenUnrecorded: false })),
   ) satisfies ReadonlyArray<Placement>
@@ -249,6 +253,7 @@ export const offOwnerOf = (
       plugin => Effect.map(pluginState(plugin), state => ({ plugin, state })),
       { concurrency: 4 },
     )
+
     const off: ReadonlyArray<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' }> = states.flatMap(owner => {
       if (owner.state === 'disabled' || owner.state === 'builtin-off') return [{ plugin: owner.plugin, state: owner.state }]
       // Nothing recorded, and the declaration says silence means off (`codemode`): it is off, as a built-in this build
@@ -285,6 +290,7 @@ export const configNamesPlugins = Effect.gen(function* () {
   )
   if (named) return true
   const lockText = yield* readJson(path.join(where.home, 'plugins.lock.json'))
+
   return (
     Option.isSome(lockText) &&
     Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(PluginLock))(lockText.value), {

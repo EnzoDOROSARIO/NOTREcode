@@ -16,6 +16,7 @@ const startThread = Effect.gen(function* () {
   const kernel = yield* Kernel
   const thread = yield* kernel.invoke(threadsCreate, { title: 'attach' })
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Call the gate, then answer.' }] })
+
   return thread.id
 })
 
@@ -29,6 +30,7 @@ const attach = (threadId: string, after?: number) =>
       Stream.runForEach(delivery => Queue.offer(deliveries, delivery)),
       Effect.forkChild({ startImmediately: true }),
     )
+
     return deliveries
   })
 

@@ -18,6 +18,7 @@ const ActionRun = Schema.Struct({ runId: Schema.String, kind: Schema.String })
 const fixtureWorld = Effect.gen(function* () {
   const home = yield* temporaryDirectory
   const alpha = yield* copyFixture('alpha', `${home}/alpha`)
+
   const options: WatchtowerOptions = {
     home,
     sources: [{ id: 'alpha', name: 'Alpha', localPath: alpha, docs: ['README.md'], packageDirs: ['packages'] }],
@@ -53,6 +54,7 @@ const supervise = (kernel: Effect.Success<ReturnType<typeof boot>>) =>
   Effect.gen(function* () {
     const fires = yield* Queue.unbounded<Fire>()
     yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+
     return fires
   })
 

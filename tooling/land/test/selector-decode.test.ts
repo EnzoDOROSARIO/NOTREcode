@@ -18,6 +18,7 @@ const tree = (files: Record<string, string>) =>
     for (const [relative, text] of Object.entries(files)) {
       yield* fs.writeFileString(path.join(root, relative), text)
     }
+
     return root
   })
 

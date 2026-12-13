@@ -38,6 +38,7 @@ const served = Effect.gen(function* () {
     Effect.provideService(Kernel, kernel),
     Effect.provide(layerStaticTokens(new Map([[token, { participant: { id: 'me', kind: 'human' }, scope: {} }]]))),
   )
+
   return { registry, url: server.url }
 })
 
@@ -72,6 +73,7 @@ const machineName = Effect.scoped(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(ChildProcess.make('uname', ['-n'], { stdin: 'ignore', stderr: 'ignore' }))
     const first = yield* child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead)
+
     return Option.map(first, line => line.trim())
   }),
 )

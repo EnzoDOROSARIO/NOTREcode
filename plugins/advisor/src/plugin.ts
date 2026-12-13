@@ -113,6 +113,7 @@ const ask = (options: AdvisorOptions) => (input: typeof advisorAsk.input.Type) =
         message: 'the model stream ended without a Finish part',
         hint: 'Retry once; if it happens again, pick another model with plugins.builtin.advisor.config.model.',
       })
+
     const advice = parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
     return {
       advice,

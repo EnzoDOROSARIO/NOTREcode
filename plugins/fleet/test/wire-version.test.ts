@@ -51,6 +51,7 @@ const handshake = (input: { readonly url: string; readonly hello: WorkerMessage 
     )
     yield* writer.write(Schema.encodeSync(WorkerMessageJson)(input.hello))
     const answered = yield* Deferred.await(greeting).pipe(Effect.timeoutOption('5 seconds'))
+
     if (Option.isNone(answered))
       assert.fail(`${input.hello._tag === 'Hello' ? input.hello.workerId : input.hello._tag} was neither welcomed nor denied within 5 s`)
     return Option.getOrThrow(answered)
@@ -80,6 +81,7 @@ const greetingCoordinator = (welcome: CoordinatorMessage) =>
         )
         .pipe(Effect.ignore),
     )
+
     const address = server.address
     const port = address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
     return { url: `ws://127.0.0.1:${port}`, hello }

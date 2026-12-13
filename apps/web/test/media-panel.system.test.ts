@@ -81,6 +81,7 @@ const seed = (options: { readonly home: string; readonly project: string }) =>
       ],
     })
     const named = yield* send({ parts: [{ _tag: 'Text', text: 'The phone capture is in `shots/later-phone.png`.' }] })
+
     return { thread, named: named.id }
   })
 

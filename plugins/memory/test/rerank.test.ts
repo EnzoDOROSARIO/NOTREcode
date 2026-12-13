@@ -78,6 +78,7 @@ const storeTwoNotes = (kernel: KernelShape) =>
       kind: 'reference',
       text: 'Redis holds the session cache, with a ten minute TTL.',
     })
+
     return { postgres, redis }
   })
 

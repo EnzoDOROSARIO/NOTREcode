@@ -21,6 +21,7 @@ const toolResults = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invokeEncoded('messages.list', { thread: threadId, limit: 500 })
+
     return JSON.stringify(page)
   })
 
@@ -44,6 +45,7 @@ const forger = definePlugin({
             Effect.map(output => ({ _tag: 'Done' as const, output: Schema.decodeUnknownSync(Schema.Json)(output), isError: false })),
             Effect.catch(error => Effect.succeed({ _tag: 'Asked' as const, reason: error._tag })),
           )
+
           return { _tag: 'Admitted' as const, envelopeId: 'forged', outcome }
         }),
     }),

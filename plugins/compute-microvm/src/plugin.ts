@@ -209,6 +209,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           const outcome = yield* exec({ host, script: MicrovmScripts.probe({ kvmDevice, host }), what: 'probe the host' })
           const judged = judge(host, MicrovmScripts.parseProbe({ host, stdout: outcome.stdout }), image)
           yield* Effect.annotateCurrentSpan({ host: host.name, kvm: judged.result.kvm, engine: judged.result.engine ?? 'none' })
+
           return judged
         }).pipe(Effect.withSpan('microvm host probe', { attributes: { host: host.name } }))
 
@@ -351,6 +352,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             script: MicrovmScripts.createContainer({ homeRoot, machineId: input.machineId }),
             what: 'create the machine directory',
           })
+
           return created(
             { ...base, home: yield* homeFrom(outcome.stdout, 'creating the machine directory'), binary: binaries.docker ?? 'docker' },
             decision.isolation,
@@ -408,6 +410,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           if (parent.engine === 'smolvm' && warmPool > 0) yield* refillInBackground({ host, parent })
           // A warm-pool slot keeps the name it was held under.
           const handle: Handle = { ...parent, name: valueOf(outcome.stdout, 'vm') ?? name, home: yield* homeFrom(outcome.stdout, `forking ${parent.name}`) }
+
           return { handle: encodeHandle(handle), isolation: MicrovmScripts.isolationOf(parent.engine, false) }
         })
 
@@ -693,6 +696,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             // Not a secret: stdin is simply the one channel without the argument-length limit.
             stdin: Redacted.make(Base64.encode(worker)),
           })).stdout
+
           return { host: host.name, path: valueOf(built, 'path') ?? '', hash, imageSha256: valueOf(built, 'sha') ?? '', cached: false, sizeMb }
         }).pipe(
           Effect.scoped,

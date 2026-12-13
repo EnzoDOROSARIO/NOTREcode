@@ -53,6 +53,7 @@ export class LoadCheckpoints extends Command.Service<LoadCheckpoints>()('checkpo
       const client = yield* KernelClient
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
+
       return () =>
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
@@ -79,6 +80,7 @@ export class LoadDiff extends Command.Service<LoadDiff>()('checkpoints-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ checkpointId }: { readonly checkpointId: string }) =>
         client.invoke(checkpointsDiff, { checkpointId }).pipe(
           Effect.match({
@@ -99,6 +101,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('checkpoints-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         title,
         body,
@@ -131,6 +134,7 @@ export class Rewind extends Command.Service<Rewind>()('checkpoints-island/Rewind
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ checkpointId }: { readonly checkpointId: string }) =>
         client.invoke(checkpointsRewind, { checkpointId, files: true, conversation: true, confirm: true }).pipe(
           Effect.match({

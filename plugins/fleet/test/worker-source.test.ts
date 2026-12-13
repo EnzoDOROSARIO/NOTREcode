@@ -38,6 +38,7 @@ const fixturePlugin = (rounds: ReadonlyArray<ReadonlyArray<WorkerSummary>>) =>
     operations: [fleetWorkers],
     setup: Effect.gen(function* () {
       const calls = yield* Ref.make(0)
+
       return [
         ...fleetWorkerSource,
         contribute(fleetWorkers).impl({
@@ -45,6 +46,7 @@ const fixturePlugin = (rounds: ReadonlyArray<ReadonlyArray<WorkerSummary>>) =>
           run: () =>
             Effect.gen(function* () {
               const round = yield* Ref.getAndUpdate(calls, count => count + 1)
+
               return rounds[Math.min(round, rounds.length - 1)] ?? []
             }),
         }),

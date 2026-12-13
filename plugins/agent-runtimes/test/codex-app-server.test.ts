@@ -299,6 +299,7 @@ describe('codex app-server: one process per thread', () => {
         Effect.forkChild,
       )
       yield* Deferred.await(ran)
+
       return { stop: (yield* Deferred.await(registered)).kill, turn }
     })
 
@@ -820,6 +821,7 @@ describe('codex app-server: a runtime that names the protocol', () => {
               const threadId = yield* threadWith('list the files')
               const started = yield* kernel.invoke(agentRun, { threadId, agent })
               yield* statesUntil(started.runId, 'waitingApproval')
+
               return (yield* kernel.invoke(runsGet, { runId: started.runId })).pendingApproval
             }),
           )

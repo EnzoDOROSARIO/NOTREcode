@@ -23,6 +23,7 @@ export default definePlugin({
   operations,
   setup: Effect.gen(function* () {
     const config = yield* settings
+
     // Per-generation state lives in setup: a reload builds a fresh set, nothing leaks across generations.
     const met = new Set<string>()
     const list = () => ({ met: [...met].sort() })

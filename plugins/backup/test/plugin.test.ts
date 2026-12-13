@@ -10,6 +10,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backup-' })
+
   return { home: path.join(root, 'home') }
 })
 
@@ -37,6 +38,7 @@ const backupIds = backupOperations.map(operation => operation.id)
 const served = (id: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Option.isSome(yield* Effect.option(kernel.operation(id)))
   })
 

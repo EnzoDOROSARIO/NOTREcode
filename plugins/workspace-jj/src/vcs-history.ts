@@ -244,6 +244,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const read = yield* kernel.invoke(threadsGet, { thread }).pipe(Effect.exit)
+
       if (Exit.isFailure(read)) return undefined
       const project = read.value.project
       return project !== null && path.isAbsolute(project) ? project : undefined
@@ -253,6 +254,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   const newestProject = Effect.gen(function* () {
     const kernel = yield* Kernel
     const listed = yield* kernel.invoke(projectsList, {}).pipe(Effect.exit)
+
     return Exit.isSuccess(listed) ? listed.value.projects[0]?.path : undefined
   })
 
@@ -288,6 +290,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     const listed = yield* jj
       .text(['workspace', 'list', '-T', 'name ++ "\\t" ++ root ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true })
       .pipe(Effect.orElseSucceed(() => ''))
+
     const name = lines(listed).flatMap(line => {
       const [named = '', folder = ''] = line.split('\t')
       return folder === root ? [named] : []
@@ -299,6 +302,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   /** The git worktree a top level is: a linked worktree's common directory is the main checkout's `.git`. */
   const gitCheckout = Effect.fn('vcs checkout git')(function* (root: string) {
     const common = yield* git.text(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root }).pipe(Effect.option)
+
     const repository = Option.isSome(common) && path.basename(common.value) === '.git' ? path.dirname(common.value) : root
     const checkout: VcsCheckout = { kind: repository === root ? 'root' : 'worktree', name: path.basename(root), repository }
     return checkout
@@ -330,6 +334,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       cwd: root,
       maxOutputBytes: logOutputBytes,
     })
+
     const revisions = lines(output).flatMap((line): Array<Unplaced> => {
       const decoded = decodeJjRevision(line)
       if (Option.isNone(decoded)) return []
@@ -428,6 +433,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       }
     })
     const uncommitted = revset === undefined ? yield* gitUncommitted(root, head) : null
+
     const listed = uncommitted === null ? unplaced : [uncommitted, ...unplaced.map(revision => ({ ...revision, workingCopy: false }))]
     return { revisions: listed, defaultWorkspace: worktrees[0]?.name ?? current, extra: uncommitted === null ? 0 : 1 }
   })
@@ -447,6 +453,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     if (status.length === 0) return null
     const now = yield* Clock.currentTimeMillis
     const author = yield* git.raw(['config', 'user.name'], { cwd: root })
+
     const unplaced: Unplaced = {
       changeId: workingCopyId,
       shortId: workingCopyId,
@@ -480,6 +487,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       entry => Effect.map(git.raw(['diff', '--no-color', '--no-index', '--', '/dev/null', entry.path], { cwd: root }), result => result.stdout.trimEnd()),
       { concurrency: 4 },
     )
+
     return [tracked, ...added].filter(part => part.length > 0).join('\n')
   })
 
@@ -488,6 +496,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     const changes = yield* git.text(['diff', '--name-status', '-M', base], { cwd: root, maxOutputBytes: logOutputBytes })
     const untracked = (yield* gitStatus(root)).filter(entry => entry.code === '??')
     const patch = yield* gitUncommittedPatch(root)
+
     const files = withCounts(
       [...FileChanges.fromGitNameStatus(changes), ...untracked.map(entry => ({ path: entry.path, status: FileChanges.statusOf('A') }))],
       patch,
@@ -526,6 +535,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       ignoreWorkingCopy: frozen,
     })
     const patch = yield* jjPatch(root, decoded.value.commitId)
+
     const files = withCounts(FileChanges.fromJjSummary(summary), patch)
     return { ...decoded.value, files }
   })
@@ -538,6 +548,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       maxOutputBytes: logOutputBytes,
     })
     const patch = yield* gitPatch(root, commitId)
+
     const files = withCounts(FileChanges.fromGitNameStatus(changes), patch)
     return { changeId: commitId, commitId, description: body.join('\u001f').trim(), files }
   })
@@ -594,6 +605,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
               message: 'Uncommitted changes have no commit yet to name.',
               hint: 'Commit them first (`git commit`), then pick the new commit.',
             })
+
           const hint = 'Read the stderr message: a branch checked out in a worktree moves with `git reset` there, and a revert needs a clean working tree.'
           return written(located, yield* gitReport(gitArgs(input), located.root, hint))
         }),
@@ -623,6 +635,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           // One read of the threads that own these workspaces, so the graph names them instead of their `thread-<id>` folders.
           const kernel = yield* Kernel
           const labels = yield* workspaceLabels({ kernel, names: revisions.flatMap(revision => revision.workspaces.map(workspace => workspace.name)) })
+
           return {
             root: located.root,
             vcs: located.vcs,
@@ -648,6 +661,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
               : input.revision === workingCopyId
                 ? yield* gitUncommittedShow(located.root)
                 : yield* gitShow(located.root, input.revision)
+
           return { root: located.root, vcs: located.vcs, ...shown }
         }),
     }),
@@ -659,6 +673,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           const gitRead = () =>
             input.revision === workingCopyId ? gitUncommittedPatch(located.root, input.path) : gitPatch(located.root, input.revision, input.path)
           const patch = located.vcs === 'jj' ? yield* jjPatch(located.root, input.revision, input.path) : yield* gitRead()
+
           return { root: located.root, vcs: located.vcs, patch: patch.slice(0, patchBytes), truncated: patch.length > patchBytes }
         }),
     }),
@@ -674,6 +689,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
             })
             return written(located, output)
           }
+
           return written(located, yield* gitReport(['fetch', '--no-color', ...remote], located.root))
         }),
     }),
@@ -688,6 +704,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
             })
             return written(located, output)
           }
+
           const branch = input.bookmark === undefined ? [] : ['origin', input.bookmark]
           return written(located, yield* gitReport(['push', '--no-color', ...branch], located.root))
         }),
@@ -719,6 +736,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
               message: 'Git keeps no operation log, so there is no last operation to undo.',
               hint: 'Find the previous state with `git reflog`, then move back to it with `git reset` in a terminal.',
             })
+
           return written(located, yield* jj.report(['undo'], { cwd: located.root }))
         }),
     }),

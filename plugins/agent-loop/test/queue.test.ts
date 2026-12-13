@@ -66,6 +66,7 @@ const externalRuntime = (
             if ((yield* Ref.getAndUpdate(turns, count => count + 1)) > 0) return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
             yield* Deferred.succeed(gates.reached, undefined)
             yield* Deferred.await(gates.release)
+
             return {}
           }),
       }),
@@ -80,6 +81,7 @@ const externalRuntime = (
             if (run.kind !== kind || run.threadId === null) return yield* next(input)
             const message = yield* kernel.invoke(messagesSend, { thread: run.threadId, parts: [{ _tag: 'Text', text: input.text }] })
             const started = yield* start(run.threadId)
+
             return { runId: started.runId, messageSeq: message.seq, delivered: 'new-run' as const }
           }),
       }),
@@ -109,6 +111,7 @@ const wakeRuntime = (gates: { readonly reached: Deferred.Deferred<void>; readonl
             if (input.wake !== undefined) return yield* Ref.update(wakes, count => count + 1).pipe(Effect.as({}))
             yield* Deferred.succeed(gates.reached, undefined)
             yield* Deferred.await(gates.release)
+
             return {}
           }),
       }),
@@ -135,6 +138,7 @@ const wakeRuntime = (gates: { readonly reached: Deferred.Deferred<void>; readonl
             yield* kernel
               .invoke(runsStart, { kind, input: { threadId: run.threadId, wake: { keeperId: 'k1' } }, threadId: run.threadId })
               .pipe(Effect.forkDetach)
+
             return { runId: 'pending', messageSeq: message.seq, delivered: 'new-run' as const }
           }),
       }),
@@ -191,6 +195,7 @@ const queuedBehindAGate = (options: { readonly home: string; readonly workspace:
         assert.isNull((yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })).sent)
         yield* Deferred.succeed(gates.release, undefined)
         yield* Deferred.await(hit)
+
         return thread.id
       }),
     )

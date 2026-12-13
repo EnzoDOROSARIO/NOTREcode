@@ -122,6 +122,7 @@ export const reloadUnsafePlugin = definePlugin({
   operations: [ping],
   setup: Effect.gen(function* () {
     if (registered.has('flaky')) return yield* Effect.fail(new Error('flaky is already registered'))
+
     registered.add('flaky')
     return [
       contribute(ping).impl({ name: 'ping', run: () => Effect.succeed('pong') }),

@@ -40,6 +40,7 @@ export class LoadEvals extends Command.Service<LoadEvals>()('evals-island/LoadEv
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all([client.invoke(evalsTasks, {}), client.invoke(evalsHistory, { limit: 100 })], { concurrency: 'unbounded' }).pipe(
           Effect.match({
@@ -60,6 +61,7 @@ export class CreateEval extends Command.Service<CreateEval>()('evals-island/Crea
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }) =>
         Schema.decodeUnknownEffect(evalsNew.input)({ name }).pipe(
           Effect.flatMap(input => client.invoke(evalsNew, input)),

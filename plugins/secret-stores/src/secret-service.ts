@@ -77,6 +77,7 @@ export const secretServiceBackend = (
         const answer = yield* command(binary, ['search', '--all', service, options.namespace]).pipe(
           Effect.catchTag('SecretBackendFailure', () => Effect.succeed({ exitCode: null, stdout: '', stderr: '' })),
         )
+
         if (answer.exitCode === 0 || (answer.exitCode === noMatch && answer.stderr.trim() === '')) return { state: 'ready' as const, location, next: null }
         // A bus without an owner of org.freedesktop.secrets is no keyring either: reporting it locked sends the reader to
         // an unlock prompt no agent can answer, on a machine where the file store is the one that works.
@@ -91,6 +92,7 @@ export const secretServiceBackend = (
           if (answer.exitCode === noMatch) return Option.none()
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not read ${alias} from the Secret Service (${binary} exited ${String(answer.exitCode)})`))
+
           const text = answer.stdout.endsWith('\n') ? answer.stdout.slice(0, -1) : answer.stdout
           return Option.some(Redacted.make(text))
         }),
@@ -101,6 +103,7 @@ export const secretServiceBackend = (
         // report nothing stored while the key is still there.
         if (answer.exitCode !== 0 && !(answer.exitCode === noMatch && answer.stderr.trim() === ''))
           return yield* Effect.fail(fail(`could not list the aliases the Secret Service holds (${binary} exited ${String(answer.exitCode)})`))
+
         // `secret-tool search` prints an item's path, label, secret and schema on stdout, but every `attribute.<key> = <value>`
         // line through `g_printerr` (libsecret `tool/secret-tool.c`, `on_retrieve_secret`): on stderr. Reading one stream
         // alone reports every keyring as empty however many items it holds, so both are searched.
@@ -119,6 +122,7 @@ export const secretServiceBackend = (
           })
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not store ${input.alias} in the Secret Service (${binary} exited ${String(answer.exitCode)})`))
+
           return { location }
         }),
       remove: alias =>
@@ -128,6 +132,7 @@ export const secretServiceBackend = (
           if (answer.exitCode === noMatch) return false
           if (answer.exitCode !== 0)
             return yield* Effect.fail(fail(`could not delete ${alias} from the Secret Service (${binary} exited ${String(answer.exitCode)})`))
+
           return true
         }),
     } satisfies SecretBackend

@@ -48,6 +48,7 @@ const projectOf = (kernel: KernelShape, invocation: { readonly scope: { readonly
     if (invocation.scope.project !== undefined) return invocation.scope.project
     if (invocation.scope.thread === undefined) return undefined
     const held = yield* Effect.option(kernel.invoke(threadsGet, { thread: invocation.scope.thread }))
+
     return Option.match(held, { onNone: () => undefined, onSome: thread => thread.project ?? undefined })
   })
 
@@ -172,6 +173,7 @@ export const workflowsPlugin = (options: WorkflowsOptions = {}) =>
                 }
               }
             }
+
             return {
               steps: input.steps.flatMap(step => {
                 const result = results.get(step.id)

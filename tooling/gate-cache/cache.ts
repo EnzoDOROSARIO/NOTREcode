@@ -105,10 +105,12 @@ const walk = (options: {
           const relative = options.directory === '' ? name : `${options.directory}/${name}`
           const info = yield* fs.stat(path.join(options.root, relative)).pipe(Effect.mapError(error => unreadable(relative, error)))
           if (info.type === 'Directory') return yield* walk({ root: options.root, directory: relative })
+
           return [relative]
         }),
       { concurrency: 8 },
     )
+
     return files.flat()
   })
 
@@ -127,6 +129,7 @@ const storedOption = <A>(schema: Schema.Codec<A, unknown>) =>
 const directoryOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const env = yield* (yield* Host).env
+
   const given = env['NOTRECODE_GATE_CACHE_DIR']
   return given === undefined || given === '' ? path.join('node_modules', '.cache', 'notrecode-gates') : given
 })
@@ -134,6 +137,7 @@ const directoryOf = Effect.gen(function* () {
 const entryPath = (scope: GateScope) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return path.join(scope.root, yield* directoryOf, `${slug(scope.gate)}.json`)
   })
 
@@ -158,6 +162,7 @@ const writeEntry = (file: string, body: string): Effect.Effect<void, never, File
 const readKey = (file: string): Effect.Effect<string | undefined, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const text = yield* readText(file)
+
     if (text === undefined) return undefined
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Keyed))(text)
     return Option.isSome(decoded) ? decoded.value.key : undefined
@@ -193,6 +198,7 @@ export class GateCache {
           if (entry.pattern.test(file)) selected.add(file)
         }
       }
+
       return [...selected].sort()
     })
 
@@ -222,6 +228,7 @@ export class GateCache {
         offset += chunk.byteLength
       }
       const key = yield* digest.digestHex(Digest.sha256, joined)
+
       return { key, files: files.length }
     }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -243,6 +250,7 @@ export class GateCache {
       if (!passed) return { cached: false }
       const key = current === undefined ? (yield* keyOrMiss(options.scope))?.key : current.key
       if (key !== undefined) yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key })}\n`)
+
       return { cached: false }
     })
 
@@ -280,6 +288,7 @@ export class GateCache {
       )
       if (Option.isNone(encoded)) return value
       yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key: current.key, value: encoded.value })}\n`)
+
       return value
     })
 }

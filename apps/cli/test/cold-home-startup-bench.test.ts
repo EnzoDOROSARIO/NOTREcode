@@ -69,6 +69,7 @@ const fixture = (options: { readonly primed?: boolean } = {}) =>
       yield* fs.makeDirectory(path.join(root, 'compile-cache'), { recursive: true })
       yield* fs.writeFileString(path.join(root, 'compile-cache', 'seed.cache'), 'what NODE_COMPILE_CACHE writes on the first run\n')
     }
+
     return { root, artifact } satisfies Fixture
   })
 

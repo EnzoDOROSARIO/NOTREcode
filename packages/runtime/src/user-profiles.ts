@@ -260,6 +260,7 @@ const partsOf = (options: {
             : `Keep only what it defines (${defined.join(', ')}), or drop the brackets to take all of it.`,
       })
     }
+
     return named
   })
 
@@ -362,6 +363,7 @@ const resolve = <E, R>(options: {
         const home = yield* options.read('home', name)
         if (Option.isSome(home)) return Option.some<ProfileDocument>({ ...home.value, source: 'home' })
         const project = yield* options.read('project', name)
+
         if (Option.isSome(project)) return Option.some<ProfileDocument>({ ...project.value, source: 'project' })
         const builtin = builtinProfiles.find(profile => profile.name === name)
         return builtin === undefined ? Option.none<ProfileDocument>() : Option.some<ProfileDocument>({ document: builtin, source: 'builtin', file: null })
@@ -380,6 +382,7 @@ const resolve = <E, R>(options: {
         const findEntry = (input: { readonly declaring: ProfileDocument; readonly name: string }) =>
           Effect.gen(function* () {
             if (!isQualifiedEntry(input.name)) return yield* find(input.name)
+
             const snapshot = input.declaring.document.imports?.[input.name]
             return snapshot === undefined
               ? Option.none<ProfileDocument>()
@@ -463,9 +466,11 @@ const resolve = <E, R>(options: {
               const nested = yield* walk({ document, parts, via: entry, path, applied: [...input.applied, document] })
               gathered.push(...nested, ...(parts.length === 0 ? [] : [{ document, parts, via: entry }]))
             }
+
             return gathered
           })
         const contributions = yield* walk({ document: top, parts: allParts, via: top.document.name, path: [top.document.name], applied: [top] })
+
         return contributions
       })
     const home = yield* options.read('home', options.name)
@@ -504,6 +509,7 @@ const resolve = <E, R>(options: {
     // The committed copy is the base the personal one composes from, so its settings apply first and stay where home is silent.
     // Each document applies once, deepest first: the base's composition, the base, the composition, then the profile itself.
     const baseDocs = Option.isNone(base) ? [] : yield* compositionOf(base.value, new Set([options.name]))
+
     const applied: ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = [
       ...baseDocs,
       ...Option.match(base, { onNone: () => [], onSome: each => [{ document: each, parts: allParts, via: each.document.name }] }),

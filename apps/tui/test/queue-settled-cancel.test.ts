@@ -102,6 +102,7 @@ const queueFixture = (calls: Ref.Ref<ReadonlyArray<Call>>, store: Ref.Ref<Readon
               })
             const cancelled: Entry = { ...entry, status: 'cancelled', settledAt: queuedAt + 3_600_000 }
             yield* Ref.update(store, all => all.map(entry => (entry.id === cancelled.id ? cancelled : entry)))
+
             return cancelled
           }),
       }),

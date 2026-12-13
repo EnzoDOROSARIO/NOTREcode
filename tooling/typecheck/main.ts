@@ -56,6 +56,7 @@ class TypecheckFailed extends Schema.TaggedError<TypecheckFailed>()('TypecheckFa
 /** The repository root: `tooling/typecheck/main.ts` is two directories below it. */
 const repoRoot = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.resolve(import.meta.dirname, '..', '..')
 })
 
@@ -63,6 +64,7 @@ const repoRoot = Effect.gen(function* () {
 const storeOf = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return path.join(root, 'node_modules', '.cache', 'notrecode-typecheck')
   })
 
@@ -76,6 +78,7 @@ const capture = (options: { readonly command: string; readonly args: ReadonlyArr
         concurrency: 2,
       })
       const code = yield* handle.exitCode
+
       return code === 0 ? Option.some(stdout) : Option.none<string>()
     }),
   )
@@ -88,6 +91,7 @@ const baseOf = (options: { readonly root: string; readonly configured: string | 
       const merged = yield* capture({ command: 'git', args: ['merge-base', 'HEAD', candidate], cwd: options.root })
       if (Option.isSome(merged) && merged.value.trim() !== '') return Option.some(merged.value.trim())
     }
+
     return Option.none<string>()
   })
 
@@ -99,6 +103,7 @@ const changedFilesOf = (options: { readonly root: string; readonly base: string 
   Effect.gen(function* () {
     const tracked = yield* capture({ command: 'git', args: ['diff', '--name-only', '--no-renames', '-z', options.base], cwd: options.root })
     const untracked = yield* capture({ command: 'git', args: ['ls-files', '--others', '--exclude-standard', '-z'], cwd: options.root })
+
     const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
     return [...new Set(names.filter(name => name !== ''))].toSorted()
   })
@@ -108,6 +113,7 @@ const packageScopesOf = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const manifests = yield* WorkspaceGraph.load(root)
+
     const edges = WorkspaceGraph.edges(manifests)
     return manifests.flatMap(manifest =>
       manifest.name === undefined
@@ -127,6 +133,7 @@ const scopeNameOf = (include: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest
     const key = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(include.join('\n')))
+
     return key.slice(0, 16)
   }).pipe(Effect.provide(Digest.layerWebCrypto))
 
@@ -157,6 +164,7 @@ const writeScopedConfig = (options: {
     }
     yield* fs.makeDirectory(store, { recursive: true })
     yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
+
     return file
   })
 
@@ -203,6 +211,7 @@ const tsrs = (options: {
           hint: 'Fix the errors above, then run node --run typecheck again.',
         })
       }
+
       return true
     }),
   )
@@ -294,6 +303,7 @@ const program = Effect.gen(function* () {
           const changed = yield* changedFilesOf({ root, base: base.value })
           const packages = yield* packageScopesOf(root)
           const include = yield* expandInclude({ root, include: config.include })
+
           return plan({ changed, packages, include })
         })
       : yield* Effect.gen(function* () {
@@ -305,6 +315,7 @@ const program = Effect.gen(function* () {
             if (!inside || info?.type !== 'Directory')
               return yield* new UsageError({ message: `--include ${directory} is not a directory inside this checkout`, hint: usage })
           }
+
           return {
             mode: 'affected' as const,
             reason: `--include names ${options.include?.length ?? 0} unit directories`,

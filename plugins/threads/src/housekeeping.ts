@@ -71,6 +71,7 @@ const keepReason = (input: {
     const runs = yield* kernel
       .invokeEncoded('runs.list', { threadId: input.thread.id, states: [...liveRunStates] })
       .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('threads: reading the live runs of a thread failed; keeping it this sweep', cause), [])))
+
     return { kept: Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null, holds: none }
   })
 
@@ -102,6 +103,7 @@ const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsSto
             return null
           }
           yield* (yield* Kernel).invoke(threadsArchive, { thread: thread.id })
+
           return thread.id
         }),
       { concurrency: 1 },
@@ -138,10 +140,12 @@ const housekeepingState = (input: {
             input.config === undefined
               ? { kept: null, holds: [] }
               : yield* keepReason({ thread, store: input.store, keep: input.config.keep, respectHolds: input.config.respectHolds !== false })
+
           return { thread, settledAt, archivesAt, kept: verdict.kept, holds: [...verdict.holds] }
         }),
       { concurrency: 1 },
     )
+
     return {
       enabled: input.config !== undefined,
       settleAfterHours: Math.round(millis(settleAfter) / (60 * 60 * 1000)),

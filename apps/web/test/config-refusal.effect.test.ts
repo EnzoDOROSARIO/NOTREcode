@@ -39,6 +39,7 @@ const panel = Effect.gen(function* () {
       .map(setting => (setting.key === 'runs.pollIntervalMillis' ? { ...setting, value, modified: value !== null, source: 'installation' } : setting))
   // The runtime's own refusal, worded by the page's own error mapping: what the field used to show verbatim.
   const refusal = describeError(yield* Effect.flip(service.set({ key: 'runs.pollIntervalMillis', value: 1 })))
+
   return { plugins: registry.plugins, settings: saved(1000), saved: (value: number | null) => saved(value), refusal }
 })
 

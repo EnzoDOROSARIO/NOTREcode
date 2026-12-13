@@ -29,6 +29,7 @@ const planDriftOf = (row: RunRow, recorded: ReadonlyArray<RecordedPlugin>) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const generation = yield* kernel.generation
+
     if (generation.identity === row.pin_identity) return null
     const current = generation.plugins.map(plugin => ({ id: plugin.id, version: plugin.version, hash: plugin.hash ?? '' }))
     if (recorded.length > 0) {
@@ -224,6 +225,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
     }
 
     const exit = yield* kernel.invoke(runsBody, { runId, kind: row.kind, input: row.input }).pipe(Effect.provideService(CurrentRunScope, scope), Effect.exit)
+
     if (state.divergence === undefined && state.stop === undefined) {
       if (exit._tag === 'Success') {
         if (state.position < order.length)

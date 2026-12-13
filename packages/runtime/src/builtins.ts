@@ -507,6 +507,7 @@ const notificationDeliveryPolicy = {
       const outcome = yield* routeNotification(request)
       if (outcome._tag === 'NoAdapter') return Option.none<ReviewedNotification>()
       if (outcome._tag !== 'Routed') return yield* Effect.fail(notificationRefusal(outcome))
+
       const reviewed = outcome.recipients.flatMap(recipient => {
         const channels = recipient.channels.flatMap(decision => {
           const channel = decision.decision === 'deliver' ? inboxChannelOf(decision.channel) : undefined
@@ -638,6 +639,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
                     // may not (the layout reaches it back through tools-core). Loaded only when Web Push is configured.
                     const { contributeUi } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/ui'))
                     const { serveUiFolder } = yield* Effect.promise(() => import('@notrecode/docklayout/serve-ui'))
+
                     const packageRoot = pluginPackageRoot('@notrecode/inbox')
                     return [
                       ...(yield* plugin.setup),
@@ -1045,6 +1047,7 @@ export const resolveBuiltins = (options: {
         ),
       ),
     )
+
     // An entry that requires one left out is left out too, transitively, like a requirement switched off.
     const serving = withoutOrphans(new Set(attempted.filter(entry => entry.installed).map(entry => entry.id)))
     const resolved = attempted.filter(entry => serving.has(entry.id))

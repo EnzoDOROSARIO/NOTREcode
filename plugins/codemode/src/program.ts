@@ -94,6 +94,7 @@ export const makeProgramRunner = (options: {
             Effect.gen(function* () {
               if (error._tag === 'SchemaError') return yield* Effect.die(error)
               if (error._tag === 'ApprovalRequired') return yield* error
+
               return replyFor(operation.id, error, yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson)))
             }),
           ),
@@ -136,6 +137,7 @@ export const makeProgramRunner = (options: {
               }),
             ),
           )
+
           completed.push({ operationId, input: inputText, reply })
           calls.push({ operationId, ok: reply.ok, replayed: false })
           return reply
@@ -149,6 +151,7 @@ export const makeProgramRunner = (options: {
         call,
       })
       yield* options.journal.clear(key)
+
       const output: CodeRunOutput = { ...outcome, calls }
       return output
     }).pipe(Effect.withSpan('codemode run'))

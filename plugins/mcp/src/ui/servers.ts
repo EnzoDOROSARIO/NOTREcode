@@ -89,6 +89,7 @@ export class LoadServers extends Command.Service<LoadServers>()('mcp-servers-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => client.invoke(mcpServersList, {}).pipe(answered(servers => McpServersMessage.Loaded({ servers })))
     }),
   )
@@ -102,6 +103,7 @@ export class ReconnectServer extends Command.Service<ReconnectServer>()('mcp-ser
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(mcpServersRefresh, { name }).pipe(answered(servers => McpServersMessage.Refreshed({ servers })))
     }),
@@ -116,6 +118,7 @@ export class SwitchServer extends Command.Service<SwitchServer>()('mcp-servers-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly name: string; readonly enabled: boolean }) =>
         client
           .invoke(input.enabled ? mcpServersEnable : mcpServersDisable, { name: input.name })
@@ -132,6 +135,7 @@ export class RefreshServers extends Command.Service<RefreshServers>()('mcp-serve
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => client.invoke(mcpServersRefresh, {}).pipe(answered(servers => McpServersMessage.Refreshed({ servers })))
     }),
   )
@@ -145,6 +149,7 @@ export class AskRemoveServer extends Command.Service<AskRemoveServer>()('mcp-ser
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ name }: { readonly name: string }) =>
         askPerson<McpServersMessage>(dialogs, {
           plugin: 'mcp',
@@ -168,6 +173,7 @@ export class RemoveServer extends Command.Service<RemoveServer>()('mcp-servers-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(mcpServersRemove, { name, confirm: true }).pipe(answered(() => McpServersMessage.Removed({ name })))
     }),
@@ -182,6 +188,7 @@ export class LoadConfig extends Command.Service<LoadConfig>()('mcp-servers-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(mcpServersConfig, { name }).pipe(
           Effect.match({
@@ -204,6 +211,7 @@ export class SaveServer extends Command.Service<SaveServer>()('mcp-servers-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly server: ServerConfig; readonly replace: boolean }) =>
         client.invoke(mcpServersAdd, input).pipe(
           Effect.match({
@@ -223,6 +231,7 @@ export class ReadAnchor extends Command.Service<ReadAnchor>()('mcp-servers-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* Effect.serviceOption(IslandParams)
+
       return () => Effect.succeed(McpServersMessage.GotAnchor({ anchor: params._tag === 'Some' ? (params.value.anchor ?? '') : '' }))
     }),
   )
@@ -236,6 +245,7 @@ export class LoadAliases extends Command.Service<LoadAliases>()('mcp-servers-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(secretsList, {}).pipe(
           Effect.match({

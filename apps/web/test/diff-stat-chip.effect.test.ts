@@ -23,6 +23,7 @@ const hasClass = (atoms: string) => new RegExp(`(?:^|\\s)${atoms}(?:\\s|$)`, 'u'
 const loaded = (answer: typeof Message.Type) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(DiffStatNoDeps, {})
+
     scene.expectHas(Load.make())
     return scene.resolve(Load, answer)
   })

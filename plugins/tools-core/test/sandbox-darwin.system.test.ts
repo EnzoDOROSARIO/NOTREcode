@@ -17,6 +17,7 @@ const spawns = (count: number) => 20_000 + count * 4_000
 const sandboxExec = await Effect.runPromise(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
+
     return (yield* fs.exists('/usr/bin/sandbox-exec').pipe(Effect.orElseSucceed(() => false))) ? '/usr/bin/sandbox-exec' : undefined
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -40,6 +41,7 @@ const roots = Effect.gen(function* () {
   const outside = path.join(base, 'outside')
   yield* fs.makeDirectory(root, { recursive: true })
   yield* fs.makeDirectory(outside, { recursive: true })
+
   return { fs, path, root, outside }
 })
 

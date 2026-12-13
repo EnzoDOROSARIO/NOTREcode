@@ -34,6 +34,7 @@ const listsItself = definePlugin({
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const self = yield* kernel.invoke(installationInfo, {})
+
             return [...machines, { did: self.did, name: 'me', kind: 'peer', online: true }]
           }),
       }),

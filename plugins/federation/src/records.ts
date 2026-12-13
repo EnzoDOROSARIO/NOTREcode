@@ -22,6 +22,7 @@ export class Records {
       if (owner === undefined || capability.issuer !== owner) return 'capability was not issued by the resource owner'
       if (!(yield* options.identities.verify({ did: capability.issuer, payload: capability, signature: options.signed.signature })))
         return 'capability signature is invalid'
+
       if (capability.grantee !== options.grantee) return 'capability was granted to another participant'
       if (!capability.operations.includes(options.operation)) return `capability does not include ${options.operation}`
       if (capability.expiresAt <= options.now) return 'capability expired; ask the owner for a new invitation'
@@ -44,6 +45,7 @@ export class Records {
           hint: 'discard the record and ask the owner for an invitation; an unsigned record cannot redirect a resource',
         })
       }
+
       return signed.record
     })
 

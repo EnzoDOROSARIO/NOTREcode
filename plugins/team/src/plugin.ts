@@ -265,6 +265,7 @@ export const teamPlugin = definePlugin({
           },
           members: signed.roster.members,
         })
+
         return signed
       })
 
@@ -322,6 +323,7 @@ export const teamPlugin = definePlugin({
               },
               members: signed.roster.members,
             })
+
             return signed
           }),
         )
@@ -339,6 +341,7 @@ export const teamPlugin = definePlugin({
         const code = newCode()
         const expiresAt = at + (options.ttlMs ?? defaultInviteTtlMs)
         yield* store.putInvite({ codeHash: yield* hashCode(code), team: options.row.team, createdAt: at, expiresAt, usedAt: null })
+
         return { team: options.row.team, code, expiresAt }
       })
 
@@ -386,6 +389,7 @@ export const teamPlugin = definePlugin({
               members: decoded.roster.members,
             }),
           )
+
         return decoded
       })
 
@@ -417,6 +421,7 @@ export const teamPlugin = definePlugin({
         }
         const parsed = TeamLink.parse(input.link)
         if (Result.isFailure(parsed)) return yield* parsed.failure
+
         return { url: parsed.success.url, team: parsed.success.team }
       })
 
@@ -478,6 +483,7 @@ export const teamPlugin = definePlugin({
             members: signed.roster.members,
           }),
         )
+
         return signed
       })
 
@@ -492,6 +498,7 @@ export const teamPlugin = definePlugin({
             `${row.team} names ${row.owner} as its owner, and its roster does not list that installation`,
             'Refresh the roster with `notre team feed`, or join the team again with its link for a fresh signed copy.',
           )
+
         return owner.url
       })
 
@@ -500,6 +507,7 @@ export const teamPlugin = definePlugin({
         const row = yield* teamRow(input.team)
         // The link names the installation that signs the roster, so a joined installation answers with the owner's url.
         const url = row.own ? local.url : yield* ownerUrlOf(row)
+
         return { team: row.team, link: TeamLink.format({ team: row.team, url }), url }
       })
 
@@ -509,6 +517,7 @@ export const teamPlugin = definePlugin({
         return yield* Effect.forEach(rows, row =>
           Effect.gen(function* () {
             const roster = yield* rosterFrom(row)
+
             const signed = { roster, signature: row.signature }
             return {
               signed,
@@ -540,6 +549,7 @@ export const teamPlugin = definePlugin({
             // Forgetting a team takes back every share this installation issued for it, then drops its rows.
             yield* revokeTeam(row)
             yield* store.deleteTeam(row.team)
+
             return { team: row.team, left: true }
           }),
         )
@@ -578,6 +588,7 @@ export const teamPlugin = definePlugin({
         })
         // The removed member loses every grant at once: reconciling against the roster just written revokes them.
         yield* reconcileTeam(yield* teamRow(row.team))
+
         return signed
       })
 
@@ -755,6 +766,7 @@ export const teamPlugin = definePlugin({
             `${row.team} takes new members with an invite code, and this join presented none`,
             'Ask an admin for `notre team invite` — it mints a single-use code, which `notre team join <url> <code>` takes.',
           )
+
         return { row, claim: undefined }
       })
 
@@ -787,6 +799,7 @@ export const teamPlugin = definePlugin({
           const signed = yield* persist({ row, roster: nextVersion(roster, at, [...roster.members, member]) })
           // A new member gets the team's visible threads at once, through the invitations the next feed hands over.
           yield* reconcileTeam(yield* teamRow(row.team))
+
           return signed
         }),
       )
@@ -802,6 +815,7 @@ export const teamPlugin = definePlugin({
             `${installation} is not a member of ${input.team}`,
             'Ask the team owner for an invite code (`notre team invite <team>`), then join it with `notre team join <url> <code>`.',
           )
+
         return { roster, signature: row.signature }
       })
 
@@ -842,6 +856,7 @@ export const teamPlugin = definePlugin({
           project,
           listed: threads.length,
         })
+
         return threads
       })
 
@@ -858,6 +873,7 @@ export const teamPlugin = definePlugin({
         const fetched = yield* Effect.forEach(named, id => Effect.map(Effect.option(kernel.invoke(threadsGet, { thread: id })), Option.toArray), {
           concurrency: 4,
         })
+
         return [...projectThreads, ...fetched.flat()].map(thread => ({
           thread,
           resource: ResourceIds.of({ owner: local.identity.did, thread: thread.id }),
@@ -879,6 +895,7 @@ export const teamPlugin = definePlugin({
         if (threads.length === 0 || Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return found
         const RunRow = Schema.Struct({ runId: Schema.String, threadId: Schema.NullOr(Schema.String), state: Schema.String })
         const answer = yield* Effect.option(kernel.invokeEncoded('runs.list', { states: [...occupiedRunStates], limit: 1_000 }))
+
         if (Option.isNone(answer)) return found
         const rows = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Array(RunRow))(answer.value)) ?? []
         const wanted = new Set(threads)
@@ -924,6 +941,7 @@ export const teamPlugin = definePlugin({
     const teamShareRows = Effect.gen(function* () {
       const kernel = yield* Kernel
       const issued = yield* issuedShares(kernel).pipe(Effect.orElseSucceed((): ReadonlyArray<IssuedShareRow> => []))
+
       return issued
         .filter(share => !share.revoked)
         .map((share): TeamGrantRow => ({ thread: share.resource, grantee: share.grantee, capabilityId: share.capabilityId, expiresAt: share.expiresAt }))
@@ -955,6 +973,7 @@ export const teamPlugin = definePlugin({
           )
         const thread = parsed?.thread ?? named
         yield* (yield* Kernel).invoke(threadsGet, { thread }).pipe(Effect.mapError(threadReadFailure(thread)))
+
         return { scope: 'thread' as const, key: thread }
       })
 
@@ -967,6 +986,7 @@ export const teamPlugin = definePlugin({
         yield* store.setVisibility({ team: row.team, scope: target.scope, key: target.key, level: input.level, updatedAt: at })
         // Re-read the row: a joined team may have just adopted the project, and the reconcile keys on it.
         yield* write(reconcileTeam(yield* teamRow(row.team)))
+
         return { team: row.team, scope: target.scope, key: target.key, level: input.level, updatedAt: at }
       })
 
@@ -1003,6 +1023,7 @@ export const teamPlugin = definePlugin({
         const who = yield* caller()
         const stored = { id: WallClock.randomId(), thread: target.resource, author: who.participant, text: input.text, at: yield* now }
         yield* store.putComment(stored)
+
         return stored
       })
 
@@ -1023,6 +1044,7 @@ export const teamPlugin = definePlugin({
         const shown = Feed.shown(yield* teamThreads(row))
         const runs = yield* runsOf(shown.map(each => each.thread.id))
         const attendance = yield* Presence.of(shown.map(each => each.thread.id))
+
         const me = members.find(member => member.installation === local.identity.did)
         return Feed.rows({ team: row.team, repoKey: row.repoKey, owner: me?.name ?? local.identity.did, visible: shown, runs, attendance, redact })
       })
@@ -1044,6 +1066,7 @@ export const teamPlugin = definePlugin({
             `${installation} is not a member of ${input.team}`,
             'Ask the team owner for an invite code (`notre team invite <team>`), then join it with `notre team join <url> <code>`.',
           )
+
         return { rows: yield* myFeedRows(row, roster.members), invitations: [] }
       })
 
@@ -1075,6 +1098,7 @@ export const teamPlugin = definePlugin({
     /** How long one teammate may take to answer: `team.feedTimeoutMs` (default 3 s), kept inside 100 ms – 60 s. */
     const feedTimeoutMs = Effect.gen(function* () {
       const asked = yield* resolveSetting({ key: feedTimeoutSetting, schema: Schema.Number })
+
       const chosen = Option.getOrElse(asked, () => defaultFeedTimeoutMs)
       return Math.round(Math.min(60_000, Math.max(100, chosen)))
     })
@@ -1098,6 +1122,7 @@ export const teamPlugin = definePlugin({
           Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Schema.Unknown) }),
           teamPeerFeed.id,
         )(answer)
+
         return {
           rows: decoded.rows,
           accepted: Result.isSuccess(offered) ? offered.success.accepted : 0,
@@ -1192,6 +1217,7 @@ export const teamPlugin = definePlugin({
             hint: 'Check that the machine is running and reachable (`notre status` there), or give it more time with `notre config set team.feedTimeoutMs <ms>`.',
           }),
         })
+
         let accepted = 0
         for (const { member, answer } of gathered.answered) {
           if (answer.refused !== undefined)
@@ -1230,6 +1256,7 @@ export const teamPlugin = definePlugin({
         }
         const merged = Feed.merge(rows)
         yield* recordFeed(merged)
+
         return { rows: merged, problems, accepted }
       })
 
@@ -1250,6 +1277,7 @@ export const teamPlugin = definePlugin({
         const cached = yield* kernel
           .invoke(remoteThreadsCached, input.team === undefined ? {} : { team: input.team })
           .pipe(Effect.mapError(error => failure('storage', `the team feed cache could not be read: ${error.message}`, 'Run `notre team feed` to refresh it.')))
+
         const rows = cached.flatMap(row =>
           row.team === null ? [] : [{ team: row.team, thread: row.resource, title: row.title, owner: row.owner, run: row.run, fetchedAt: row.fetchedAt }],
         )
@@ -1363,6 +1391,7 @@ export const teamPlugin = definePlugin({
                         'Narrow the audience to one participant; a fan-out this wide is refused, never silently cut.',
                       ),
                     )
+
                   return recipients
                 }),
         }),

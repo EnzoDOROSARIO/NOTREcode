@@ -5,5 +5,6 @@ import { Effect, Option } from 'effect'
 export const registered = (operationId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Option.isSome(yield* Effect.option(kernel.operation(operationId)))
   })

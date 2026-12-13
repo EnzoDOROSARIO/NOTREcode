@@ -33,6 +33,7 @@ const scanSessions = (input: typeof activityScan.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const { sessions } = yield* kernel.invoke(serverHistory, { limit: Math.min(input.limit, historyLimit) })
+
     return sessions
       .filter(session => input.since === null || session.openedAt >= input.since)
       .slice(0, input.limit)

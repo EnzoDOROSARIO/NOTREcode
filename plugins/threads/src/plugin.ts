@@ -23,6 +23,7 @@ const checkProject = (project: string | undefined) =>
         message: `${project} is not a directory`,
         hint: 'Pass --project with the directory a thread’s tools and workspace resolve against.',
       })
+
     return project
   })
 

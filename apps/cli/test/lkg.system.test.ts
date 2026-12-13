@@ -24,6 +24,7 @@ const exec = (command: string, args: ReadonlyArray<string>, options: { readonly 
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
     }),
   )

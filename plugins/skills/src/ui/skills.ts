@@ -69,6 +69,7 @@ export class LoadSkills extends Command.Service<LoadSkills>()('skills-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(skillsList, {}).pipe(
           Effect.match({
@@ -88,6 +89,7 @@ export class LoadDetail extends Command.Service<LoadDetail>()('skills-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(skillsGet, { name }).pipe(
           Effect.match({
@@ -108,6 +110,7 @@ export class LoadImportable extends Command.Service<LoadImportable>()('skills-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(skillsImportable, {}).pipe(
           Effect.match({
@@ -127,6 +130,7 @@ export class ImportSkill extends Command.Service<ImportSkill>()('skills-island/I
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ source, name, replace }: { readonly source: HarnessSkillSource; readonly name: string; readonly replace: boolean }) =>
         client.invoke(skillsImport, { source, names: [name], mode: 'copy', replace }).pipe(
           Effect.match({
@@ -146,6 +150,7 @@ export class AskRemoveSkill extends Command.Service<AskRemoveSkill>()('skills-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ name }: { readonly name: string }) =>
         askPerson<typeof SkillsMessage.Type>(dialogs, {
           plugin: 'skills',
@@ -169,6 +174,7 @@ export class RemoveSkill extends Command.Service<RemoveSkill>()('skills-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(skillsRemove, { name, confirm: true }).pipe(
           Effect.match({

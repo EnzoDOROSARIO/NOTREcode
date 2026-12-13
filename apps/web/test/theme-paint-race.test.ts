@@ -37,6 +37,7 @@ const kernelWith = Effect.fn('theme paint kernel')(function* (gate: { current: G
     // The wire's JSON, as the server encodes it.
     fixtures: [{ operation: uiContributions.id, reply: { ok: true, output: JSON.parse(JSON.stringify(themeCatalog)) } }],
   })
+
   const client: TransportClient = {
     ...kernel.client,
     invoke: (operation, input, options) =>

@@ -52,6 +52,7 @@ const startBatch = (project: string) =>
         task: 'Fix the failing test in the parser.',
         candidates: [{ label: 'fast' }, { label: 'careful', agent: 'worker' }],
       })
+
       return started.batch
     }),
   )

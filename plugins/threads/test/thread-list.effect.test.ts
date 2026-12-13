@@ -68,6 +68,7 @@ const fact = (id: string, unread: boolean, empty = false) => ({
 const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null) =>
   Effect.gen(function* () {
     const s = yield* Story.make(ThreadListNoDeps, {})
+
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
     // Two clock reads wait here: the init's own, and the one the received page asks for to keep the row ages honest.
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -82,6 +83,7 @@ const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null)
 const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 'read' | 'pending' } = { facts: 'read' }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))

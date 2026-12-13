@@ -36,6 +36,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -61,6 +62,7 @@ const installations = (prefix: string) =>
     const created = yield* a.kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(as(owner))
     const invited = yield* a.kernel.invoke(teamInvite, { team: created.roster.team }).pipe(as(owner))
     yield* b.kernel.invoke(teamJoin, { url: a.url, code: invited.code, name: 'bob' }).pipe(as(bob))
+
     return { a, b, c, project, owner, bob, eve, team: created.roster.team }
   })
 
@@ -73,6 +75,7 @@ const threadsOf = (world: { readonly a: Installation; readonly owner: Participan
     const steered = yield* create('Steerable plan')
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: shared.id, level: 'team' }).pipe(as(world.owner))
     yield* world.a.kernel.invoke(teamVisibility, { team: world.team, thread: steered.id, level: 'steerable' }).pipe(as(world.owner))
+
     const resourceOf = (thread: string) => `notre://${world.a.did.slice('did:key:'.length)}/thread/${thread}`
     return { hidden, shared, steered, resourceOf }
   })

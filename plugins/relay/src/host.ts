@@ -41,6 +41,7 @@ export const installationAddress = Effect.fn('relay installation address')(funct
   const signature = yield* Signature.Signature
   const privateKey = yield* Effect.orDie(Signature.privateKey(Signature.ed25519, identity.seed))
   const publicKey = yield* Effect.orDie(Effect.flatMap(signature.publicKeyOf(privateKey), Signature.toBytes))
+
   return { privateKey, publicKey, rendezvous: yield* rendezvousOf(publicKey) }
 })
 
@@ -533,6 +534,7 @@ const serveDevice = (
           if (found === undefined || found.id !== device.id)
             return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with notre pair' }))
           yield* admits(found)
+
           const credential = { participant: { id: found.did, kind: 'human' as const }, scope: {}, owner: found.owner, recheck }
           // An owner device acts as the owner, not as a granted caller: no `CallerGrant`, like the runtime's owner credential.
           return found.owner ? credential : { ...credential, granted: options.exposureOf(found) }
@@ -605,9 +607,11 @@ export const listenDirect = (
           ),
           Effect.forkScoped,
         )
+
         return Option.some(listening.value.reach)
       }),
     )
+
     const reaches: ReadonlyArray<DirectReach> = listened.flatMap(Option.toArray)
     return reaches
   }).pipe(Effect.withSpan('relay direct listen', { attributes: { carriers: options.carriers.length } }))

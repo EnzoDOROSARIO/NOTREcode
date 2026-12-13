@@ -36,6 +36,7 @@ const previewOther = (page: Page) =>
     const other = had === 'dark' ? 'light' : 'dark'
     yield* Effect.promise(() => active(other).waitFor({ timeout: 10_000 }))
     yield* Effect.promise(() => page.waitForFunction(want => document.documentElement.dataset['scheme'] === want, other, { timeout: 10_000 }))
+
     return had ?? ''
   })
 

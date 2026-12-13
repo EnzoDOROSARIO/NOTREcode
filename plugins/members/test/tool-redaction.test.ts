@@ -63,6 +63,7 @@ const setUp = Effect.gen(function* () {
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(root))
   yield* share(kernel, thread.id, ['read'], 'guest:inv_v:*')
   yield* share(kernel, thread.id, ['read', 'approve'], 'guest:inv_p:*')
+
   return { kernel, thread: thread.id }
 })
 

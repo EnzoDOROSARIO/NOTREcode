@@ -232,6 +232,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       Stream.runHead,
     )
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value }
   })
 
@@ -246,6 +247,7 @@ const call = (options: { readonly url: string; readonly token: string; readonly 
           body: JSON.stringify(options.body),
         }),
       )
+
       return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
     }),
     answered => ({ ...answered, ok: answered.status === 200 }),
@@ -256,6 +258,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
   Effect.gen(function* () {
     const answered = yield* call(options)
     if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+
     return answered.body
   })
 
@@ -369,6 +372,7 @@ describe('web: a viewer session', () => {
                 Effect.promise(() => context.newPage()),
                 (current: Page) => Effect.promise(() => current.close()),
               )
+
               watching(page, label)
               // Every click, fill and press is bounded too, so a stuck step fails with its own locator, not the test's deadline.
               page.setDefaultTimeout(60_000)

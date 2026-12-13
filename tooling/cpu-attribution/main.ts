@@ -88,6 +88,7 @@ const options = (args: ReadonlyArray<string>) =>
       else if (arg === '--help' || arg === '-h') parsed.help = true
       else return yield* unknown(arg)
     }
+
     return parsed
   })
 
@@ -133,6 +134,7 @@ const profileRun = (input: { readonly root: string; readonly command: ReadonlyAr
       // The profile is read inside the scope: the directory it lives in is gone once this returns.
       const text = yield* fs.readFileString(path.join(directory, only))
       if (code !== 0) yield* Console.error(`cpu-attribution: \`notre ${input.command.join(' ')}\` exited ${String(code)}; its profile may be incomplete.`)
+
       return { text, label: ['notre', ...input.command].join(' ') }
     }),
   )

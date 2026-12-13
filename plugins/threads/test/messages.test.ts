@@ -127,6 +127,7 @@ describe('messages', () => {
             seen.push(page.messages.map(message => message.seq))
             next = page.next
           }
+
           return seen
         })
       assert.deepStrictEqual(yield* pages('asc'), [[1, 2], [3, 4], [5]])
@@ -168,6 +169,7 @@ describe('messages', () => {
           const first = yield* watchMessages(kernel, { thread: thread.id })
           record(first.first)
           yield* send(kernel, thread.id, 'm2')
+
           return record(yield* first.next)
         }),
       )

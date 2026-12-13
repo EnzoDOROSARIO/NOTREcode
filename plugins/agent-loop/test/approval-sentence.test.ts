@@ -69,6 +69,7 @@ const reasonOf = (tool: string, params: Record<string, string>) =>
         const parked = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
         assert.strictEqual(parked.state, 'waitingApproval')
         const detail = yield* kernel.invoke(runsGet, { runId: parked.runId })
+
         return detail.pendingApproval?.reason ?? ''
       }),
     )

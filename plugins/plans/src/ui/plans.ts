@@ -96,6 +96,7 @@ export class LoadPlans extends Command.Service<LoadPlans>()('plans-island/LoadPl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(plansList, { limit: listLimit }).pipe(
           answer(
@@ -111,6 +112,7 @@ export class OpenPlan extends Command.Service<OpenPlan>()('plans-island/OpenPlan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(plansGet, { id }).pipe(
           answer(
@@ -130,6 +132,7 @@ export class ActOnPlan extends Command.Service<ActOnPlan>()('plans-island/ActOnP
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: { readonly id: string; readonly action: PlanAction; readonly key: string; readonly text: string; readonly rounds: number }) => {
         const key = args.key === '' ? {} : { key: args.key }
         const reason = args.text === '' ? {} : { reason: args.text }
@@ -164,6 +167,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('plans-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(threadsList, { limit: threadWindow }).pipe(
           answer(
@@ -184,6 +188,7 @@ export class DraftPlan extends Command.Service<DraftPlan>()('plans-island/DraftP
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(plansFromTodos, { threadId }).pipe(
           answer(
@@ -199,6 +204,7 @@ export class StartPlan extends Command.Service<StartPlan>()('plans-island/StartP
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }: { readonly threadId: string }) =>
         client.invoke(plansStart, { threadId, stepsFrom: 'todos' }).pipe(
           answer(

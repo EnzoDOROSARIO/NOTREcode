@@ -46,6 +46,7 @@ const responder = (statuses: ReadonlyArray<number>) =>
           if ((request.url.split('?')[0] ?? '') !== '/health') return HttpServerResponse.text('not found', { status: 404 })
           yield* Ref.update(seen, count => count + 1)
           const status = yield* Ref.modify(queue, remaining => [remaining[0] ?? 503, remaining.length > 1 ? remaining.slice(1) : remaining])
+
           return status === 200
             ? HttpServerResponse.text('{"status":"ok"}', { status, contentType: 'application/json' })
             : HttpServerResponse.text(`unhealthy ${status}`, { status })
@@ -53,6 +54,7 @@ const responder = (statuses: ReadonlyArray<number>) =>
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { health: `${base}/health`, seen } satisfies Responder
   })
 
@@ -68,6 +70,7 @@ const instantClock = Effect.gen(function* () {
   const shim = path.join(dir, 'sleep')
   yield* fs.writeFileString(shim, '#!/bin/sh\nexit 0\n')
   yield* fs.chmod(shim, 0o755)
+
   return dir
 })
 
@@ -89,6 +92,7 @@ const runProbe = (options: { readonly url: string; readonly clock: string }) =>
         [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { exitCode: Number(exitCode), output: `${stdout}${stderr}` } satisfies Ran
     }),
   )

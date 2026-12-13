@@ -119,6 +119,7 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ host }) =>
         Effect.gen(function* () {
           const listed = yield* HostCall.typed(client, host, projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))
@@ -128,6 +129,7 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
             Effect.map(result => result.home),
             Effect.orElseSucceed(() => ''),
           )
+
           return PickerMessage.Loaded({
             projects: listed.projects,
             server: server !== undefined && server._tag === 'Some' ? (server.value.project ?? '') : '',
@@ -142,6 +144,7 @@ class LoadThread extends Command.Service<LoadThread>()('project-picker/Thread', 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         client.invoke(threadsGet, { thread: threadId }).pipe(
           Effect.map(thread => PickerMessage.LoadedThread({ project: thread.project })),
@@ -160,6 +163,7 @@ export class BrowseFolders extends Command.Service<BrowseFolders>()('project-pic
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query, host }) =>
         HostCall.typed(client, host, projectsBrowse, { path: query }).pipe(
           Effect.map(result => PickerMessage.Browsed({ query, result, error: '' })),
@@ -177,6 +181,7 @@ export class AddProject extends Command.Service<AddProject>()('project-picker/Ad
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ path, host }) =>
         HostCall.typed(client, host, projectsAdd, { path }).pipe(
           Effect.map(project => PickerMessage.Added({ path: project.path, error: '' })),

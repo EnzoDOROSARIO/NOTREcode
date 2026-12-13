@@ -52,6 +52,7 @@ const runShell = (source: string, env: Readonly<Record<string, string>> = {}) =>
       [Stream.mkString(Stream.decodeText(spawned.stdout)), Stream.mkString(Stream.decodeText(spawned.stderr)), spawned.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { stdout, stderr, exitCode: Number(exitCode) }
   })
 

@@ -51,6 +51,7 @@ const fixturePlugin = (calls: Ref.Ref<ReadonlyArray<Recorded>>) =>
               ...previous,
               { note: input.note, participant: invocation.participant.id, correlationId: invocation.correlationId },
             ])
+
             return { participant: invocation.participant.id, correlationId: invocation.correlationId }
           }),
       }),
@@ -75,6 +76,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-triggers-' })
+
   return { dir, db: path.join(dir, 'notrecode.sqlite'), file: (name: string) => path.join(dir, name) }
 })
 
@@ -103,6 +105,7 @@ export const supervise = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<Fire>()
     yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(queue, fire)))
+
     return { next: Queue.take(queue) }
   })
 

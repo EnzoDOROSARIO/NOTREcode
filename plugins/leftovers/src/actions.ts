@@ -193,10 +193,12 @@ const rescueFiles = (input: {
           yield* input.fs.makeDirectory(input.path.dirname(to), { recursive: true })
           yield* input.fs.copyFile(input.path.join(input.root, file.path), to)
           const copied = yield* input.fs.stat(to)
+
           return { path: file.path, to, sizeBytes: Number(copied.size) }
         }),
       { concurrency: 4 },
     )
+
     return { destination, saved }
   }).pipe(Effect.mapError(leftoverMessage))
 

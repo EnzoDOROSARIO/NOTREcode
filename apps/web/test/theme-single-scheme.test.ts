@@ -23,6 +23,7 @@ const clientOf = Effect.fn('single scheme kernel')(function* () {
     scene: 'themes',
     fixtures: [{ operation: uiContributions.id, reply: { ok: true, output: JSON.parse(JSON.stringify(themeCatalog)) } }],
   })
+
   return KernelClient.of(kernel.client)
 })
 

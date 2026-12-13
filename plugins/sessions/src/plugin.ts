@@ -113,6 +113,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
 
       const enabledOf = Effect.gen(function* () {
         const rows = yield* store.sources
+
         const chosen = new Map(rows.map(row => [row.source, row]))
         return (source: SessionSource) => {
           const row = chosen.get(source)
@@ -132,6 +133,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
                 Effect.flatMap(decodeAccounts),
                 Effect.orElseSucceed((): ReadonlyArray<typeof Account.Type> => []),
               )
+
           const profiles = accounts.flatMap(account =>
             account.host !== 'local' || account.profileDir === null
               ? []
@@ -147,6 +149,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const row = (yield* store.sources).find(entry => entry.source === source)
           const sessions = counts.find(entry => entry.source === source)?.total ?? 0
           const roots = isFileSource(source) ? yield* rootsOf(source) : []
+
           const hint = !enabled
             ? `Disabled: ${labels[source]} sessions are not read. Enable with \`notre sessions enable ${source}\` (sessions.enable), then \`notre sessions index\`.`
             : row?.last_indexed_at == null
@@ -274,6 +277,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
               if (input.rebuild === true) yield* store.clear(source, fts)
               yield* indexSource(source, report)
             }
+
             return report satisfies IndexReport
           }),
         )
@@ -319,6 +323,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           if (file === null || !isFileSource(summary.source)) return yield* notFound(id)
           const parsed = yield* discovery.loadOne(summary.source, file).pipe(Effect.mapError(() => notFound(id)))
           if (parsed === undefined) return yield* notFound(id)
+
           return { summary, parsed }
         })
 
@@ -328,6 +333,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const matches = yield* store.match({ words, source, fts })
           const keys = [...new Set(matches.map(match => match.key))]
           const summaries = new Map((yield* store.summaries(keys)).map(summary => [summary.id, summary]))
+
           const ranked = rankSessions({ matches, words, updatedAt: key => summaries.get(key)?.updatedAt ?? 0 })
           const hits = ranked.slice(0, limit ?? 20).flatMap(entry => {
             const session = summaries.get(entry.key)
@@ -345,6 +351,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         const candidates = yield* threadCandidates.pipe(Effect.orElseSucceed((): ReadonlyArray<Candidate> => []))
         if (candidates.length === 0) return false
         const known = new Map((yield* store.files('notrecode')).map(row => [row.path, row.fingerprint]))
+
         return candidates.some(candidate => known.get(candidate.path) !== candidate.fingerprint)
       })
 
@@ -427,6 +434,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             },
           })
           yield* store.recordImport(summary.id, thread.id, now)
+
           return thread
         }).pipe(Effect.withSpan('sessions import'))
 
@@ -443,6 +451,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const found = yield* Effect.forEach(sources, source =>
             Effect.gen(function* () {
               const discovered = yield* discovery.discover(source, yield* rootsOf(source))
+
               return { source, candidates: discovered.candidates }
             }),
           )
@@ -477,6 +486,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             picked.add(key)
             read.push(key)
           }
+
           return read
         })
 
@@ -484,6 +494,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         Effect.gen(function* () {
           const recent = yield* newestNeverImported({ limit: input.limit ?? 3, source: input.source })
           const imported = yield* Effect.forEach(recent, session => Effect.map(importSession({ id: session }), thread => ({ session, thread })))
+
           return { imported }
         }).pipe(Effect.withSpan('sessions import recent', { attributes: { limit: input.limit ?? 3 } }))
 
@@ -553,6 +564,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           run: () =>
             Effect.gen(function* () {
               const sources = yield* Effect.forEach(sessionSources, statusOf)
+
               const external = sources.filter(source => source.source !== 'notrecode')
               return {
                 sources,
@@ -580,6 +592,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           run: input =>
             Effect.gen(function* () {
               const { summary, parsed } = yield* loadSession(input.id)
+
               const offset = input.offset ?? 0
               const limit = input.limit ?? 100
               const page = parsed.messages.slice(offset, offset + limit).map((message, index) => ({

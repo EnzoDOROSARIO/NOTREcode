@@ -35,6 +35,7 @@ describe('web: the thread breadcrumb', () => {
               const child = idOf(yield* run('threads.create', JSON.stringify({ title })))
               yield* run('messages.send', JSON.stringify({ thread: child, parts: [{ _tag: 'Text', text: title }] }))
               yield* run('threads.link', JSON.stringify({ threadId: child, parentId: parent, kind: 'delegation', seq: 1 }))
+
               return child
             }),
           )

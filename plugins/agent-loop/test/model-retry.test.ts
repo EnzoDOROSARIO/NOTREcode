@@ -95,6 +95,7 @@ const nextIn = (runId: string, states: ReadonlyArray<string>, after: number) =>
       ),
       Stream.runHead,
     )
+
     return Option.getOrThrow(entry)
   })
 

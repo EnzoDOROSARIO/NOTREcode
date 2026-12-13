@@ -71,6 +71,7 @@ export class LoadPolicies extends Command.Service<LoadPolicies>()('policies-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(policiesList, {}).pipe(
           Effect.match({
@@ -106,6 +107,7 @@ export class LoadOperations extends Command.Service<LoadOperations>()('policies-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all({
           registry: client.invokeById('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(RegistryRows))),
@@ -143,6 +145,7 @@ export class CheckPolicy extends Command.Service<CheckPolicy>()('policies-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ tool, input }: { readonly tool: string; readonly input: Schema.Json }) =>
         client.invoke(policiesCheck, { tool, arguments: input }).pipe(
           Effect.match({
@@ -162,6 +165,7 @@ export class AskRemovePolicy extends Command.Service<AskRemovePolicy>()('policie
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ name }: { readonly name: string }) =>
         askPerson<typeof PoliciesMessage.Type>(dialogs, {
           plugin: 'policies',
@@ -186,6 +190,7 @@ export class RemovePolicy extends Command.Service<RemovePolicy>()('policies-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(policiesRemove, { name, confirm: true }).pipe(
           Effect.match({

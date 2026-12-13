@@ -304,6 +304,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
   const locate = Effect.fnUntraced(function* (resolvedPath: string) {
     return yield* Effect.gen(function* () {
       const metadata = yield* fs.stat(resolvedPath)
+
       const stamp = stampOf(Option.some(metadata))
       // `FileSystem.access` has no execute-bit check, so require a regular file with an executable mode before spawning.
       if (metadata.type !== 'File' || (Number(metadata.mode) & 0o111) === 0) return { state: 'not-executable', stamp } as const
@@ -341,6 +342,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
         { exitCode: child.exitCode, stdout: boundedText(child.stdout, 4096), stderr: boundedText(child.stderr, 4096) },
         { concurrency: 'unbounded' },
       )
+
       if (result.exitCode !== 0)
         return withBanner(input.adapter, { installedState: 'probe-failed', versionKind: 'unknown' } as const, result.stdout || result.stderr)
       const version = parseVersion(input.adapter, result.stdout) ?? parseVersion(input.adapter, result.stderr)
@@ -560,6 +562,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
                   .pipe(Effect.orElseSucceed(() => undefined))
               )
             }
+
             return [row]
           })
 
@@ -582,6 +585,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             { concurrency: 'unbounded' },
           ),
         )
+
         return local.map((row): VersionRow => {
           const registry: LatestRegistryRow = latestByProvider.get(row.adapter.provider) ?? { latestState: 'offline' }
           const invocation = `${row.executable}${row.state.args.length > 0 ? ' ' + row.state.args.join(' ') : ''} --version`

@@ -114,6 +114,7 @@ export const readFileSettings = (options: {
         () => Effect.succeed(undefined),
       ),
     )
+
     if (text === undefined) return { settings: {}, malformed: undefined }
     return Option.match(decodeFileSettings(text), {
       onNone: (): FileSettingsRead => ({ settings: {}, malformed: file }),

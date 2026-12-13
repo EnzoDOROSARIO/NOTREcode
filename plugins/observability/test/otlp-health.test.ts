@@ -20,6 +20,7 @@ const deadEndpoint = Effect.gen(function* () {
       }).pipe(Effect.provideContext(context))
     }),
   )
+
   return address.startsWith('http') ? address : `http://${address}`
 })
 
@@ -27,6 +28,7 @@ const deadEndpoint = Effect.gen(function* () {
 const scratchDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-otlp-health-' }), 'state.db')
 })
 

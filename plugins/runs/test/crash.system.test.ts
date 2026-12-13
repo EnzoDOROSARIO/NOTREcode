@@ -61,9 +61,11 @@ class CrashedWorker extends Context.Service<
             ),
           )
           const exit = yield* Effect.result(handle.exitCode)
+
           return exit._tag === 'Success' ? null : signalOf(exit.failure.cause)
         }),
       )
+
       return { signal, eventsOf: scenario => events.filter(event => event.id === scenario), files: scenario => files[scenario] }
     }),
   ).pipe(Layer.provideMerge(platform))
@@ -83,6 +85,7 @@ const recover = (db: string) =>
         const early = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
         assert.deepStrictEqual([early.resumed, early.leased.map(lease => lease.runId)], [[], ['run-1']], 'the crashed driver still held its lease')
         const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel), Effect.provideService(Clock.Clock, yield* clockAhead(15_001)))
+
         return { report, appended: session.appended() }
       }),
   })

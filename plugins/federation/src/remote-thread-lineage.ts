@@ -205,6 +205,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
           hint: 'retry so the peer follows the redirect',
         })
       }
+
       return parsed
     })
 
@@ -233,6 +234,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
         })
         if (denial === undefined) allowed.add(target.thread)
       }
+
       return allowed
     })
 
@@ -276,6 +278,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       return encodeAnswer(ThreadDiff, projectDiff(diff, parsed.owner, allowed))
     }
     const tree = yield* decodeAnswer(ThreadTree, json).pipe(Effect.mapError(unreadableAnswer(call.operation)))
+
     return encodeAnswer(ThreadTree, projectTree(tree, parsed.owner, allowed))
   })
 
@@ -323,6 +326,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       Effect.mapError(failedWire(threadsLink.id)),
     )
     const parentEdge = yield* decodeAnswer(ThreadParent, yield* asJson(answer)).pipe(Effect.mapError(unreadableAnswer(threadsLink.id)))
+
     return encodeAnswer(ThreadParent, { ...parentEdge, threadId: ResourceIds.of({ owner: parsed.owner, thread: parentEdge.threadId }) })
   })
 
@@ -333,6 +337,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
       // A peer's own request is answered here: routing it back out would loop.
       if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
       return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
     })
@@ -341,6 +346,7 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
   const hostOf = (resource: string): Effect.Effect<string> =>
     Effect.gen(function* () {
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation
       return ResourceIds.ownerOf(resource) ?? resource
     })

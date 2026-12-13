@@ -89,6 +89,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return { workerHome, fiber }
   })
 

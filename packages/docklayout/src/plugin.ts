@@ -182,6 +182,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
           const row = rows[0]
           if (row === undefined) return yield* nothingSaved(device)
           const document = yield* readDocument(row.document).pipe(Effect.mapError(storageFailure))
+
           return { device: row.device, document }
         })
 
@@ -220,6 +221,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               if (row === undefined) return { document: null, updatedAt: null }
               // A stored layout this build cannot read reads as none: the client shows its default and the next save replaces it.
               const document = yield* readDocument(row.document).pipe(Effect.orElseSucceed(() => null))
+
               return { document, updatedAt: row.updated_at }
             }),
         }),
@@ -232,6 +234,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               const updatedAt = yield* Clock.currentTimeMillis
               yield* sql`INSERT INTO docklayout_documents (device, document, updated_at) VALUES (${input.device}, ${text}, ${updatedAt})
                 ON CONFLICT (device) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+
               return { updatedAt }
             }),
         }),
@@ -261,6 +264,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
                   hint: 'List the saved presets with `notre docklayout presets list`, or save the current layout under this name first.',
                 })
               const document = yield* readDocument(row.document).pipe(Effect.mapError(storageFailure))
+
               return { name: row.name, document, updatedAt: row.updated_at }
             }),
         }),
@@ -274,6 +278,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               const updatedAt = yield* Clock.currentTimeMillis
               yield* sql`INSERT INTO docklayout_presets (name, document, updated_at) VALUES (${input.name}, ${text}, ${updatedAt})
                 ON CONFLICT (name) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+
               return { name: input.name, panels: countPanels(document), shape: shapeOf(document), updatedAt }
             }),
         }),
@@ -301,6 +306,7 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
               )
               yield* sql`INSERT INTO docklayout_documents (device, document, updated_at) VALUES (${device}, ${document}, ${updatedAt})
                 ON CONFLICT (device) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+
               return { device, updatedAt }
             }),
         }),

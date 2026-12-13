@@ -50,6 +50,7 @@ const opencodeFixture = (root: string, listings: Readonly<Record<string, Listing
     const path = yield* Path.Path
     const script = path.join(root, 'fake-opencode.mjs')
     yield* fs.writeFileString(script, fixture)
+
     return missing({ binary: process.execPath, args: [script, '--catalogue', JSON.stringify(listings)] })
   })
 

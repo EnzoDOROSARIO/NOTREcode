@@ -23,6 +23,7 @@ export class Configure extends Command.Service<Configure>()('timestamps/Configur
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       const at = Number(params.at ?? '0')
       return () => Effect.map(Clock.currentTimeMillis, now => StampMessage.Configured({ at: Number.isFinite(at) ? at : 0, now }))
     }),

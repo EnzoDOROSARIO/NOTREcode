@@ -33,6 +33,7 @@ const paletteRow = (page: Page, query: string, value: string) =>
     yield* fill(page, '#palette-input', query)
     const row = page.locator(`#palette-list [data-value="${value}"]`).first()
     yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 20_000 }))
+
     return row
   })
 

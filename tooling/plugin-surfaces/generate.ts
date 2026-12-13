@@ -55,6 +55,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
       const manifest = (yield* fs.exists(external))
         ? yield* fs.readFileString(external).pipe(Effect.flatMap(Schema.decodeUnknownEffect(pluginJson)))
         : pkg.notrecode
+
       return manifest === undefined ? [] : [{ folder, pkg, manifest }]
     }),
   ).pipe(Effect.map(groups => groups.flat()))
@@ -69,6 +70,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
       const absolute = path.resolve(plugin.folder, target)
       if (!absolute.startsWith(`${plugin.folder}${path.sep}`))
         return yield* new InvalidSurface({ message: `${plugin.pkg.name}'s ${module} must resolve within the package.` })
+
       return absolute
     })
 
@@ -104,6 +106,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
             return yield* new InvalidSurface({
               message: `notre ${route} gives ${aliases.join(', ')} as another spelling of "${flag}", but that is not one of its flags (${flagNames.join(', ') || 'none'}).`,
             })
+
         return {
           command,
           plugin: plugin.manifest.id,
@@ -156,6 +159,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
           return yield* new InvalidSurface({
             message: `List ${identity.load.operation} first in ${plugin.pkg.name}'s tui operations for the ${route} screen: the palette and the remote gating read that first operation.`,
           })
+
         return {
           screen: { screen: identity.id, title: identity.title, slash, operations: screen.operations, needsThread: screen.needsThread === true },
           specifier: `${plugin.pkg.name}${screen.module.slice(1)}`,
@@ -172,6 +176,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
         seenEntries.add(name)
         // A package export like a command module's: checked here, never read, so the row names what ships.
         yield* moduleOf(plugin, module, `the "${name}" entry`)
+
         return { name, specifier: `${plugin.pkg.name}${module.slice(1)}` }
       }),
     ),

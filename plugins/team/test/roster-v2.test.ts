@@ -31,6 +31,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
         // Drain stdout before waiting on the exit code: a full pipe would block the child.
         const stdout = yield* Stream.decodeText(handle.stdout).pipe(Stream.mkString)
         const exitCode = yield* handle.exitCode
+
         return { stdout, exitCode: Number(exitCode) }
       }),
     )
@@ -46,6 +47,7 @@ const repository = (options: { readonly directory: string; readonly name: string
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])
     yield* run(project, 'git', ['remote', 'add', 'origin', options.url])
+
     return project
   })
 
@@ -58,6 +60,7 @@ const installation = Effect.gen(function* () {
   const identity = yield* identities.generate
   const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin]).pipe(Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }))
   const store = makeTeamStore({ sql: yield* SqlClient.SqlClient })
+
   return { identities, identity, kernel, store }
 })
 

@@ -194,6 +194,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
           Effect.mapError(error => new PushNotConfigured({ message: `${options.vapidKey} is not a P-256 private JWK: ${messageOf(error)}`, hint: jwkHint })),
         )
         const publicKey = yield* WebPush.vapidPublicKey(jwk).pipe(Effect.mapError(error => new PushNotConfigured({ message: error.message, hint: error.hint })))
+
         return { jwk, publicKey }
       })
 
@@ -291,6 +292,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
             }
             yield* store.failed(subscription.id)
             yield* Effect.logWarning('web push: the push service refused the message', { origin, subscriptionId: subscription.id, status, hint: refusedHint })
+
             return 'failed'
           }).pipe(Effect.withSpan('push send', { attributes: { origin } }))
         })
@@ -362,6 +364,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
                 auth: input.keys.auth,
                 label: input.label ?? null,
               })
+
               return viewOf(stored)
             }),
         }),
@@ -372,6 +375,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const subscriptions = yield* store.list(invocation.participant.id)
+
               return { subscriptions: subscriptions.map(viewOf) }
             }),
         }),
@@ -381,6 +385,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
+
               return { removed: yield* store.remove({ id: input.id, participant: invocation.participant.id }) }
             }),
         }),
@@ -397,6 +402,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
                 subscription => deliverOne({ subscription, payload: testPayload, vapid: configured, urgency: 'high' }),
                 { concurrency: 4 },
               )
+
               return {
                 delivered: outcomes.filter(outcome => outcome === 'delivered').length,
                 gone: outcomes.filter(outcome => outcome === 'gone').length,

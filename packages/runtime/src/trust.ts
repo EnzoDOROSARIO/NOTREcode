@@ -251,6 +251,7 @@ const readStore = (options: { readonly fs: FileSystem.FileSystem; readonly file:
       )
       return emptyStore
     }
+
     return decoded.success.projects
   })
 
@@ -312,6 +313,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         const changed = stamp.value.mtimeNs > stamp.value.ctimeNs ? stamp.value.mtimeNs : stamp.value.ctimeNs
         hashed.next.set(absolute, { stamp: stamp.value, hash: digested, racy: now - changed < racyWindowNanos })
       }
+
       return digested
     })
 
@@ -324,6 +326,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const stamp = yield* stamps.stamp(absolute)
       if (Option.isSome(stamp)) return { type: stamp.value.kind, size: stamp.value.size, mtimeMillis: Number(stamp.value.mtimeNs / 1_000_000n), stamp }
       const info = yield* fs.lstat(absolute)
+
       const mtimeMillis = Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })
       return { type: info.type, size: info.size, mtimeMillis, stamp: Option.none<FileChangeStamp>() }
     })
@@ -333,6 +336,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     Effect.gen(function* () {
       const { absolute, key, stat } = options
       if (stat.type === 'SymbolicLink') return Option.some({ _tag: 'Link', key, target: yield* fs.readLink(absolute) } satisfies FingerprintEntry)
+
       if (stat.type !== 'File') return Option.none<FingerprintEntry>()
       if (stat.size <= BigInt(maxHashedFileBytes)) return Option.some({ _tag: 'File', key, absolute, stamp: stat.stamp } satisfies FingerprintEntry)
       return Option.some({ _tag: 'Large', key, absolute, size: stat.size, mtimeMillis: stat.mtimeMillis } satisfies FingerprintEntry)
@@ -378,6 +382,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           ),
         )
       yield* visit(options.root, '')
+
       return entries.toSorted((left, right) => left.key.localeCompare(right.key))
     })
 
@@ -385,6 +390,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     Effect.gen(function* () {
       const buffer = new Uint8Array(length)
       const read = yield* file.read(buffer, { position })
+
       return buffer.subarray(0, read)
     })
 
@@ -398,12 +404,14 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           const file = yield* fs.open(entry.absolute, { flag: 'r', noFollow: true })
           const head = yield* readRange(file, 0n, fingerprintEdgeBytes)
           const tail = yield* readRange(file, entry.size - BigInt(fingerprintEdgeBytes), fingerprintEdgeBytes)
+
           const combined = new Uint8Array(head.length + tail.length)
           combined.set(head)
           combined.set(tail, head.length)
           return combined
         }),
       )
+
       return `large:${entry.key}:${entry.size}:${entry.mtimeMillis}:${yield* hashBytes(edges)}`
     })
 
@@ -487,6 +495,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
                 }),
               { concurrency: fingerprintConcurrency },
             )
+
             return { parts: [], entries: entries.flatMap(entry => (Option.isSome(entry) ? [entry.value] : [])) }
           }),
         { concurrency: fingerprintConcurrency },
@@ -512,6 +521,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
             if (!Option.exists(info, value => value.type === 'File')) return []
             const bytes = yield* fs.readFile(absolute)
             const declared = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(HooksDeclared))(decoder.decode(bytes)))
+
             return Option.exists(declared, value => Object.keys(value.hooks).length > 0) ? [{ relative, absolute, bytes }] : []
           }),
         { concurrency: fingerprintConcurrency },
@@ -581,6 +591,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const current = yield* Ref.get(policy)
       const inspected = yield* inspectShared(project)
       const projects = yield* readStore({ fs, file: storeFile })
+
       const stored = Option.fromNullishOr(projects[project])
       const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })
       const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0 && inspected.loads.hooks.length === 0
@@ -639,6 +650,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         })
         const report = yield* statusOf(project)
         yield* reactionOf({ report, previous: before.status })
+
         return report
       }),
     )
@@ -657,6 +669,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         })
         const report = yield* statusOf(project)
         yield* reactionOf({ report, previous: before.status })
+
         return report
       }),
     )

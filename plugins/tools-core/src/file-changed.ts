@@ -64,6 +64,7 @@ export const makeFileChanged = (options: ResolvedFileChanged, ledger: ReadLedger
       Effect.gen(function* () {
         const key = relativeTo(root, absolute)
         const info = yield* Effect.option(fs.stat(absolute))
+
         if (Option.isNone(info)) return { key, text: `was removed or moved since you read it at ${stamp(receipt.readAt)}.` }
         const version = ledger.versionOf(info.value)
         if (ledger.sameVersion(receipt, version)) return undefined
@@ -81,6 +82,7 @@ export const makeFileChanged = (options: ResolvedFileChanged, ledger: ReadLedger
         const found = yield* Effect.forEach(receipts, ([absolute, receipt]) => compared(root, absolute, receipt), {
           concurrency: 'unbounded',
         })
+
         const changed = found.filter(entry => entry !== undefined).sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
         const kept = changed.slice(0, options.maxEntries).map(entry => ({ kind: 'file-changed' as const, source, ...entry }))
         const rest = changed.length - kept.length

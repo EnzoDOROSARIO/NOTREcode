@@ -47,6 +47,7 @@ const layer = (name: string, perEvent: Effect.Effect<void, unknown>) =>
       yield* perEvent
       samples.push((performance.now() - started) * 1_000)
     }
+
     return { name, microsPerEvent: Math.round(average(samples)), medianMicros: Math.round(median(samples)) }
   })
 

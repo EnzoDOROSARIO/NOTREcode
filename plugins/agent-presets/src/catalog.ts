@@ -36,6 +36,7 @@ const readLayer = (options: { readonly fs: FileSystem.FileSystem; readonly path:
         const text = yield* Effect.option(options.fs.readFileString(file))
         if (Option.isNone(text)) return { _tag: 'Skipped' as const, file, reason: 'unreadable: check the file permissions' }
         const decoded = yield* Effect.result(decodeFile(text.value))
+
         if (decoded._tag === 'Failure')
           return { _tag: 'Skipped' as const, file, reason: `invalid preset: ${decoded.failure.message}. Fix the file, then run notre presets list.` }
         if (`${decoded.success.id}.json` !== name)
@@ -47,6 +48,7 @@ const readLayer = (options: { readonly fs: FileSystem.FileSystem; readonly path:
         return { _tag: 'Loaded' as const, preset: decoded.success, file }
       }),
     )
+
     return {
       presets: read.flatMap(entry => (entry._tag === 'Loaded' ? [{ preset: entry.preset, file: entry.file }] : [])),
       skipped: read.flatMap((entry): ReadonlyArray<Skipped> => (entry._tag === 'Skipped' ? [{ file: entry.file, reason: entry.reason }] : [])),
@@ -78,6 +80,7 @@ export const loadCatalog = (options: {
           return { layer: undefined, skipped: present ? [why] : [], directories: [] }
         }
         const read = yield* readLayer({ fs: options.fs, path: options.path, directory })
+
         return { layer: { source: where, presets: read.presets } satisfies Layer, skipped: read.skipped, directories: [directory] }
       }),
     )

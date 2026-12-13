@@ -46,6 +46,7 @@ export const loadTaskFiles = (input: {
             return (yield* fs.stat(file)).type === 'File' ? [[name.split(path.sep).join('/'), yield* fs.readFileString(file)] as const] : []
           }),
         )
+
         return Object.fromEntries(read.flat())
       })
 
@@ -62,6 +63,7 @@ export const loadTaskFiles = (input: {
         if (fixtureRoot !== undefined && !fixtureRoot.startsWith(`${path.resolve(directory)}${path.sep}`))
           return { _tag: 'Skipped' as const, file, reason: `its fixture ${read.fixture} is outside ${directory}: keep fixtures beside the task files` }
         const fixture = fixtureRoot === undefined ? Option.some({}) : yield* Effect.option(fixtureFiles(fixtureRoot))
+
         if (Option.isNone(fixture)) return { _tag: 'Skipped' as const, file, reason: `its fixture ${read.fixture} cannot be read: create the directory` }
         const task: EvalTask = { ...Struct.omit(read, ['fixture']), id, files: { ...fixture.value, ...read.files } }
         return { _tag: 'Task' as const, entry: yield* entryOf(task, file) }
@@ -73,6 +75,7 @@ export const loadTaskFiles = (input: {
         Effect.forEach([...names].filter(each => each.endsWith(suffix)).sort(), name => readOne(directory, name)),
       ),
     )
+
     // Directories in order, so a later one (the project) replaces an earlier one's task of the same id.
     const byId = new Map(builtin.map(entry => [entry.task.id, entry]))
     const skipped: Array<typeof SkippedFile.Type> = []

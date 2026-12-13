@@ -27,6 +27,7 @@ const fakeHost = (descriptors: number) =>
     const open = yield* Ref.make(descriptors)
     const reported = yield* Ref.make(descriptors)
     const attempts = yield* Ref.make(0)
+
     const spawn = Ref.updateAndGet(attempts, count => count + 1).pipe(
       Effect.andThen(Ref.get(open)),
       Effect.flatMap(available =>

@@ -224,6 +224,7 @@ const keyFeed = Effect.gen(function* () {
     }
   })
   yield* Effect.forkScoped(pump)
+
   return keys
 })
 
@@ -341,6 +342,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
             'not_found',
           )
+
         return latest
       })
       /** `--resume` with no id on a terminal: this project's recent threads, each with its last message. */
@@ -411,6 +413,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         if (keys !== undefined) return yield* pickThread
         const latest = yield* mostRecent
         yield* out.status(`[--resume with no thread: no terminal to pick one, continuing the most recent thread ${latest.id}]`)
+
         return latest
       })
       const openedThread = yield* resumed
@@ -474,6 +477,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             ] as const,
             { concurrency: 3 },
           )
+
           return mentionCandidates({ kind: typing.kind, files, threads, agents })
         })
 
@@ -616,6 +620,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             Effect.map(Deferred.await(leave), () => ({ leave: true, exit: undefined })),
           )
           yield* Fiber.interrupt(watcher)
+
           return result
         })
 
@@ -784,6 +789,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const current = yield* Ref.get(session)
           if (key === undefined || current.shown === null || current.shown.runId !== current.runId) return Option.none<boolean>()
           const run = yield* calls.invoke(runsGet, { runId: current.shown.runId }).pipe(Effect.option)
+
           if (Option.isNone(run) || run.value.state !== 'waitingApproval') return Option.none<boolean>()
           return Option.some(yield* answer(key.kind, undefined, key.remember))
         })
@@ -861,6 +867,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           }
           // A run the answer started there (`/handoff`'s target agent) is followed in the foreground, as a sent message's is.
           if (threadId !== null && runId !== null && command.opens !== undefined) return yield* drive({ _tag: 'follow', runId }, threadId)
+
           return false
         })
 
@@ -1087,6 +1094,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const contributed = name === undefined ? undefined : yield* contributedCommand(name)
           if (contributed !== undefined) return (yield* runContributed(contributed, rest)) === true
           yield* options.slashFallback(words)
+
           return false
         })
 

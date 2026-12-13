@@ -20,6 +20,7 @@ const home = Effect.gen(function* () {
     path.join(dirs.home, 'config.json'),
     JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] } }, null, 2),
   )
+
   return dirs
 })
 

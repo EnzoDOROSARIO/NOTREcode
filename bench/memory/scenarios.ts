@@ -79,6 +79,7 @@ const freshHome = (context: ScenarioContext, name: string) =>
     const path = yield* Path.Path
     const home = path.join(context.work, 'homes', `${name}-${context.runtime.name}-${globalThis.crypto.randomUUID()}`)
     yield* fs.makeDirectory(home, { recursive: true })
+
     return home
   })
 
@@ -94,6 +95,7 @@ const writeJson = (file: string, value: Schema.Json) =>
 const envOf = (context: ScenarioContext, home: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     return {
       NOTRECODE_HOME: home,
       NOTRECODE_PROJECT: path.join(context.work, 'project'),
@@ -149,6 +151,7 @@ const watch = (options: {
       Effect.ignore,
       Effect.forkScoped,
     )
+
     return text
   })
 
@@ -163,6 +166,7 @@ const attachInput = (handle: ChildProcessSpawner.ChildProcessHandle) =>
   Effect.gen(function* () {
     const input = yield* Queue.unbounded<Uint8Array>()
     yield* Stream.fromQueue(input).pipe(Stream.run(handle.stdin), Effect.ignore, Effect.forkScoped)
+
     return input
   })
 
@@ -190,6 +194,7 @@ const oneShot =
         )
         .pipe(Effect.orDie)
       const text = yield* fs.readFileString(report)
+
       const footprintMb = Number(/(\d+)\s+peak memory footprint/u.exec(text)?.[1] ?? Number.NaN) / 2 ** 20
       const rssMb = Number(/(\d+)\s+maximum resident set size/u.exec(text)?.[1] ?? Number.NaN) / 2 ** 20
       return [{ footprintMb, rssMb, procs: 1 }]
@@ -273,6 +278,7 @@ const post = (options: {
         ),
       )
       .pipe(Effect.orDie)
+
     return { status: response.status, text: yield* response.text.pipe(Effect.orDie) }
   })
 
@@ -368,6 +374,7 @@ const runtimeVariants = (dist: string) =>
     const variants: Array<RuntimeVariant> = [{ name: 'node', command: [node, ...flags, bundle] }]
     const binary = path.join(dist, 'notre-bun-bytecode')
     if (yield* fs.exists(binary)) variants.push({ name: 'bun-binary', command: [binary] })
+
     return variants
   })
 
@@ -412,6 +419,7 @@ const harnesses: ReadonlyArray<Harness> = [
         })
         yield* writeJson(path.join(dir, 'auth.json'), {})
         yield* writeJson(path.join(dir, 'settings.json'), { lastChangelogVersion: '0.99.1' })
+
         return { PI_CODING_AGENT_DIR: dir }
       }).pipe(Effect.orDie),
   },
@@ -442,6 +450,7 @@ const harnesses: ReadonlyArray<Harness> = [
             '',
           ].join('\n'),
         )
+
         return { CODEX_HOME: dir, MOCK_API_KEY: 'mock' }
       }).pipe(Effect.orDie),
   },
@@ -455,6 +464,7 @@ const harnesses: ReadonlyArray<Harness> = [
         yield* writeJson(path.join(dir, 'settings.json'), { env: { DISABLE_AUTOUPDATER: '1' } })
         // A fresh config dir would open the onboarding dialog and never reach a turn.
         yield* writeJson(path.join(dir, '.claude.json'), { hasCompletedOnboarding: true, numStartups: 1 })
+
         return {
           CLAUDE_CONFIG_DIR: dir,
           ANTHROPIC_BASE_URL: mock.url,
@@ -485,6 +495,7 @@ const harnesses: ReadonlyArray<Harness> = [
             },
           },
         })
+
         return {
           XDG_CONFIG_HOME: path.join(dir, 'config'),
           XDG_DATA_HOME: path.join(dir, 'data'),
@@ -503,6 +514,7 @@ const harnesses: ReadonlyArray<Harness> = [
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         yield* fs.makeDirectory(dir, { recursive: true })
+
         return { DSH_HOME: dir, DEEPSEEK_BASE_URL: mock.url, DEEPSEEK_API_KEY: 'mock' }
       }).pipe(Effect.orDie),
   },
@@ -511,6 +523,7 @@ const harnesses: ReadonlyArray<Harness> = [
 const harnessVersion = (name: string) =>
   Effect.gen(function* () {
     const text = yield* tool(name, ['--version'])
+
     return text.trim().split('\n')[0]?.trim() ?? 'unknown'
   })
 
@@ -553,6 +566,7 @@ const harnessScenario = (harness: Harness, mode: 'idle' | 'midturn'): Scenario =
             const pane = yield* paneOf()
             if (!Number.isFinite(pane) || pane <= 0) return undefined
             const taken = yield* Samples.sampleTree(pane)
+
             return taken.procs === 0 ? undefined : taken
           })
         if (mode === 'idle') {
@@ -565,6 +579,7 @@ const harnessScenario = (harness: Harness, mode: 'idle' | 'midturn'): Scenario =
         const first = yield* sample()
         yield* Effect.sleep('8 seconds')
         const second = yield* sample()
+
         const heaviest = [first, second].filter(taken => taken !== undefined).toSorted((left, right) => right.footprintMb - left.footprintMb)
         const kept = heaviest[0]
         return kept === undefined ? [] : [kept]
@@ -586,6 +601,7 @@ const installedHarnesses = () =>
       const binary = (yield* tool('which', [harness.name])).trim()
       if (binary !== '') installed.set(harness.name, yield* harnessVersion(harness.name))
     }
+
     return installed
   })
 

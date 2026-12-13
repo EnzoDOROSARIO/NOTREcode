@@ -114,6 +114,7 @@ const dragging = (page: Page) =>
   Effect.gen(function* () {
     const overlay = '[data-wb-center] [data-wb-overlay="right"]'
     yield* attachedWithin(page, overlay)
+
     return { ghost: (yield* count(page, '[data-wb-ghost]')) > 0, overlay: yield* count(page, overlay) }
   })
 

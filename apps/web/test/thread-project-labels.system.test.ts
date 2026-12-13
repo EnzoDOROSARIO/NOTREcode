@@ -76,6 +76,7 @@ const sameNamedProjects = Effect.gen(function* () {
   const alpha = path.join(root, 'work', 'alpha', 'web')
   const beta = path.join(root, 'work', 'beta', 'web')
   for (const directory of [alpha, beta]) yield* fs.makeDirectory(directory, { recursive: true })
+
   return { alpha, beta }
 })
 
@@ -89,6 +90,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (title: string, project: string) =>

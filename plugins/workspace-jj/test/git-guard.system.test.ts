@@ -53,6 +53,7 @@ const colocatedRepo = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(root, 'a.txt'), 'one')
   yield* jj.text(['commit', '-m', 'one'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'a.txt'), 'two')
+
   return { root }
 })
 
@@ -67,6 +68,7 @@ const plainGitRepo = Effect.gen(function* () {
   yield* git.text(['add', '-A'], { cwd: root })
   yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'one'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'a.txt'), 'two')
+
   return { root }
 })
 

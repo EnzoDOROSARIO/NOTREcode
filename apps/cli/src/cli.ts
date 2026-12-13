@@ -1186,6 +1186,7 @@ const fromParseError = (error: CliError.ShowHelp) =>
     // nearest local flag (`notre chat --attach`) does something else entirely.
     if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
       return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
+
     const formatted = error.errors.map(each =>
       formatter
         .formatCliError(each)
@@ -1280,6 +1281,7 @@ const cachedGenerated = Effect.gen(function* () {
   const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
   const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
   const manifest = yield* exposedManifest.inspect
+
   // Which plugin serves each operation, for the recovery path a failure prints: `origin` read here, because a command
   // renders its own failure where it happens and the printer cannot add it afterwards. No manifest, no claim.
   cliErrors.printWith({ owners: cliErrors.ownersOf(manifest.operations) })
@@ -1329,6 +1331,7 @@ const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | u
     const named = yield* pluginStateOf(word)
     if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `notre ${word}`, state: named }
     const owner = yield* offOwnerOf(words)
+
     return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
   })
 
@@ -1514,6 +1517,7 @@ const aliasesOf = (): Effect.Effect<AliasConfig, never, CliRequirements> =>
         ),
       )
     if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
+
     return config
   })
 
@@ -1720,5 +1724,6 @@ export const runMain = (args: ReadonlyArray<string>, options: RunCliOptions = {}
     const error = failure.value
     if (settings.json) yield* out.status(JSON.stringify(cliErrors.envelope(error)))
     else yield* out.status(`error: ${error.message}\nhint: ${error.hint}`)
+
     return cliErrors.exitCodeOf(error)
   })

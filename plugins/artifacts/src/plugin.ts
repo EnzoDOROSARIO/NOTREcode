@@ -176,6 +176,7 @@ const s3LayerOf = (input: {
         hint: s3ConfigHint(kind),
       })
     const credentials = yield* Effect.all({ accessKeyId: resolve(block.accessKeyId), secretAccessKey: resolve(block.secretAccessKey) })
+
     return s3ArtifactStore({
       ...target,
       kind,
@@ -351,6 +352,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   Layer.provide(Layer.mergeAll(Layer.succeed(FileSystem.FileSystem, fs.value), Layer.succeed(Path.Path, path.value))),
                 )
               : sqliteArtifactStore.pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)))
+
         return Context.get(yield* Layer.build(layer), ArtifactStore)
       })
       const store = Option.isSome(provided) ? provided.value : yield* buildStore()
@@ -433,6 +435,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
             })
           if (resolution._tag === 'None') return yield* Effect.fail(notFound(resolution.prefix))
+
           return resolution.id
         })
 
@@ -445,6 +448,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
           freedBytes += artifact.size
         }
+
         return { removed: expired.length, freedBytes }
       }).pipe(Effect.withSpan('artifacts prune'))
 
@@ -464,6 +468,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             removed += 1
             freedBytes += artifact.size
           }
+
           return { removed, freedBytes }
         }).pipe(Effect.withSpan('artifacts release', { attributes: { holder } }))
 
@@ -510,6 +515,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         yield* entries.insert(artifact)
         // Another put of the same bytes may have inserted first: its row stays, with this put's pin or later expiry.
         yield* entries.refresh({ id, pinned, expiresAt })
+
         return (yield* entries.get(id)) ?? artifact
       })
 
@@ -544,6 +550,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         Effect.gen(function* () {
           const expiresAt = (yield* Clock.currentTimeMillis) + settings.handleTtlSeconds * 1000
           const token = yield* handles.issue(artifact.id, expiresAt)
+
           return { token, path: `/artifacts/${encodeURIComponent(artifact.id)}?token=${encodeURIComponent(token)}`, expiresAt }
         })
 
@@ -554,6 +561,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           const known = sizes.get(artifact.id)
           if (known !== undefined) return known
           const bytes = yield* readBytes(artifact).pipe(Effect.option)
+
           const size = Option.isSome(bytes) ? (imageSizeOf(bytes.value) ?? null) : null
           sizes.set(artifact.id, size)
           return size
@@ -569,6 +577,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             messages.push(...read.messages)
             cursor = read.next
           }
+
           return messages
         })
 
@@ -596,6 +605,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               ),
             { concurrency: 4 },
           )
+
           return new Map(matched)
         })
 
@@ -603,6 +613,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const draftsOf = (thread: Thread) =>
         Effect.gen(function* () {
           const messages = yield* messagesOf(thread.id)
+
           return MediaIndex.threadMedia({ thread, messages, expand: yield* expansionsOf(thread.id, messages) })
         })
 
@@ -614,6 +625,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           const artifact = yield* entries.get(id)
           if (artifact === undefined) return { ...draft, width: null, height: null, src: null }
           const size = draft.kind === 'image' || draft.kind === 'screenshot' ? yield* sizeOf(artifact) : null
+
           return { ...draft, width: size?.width ?? null, height: size?.height ?? null, src: (yield* handleFor(artifact)).path }
         })
 
@@ -632,6 +644,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const sorted = MediaIndex.newestFirst(perThread.flat().filter(MediaIndex.keep(input)))
         const page = MediaIndex.pageOf({ items: sorted, cursor: input.cursor ?? '', limit: input.limit ?? 500 })
         yield* Effect.annotateCurrentSpan({ 'media.threads': threads.length, 'media.items': page.items.length })
+
         return { items: yield* Effect.forEach(page.items, filled), next: page.next, threads: threads.length }
       })
 
@@ -677,6 +690,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 const small = yield* thumbnails.of({ artifact, bytes })
                 return { artifact, handle, text: null, truncated: false, base64: Base64.encode(small.bytes), thumbnail: small.facts }
               }
+
               const text = isTextual(artifact.mediaType) ? new TextDecoder().decode(bytes) : null
               const max = input.maxChars ?? settings.maxInlineTextChars
               const offset = input.offset ?? 0
@@ -706,6 +720,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 limit: limit + 1,
                 after: after !== undefined && Number.isFinite(after.createdAt) ? after : undefined,
               })
+
               const artifacts = rows.slice(0, limit)
               const last = artifacts.at(-1)
               return { artifacts, next: rows.length > limit && last ? `${last.createdAt}:${last.id}` : null, totalBytes: yield* entries.totalBytes() }
@@ -719,6 +734,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               const artifact = yield* lookup(yield* resolveId(input.id))
               yield* entries.remove(artifact.id)
               yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
+
               return { removed: artifact }
             }).pipe(Effect.withSpan('artifacts remove')),
         }),
@@ -761,6 +777,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                     }),
                 ),
               )
+
               return { id: artifact.id, path: file.value }
             }).pipe(Effect.withSpan('artifacts reveal')),
         }),
@@ -781,6 +798,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   hint: 'The read handle expired or is not for this artifact: call artifacts.get again for a fresh one.',
                 })
               const artifact = yield* lookup(input.id)
+
               return { artifact, bytes: yield* readBytes(artifact) }
             }),
         }),

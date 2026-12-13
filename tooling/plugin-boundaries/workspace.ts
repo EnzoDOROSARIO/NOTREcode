@@ -30,10 +30,12 @@ const sourceNames = (directory: string, prefix = ''): Effect.Effect<ReadonlyArra
         // a test running beside this walk deletes them under it (the lander runs its gates in parallel).
         if (entry.type === 'Directory')
           return skipped.has(entry.name) || entry.name.startsWith('.') ? [] : yield* sourceNames(`${directory}/${entry.name}`, `${name}/`)
+
         if (entry.type !== 'File') return []
         return name.endsWith('.ts') || name.endsWith('.tsx') ? [name] : []
       }),
     )
+
     return found.flat()
   })
 
@@ -60,6 +62,7 @@ const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage
           const file = path.join(root, 'plugins', directory, 'package.json')
           if (!(yield* fs.exists(file))) return undefined
           const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Manifest)))
+
           return {
             directory: `plugins/${directory}`,
             name: manifest.name,
@@ -68,6 +71,7 @@ const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage
         }),
       { concurrency: 'inherit' },
     )
+
     return packages.filter((entry): entry is PluginPackage => entry !== undefined)
   })
 
@@ -93,6 +97,7 @@ const pluginSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, u
 const crossings = (root: string): Effect.Effect<ReadonlyArray<CrossPluginImport>, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const [files, plugins] = yield* Effect.all([pluginSources(root), pluginPackages(root)], { concurrency: 'inherit' })
+
     return PluginImports.cross({ files, plugins })
   })
 

@@ -14,6 +14,7 @@ import { capabilityBuiltins } from '../src/builtins.ts'
 const invokeJson = (id: string, input: Schema.Json = {}) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return Schema.decodeUnknownSync(Schema.Json)(yield* kernel.invokeEncoded(id, input))
   })
 
@@ -47,6 +48,7 @@ const pinSignedInClis = (options: {
         const file = options.path.join(bin, name)
         yield* options.fs.writeFileString(file, `#!/bin/sh\n${body}\n`)
         yield* options.fs.chmod(file, 0o755)
+
         return file
       })
     const claude = yield* script('claude', `echo '{"loggedIn":true,"authMethod":"claude.ai"}'`)

@@ -54,6 +54,7 @@ const machineWith = (input: { readonly name: string; readonly home: string }) =>
     const file = path.join(input.home, '.cache/notrecode/signer.json')
     yield* writeSignerFile({ file, signer: yield* generateMachineKey({ name: input.name }) })
     const stored = yield* readSignerFile(file)
+
     const signerFile = Option.getOrThrow(stored)
     return { name: signerFile.name, publicKey: signerFile.publicKey, signer: signerOf(signerFile) } satisfies Machine
   })
@@ -85,6 +86,7 @@ const scenario = Effect.gen(function* () {
   const trustedFile = path.join(outside, 'trusted-keys.json')
   yield* fs.writeFileString(trustedFile, trustedKeysJson(enrolled))
   const trusted = decodeTrusted(yield* fs.readFileString(trustedFile))
+
   /** What `openCache` returns for this machine: the one shared store, `signed` trust, its own signer. */
   const contextOf = (signer: Signer): CacheContext => ({
     cwd: root,

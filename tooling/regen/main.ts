@@ -59,6 +59,7 @@ const parse = (args: ReadonlyArray<string>) =>
           return yield* new RegenFailed({ message: `unknown argument ${flag ?? ''}`, hint: usage })
       }
     }
+
     return { check, only, root, noCache } satisfies Arguments
   })
 
@@ -77,6 +78,7 @@ const readPaths = (options: { readonly root: string; readonly paths: ReadonlyArr
       Effect.gen(function* () {
         const target = path.join(options.root, file)
         const text = (yield* fs.exists(target)) ? yield* fs.readFileString(target) : undefined
+
         return { file, text, conflicted: text !== undefined && isConflicted(text) } satisfies PathText
       }),
     )
@@ -96,6 +98,7 @@ const runCommand = (options: { readonly root: string; readonly checkout: string;
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 2,
       })
+
       return { code: yield* handle.exitCode, output: `${stdout}${stderr}`.trim() }
     }),
   ).pipe(Effect.withSpan('regen command', { attributes: { generator: options.entry.name } }))
@@ -175,6 +178,7 @@ const check = (options: { readonly root: string; readonly checkout: string; read
                 return false
               }
               yield* Console.log(`${entry.name}: current`)
+
               return true
             }),
           })

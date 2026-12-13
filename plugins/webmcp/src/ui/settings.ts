@@ -52,6 +52,7 @@ export const flipSwitch = (browser: WebMcpBrowserShape) =>
     const on = stored === optedIn
     if (!on && native) return WebMcpSettingsMessage.Read({ on, builtIn: true })
     yield* browser.store(on ? null : optedIn)
+
     return WebMcpSettingsMessage.Flipped({ on: !on })
   })
 

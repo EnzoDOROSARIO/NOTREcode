@@ -124,6 +124,7 @@ const requestAccess = (name: string): Effect.Effect<typeof AccessCreated.Type, L
     const decoded = decodeCreated(body)
     if (Option.isNone(decoded))
       return yield* Effect.fail(new LoginFailed({ message: 'the server answered a request this page cannot read', hint: freshLinkHint }))
+
     return decoded.value
   })
 
@@ -147,6 +148,7 @@ const pollAccess = (requestId: string): Effect.Effect<AccessStatus, LoginFailed>
     const decoded = decodeStatus(body)
     if (Option.isNone(decoded))
       return yield* Effect.fail(new LoginFailed({ message: 'the server answered a status this page cannot read', hint: freshLinkHint }))
+
     return decoded.value
   })
 
@@ -213,6 +215,7 @@ const signIn = (code: string): Effect.Effect<StoredSession, LoginFailed> =>
         ? { token: decoded.value.token, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
         : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
     yield* Effect.sync(() => save(session))
+
     return session
   })
 

@@ -155,5 +155,6 @@ export const prepare = Effect.fn('references prepare')(function* (options: Prepa
     description: draft.description ?? null,
     createdAt: yield* Clock.currentTimeMillis,
   }
+
   return reference
 })

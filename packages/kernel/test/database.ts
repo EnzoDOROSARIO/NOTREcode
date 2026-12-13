@@ -12,6 +12,7 @@ export const temporaryDatabaseFile = (name: string): Effect.Effect<string, Platf
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return path.join(yield* fs.makeTempDirectoryScoped(), name)
   }).pipe(Effect.provide(NodeServices.layer))
 

@@ -143,5 +143,6 @@ export const reconcile = (options: {
       if (had.has(key(want))) renewed += 1
       else granted += 1
     }
+
     return { granted, renewed, revoked }
   })

@@ -134,6 +134,7 @@ const snapshot = Effect.gen(function* () {
         }),
     })
     const operations = yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
+
     return operations.map(projectedOf)
   }).pipe(
     Effect.provide(Layer.mergeAll(output.layer, environment(home, project))),

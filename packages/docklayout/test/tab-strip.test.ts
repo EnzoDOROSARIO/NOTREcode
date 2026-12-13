@@ -169,6 +169,7 @@ describe('strip controls', () => {
       const switcher = (newTab: boolean) =>
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(host({ phone: true, newTab }), {})
+
           return s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
         })
       ;(yield* switcher(true)).expect(Locator.attr('data-wb-rail-add', 'left')).toExist()

@@ -505,6 +505,7 @@ describe('page reads', () => {
               Effect.forkScoped,
             )
           yield* answerOnce(kernel, pairing, { _tag: 'Listed', tools })
+
           return (yield* Fiber.join(pending)).tools.map(tool => tool.name)
         })
       const names = ['page.visibleErrors', 'page.accessibilitySnapshot', 'page.wait']

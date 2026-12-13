@@ -69,10 +69,12 @@ export class LoadBatches extends Command.Service<LoadBatches>()('best-of-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const page = yield* client.invoke(threadsList, { limit: threadWindow })
           const perThread = yield* Effect.forEach(page.threads, thread => client.invoke(bestofList, { threadId: thread.id }), { concurrency: 4 })
+
           return BestOfMessage.Loaded({ batches: perThread.flat().toSorted((left, right) => right.createdAt - left.createdAt) })
         }).pipe(
           Effect.match({
@@ -92,10 +94,12 @@ export class OpenBatch extends Command.Service<OpenBatch>()('best-of-island/Open
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ batch }: { readonly batch: string }) =>
         Effect.gen(function* () {
           const opened = yield* client.invoke(bestofGet, { batch })
           const comparison = yield* client.invoke(bestofCompare, { batch: opened.id })
+
           return BestOfMessage.Opened({ batch: opened, comparison })
         }).pipe(
           Effect.match({
@@ -131,6 +135,7 @@ export class AskBestOf extends Command.Service<AskBestOf>()('best-of-island/AskB
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return (input: {
         readonly kind: 'discard' | 'cancel'
         readonly batch: string
@@ -163,6 +168,7 @@ export class KeepOthers extends Command.Service<KeepOthers>()('best-of-island/Ke
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ batch, keep }: { readonly batch: string; readonly keep: number }) =>
         client.invoke(bestofDiscard, { batch, keep: [keep], confirm: true }).pipe(
           Effect.match({
@@ -182,6 +188,7 @@ export class CancelBatch extends Command.Service<CancelBatch>()('best-of-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ batch }: { readonly batch: string }) =>
         client.invoke(bestofCancel, { batch }).pipe(
           Effect.match({

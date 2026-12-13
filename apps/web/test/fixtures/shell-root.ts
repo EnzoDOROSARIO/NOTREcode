@@ -72,6 +72,7 @@ export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
     const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
       Effect.provide(Layer.mergeAll(memoryStore, Layer.succeed(KernelClient, KernelClient.of(scene.client)))),
     )
+
     const model = (): ShellModel => {
       const current = root.model()
       if (current === undefined) throw new Error('the shell root has no Model')

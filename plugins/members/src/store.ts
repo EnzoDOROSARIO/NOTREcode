@@ -210,6 +210,7 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
           (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals`.pipe(
         Effect.flatMap(rowsOf(SnapshotRow)),
       )
+
       return rows[0] === undefined ? emptySnapshot : toSnapshot(rows[0])
     }).pipe(Effect.mapError(failed('read memberships')))
 
@@ -278,6 +279,7 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
             }
             const left =
               yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
+
             return left.length > 0 ? ('last-owner' as const) : ('missing' as const)
           }),
         ),

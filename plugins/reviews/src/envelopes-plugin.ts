@@ -104,6 +104,7 @@ export const envelopesPlugin = definePlugin({
           uses: [],
         }
         yield* store.save(envelope)
+
         return envelope
       })
 
@@ -169,6 +170,7 @@ export const envelopesPlugin = definePlugin({
               Effect.gen(function* () {
                 if (error._tag === 'ApprovalRequired') return { _tag: 'Asked' as const, reason: error.reason }
                 if (error._tag === 'SchemaError') return yield* Effect.die(error)
+
                 return { _tag: 'Done' as const, output: yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson)), isError: true }
               }),
             ),
@@ -178,6 +180,7 @@ export const envelopesPlugin = definePlugin({
           )
           return { _tag: 'Admitted', envelopeId: envelope.id, outcome } satisfies EnvelopeAdmission
         }
+
         return outside(reasons.join('; ') || 'every envelope of the thread is used up')
       }).pipe(
         Effect.mapError(error => new EnvelopesFailure({ message: `envelope check failed: ${error._tag}`, hint: 'The call still asks; approve it by hand.' })),

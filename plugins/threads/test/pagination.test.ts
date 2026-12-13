@@ -22,6 +22,7 @@ const walk = (kernel: KernelShape, input: { readonly limit: number; readonly inc
       pages.push(pageIds(page))
       cursor = page.next
     } while (cursor !== null)
+
     return pages
   })
 

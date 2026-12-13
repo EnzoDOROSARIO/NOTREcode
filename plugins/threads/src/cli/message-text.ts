@@ -209,6 +209,7 @@ const authorNames = (caller: CallerShape, messages: ReadonlyArray<Message>): Eff
       const resolved = yield* decodeNames(answer.success)
       for (const profile of resolved.profiles) found.set(profile.participant, profile.name)
     }
+
     return found
   })
 

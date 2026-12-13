@@ -160,6 +160,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return fiber
   })
 
@@ -173,6 +174,7 @@ const turn = (input: { readonly gate: string; readonly prompt: string; readonly 
     if (input.meanwhile !== undefined) yield* input.meanwhile
     const started = yield* Fiber.join(running)
     const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+
     return { started, reason: detail.reason ?? '' }
   })
 

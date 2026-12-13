@@ -53,6 +53,7 @@ export class Presence {
         if (Option.isNone(decoded)) continue
         found.set(thread, Presence.count(decoded.value))
       }
+
       return found
     })
 }

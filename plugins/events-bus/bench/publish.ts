@@ -32,6 +32,7 @@ const measure = (label: string, publisher: EventBusShape, subscriber: EventBusSh
     yield* publishAndReceive(warmup)
     const start = performance.now()
     yield* publishAndReceive(events)
+
     return { label, microsPerEvent: Math.round(((performance.now() - start) * 1e3) / events) }
   }).pipe(Effect.scoped)
 

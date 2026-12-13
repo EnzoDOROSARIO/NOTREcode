@@ -31,6 +31,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -52,6 +53,7 @@ const seed = (owner: DoorCall, member: DoorCall, id: string) =>
     yield* member('pools.join', { pool: pool.id })
     const offer = yield* decode(Offered, yield* member('pools.offer', { pool: pool.id, offer: { capacity: { _tag: 'Compute', labels: ['local'], slots: 1 } } }))
     const lease = yield* decode(Leased, yield* owner('pools.lease', { pool: pool.id, need: { _tag: 'Compute', labels: ['local'] } }))
+
     return { pool: pool.id, offer: offer.id, lease: lease.id }
   })
 
@@ -151,6 +153,7 @@ describe('Pools panel', () => {
               const member = yield* open(viewport, { as: guest })
               const made = yield* seed(yield* door(page), yield* door(member), pool)
               yield* Effect.promise(() => member.close())
+
               return made
             })
 

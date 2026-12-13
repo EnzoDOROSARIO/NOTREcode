@@ -286,6 +286,7 @@ export const probe = (options: ProbeOptions) =>
         { concurrency: 'unbounded' },
       )
       const outcome = yield* Effect.timeoutOption(ran, Duration.millis(options.timeoutMs ?? 120_000))
+
       if (Option.isNone(outcome)) return verdict(options, patch, emptyProjection, Option.none())
       const [projection, , exitCode] = outcome.value
       return verdict(options, patch, projection, Option.some(exitCode))

@@ -88,9 +88,11 @@ const devServerPort = Effect.gen(function* () {
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       if (request.headers.upgrade?.toLowerCase() === 'websocket') return yield* hmrSocket(yield* request.upgrade)
+
       return HttpServerResponse.html(devServerPage)
     }),
   )
+
   return Number(new URL(HttpServer.formatAddress(server.address)).port)
 })
 
@@ -114,6 +116,7 @@ const install = (options: {
     const database = yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))
     const context = options.registry === undefined ? database : Context.add(database, RelayPortals, options.registry)
     const kernel = yield* makeKernel(options.plugins).pipe(Effect.provide(context))
+
     return { kernel, context } satisfies Installation
   })
 
@@ -142,6 +145,7 @@ const ownerInstallation = (options: { readonly relay: { readonly wsUrl: string }
     yield* Deferred.await(connected)
     assert.strictEqual((yield* registry.current).length, 1, 'the portals plugin registered its relay server')
     yield* installation.kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(alice), Effect.provide(context))
+
     return installation
   })
 
@@ -166,6 +170,7 @@ const pairInstallation = (options: { readonly owner: Installation; readonly peer
     assert.isAbove(pairing.link.length, 0, 'devices.pair prints the link the other installation pairs with')
     yield* options.peer.kernel.invoke(relayPair, { link: pairing.link }).pipe(Effect.provide(options.peer.context))
     const status = yield* options.peer.kernel.invoke(relayStatus, {}).pipe(Effect.provide(options.peer.context))
+
     return status.installation
   })
 

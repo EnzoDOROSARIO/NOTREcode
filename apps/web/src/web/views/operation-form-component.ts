@@ -35,6 +35,7 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const fromContract = (operation: string) =>
         client.invokeById('operations.contracts', { ids: [operation] }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ContractManifestSchema)),
@@ -82,6 +83,7 @@ class ReadPicks extends Command.Service<ReadPicks>()('operation-form/ReadPicks',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         field,
         ...source

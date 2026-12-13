@@ -176,6 +176,7 @@ export const wallSeconds: Stream.Stream<number> = Stream.concat(
       const now = yield* Clock.currentTimeMillis
       const next = now - (now % 1_000) + 1_000
       yield* Effect.sleep(next - now)
+
       return next
     }),
   ),

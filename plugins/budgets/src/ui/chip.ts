@@ -31,6 +31,7 @@ export class LoadChip extends Command.Service<LoadChip>()('budgets-chip/Load', {
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
+
       return () =>
         thread === ''
           ? Effect.succeed(ChipMessage.Loaded({ fullest: null }))

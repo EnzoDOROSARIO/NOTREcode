@@ -30,5 +30,6 @@ export const productionServer = (entry: string) =>
     if (Option.isNone(link)) return yield* Effect.fail(new Error('Production server exited before its login link'))
     const url = link.value.slice('web UI: '.length).split('  (one use')[0]
     if (url === undefined) return yield* Effect.fail(new Error('Production server did not provide a login link'))
+
     return { root, env, url }
   })

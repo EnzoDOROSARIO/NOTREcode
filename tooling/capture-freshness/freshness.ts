@@ -107,6 +107,7 @@ const readStamps = Effect.fn('capture freshness read stamps')(function* (root: s
     files.filter(file => file.endsWith('.txt')),
     file => Effect.map(fs.readFileString(path.join(dir, file)).pipe(Effect.orElseSucceed(() => '')), text => [keyOfStampFile(file), text.trim()] as const),
   )
+
   return Object.fromEntries(entries)
 })
 
@@ -114,6 +115,7 @@ const readStamps = Effect.fn('capture freshness read stamps')(function* (root: s
 const stale = Effect.fn('capture freshness stale')(function* (root: string) {
   const stamps = yield* readStamps(root)
   const rows = yield* groups(root)
+
   return rows
     .filter(row => stamps[row.group.key] !== row.fingerprint.key)
     .map((row): StaleGroup => ({ ...row.group, refresh: refreshOf(row.group) }))

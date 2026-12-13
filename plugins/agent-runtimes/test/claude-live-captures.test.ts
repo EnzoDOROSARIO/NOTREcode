@@ -74,6 +74,7 @@ const read = (name: string) =>
     const path = yield* Path.Path
     const file = path.join(yield* path.fromFileUrl(new URL('./fixtures/claude-live/', import.meta.url)), `${name}.ndjson`)
     const text = yield* fs.readFileString(file)
+
     return text
       .split('\n')
       .filter(line => line !== '')

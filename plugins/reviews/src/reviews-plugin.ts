@@ -133,6 +133,7 @@ export const configThreadMode = (threadId: string) =>
           : Effect.as(Effect.logWarning(`reviews: config.resolve reviews.mode failed (${error._tag}); using the plugin's own rules`, error), Option.none()),
       onSuccess: setting => Effect.succeed(Option.some(setting)),
     })
+
     return Option.flatMap(resolved, setting => (setting.source === 'thread' ? decodeMode(setting.value) : Option.none()))
   })
 
@@ -198,6 +199,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
                   : Effect.void,
               ),
             )
+
           return updated.value
         })
 
@@ -238,6 +240,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (Option.isNone(yield* Effect.option(kernel.operation(workspacesIntegrate.id))))
             return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded; nothing was integrated.' }
           const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: review.threadId }))
+
           if (result._tag === 'Failure')
             return {
               baseAdvanced: false,
@@ -333,6 +336,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             parts: [{ _tag: 'Text', text: reviewerPrompt(review, ReviewGuidelines.render(guidelines.flat())) }],
           })
           const started = yield* kernel.invokeEncoded('agent.run', { threadId: thread.id, agent: reviewer })
+
           const runId = Option.getOrNull(Option.map(Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))(started), value => value.runId))
           return { agent: reviewer, threadId: thread.id, runId }
         }).pipe(
@@ -445,6 +449,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           yield* store.save(draft)
           yield* announce(draft, input.startedBy)
           if (draft.mode !== 'human') yield* Effect.forkIn(beginReview(draft), forkScope)
+
           return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
         }).pipe(
           Effect.catch(error =>
@@ -529,6 +534,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           )
           if (Option.isNone(updated))
             return yield* new ReviewNotFound({ reviewId: input.reviewId, hint: 'List reviews with reviews.list (`notre review list`).' })
+
           return added
         })
 
@@ -612,6 +618,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         Effect.gen(function* () {
           const changes = yield* RunChanges.thread({ threadId: input.threadId, maxBytes: input.maxBytes ?? maxPatchBytes })
           const viewed = yield* store.viewedFiles(input.threadId)
+
           const value: ThreadDiff = {
             threadId: input.threadId,
             base: changes.base,
@@ -634,6 +641,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const by = yield* decidedBy
           const at = yield* Clock.currentTimeMillis
           yield* store.markViewed({ threadId: input.threadId, files: input.files, viewed: input.viewed, by, at })
+
           return input.files.map(file => ({ path: file.path, fingerprint: file.fingerprint, viewed: input.viewed }))
         })
 
@@ -644,6 +652,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (invocation.participant.kind === 'agent' || invocation.participant.id === 'service:reviews') return input
           if (input.parts.some(part => part._tag === 'Extension' && part.kind === reviewCommentsPartKind)) return input
           const reviews = yield* store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => []))
+
           if (reviews.length === 0) return input
           const deliveries = reviews.map(review => ({ review, pending: review.comments.filter(entry => !entry.delivered) }))
           const texts = deliveries.map(delivery => formatComments(delivery.review.id, delivery.pending))
@@ -664,6 +673,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             if (Option.isNone(parsed)) continue
             for (const delivery of parsed.value.deliveries) yield* markDelivered(delivery.reviewId, new Set(delivery.ids))
           }
+
           return message
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('review comments were sent but not marked delivered', cause), message)))
 

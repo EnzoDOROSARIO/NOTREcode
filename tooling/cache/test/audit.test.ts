@@ -49,6 +49,7 @@ const fixture = Effect.gen(function* () {
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
   const directory = yield* fs.makeTempDirectoryScoped()
   const pair = yield* generateSigner()
+
   const store = localStore(directory)
   const context: CacheContext = {
     cwd: root,
@@ -65,6 +66,7 @@ const fixture = Effect.gen(function* () {
       const { key } = yield* taskKey({ task, tree: yield* readTree(root), context })
       const entry: Entry = { version: 1, key, task: task.name, ok: true, millis: 5, at, log: '' }
       yield* store.put(yield* sign({ entry, signer: signerFromSeed({ name: 'ci', seed: pair.seed }) }))
+
       return key
     })
   const stored = (key: string) => lookup({ stores: [store], key, trust: 'signed', trusted: context.trusted })

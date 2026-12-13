@@ -43,6 +43,7 @@ const start = (name: string, options: SecretSharingPluginOptions = {}, env: Reco
 const pair = Effect.gen(function* () {
   const store = yield* start('owner', {}, { NOTRECODE_SECRET_DISCORD_TOKEN: sentinel })
   const worker = yield* start('worker', { leaseCheckMs: 50, retryMs: 10, waitMs: 1_000 })
+
   return { store, worker }
 })
 
@@ -62,6 +63,7 @@ const tablesRaw = (installation: Installation) =>
     const sql = yield* SqlClient.SqlClient
     const tables = ['secret_grants', 'secret_leases', 'secret_audit'] as const
     const rows = yield* Effect.forEach(tables, table => sql<ReadonlyArray<unknown>>`SELECT * FROM ${sql.literal(table)}`)
+
     return JSON.stringify(rows)
   }).pipe(Effect.provide(SqlitePlatform.node({ filename: installation.databasePath })))
 

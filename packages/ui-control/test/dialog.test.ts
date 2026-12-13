@@ -38,6 +38,7 @@ const inBackground = <A, E>(host: DialogHost, effect: Effect.Effect<A, E>) =>
     const unsubscribe = host.subscribe(() => Deferred.doneUnsafe(announced, Effect.void))
     const fiber = yield* Effect.forkChild(effect)
     yield* Deferred.await(announced)
+
     unsubscribe()
     return fiber
   })

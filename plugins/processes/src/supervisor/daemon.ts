@@ -184,6 +184,7 @@ const claimLock = (
           hint: 'Another supervisor won the slot, so this one exits. Retry the call that needed it: it reaches the supervisor that owns the installation.',
         }),
       )
+
     return 'owned'
   })
 
@@ -373,6 +374,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           })
         if (Option.isNone(outcome)) return yield* failed(`the process did not start within ${gateTimeoutMs} ms`)
         if (outcome.value._tag === 'Failed') return yield* failed(outcome.value.message ?? 'the process could not be started', outcome.value.hint)
+
         return (yield* registry.find(request.name)) ?? record
       })
 
@@ -395,6 +397,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
         const current = yield* registry.find(name)
         if (current !== undefined && (current.status === 'running' || current.status === 'orphaned'))
           return (yield* registry.markStopped(name, 'Stopped by request.', at)) ?? current
+
         return current ?? record
       })
 
@@ -494,6 +497,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
                   const records = yield* registry.list()
                   const active = records.filter(record => record.status === 'running' || record.status === 'orphaned')
                   yield* Effect.forEach(active, record => stop(record.name, stopGraceMs).pipe(Effect.ignore), { concurrency: 2, discard: true })
+
                   return { stopped: active.map(record => record.name) }
                 }),
               ),
@@ -512,6 +516,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const respond = (request: { readonly id: string; readonly op: string; readonly input: string }) =>
       Effect.gen(function* () {
         const outcome = yield* Effect.exit(handle(request))
+
         if (Exit.isSuccess(outcome)) return { id: request.id, ok: true, value: JSON.stringify(outcome.value) }
         const error = Option.getOrElse(
           Cause.findErrorOption(outcome.cause),
@@ -575,6 +580,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
       }
       yield* makeDirs(fs, paths).pipe(Effect.ignore)
       yield* log(`recreated the missing control directory ${paths.control}`).pipe(Effect.ignore)
+
       return []
     })
 

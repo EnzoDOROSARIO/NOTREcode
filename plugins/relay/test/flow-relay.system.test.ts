@@ -61,6 +61,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -112,6 +113,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /** A device paired with the two fixture operations, through a one-time link on this relay. */
   const pair = () =>
     Effect.gen(function* () {
@@ -157,6 +159,7 @@ const slowConsumer = (options: {
       Stream.runDrain,
       Effect.forkScoped,
     )
+
     return { seen, largest, fiber }
   })
 

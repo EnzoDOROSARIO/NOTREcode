@@ -20,6 +20,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'participants.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -68,6 +69,7 @@ const agent = profile('agent:reviewer', { kind: 'agent', name: 'reviewer', defau
 const loaded = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ProfileSettingsNoDeps, {})
+
     return s.resolve(LoadMe, ProfileMessage.Loaded({ me, avatar: '' })).resolve(LoadPeople, ProfileMessage.PeopleLoaded({ people: [me, agent] }))
   })
 

@@ -65,6 +65,7 @@ const startLane = Effect.fn('fleet late-worker lane')(function* (input: { readon
   const path = yield* Path.Path
   const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-late-worker-' })
   const workerMain = yield* path.fromFileUrl(new URL('../src/worker-main.ts', import.meta.url))
+
   /**
    * `worker-main.ts` as its own OS process: the slots decide how many shards the plan makes, and the scope ends it with
    * SIGTERM. A `SIGKILL` takes the whole process group, so the fixture's `node` child dies with it.
@@ -76,6 +77,7 @@ const startLane = Effect.fn('fleet late-worker lane')(function* (input: { readon
       [workerMain, '--url', enrollment.url, '--id', worker.workerId, '--home', homeDirectory, '--slots', String(worker.slots)],
       { env: { NOTRECODE_ENROLLMENT_TOKEN: enrollment.token }, extendEnv: true, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' },
     )
+
     return {
       workerId: worker.workerId,
       home: homeDirectory,
@@ -127,6 +129,7 @@ const runUntilSecondShard = Effect.fn('fleet late-worker kill')(function* (clust
   const running = yield* Effect.forkChild(cluster.kernel.invoke(testsRun, runInput(root)))
   yield* firstEvent(events, 'ShardDispatched', event => event.shard === 1)
   const committed = yield* waitedForShard(cluster.kernel, 'shard:0')
+
   const receipt = committed.activities.find((each: NamedActivity) => each.name === 'shard:0')
   assert.isDefined(receipt, 'the first shard committed before the worker was killed')
   return { events, running, committed, receipt }

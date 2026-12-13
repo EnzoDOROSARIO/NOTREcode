@@ -49,6 +49,7 @@ const mountWith = (layout: Layout, controls: Readonly<Record<string, LayoutMessa
       created => Effect.sync(() => created.remove()),
     )
     yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
+
     return element
   })
 

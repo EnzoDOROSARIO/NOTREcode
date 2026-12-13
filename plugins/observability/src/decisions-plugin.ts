@@ -18,6 +18,7 @@ export const makeDecisionsPlugin = (options: DecisionsOptions = {}) =>
     setup: Effect.gen(function* () {
       const ring = yield* DecisionRing
       if (options.allowed !== undefined) yield* ring.allowAllowed(options.allowed)
+
       const persisted = ring.persisted
       return [
         contribute(decisionsRecent).impl({

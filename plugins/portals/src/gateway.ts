@@ -104,6 +104,7 @@ const maxTickets = 1_000
 const secretToken = (options: { readonly random: SecureRandom.SecureRandom['Service']; readonly digest: Digest.Digest['Service'] }) =>
   Effect.gen(function* () {
     const value = Base64Url.encode(yield* options.random.randomBytes(32))
+
     return { value, hash: yield* options.digest.digestHex(Digest.sha256, new TextEncoder().encode(value)) }
   })
 
@@ -138,6 +139,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
         yield* Ref.set(tickets, next)
         if (ticket.portal !== portal) return Option.none<Session>()
         if (ticket.expiresAt <= (yield* options.now)) return Option.none<Session>()
+
         return Option.some({ portal: ticket.portal, participant: ticket.participant })
       })
 
@@ -231,6 +233,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
               return PortalBrowserResponses.of({ head: { status: answer.success.status, headers: answer.success.headers }, body: answer.success.body })
             const socket = yield* request.upgrade
             yield* pump(socket, answer.success)
+
             return HttpServerResponse.empty()
           }),
         )
@@ -302,6 +305,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
           const port = Number(new URL(HttpServer.formatAddress(server.address)).port)
           const origin = PortalBrowser.originOf(options.urlHost, port)
           yield* server.serve(app(portal, sessions, origin))
+
           return origin
         }).pipe(
           Scope.provide(scope),
@@ -317,6 +321,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
         )
         const listener: Listener = { origin: bound, scope, sessions }
         yield* Ref.update(listeners, map => new Map(map).set(portal, listener))
+
         return listener
       }).pipe(Effect.withSpan('portal gateway open'))
 
@@ -330,6 +335,7 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
             participant: request.participant,
             expiresAt: (yield* options.now) + ticketTtlMillis,
           })
+
           return `${listener.origin}/__notre_portal/enter?t=${minted.value}`
         }),
       close: portal =>

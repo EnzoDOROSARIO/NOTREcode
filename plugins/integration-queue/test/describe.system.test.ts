@@ -17,6 +17,7 @@ const undescribedThread = (kernel: KernelShape, input: { readonly root: string; 
     const thread = yield* kernel.invoke(threadsCreate, { title: input.title })
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: input.root }).pipe(withInvocation(asThread(thread.id)))
     yield* fs.writeFileString(path.join(workspace.path, input.file), input.content)
+
     return { id: thread.id, workspace: workspace.path }
   })
 
@@ -42,6 +43,7 @@ const describedThread = (
         }),
       { discard: true, concurrency: 1 },
     )
+
     return { id: thread.id, workspace: workspace.path }
   })
 

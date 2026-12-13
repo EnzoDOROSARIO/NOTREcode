@@ -473,6 +473,7 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all(
           [
@@ -527,6 +528,7 @@ export class SaveAgent extends Command.Service<SaveAgent>()('agents-panel/SaveAg
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ draft, creating }) => {
         const agent = saveInputOf(draft, creating)
         return client.invoke(agentsSave, creating ? { agent, create: true } : { agent }).pipe(
@@ -547,6 +549,7 @@ export class SetEnabled extends Command.Service<SetEnabled>()('agents-panel/SetE
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle, enabled }) =>
         client.invoke(agentsEnable, { handle, enabled }).pipe(
           Effect.match({
@@ -567,6 +570,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('agents-panel/LoadUs
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle }) =>
         client.invoke(agentsThreads, { handle }).pipe(
           Effect.match({
@@ -586,6 +590,7 @@ export class LoadEvents extends Command.Service<LoadEvents>()('agents-panel/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle }) =>
         client.invoke(agentsEvents, { handle }).pipe(
           Effect.match({
@@ -605,6 +610,7 @@ export class AskRemove extends Command.Service<AskRemove>()('agents-panel/AskRem
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ handle, threads }) =>
         askPerson<AgentsMessage>(dialogs, {
           plugin: 'agents',
@@ -628,6 +634,7 @@ export class AskDiscard extends Command.Service<AskDiscard>()('agents-panel/AskD
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ current, handle, creating }) =>
         askPerson<AgentsMessage>(dialogs, {
           plugin: 'agents',
@@ -647,6 +654,7 @@ export class RemoveAgent extends Command.Service<RemoveAgent>()('agents-panel/Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ handle }) =>
         client.invoke(agentsRemove, { handle, confirm: true }).pipe(
           Effect.match({
@@ -670,6 +678,7 @@ export class PlanRoutes extends Command.Service<PlanRoutes>()('agents-panel/Plan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ routes }) =>
         client
           .invoke(modelsRoutes, { routes })
@@ -686,6 +695,7 @@ export class SavePreset extends Command.Service<SavePreset>()('agents-panel/Save
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         id,
         creating,
@@ -715,6 +725,7 @@ export class ResetPreset extends Command.Service<ResetPreset>()('agents-panel/Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(agentPresetsRemove, { id, confirm: true }).pipe(
           Effect.map(removal =>
@@ -736,6 +747,7 @@ export class SetPresetActive extends Command.Service<SetPresetActive>()('agents-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, active }: { readonly id: string; readonly active: boolean }) =>
         (active ? client.invoke(agentPresetsEnable, { id }) : client.invoke(agentPresetsDisable, { id, confirm: true })).pipe(
           Effect.map(visibility =>

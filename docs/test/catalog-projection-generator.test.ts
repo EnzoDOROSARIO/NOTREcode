@@ -47,6 +47,7 @@ const runManifests = (repo: string) =>
       // Mode `manifests` writes the three manifests and nothing else: no `dist`, no media tree. The site is built and served
       // by docs/test/build-deterministic.system.test.ts and docs/test/site.system.test.ts, never by the unit project.
       for (const entry of ['dist', 'public']) assert.isFalse(yield* fs.exists(path.join(out, entry)), `manifests mode writes no ${entry}/`)
+
       return manifests
     }),
   )

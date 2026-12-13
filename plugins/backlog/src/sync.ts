@@ -201,11 +201,13 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
     )
     // After the pull loop and outside `serialized`: each start claims its item and takes the lock itself.
     if (source.autoStart !== undefined) yield* autoStartStep(backlog, source, source.autoStart, fetched.issues, actor, report)
+
     return report
   }).pipe(
     Effect.flatMap(report =>
       Effect.gen(function* () {
         yield* backlog.store.recordSync(source.id, yield* Clock.currentTimeMillis, null)
+
         return { source: source.id, ...report, error: null } satisfies SyncReport
       }),
     ),
@@ -213,6 +215,7 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
       Effect.gen(function* () {
         const error = Cause.pretty(cause).split('\n')[0] ?? 'sync failed'
         yield* backlog.store.recordSync(source.id, yield* Clock.currentTimeMillis, error).pipe(Effect.ignore)
+
         return { source: source.id, imported: [], updated: [], pushed: [], flagged: [], started: [], deferred: [], error } satisfies SyncReport
       }),
     ),
@@ -236,6 +239,7 @@ const remoteComments = (backlog: Backlog, item: Item, issue: TrackerIssue, sourc
         } satisfies Comment),
       { discard: true },
     )
+
     return fresh.length
   })
 
@@ -270,6 +274,7 @@ const importIssue = (backlog: Backlog, source: TrackerSource, issue: TrackerIssu
       if (issue.url !== '') item = BoardRules.withLink(item, { type: 'url', target: issue.url, relation: 'related', at })
       const written = yield* backlog.commit(item, { actor, kind: 'created', text: `imported ${issue.key} from ${source.id}` }, { synced: true })
       yield* remoteComments(backlog, written, issue, source)
+
       return written
     }),
   )
@@ -319,6 +324,7 @@ const pullIssue = (backlog: Backlog, source: TrackerSource, item: Item, issue: T
       const text = [...notes, ...(added > 0 ? [`${added} comment(s)`] : []), ...flags.map(flag => flag.reason)].join('; ')
       // Keep a local edit detectable: only stamp the sync when nothing here is waiting to be pushed.
       yield* backlog.commit(next, { actor, kind: flags.length > 0 ? 'attention' : 'synced', text }, { synced: !changedHere })
+
       return { updated: notes.length > 0 || added > 0, flags }
     }),
   )

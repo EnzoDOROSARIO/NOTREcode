@@ -38,6 +38,7 @@ const fixtureRuntime = definePlugin({
             }),
             Effect.orDie,
           )
+
           return {}
         }),
     }),

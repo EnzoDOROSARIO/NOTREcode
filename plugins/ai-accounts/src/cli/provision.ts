@@ -92,6 +92,7 @@ const receiptsTable = (receipts: ReadonlyArray<ProvisionReceipt>, width: number)
 /** The width a table may use: the terminal's, or 80 when nothing measured one (a pipe, a CI job, `--json`). */
 const tableWidth = Effect.gen(function* () {
   const settings = yield* CliSettings
+
   const measured = settings.width ?? 0
   return measured > 0 ? measured : 80
 })

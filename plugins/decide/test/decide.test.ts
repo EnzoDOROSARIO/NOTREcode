@@ -170,6 +170,7 @@ const sourceOf = (file: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
+
     return { file, text: yield* fs.readFileString(path.join(root, file)) }
   })
 

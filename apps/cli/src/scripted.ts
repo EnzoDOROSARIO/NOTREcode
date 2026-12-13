@@ -43,5 +43,6 @@ export const loadScriptedTurns: Effect.Effect<ScriptedModel | undefined, CliFail
   const name = Schema.is(Schema.Array(SerializedTurn))(decoded) ? undefined : decoded.model
   const bad = ScriptedScript.badMatch(turns)
   if (bad !== undefined) return yield* invalid(file, `match ${JSON.stringify(bad)} is not a regular expression`)
+
   return { turns: ScriptedScript.steps(turns), model: name === undefined ? undefined : `scripted/${name}` }
 })

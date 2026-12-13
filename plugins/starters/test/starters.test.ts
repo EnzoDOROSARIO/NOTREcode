@@ -39,6 +39,7 @@ const project = Effect.gen(function* () {
   // A TODO under a dependency and one in generated output must never name a task.
   yield* fs.writeFileString(path.join(root, 'node_modules', 'left-pad', 'index.js'), '// TODO: never a task\n')
   yield* fs.writeFileString(path.join(root, 'dist', 'bundle.js'), '// TODO: never a task either\n')
+
   return { fs, path, root }
 })
 

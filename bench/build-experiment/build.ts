@@ -29,6 +29,7 @@ const timed = <A, E, R>(label: string, effect: Effect.Effect<A, E, R>) =>
     const result = yield* effect
     const millis = (yield* Clock.currentTimeMillis) - started
     yield* Console.log(`${label}\t${millis} ms`)
+
     return { label, millis, result }
   })
 

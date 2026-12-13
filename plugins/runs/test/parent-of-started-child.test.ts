@@ -26,6 +26,7 @@ const waiter = definePlugin({
         Effect.gen(function* () {
           const scope = yield* RunScope
           yield* scope.awaitChild('fixture-child-run-1')
+
           return {}
         }),
     }),

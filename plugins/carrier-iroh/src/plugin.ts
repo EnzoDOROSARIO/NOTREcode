@@ -39,6 +39,7 @@ export const carrierIrohPlugin = (options: CarrierIrohPluginOptions = {}) =>
       })
       const registry = yield* Effect.serviceOption(RelayCarriers)
       if (available && Option.isSome(registry)) yield* registry.value.register(irohDirectCarrier(carriers))
+
       return []
     }),
   })

@@ -89,6 +89,7 @@ const typeIntoAll = (page: Page, label: string, container: string) =>
       yield* tagFields(page, container)
       lost.push(...(yield* typeKeepingFocus(page, label, index)))
     }
+
     return { fields, lost }
   })
 
@@ -126,6 +127,7 @@ describe('web: fields keep focus while typing', () => {
             const answer = yield* call('page.state')
             if (!answer.isError) return stateOf(answer)
             tools = yield* pairedTools(page, desktop)
+
             return stateOf(yield* call('page.state'))
           })
           const invoke = (operation: string, input: Schema.Json) =>

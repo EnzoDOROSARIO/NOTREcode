@@ -71,6 +71,7 @@ export class LoadSideChat extends Command.Service<LoadSideChat>()('side-chat-isl
       const client = yield* KernelClient
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
+
       return () =>
         threadOf(params).pipe(
           Effect.flatMap(({ threadId }) =>
@@ -93,6 +94,7 @@ export class Ask extends Command.Service<Ask>()('side-chat-island/Ask', { args: 
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       return ({ text }: { readonly text: string }) =>
         threadOf(params).pipe(
           Effect.flatMap(({ threadId }) =>
@@ -117,6 +119,7 @@ export class FollowAnswer extends Command.Service<FollowAnswer>()('side-chat-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ runId }: { readonly runId: string }) =>
         client.stream(runsWatch, { runId }).pipe(
           Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
@@ -136,6 +139,7 @@ export class Promote extends Command.Service<Promote>()('side-chat-island/Promot
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       return ({ messageId }: { readonly messageId: string }) =>
         threadOf(params).pipe(
           Effect.flatMap(({ threadId }) =>

@@ -253,6 +253,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
         operations: [first, ...rest],
         ttlMs: input.ttlMs,
       })
+
       return {
         resource: input.resource,
         capabilityId: invitation.capability.capability.id,
@@ -277,6 +278,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       )
       const info = yield* decodeAgent(raw).pipe(Effect.mapError(protocol('agents.get')))
       const key = yield* store.identity(`participant:agent:${agent}`)
+
       return { resource, agent: info.id, description: info.description, model: info.model, did: key.did }
     })
 
@@ -302,6 +304,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           hint: 'run `notre fleet workers` to see the connected ones; join it with `notre worker join <url> --token <t> --id <name>`',
         })
       }
+
       return found
     })
 
@@ -311,6 +314,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       const page = yield* threadStep(thread, kernel.invoke(messagesList, { thread })).pipe(
         withInvocation({ participant: as, scope: {}, correlationId: `reply-${agent}` }),
       )
+
       const own = page.messages.filter(message => message.author.id === `agent:${agent}` || message.author.kind === 'agent')
       const last = own.at(-1)
       if (last === undefined) return null
@@ -359,6 +363,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
         const run = yield* decodeAgentRun(raw).pipe(Effect.mapError(protocol('agent.run')))
         yield* store.recordSharedRun({ runId: run.runId, resource: input.agent, capabilityId })
         const reply = RunStates.isTerminal(run.state) ? yield* lastAgentText(thread.id, agent, caller.participant) : null
+
         return { runId: run.runId, thread: ResourceIds.of({ owner: self.did, thread: thread.id }), state: run.state, reply }
       }),
     )
@@ -445,6 +450,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               ),
             )
           const run = yield* decodeFleetRun(raw).pipe(Effect.mapError(protocol('fleet.run')))
+
           return {
             worker: input.worker,
             command: run.result.command,
@@ -472,10 +478,12 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             const info = yield* fs.stat(absolute)
             if (info.type !== 'File') return []
             const text = yield* fs.readFileString(absolute)
+
             return text.includes('\0') ? [] : [{ path: entry.split(path.sep).join('/'), text }]
           }),
         { concurrency: 8 },
       )
+
       const files: Array<ShippedFile> = []
       let bytes = 0
       for (const file of read.flat()) {
@@ -505,6 +513,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
                 const target = path.join(input.workspace, edit.path)
                 yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(error => error.message))
                 yield* fs.writeFileString(target, edit.text).pipe(Effect.mapError(error => error.message))
+
                 return edit.path
               }),
             { concurrency: 1 },
@@ -525,6 +534,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
                   ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
                 }).pipe(Effect.mapError(error => `${worker}: ${describeError(error)}`))
                 const result = yield* decodeRemoteCommand(json).pipe(Effect.mapError(error => error.message))
+
                 return { worker, exitCode: result.exitCode, status: result.status, stdout: result.stdout, stderr: result.stderr, ranOn: result.ranOn }
               }),
               { output: SpreadResult },
@@ -532,6 +542,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           // SpreadInput caps workers at 32, so every shard starts at once.
           { concurrency: input.workers.length },
         )
+
         return { edited, results, passed: results.every(result => result.exitCode === 0) }
       }),
   })
@@ -625,6 +636,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               .audit({ at, resource, participant: input.participant, operation: input.operation, outcome: 'allowed', detail: signed.value.capability.id })
               .pipe(auditFailure)
           }
+
           return { _tag: 'Allowed' as const, resource }
         }),
     }),
@@ -644,6 +656,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               hint: `grantable on ${parsed?.kind ?? 'it'}: ${forKind.join(', ') || 'nothing'} (peers.operations lists them)`,
             })
           }
+
           return input
         }),
     }),
@@ -662,6 +675,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             outcome: 'granted',
             detail: `${invitation.capability.capability.id} ${invitation.capability.capability.operations.join(',')}`,
           })
+
           return invitation
         }),
     }),
@@ -724,6 +738,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             })
           }
           yield* kernel.invoke(capabilitiesRevoke, { resource: record.signed.capability.resource, capabilityId })
+
           return issuedShare({ ...record, revoked: true })
         }),
     }),
@@ -747,6 +762,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             operations: input.scope === 'invoke' ? agentInvoke : agentObserve,
             ttlMs: input.ttlMs ?? day,
           })
+
           return { ...shared, agentDid: described.did }
         }),
     }),
@@ -823,6 +839,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               Effect.map(detail => detail.state),
               Effect.orElseSucceed(() => 'unknown'),
             )
+
             const unavailable = (reason: string) =>
               new ShareTargetMissing({ target: input.runId, reason, hint: 'the owner needs the agent loop and the runs plugin loaded' })
             const live = kernel.streamEncoded('agent.events', { runId: input.runId }).pipe(
@@ -860,6 +877,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             )
           }
           const found = yield* OwnWork.of(localWorker(target.id))
+
           return { resource: input.worker, worker: found.id, platform: found.platform, slots: found.slots, tools: found.tools }
         }),
     }),
@@ -925,6 +943,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
                     Effect.as(Effect.logWarning('federation host record unreadable; leaving this grant out of the offers', { resource, error }), undefined),
                   ),
                 )
+
               const parsed = ResourceIds.parseAny(resource)
               if (host === undefined || parsed === undefined) return []
               return [
@@ -960,6 +979,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               Effect.as(kernel.invoke(capabilitiesAccept, invitation), 1),
             ),
           )
+
           return { installation: answer.installation, offers, accepted: accepted.length }
         }),
     }),
@@ -976,6 +996,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               Effect.mapError(error => new ShareTargetMissing({ target: spreadRunKind, reason: error._tag, hint: 'federation.spread needs the runs plugin' })),
             )
           const detail = yield* kernel.invoke(runsGet, { runId: started.runId }).pipe(Effect.option)
+
           const output = Option.flatMap(detail, value => decodeSpreadOutput(value.output))
           return { runId: started.runId, state: started.state, output: Option.getOrNull(output) }
         }),

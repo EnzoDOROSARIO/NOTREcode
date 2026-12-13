@@ -290,6 +290,7 @@ const readLines = Effect.fn('provider device login read')(function* (
   )
   const leftover = yield* Ref.get(state)
   if (leftover.pending.length > 0) yield* emit(decoder.decode(leftover.pending).replace(/\r$/u, ''))
+
   return (yield* Ref.get(state)).kept
 })
 
@@ -346,6 +347,7 @@ const exchange = (
         ],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: code === null ? null : Number(code) }
     }),
   )
@@ -442,6 +444,7 @@ const runLogin = Effect.fn('provider device login run')(function* (options: Devi
       `${driver.binary} does not report a signed-in ${provider} account after the device code was accepted (${reading.state})`,
       terminalStep(options, 'The device grant says the owner approved it; the CLI’s own status read is what this adapter trusts.'),
     )
+
   return { provider, challenge: challenge.value, confirmed: 'status' as const, method: reading.method, detail: reading.detail }
 })
 

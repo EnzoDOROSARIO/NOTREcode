@@ -28,6 +28,7 @@ const thread = (id: string, updatedAt: number): Thread => ({
 
 const loadedScene = Effect.gen(function* () {
   const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+
   s.resolve(
     LoadThreadsPage,
     ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),

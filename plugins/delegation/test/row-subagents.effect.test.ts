@@ -38,6 +38,7 @@ const rows: ReadonlyArray<TurnChild> = [
 const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild> }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
+
     s.expectHas(LoadRowSubagents.make()).resolve(LoadRowSubagents, RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows }))
     return s
   })

@@ -127,6 +127,7 @@ const decide = (options: AcpPromptOptions, lastToolCall: Ref.Ref<string | null>)
         ],
       })
       .pipe(Effect.flatMap(decodePermission), Effect.mapError(rpcErrorOf))
+
     if (answer.outcome.outcome === 'cancelled') return 'cancelled' as const
     // Only the option we offered as approval is approval: an unknown option id is never treated as consent (spec §Security).
     return (answer.outcome.optionId === 'approve' ? 'approve' : 'reject') satisfies ApprovalAnswer
@@ -183,6 +184,7 @@ const settle = (options: AcpPromptOptions, runId: string, lastToolCall: Ref.Ref<
               .pipe(Effect.mapError(rpcErrorOf))
       run = signalled.run
     }
+
     return { run, cancelled: false } satisfies Settled
   })
 
@@ -237,6 +239,7 @@ export const runAcpPrompt = Effect.fn('acp prompt')(function* (options: AcpPromp
       // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
       // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.
       if (settled.run.state === 'completed' && settled.run.kind === turnRunKind) yield* Deferred.await(turnFinished).pipe(Effect.timeoutOption('5 seconds'))
+
       return settled
     })
 
@@ -249,5 +252,6 @@ export const runAcpPrompt = Effect.fn('acp prompt')(function* (options: AcpPromp
   // A cancelled turn always answers `cancelled`, whatever state the interrupted run reached before this process looked.
   if (settled.cancelled) return 'cancelled'
   if (settled.run.state === 'failed') return yield* failedRun(settled.run)
+
   return stopReasonOf(settled.run, yield* Ref.get(finishedWith))
 })

@@ -67,6 +67,7 @@ const megabytes = (bytes: number) => Math.round(bytes / 1_048_576)
 /** A non-negative number of megabytes from the option, else the variable, else `fallback`. */
 const megabytesSetting = Effect.fn('hot megabytes setting read')(function* (option: number | undefined, variable: string, fallback: number) {
   const configured = option ?? Option.getOrUndefined(yield* Config.option(Config.Number(variable)).pipe(Effect.orElseSucceed(() => Option.none<number>())))
+
   return configured !== undefined && Number.isFinite(configured) && configured >= 0 ? configured : fallback
 })
 
@@ -151,6 +152,7 @@ const hotPackages = Effect.gen(function* () {
     if (found.some(each => each.root === root)) continue
     if (yield* fs.exists(source)) found.push({ name, entry: entry.value, root, source, ...kind })
   }
+
   return found
 })
 
@@ -176,6 +178,7 @@ const coreSources = Effect.fn('hot core sources list')(function* (packages: Read
   }))
   if (yield* fs.exists(path.join(root, 'pnpm-lock.yaml')).pipe(Effect.orElseSucceed(() => false)))
     watched.push({ directory: root, recursive: false, matches: file => path.basename(file) === 'pnpm-lock.yaml' })
+
   return { root, watched }
 })
 
@@ -206,6 +209,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           scope,
         )
         yield* Ref.update(graphs, all => new Map(all).set(hot.name, graph))
+
         return graph
       })
 
@@ -280,6 +284,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         }
         const declared = Object.values(module).find(isBuiltinEntry)
         if (declared === undefined) return yield* Effect.fail(`${hot.entry} exports no built-in entry (an object with an id and a load)`)
+
         const load = (config: never) => Promise.resolve(stampResult(declared.load(config), stamp))
         // SAFETY: the stamped load answers what the entry's own load answers, plugins with a longer version.
         return { hot, stamp, install: () => restoreEntry(declared.id, reloadBuiltinLoad(declared.id, load as never)) }
@@ -312,6 +317,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         const full = recent.length === heapWindow
         return { reloads, recent, baseline: previous.baseline ?? (full ? Math.min(...recent) : undefined) }
       })
+
       if (samples.baseline === undefined || samples.recent.length < heapWindow) return Option.none<string>()
       const grewMb = megabytes(Math.min(...samples.recent) - samples.baseline)
       if (grewMb < memoryBoundMb) return Option.none<string>()
@@ -430,6 +436,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           ),
         { concurrency: 8 },
       )
+
       return saved.flat()
     })
 
@@ -492,6 +499,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           ),
         { concurrency: 16 },
       )
+
       return Option.fromNullishOr(saved[0])
     })
     const replay = (from: Baseline) =>

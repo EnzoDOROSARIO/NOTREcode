@@ -80,6 +80,7 @@ const targets: ReadonlyArray<HostTarget> = [
 
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
+
   return s
     .resolve(hostUrl.reading, hostUrl.defaults)
     .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
@@ -89,6 +90,7 @@ const opened = Effect.gen(function* () {
 
 const withTargets = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
+
   return s
     .resolve(hostUrl.reading, hostUrl.defaults)
     .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))

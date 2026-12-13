@@ -131,6 +131,7 @@ export class SwarmRun {
           workspace: child.workspace,
         }))
       })
+
       return { tasks }
     }).pipe(Effect.withSpan('swarm run'))
 }

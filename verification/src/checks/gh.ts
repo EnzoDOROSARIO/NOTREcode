@@ -20,6 +20,7 @@ import { Commands } from '../command.ts'
 /** The `gh` login every check needs: without one, `gh pr view` and `gh issue list` exit non-zero at once. */
 const signedIn = Effect.gen(function* () {
   const probe = yield* Commands.run({ command: 'gh', args: ['auth', 'status'], timeoutMs: 30_000 })
+
   return probe.exitCode === 0 ? null : probe
 })
 
@@ -57,6 +58,7 @@ const live = (context: CheckContext, options: LiveOptions) =>
       'the run reported no passing test: the file skipped (its recording is missing and the variable did not reach it) instead of proving the live call',
       Checks.quote(result.stdout, 12),
     )
+
     return Checks.passed(options.claim, Checks.quote(result.stdout, 6))
   })
 

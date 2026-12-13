@@ -141,6 +141,7 @@ export const layerFederatedInstallation = (options: FederatedInstallationOptions
       const identity = yield* installationIdentity(store)
       const client = yield* HttpClient.HttpClient
       const peerClient = options.peerHttpClient === undefined ? client : yield* options.peerHttpClient({ client, identity })
+
       // Provided over the fetch client below: the merge keeps this layer's own services.
       return Layer.mergeAll(
         Layer.succeed(LocalInstallation, { identity, url: options.url }),

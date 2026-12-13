@@ -183,6 +183,7 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storeFailure('revoke the maintenance grant')),
     )
     const grants = yield* listGrants()
+
     return Option.fromUndefinedOr(grants.find(grant => grant.grantId === grantId))
   })
 
@@ -257,6 +258,7 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
       if (first === undefined) return Option.none<FleetPlan>()
       const row = yield* Schema.decodeUnknownEffect(FleetPlanRow)(first)
       const plan = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(FleetPlan))(row.plan)
+
       return Option.some(plan)
     }).pipe(Effect.mapError(storeFailure('read the fleet plan')))
 
@@ -282,5 +284,6 @@ export const localMachineId = (deps: { readonly fs: FileSystem.FileSystem; reado
       Effect.andThen(deps.fs.writeFileString(file, `${created}\n`)),
       Effect.catchCause(() => Effect.void),
     )
+
     return created
   })

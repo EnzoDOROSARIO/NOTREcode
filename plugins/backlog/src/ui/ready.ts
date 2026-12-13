@@ -39,6 +39,7 @@ export class LoadReady extends Command.Service<LoadReady>()('backlog-ready/LoadR
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(backlogReady, {}).pipe(
           Effect.match({

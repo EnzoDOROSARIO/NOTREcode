@@ -52,6 +52,7 @@ const heapAfterGc = Effect.gen(function* () {
     yield* Effect.yieldNow
   }
   const memory = yield* (yield* Host).memory
+
   return megabytes(memory.heapUsed)
 })
 

@@ -16,6 +16,7 @@ const activityOf = (threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 4 })
+
     const answered = new Set(page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part.callId] : []))))
     for (const message of page.messages)
       for (const part of message.parts.toReversed()) if (part._tag === 'ToolCall' && !answered.has(part.callId)) return `Using ${part.tool}`
@@ -34,6 +35,7 @@ const workerOf = (input: typeof Schema.Json.Type) =>
 const personWaits = Effect.gen(function* () {
   const kernel = yield* Kernel
   const parked = yield* kernel.invoke(runsList, { states: ['waitingApproval'], limit: 500 })
+
   return new Map(
     parked.flatMap(run =>
       run.threadId === null || run.pendingApproval === null ? [] : [[run.threadId, run.pendingApproval.request?.tool ?? 'approval'] as const],
@@ -53,6 +55,7 @@ const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
     const detail = yield* kernel.invoke(runsGet, { runId: last.runId }).pipe(Effect.option)
     const facts = { ...base, host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }) }
     if (working.includes(last.state)) return { ...facts, state: 'working' as const, activity: yield* activityOf(facts.thread) }
+
     if (waiting.includes(last.state))
       return { ...facts, state: 'waiting' as const, activity: last.pendingApproval === null ? 'Waiting' : 'Waiting for approval' }
     if (last.state === 'failed') return { ...facts, state: 'failed' as const }
@@ -65,6 +68,7 @@ const threadFactsContribution = whenLoaded(
     map: output =>
       Effect.gen(function* () {
         const waits = yield* personWaits
+
         return { facts: yield* Effect.forEach(output.facts, base => factsOf(base, waits), { concurrency: 8 }) }
       }),
   }),
@@ -83,6 +87,7 @@ const inProject = Effect.fn('threads count in project')(function* (threads: Read
       ),
     { concurrency: 8 },
   )
+
   return inside.filter(Boolean).length
 })
 

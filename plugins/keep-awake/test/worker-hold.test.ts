@@ -11,6 +11,7 @@ const fakeInhibitor = () =>
     const holds = yield* Ref.make(0)
     const releases = yield* Ref.make(0)
     const reasons = yield* Ref.make<ReadonlyArray<string>>([])
+
     const service: SleepInhibitorShape = {
       kind: 'caffeinate',
       unavailable: Effect.succeed(Option.none()),
@@ -18,6 +19,7 @@ const fakeInhibitor = () =>
         Effect.gen(function* () {
           yield* Ref.update(holds, count => count + 1)
           yield* Ref.update(reasons, list => [...list, request.reason])
+
           return { release: Ref.update(releases, count => count + 1) }
         }),
     }
@@ -42,6 +44,7 @@ describe('a worker holds the machine awake while it works', () => {
           assert.deepStrictEqual(shown(yield* keepAwake.status), [
             { label: 'a test shard running on this worker', operation: 'tests.run', subject: 'worker-1' },
           ])
+
           return 'the shard answered'
         }),
       )
@@ -155,6 +158,7 @@ describe('a worker holds the machine awake while it works', () => {
           assert.deepStrictEqual(shown(yield* keepAwake.status), [
             { label: 'reaping what an old epoch left on this worker', operation: 'fleet.moveCleanup', subject: 'worker-1' },
           ])
+
           return 3
         }),
       )

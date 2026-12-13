@@ -146,6 +146,7 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
   const candidatesIn = (fs: FileSystem.FileSystem, path: Path.Path, directory: string, scope: InstructionScope, reason: InstructionReason, base: string) =>
     Effect.gen(function* () {
       const rules = scope === 'global' ? [] : yield* ruleFiles(fs, path, directory)
+
       return [...options.fileNames.map(name => path.join(directory, name)), ...rules].map((file): Candidate => ({
         path: file,
         scope,
@@ -324,6 +325,7 @@ const discoveryWith = (options: DiscoveryOptions, fs: FileSystem.FileSystem, pat
 
     for (const candidate of candidates) yield* visit(candidate, [])
     yield* Effect.annotateCurrentSpan({ candidates: candidates.length, loaded: entries.filter(item => item.content !== undefined).length })
+
     return { workspaceRoot, entries, diagnostics } satisfies DiscoveryView
   })
 

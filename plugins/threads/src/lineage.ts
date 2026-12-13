@@ -44,6 +44,7 @@ const scopedThread = Effect.fn('threads lineage scope thread')(function* (thread
   const [forked, imported] = [thread.forkedFrom, thread.importedFrom]
   const forkVisible = forked === null ? true : yield* visibility.visible(forked.threadId)
   const importVisible = imported === null ? true : yield* visibility.visible(imported.threadId)
+
   if (forkVisible && importVisible) return thread
   return {
     ...thread,
@@ -71,6 +72,7 @@ const parentWithin = Effect.fn('threads lineage parent within')(function* (store
   if (imported !== null && (yield* readable(imported.threadId))) return { threadId: imported.threadId, kind: 'import', seq: null } satisfies ThreadParent
   const forked = linked.thread.forkedFrom
   if (forked !== null && (yield* readable(forked.threadId))) return { threadId: forked.threadId, kind: 'fork', seq: forked.seq } satisfies ThreadParent
+
   return null
 })
 
@@ -94,6 +96,7 @@ const ancestryWithin = Effect.fn('threads lineage ancestry within')(function* (s
     chain.push({ linked: current, parent })
     current = parent === null ? undefined : yield* store.linkedThread(parent.threadId)
   }
+
   return chain
 })
 
@@ -128,6 +131,7 @@ const tree = (store: ThreadsStore, input: { readonly threadId: string; readonly 
       })
     yield* visit(root.linked, null, 0)
     const counts = yield* store.messageCounts(nodes.map(node => node.thread.id))
+
     const result: ThreadTree = {
       rootId: root.linked.thread.id,
       focusId: input.threadId,
@@ -185,6 +189,7 @@ const diff = (store: ThreadsStore, input: { readonly threadId: string; readonly 
       after: messages.length - common,
     })
     const [leftScoped, rightScoped] = yield* Effect.all([scopedThread(leftThread, visibility), scopedThread(rightThread, visibility)])
+
     const result: ThreadDiff = {
       left: side(leftScoped, left),
       right: side(rightScoped, right),

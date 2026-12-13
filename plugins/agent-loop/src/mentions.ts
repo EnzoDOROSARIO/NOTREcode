@@ -57,6 +57,7 @@ const threadBlock = (target: string) =>
     const thread = yield* kernel.invoke(threadsGet, { thread: target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
     if (thread === undefined) return `${token} — no thread with this id; list them with threads.list.`
     const page = yield* kernel.invoke(messagesList, { thread: target, order: 'desc', limit: mentionLimits.threadMessages })
+
     const tail = threadSummary(page.messages.toReversed())
     const head = `${token} "${thread.title}" (?thread=${target}${thread.project === null ? '' : `, project ${thread.project}`})`
     return tail.length === 0 ? head : `${head}\n${tail.join('\n')}`
@@ -68,6 +69,7 @@ const agentBlock = (target: string) =>
     const kernel = yield* Kernel
     const token = Mentions.token({ kind: 'agent', target })
     const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+
     const agent = agents.find(candidate => candidate.id === target)
     if (agent === undefined) return `${token} — no agent with this id; list them with agents.list.`
     if (agent.enabled === false) return `${token} — this agent is turned off, so mentions do not reach it; turn it on in the Agents panel (agents.enable).`
@@ -99,6 +101,7 @@ const blockOf = (mention: LoopMention): Effect.Effect<string, never, Kernel> => 
 const blocksOf = (input: { readonly kept: ReadonlyArray<LoopMention>; readonly ignored: number }) =>
   Effect.gen(function* () {
     const blocks = yield* Effect.forEach(input.kept, mention => blockOf(mention), { concurrency: 1 })
+
     const note =
       input.ignored === 0 ? [] : [`${TextKit.plural({ count: input.ignored, one: 'more mention' })} ignored: ${mentionLimits.tokens} at most per message.`]
     return [`Referenced mentions (@file, @thread, @agent in this message):`, ...blocks, ...note].join('\n\n')

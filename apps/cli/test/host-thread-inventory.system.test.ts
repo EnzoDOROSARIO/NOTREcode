@@ -32,6 +32,7 @@ const clientHome = Effect.gen(function* () {
       2,
     ),
   )
+
   return dirs
 })
 
@@ -60,6 +61,7 @@ const sorted = (values: ReadonlyArray<string>) => [...values].sort()
 const create = (dirs: Scratch, title: string) =>
   Effect.gen(function* () {
     const created = yield* notre(dirs, ['threads', 'new', title, '--json'])
+
     assert.isTrue(created.success, `notre threads new ${title}: ${created.output}`)
     return decode(Created, created).id
   })

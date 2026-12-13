@@ -111,6 +111,7 @@ export class LoadCards extends Command.Service<LoadCards>()('context-column/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId, since }) =>
         client.invoke(uiContextCards, since === null ? { threadId } : { threadId, since }).pipe(
           Effect.map(cards => ContextColumnMessage.Loaded({ threadId, cards })),

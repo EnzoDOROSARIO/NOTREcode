@@ -287,6 +287,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               if (yield* InsideFallback) return next(asked)
               const kernel = yield* Kernel
               const planned = yield* kernel.invoke(modelsRoutes, { routes: chain })
+
               const [first, ...rest] = planned.attempts
               if (first === undefined)
                 return Stream.fail(
@@ -335,6 +336,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   const route = steps[metadata.stepIndex] ?? first
                   if (failure) yield* Effect.annotateCurrentSpan({ 'fallback.from': failure.model, 'fallback.reason': failure.reason })
                   yield* Effect.annotateCurrentSpan({ 'model.id': route.model })
+
                   return attempt(route, metadata.stepIndex)
                 }),
               )
@@ -386,6 +388,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
             Effect.gen(function* () {
               const audit = yield* ModelRouteAudit
               const rung = yield* CurrentRung
+
               const attempt = (number: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
                 Stream.suspend(() => {
                   let emitted = false
@@ -530,6 +533,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               // Only when no provider lists a callable model: an API model already answers, and the rows say so.
               if (rows.some(model => model.available)) return { lines }
               const recommendation = yield* kernel.invoke(modelsRecommend, {}).pipe(Effect.orElseSucceed(() => undefined))
+
               return {
                 lines: [
                   ...lines,
@@ -554,6 +558,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                     Effect.as(Effect.logWarning(`models.recommend could not read the catalog (${error._tag}); recommending none`), []),
                   ),
                 )
+
               return recommend(input.vision === true ? models.filter(model => model.vision === true) : models)
             }),
         }),
@@ -570,6 +575,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                     Effect.as(Effect.logWarning(`models.providers could not read the catalog (${error._tag}); listing no provider`), []),
                   ),
                 )
+
               return providersOf(models)
             }),
         }),
@@ -610,6 +616,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   ),
                 { concurrency: 'unbounded' },
               )
+
               const payers = new Map(read)
               return planRoutes({ routes: input.routes, payersOf: provider => payers.get(provider) ?? [] })
             }),

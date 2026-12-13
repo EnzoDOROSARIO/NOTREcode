@@ -29,6 +29,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -47,6 +48,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   /** Pairs a device with the exposure its own link carried: `devices.list` and `devices.revoke` are entries of `@admin`. */
   const pair = (name: string, expose: ReadonlyArray<string> = ['@default']) =>
     Effect.gen(function* () {
@@ -55,6 +57,7 @@ const installation = Effect.gen(function* () {
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       const credentials = yield* pairDevice({ link: link.value, name })
       const client = yield* connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
+
       return { credentials, client }
     })
   return { kernel, pair }

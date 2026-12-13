@@ -70,6 +70,7 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
       else globalThis.process.env['NODE_ENV'] = previous
     }
   })
+
   const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
   return outputs.flatMap(output =>
     output.output.map((file): BuiltFile =>

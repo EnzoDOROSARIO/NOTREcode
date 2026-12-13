@@ -161,12 +161,14 @@ export class LoadTeam extends Command.Service<LoadTeam>()('team-island/LoadTeam'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.gen(function* () {
           const teams = yield* client.invoke(teamList, {})
           // No team yet: the feed would refuse (`not-found`), and the panel shows how one is created instead.
           if (teams.length === 0) return TeamMessage.Loaded({ teams: [], rows: [], problems: [] })
           const feed = yield* client.invoke(teamFeed, {})
+
           return TeamMessage.Loaded({ teams: [...teams], rows: [...feed.rows], problems: [...feed.problems] })
         }).pipe(Effect.match({ onSuccess: loaded => loaded, onFailure: failed }))
     }),
@@ -181,6 +183,7 @@ export class InviteCode extends Command.Service<InviteCode>()('team-island/Invit
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ team }: { readonly team: string }) =>
         client
           .invoke(teamInvite, { team })
@@ -197,6 +200,7 @@ export class JoinWithLink extends Command.Service<JoinWithLink>()('team-island/J
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ url, code }: { readonly url: string; readonly code: string }) =>
         client.invoke(teamJoin, { url, code }).pipe(
           Effect.match({
@@ -235,6 +239,7 @@ export class LoadComments extends Command.Service<LoadComments>()('team-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client
           .invoke(teamComments, { thread })
@@ -251,6 +256,7 @@ export class Comment extends Command.Service<Comment>()('team-island/Comment', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, text }: { readonly thread: string; readonly text: string }) =>
         client.invoke(teamComment, { thread, text }).pipe(Effect.match({ onSuccess: () => TeamMessage.Commented({ thread }), onFailure: failed }))
     }),
@@ -265,6 +271,7 @@ export class SetLevel extends Command.Service<SetLevel>()('team-island/SetLevel'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly team: string; readonly thread?: string; readonly project?: string; readonly level: 'private' | 'team' | 'steerable' }) => {
         const target = input.thread === undefined ? (input.project === undefined ? undefined : { project: input.project }) : { thread: input.thread }
         if (target === undefined)
@@ -287,6 +294,7 @@ export class SetRole extends Command.Service<SetRole>()('team-island/SetRole', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ team, member, role }: { readonly team: string; readonly member: string; readonly role: 'admin' | 'member' }) =>
         (role === 'admin' ? client.invoke(teamPromote, { team, member }) : client.invoke(teamDemote, { team, member })).pipe(
           Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }),
@@ -303,6 +311,7 @@ export class AskRemoveMember extends Command.Service<AskRemoveMember>()('team-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ team, member, name }: { readonly team: string; readonly member: string; readonly name: string }) =>
         askPerson<typeof TeamMessage.Type>(dialogs, {
           plugin: 'team',
@@ -326,6 +335,7 @@ export class RemoveMember extends Command.Service<RemoveMember>()('team-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ team, member }: { readonly team: string; readonly member: string }) =>
         client.invoke(teamRemove, { team, member, confirm: true }).pipe(Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }))
     }),

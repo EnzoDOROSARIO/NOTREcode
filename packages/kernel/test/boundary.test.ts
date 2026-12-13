@@ -56,6 +56,7 @@ describe('plugin services', () => {
         version: '1.0.0',
         setup: Effect.gen(function* () {
           const greeting = yield* Greeting
+
           return [
             contribute(threadsCreate).finalize({ name: 'greet', map: thread => Effect.succeed({ ...thread, title: `${greeting.word} ${thread.title}` }) }),
           ]
@@ -399,6 +400,7 @@ describe('approval grants', () => {
         setup: Effect.gen(function* () {
           const claimed = yield* claimApprovalIssuer
           if (Option.isSome(claimed)) yield* Deferred.succeed(issuer, claimed.value)
+
           return []
         }),
       })

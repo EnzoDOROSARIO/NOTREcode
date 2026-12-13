@@ -103,6 +103,7 @@ const recordingWith = (limits: { readonly openDocumentLimit?: number } = {}) =>
       startTimeoutMs: 5_000,
       ...limits,
     })
+
     return { client, url: file => WorkspacePaths.uriOf({ path, absolute: path.join(root, file) }) } satisfies Recording
   })
 
@@ -155,6 +156,7 @@ describe('didClose releases a document', () => {
             yield* open(started.client, yield* started.url('src/a.ts'), 'const a = 1\n')
             yield* open(started.client, yield* started.url('src/b.ts'), 'const b = 1\n')
             yield* barrier(started.client)
+
             return started.client
           }),
         ).pipe(node, Effect.orDie)

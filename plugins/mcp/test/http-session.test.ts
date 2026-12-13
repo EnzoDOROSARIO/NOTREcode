@@ -31,6 +31,7 @@ const serving = (kernel: KernelShape) =>
     const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(
       Effect.provide(layerStaticTokens(new Map([[token, bob]]))),
     )
+
     const handler = HttpEffect.toWebHandler(app)
     const headers = {
       authorization: `Bearer ${token}`,

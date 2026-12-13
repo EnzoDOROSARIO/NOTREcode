@@ -43,6 +43,7 @@ const writeSlot = (home: string, fixture: SlotFixture) =>
     )
     const file = path.join(directory, 'server.log')
     yield* fs.writeFileString(file, fixture.lines.join('\n'))
+
     return file
   })
 
@@ -61,6 +62,7 @@ const run = (options: { readonly home: string; readonly project: string; readonl
         .logs({ process: undefined, lines: options.lines, follow: false, level: options.level, target: { _tag: 'Local' } })
         .pipe(Effect.provide(buffered.layer)),
     )
+
     return { exit, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr }
   }).pipe(Effect.provide(homeLayer(options)))
 

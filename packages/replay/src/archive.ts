@@ -99,6 +99,7 @@ const finishStreamOf = (options: {
       }
     const body = Codec.encodeArchive([options.manifest, ...options.records])
     const digest = yield* sha256Hex(body, globalThis.crypto?.subtle)
+
     const footerBase = { kind: 'footer' as const, seq: options.records.length, digest }
     const footer: ReplayFooter =
       options.gaps.length === 0 ? { ...footerBase, status: 'complete' } : { ...footerBase, status: 'incomplete', reason: reasonOf(options.gaps) }
@@ -139,6 +140,7 @@ export const startCapture = (definition: CaptureDefinition, limits: ReplayLimits
           hint: 'Fix the projector allowlist the recording was started with: every value it holds must be JSON, then start the recording again.',
         }),
     })
+
     const state: CaptureState = { records: [], bytes: manifestBytes, gaps: [...(definition.gaps ?? [])] }
     return {
       manifest,
@@ -219,6 +221,7 @@ export const recoverArchive = (source: string): Effect.Effect<RecoveryOutcome> =
       Effect.mapError(error => unrecoverable(error._tag === 'ReplayMalformed' ? error.reason : `${error.field} is not supported`)),
       Effect.result,
     )
+
     if (archive._tag === 'Failure') return archive.failure
     const [manifest, ...rest] = archive.success
     if (manifest?.kind !== 'manifest') return unrecoverable('the first line is not a .notrereplay v1 manifest')

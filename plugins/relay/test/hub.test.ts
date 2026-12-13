@@ -17,6 +17,7 @@ const keyPair = Effect.gen(function* () {
   const signature = yield* Signature.Signature
   const pair = yield* Effect.orDie(signature.generateKeyPair(Signature.ed25519))
   const publicKey = yield* Effect.orDie(Signature.toBytes(pair.publicKey))
+
   return { privateKey: pair.privateKey, publicKey, rendezvous: yield* rendezvousOf(publicKey) }
 })
 
@@ -34,6 +35,7 @@ const connectHost = (hub: ReturnType<typeof makeRelayHub>, owner: Effect.Success
     const signature = yield* Signature.Signature
     const sig = yield* Effect.orDie(signature.sign(signer.privateKey, Rendezvous.challengePayload(owner.rendezvous, challengeOf(host.sent))))
     yield* connection.receive(encodeHostFrame({ _tag: 'Auth', key: Base64Url.encode(signer.publicKey), sig: Base64Url.encode(sig) }))
+
     return { host, connection }
   })
 

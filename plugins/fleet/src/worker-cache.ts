@@ -88,5 +88,6 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
     blobsRemoved: report.blobsRemoved,
     bytesRemoved: report.bytesRemoved,
   })
+
   return report
 })

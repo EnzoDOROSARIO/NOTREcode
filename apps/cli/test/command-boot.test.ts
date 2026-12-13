@@ -121,6 +121,7 @@ const scratch = Effect.gen(function* () {
   const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
   yield* fs.makeDirectory(dirs.home, { recursive: true })
   yield* fs.makeDirectory(dirs.project, { recursive: true })
+
   return dirs
 })
 
@@ -161,6 +162,7 @@ interface Case {
 const compared = (options: Case) =>
   Effect.gen(function* () {
     const only = Option.getOrThrow(yield* commandBuiltins({ command: options.command, bundled: true }))
+
     const capabilities = options.capabilities
     const call = ({ kernel }: { readonly kernel: KernelShape }) => kernel.invokeEncoded(options.operation, {})
     const ids = ({ kernel }: { readonly kernel: KernelShape }) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)

@@ -127,6 +127,7 @@ const refusalOf = (call: Effect.Effect<unknown, UiCommandRefused>, controller: s
     const last = records[records.length - 1]
     if (last === undefined)
       return yield* Effect.fail(failure(controllerName, check, 'the log is empty after a call', 'Record every call, a refused one included.'))
+
     return last
   })
 
@@ -449,6 +450,7 @@ const settlesAsSignal = (fixture: UiControllerFixture): UiConformanceCheck => {
             yield* each.run(fixture.guarded.id, fixture.guarded.input, humanCaller).pipe(Effect.exit)
             yield* each.run(fixture.human.id, fixture.human.input, agentCaller).pipe(Effect.exit)
             yield* each.settled()
+
             return { records: yield* each.records(), snapshot: yield* each.snapshot() }
           })
         const again = yield* fixture.make({ started: yield* Deferred.make<void>(), gate: yield* Deferred.make<void>() })

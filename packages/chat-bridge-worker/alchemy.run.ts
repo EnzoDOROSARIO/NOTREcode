@@ -32,6 +32,7 @@ export default Alchemy.Stack(
   { providers: Cloudflare.providers(), state: Cloudflare.state() },
   Effect.gen(function* () {
     const worker = yield* BridgeWorker
+
     return { url: worker.url }
   }),
 )

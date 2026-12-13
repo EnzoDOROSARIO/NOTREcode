@@ -48,6 +48,7 @@ const findOnPath = (options: { readonly fs: FileSystem.FileSystem; readonly path
       const candidate = options.path.join(directory, name)
       if (yield* isExecutable(options.fs, candidate)) return candidate
     }
+
     return undefined
   })
 
@@ -88,6 +89,7 @@ export const detectionKey = Effect.fnUntraced(function* (options: DetectEditorsO
       Effect.orElseSucceed(() => `${folder}\tmissing`),
     ),
   )
+
   return [options.platform, options.env.PATH ?? '', ...stamps].join('\n')
 })
 
@@ -125,6 +127,7 @@ export const detectEditors = Effect.fn('editors detect')(function* (options: Det
       }
       const script = toolboxScriptPath(path, editor, options)
       if (script !== undefined && (yield* isExecutable(fs, script))) return script
+
       return undefined
     })
   // Each editor's probe is a few stats; running them one by one keeps the table's order and the disk quiet.
@@ -134,5 +137,6 @@ export const detectEditors = Effect.fn('editors detect')(function* (options: Det
     ),
   )).flat()
   yield* Effect.annotateCurrentSpan({ count: found.length })
+
   return found
 })

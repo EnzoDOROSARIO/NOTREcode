@@ -37,6 +37,7 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
             text._tag === 'None' ? [] : [{ route: `${label}/${name}`, title: name, source: `${directory}/${name}/README.md`, markdown: text.value }],
           ),
         )
+
         return pages.flat()
       })
     const guideDirectory = path.join(options.repo, 'docs', 'guide')
@@ -97,6 +98,7 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
         return [{ route: `reference/${file.replace(/\.md$/u, '')}`, title: known[0], source: `docs/reference/${file}`, markdown, order: known[1] }]
       }),
     ]
+
     return [...start, ...(yield* readmes('packages', 'packages')), ...(yield* readmes('plugins', 'plugins')), ...(yield* readmes('apps', 'apps'))]
   })
 
@@ -149,6 +151,7 @@ const readFeatures = (repo: string) =>
         decoded.features.map(feature => ({ ...feature, settings: feature.settings ?? [] })),
       )
     }
+
     return found
   })
 
@@ -170,6 +173,7 @@ const catalogPages = (options: {
         const recordings = yield* Effect.forEach(entry.recordings, file =>
           Effect.map(fs.readFileString(path.join(options.repo, file)), text => [file, text] as const),
         )
+
         const page: SitePage = {
           route: `catalog/${plugin.id}`,
           title: plugin.id,
@@ -179,6 +183,7 @@ const catalogPages = (options: {
         return [plugin.enabledByDefault ? page : { ...page, badge: { text: 'off', variant: 'caution' as const } }]
       }),
     )
+
     const index: SitePage = {
       route: 'catalog',
       title: 'Plugin catalog',
@@ -245,6 +250,7 @@ const astroBuild = (options: { readonly site: string; readonly out: string }) =>
           message: `astro build exited ${code}:\n${`${stdout}\n${stderr}`.trim().split('\n').slice(-40).join('\n')} docs/site/dist was left as it was.`,
           hint: 'Fix the page or link it names (generated pages come from the source shown in their editUrl), then run pnpm run docs:build again.',
         })
+
       return stdout
     }),
   ).pipe(Effect.withSpan('docs astro build'))
@@ -282,6 +288,7 @@ const parseArguments = (args: ReadonlyArray<string>) =>
       else named.push({ flag, value })
     }
     if (stray.length > 0) return yield* new DocsFailed({ message: `unknown arguments ${stray.join(' ')}`, hint: usage })
+
     const valueOf = (flag: string) => named.find(entry => entry.flag === flag)?.value
     return { mode, referenceDirectory: valueOf('--reference-dir'), outDirectory: valueOf('--out-dir') }
   })
@@ -487,6 +494,7 @@ export const runDocs = (args: ReadonlyArray<string>) =>
               Effect.andThen(fs.makeDirectory(path.dirname(path.join(staging, file)), { recursive: true }), fs.writeFile(path.join(staging, file), bytes)),
             { concurrency: 16, discard: true },
           )
+
           return inventory
         }),
     })

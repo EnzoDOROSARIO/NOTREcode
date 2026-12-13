@@ -37,6 +37,7 @@ const offPlugin = Effect.fn('cli plugin off check')(function* (entry: Declaratio
   if (answersWhileOff(entry.plugin)) return undefined
   const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
   const state = yield* pluginState(entry.plugin)
+
   if (state !== 'disabled' && state !== 'builtin-off') return undefined
   return { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
 })
@@ -180,6 +181,7 @@ export const contributedTree = {
     return Effect.gen(function* () {
       const { contributedSyntax } = yield* Effect.promise(() => import('./contributed-syntax.gen.ts'))
       const { parserFor } = yield* Effect.promise(() => import('./contributed-parser.ts'))
+
       return new Map(
         [...contributedSyntax].filter(([route]) => route === word || route.startsWith(`${word} `)).map(([route, syntax]) => [route, parserFor(syntax)]),
       )

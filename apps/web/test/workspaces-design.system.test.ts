@@ -34,6 +34,7 @@ const makeProject = (name: string) =>
     yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
     yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
     yield* jj({ args: ['new'], cwd: project })
+
     return project
   })
 
@@ -66,6 +67,7 @@ const fixture = (options: {
         if (work === 'described') yield* call('workspaces.snapshot', { thread, message: title })
         threads.set(title, thread)
       }
+
     return threads
   })
 

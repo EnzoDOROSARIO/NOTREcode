@@ -176,6 +176,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           )
           const client = yield* options.links.client(server).pipe(Effect.mapError(failure => fallback({ message: failure.message, hint: failure.hint })))
           const forwarded = strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id))))
+
           return client.stream(encodedOperation(contract.id, 'subscription'), forwarded).pipe(
             Stream.mapError(error => (isDenied(error) ? deniedThere(server, error) : fallback(unreachable(server)))),
             Stream.mapEffect(answer =>
@@ -228,6 +229,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           watchLive(server, from).pipe(Stream.tap(event => Effect.sync(() => remember(input.thread, event))))
         const known = lastScreen.get(input.thread)
         if (known === undefined || Exit.isSuccess(yield* Effect.exit(online(server)))) return live(input)
+
         const shown = input.tail === undefined ? known.messages : known.messages.slice(-input.tail)
         const snapshot: MessagesEvent = { _tag: 'Snapshot', thread: input.thread, messages: [...shown], cursor: known.cursor }
         // The last screen now; the rest once the machine answers, from where that screen ended.

@@ -59,6 +59,7 @@ const waitForCount = (session: PtySession, needle: string, count: number, what: 
       const text = yield* session.text()
       return yield* Effect.fail(new Error(`${what}: expected ${count} × ${JSON.stringify(needle)}; saw: ${text.slice(-2000)}`))
     }
+
     return seen.value
   })
 
@@ -85,6 +86,7 @@ describe('line editing in a terminal', () => {
             const client = yield* dial(ws(slot.file, project), token)
             const thread = yield* client.invoke(threadsCreate, { title: 'workspace audit', project })
             yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'audit the workspace' }] })
+
             return thread
           }),
         )

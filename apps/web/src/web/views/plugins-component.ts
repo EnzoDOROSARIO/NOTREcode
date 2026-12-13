@@ -37,6 +37,7 @@ export class LoadHistory extends Command.Service<LoadHistory>()('plugins/LoadHis
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(pluginsHistory, {}).pipe(
           Effect.match({
@@ -56,6 +57,7 @@ export class RevertEntry extends Command.Service<RevertEntry>()('plugins/RevertE
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ to, restoreFiles }) =>
         client.invoke(pluginsRevert, { to, restoreFiles }).pipe(
           Effect.match({

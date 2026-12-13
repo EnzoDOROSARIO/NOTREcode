@@ -105,6 +105,7 @@ const program = Effect.gen(function* () {
     const decodeOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesWatch.output))
     const decodeStarted = performance.now()
     const decoded = yield* Effect.forEach(encoded, element => decodeOutput(element), { concurrency: 1 })
+
     const decodeMs = performance.now() - decodeStarted
     const arrived = decoded.flatMap(event => (event._tag === 'Snapshot' ? event.messages : [event.message]))
     const deriveStarted = performance.now()

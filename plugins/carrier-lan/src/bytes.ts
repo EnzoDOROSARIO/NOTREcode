@@ -34,5 +34,6 @@ export const openBytes = (socket: Socket.Socket) =>
       Effect.ensuring(Deferred.succeed(closed, undefined)),
       Effect.forkScoped,
     )
+
     return { pull: Queue.take(queue), closed: Deferred.await(closed) } satisfies SocketBytes
   })

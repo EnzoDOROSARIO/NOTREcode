@@ -45,6 +45,7 @@ const textEncoder = new TextEncoder()
 export const expectedOutput = Effect.fn('fleet fixture expected-output')(function* (test: FixtureTest) {
   const digest = yield* Digest.Digest
   const nameHash = yield* digest.digestHex(Digest.sha256, textEncoder.encode(test.name))
+
   return `${test.fails ? 'not ok' : 'ok'} ${test.name} ${nameHash.slice(0, 12)}`
 })
 
@@ -66,6 +67,7 @@ export const makeWorkspace = Effect.fn('fleet fixture workspace')(function* (tes
   )
   yield* fs.writeFileString(path.join(root, 'node_modules', 'ignored', 'index.js'), 'export {}')
   yield* Effect.forEach(tests, test => fs.writeFileString(path.join(root, testPath(test)), testSource(test)), { discard: true })
+
   const files: ReadonlyArray<TestFile> = tests.map(test => ({ path: testPath(test), historicalMs: test.historicalMs ?? test.ms }))
   return { root, files }
 })
@@ -124,5 +126,6 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers + processCount)
+
   return { coordinator, kernel, processes, homes, enrollment, join }
 })

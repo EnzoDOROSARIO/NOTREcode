@@ -70,6 +70,7 @@ const diagnosisOf = (input: {
       Effect.map(published => ({ answered: published.answered, diagnostics: published.diagnostics, reason: published.reason })),
       Effect.catch(error => Effect.succeed({ answered: false, diagnostics: [], reason: `${error.message}. ${error.hint}` })),
     )
+
     if (!outcome.answered)
       return {
         unchecked: { file: input.file.relative, reason: outcome.reason ?? `the server did not answer within ${input.timeoutMs} ms` },
@@ -118,6 +119,7 @@ export class Diagnostics {
         file => diagnosisOf({ pool: input.pool, fs: input.fs, path: input.path, root: input.root, timeoutMs: input.timeoutMs, file }),
         { concurrency: 1 },
       )
+
       const ordered = Diagnostics.order({ diagnostics: results.flatMap(result => result.diagnostics), limit: input.limit })
       return {
         diagnostics: ordered.diagnostics,
@@ -179,6 +181,7 @@ export class Diagnostics {
         timeoutMs: timeoutOf(deps, input.timeoutMs),
         limit: deps.settings.diagnostics?.limit ?? defaults.diagnosticsLimit,
       })
+
       const reasons = new Map(diagnosis.unchecked.map(entry => [entry.file, entry.reason]))
       const limitedFiles = new Set(limited.map(file => file.relative))
       // One unchecked entry per input path, in input order, so the model can map the answer back.
@@ -219,6 +222,7 @@ export class Diagnostics {
         Effect.map(symbols => ({ _tag: 'Symbols' as const, symbols })),
         Effect.catch(error => Effect.succeed({ _tag: 'Failed' as const, reason: `${error.message}. ${error.hint}` })),
       )
+
       if (outcome._tag === 'Failed') return { symbols: [], servers: [language], truncated: false, note: outcome.reason }
       const mapped = Diagnostics.toSymbols({ root, path: deps.path, symbols: outcome.symbols, limit })
       return { symbols: mapped.symbols, servers: [language], truncated: mapped.truncated, note: null }

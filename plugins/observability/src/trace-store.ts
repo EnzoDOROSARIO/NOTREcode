@@ -298,6 +298,7 @@ export const makeTraceStore = (options: TraceStoreOptions = {}) =>
         if (rows.length === 0) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
         const [summary] = yield* summaryOne(traceId).pipe(Effect.mapError(toStoreError))
         if (summary === undefined) return yield* new TraceNotFound({ traceId, message: `no stored trace ${traceId}` })
+
         return { ...summaryOf(summary), tree: treeOf(rows) }
       })
 

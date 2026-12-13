@@ -21,6 +21,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'runs-ui.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))

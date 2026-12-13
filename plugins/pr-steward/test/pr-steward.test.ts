@@ -149,6 +149,7 @@ describe('pr-steward', () => {
             const listed = yield* kernel.invoke(prStewardList, {})
             assert.deepStrictEqual(listed.map(status => status.id).sort(), ['acme/app#12', 'acme/lib#4'])
             assert.isTrue((yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-lib-4' })).enabled)
+
             return Option.none()
           }),
         )
@@ -235,6 +236,7 @@ describe('pr-steward', () => {
             assert.strictEqual(done.phase, 'merged')
             assert.isFalse((yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-app-12' })).enabled)
             const status = yield* kernel.invoke(prStewardStatus, { id: 'acme/app#12' })
+
             assert.deepStrictEqual(status.actions.map(action => action.kind).reverse(), [
               'watched',
               'woke-agent',

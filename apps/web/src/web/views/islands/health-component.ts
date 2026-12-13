@@ -55,6 +55,7 @@ export class LoadHealth extends Command.Service<LoadHealth>()('health-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all([client.invoke(healthList, { includeRecovered: true }), Clock.currentTimeMillis]).pipe(
           Effect.match({
@@ -74,6 +75,7 @@ export class Dismiss extends Command.Service<Dismiss>()('health-island/Dismiss',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key }: { readonly key: string }) =>
         client.invoke(healthDismiss, { key }).pipe(
           Effect.match({
@@ -93,6 +95,7 @@ export class RunDoctor extends Command.Service<RunDoctor>()('health-island/RunDo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(installationDoctor, {}).pipe(
           Effect.match({

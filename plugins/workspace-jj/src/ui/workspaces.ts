@@ -110,6 +110,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('workspaces-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(workspacesLanding, {}).pipe(
           Effect.flatMap(board =>
@@ -140,6 +141,7 @@ export class LoadDiff extends Command.Service<LoadDiff>()('workspaces-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesDiff, { thread }).pipe(
           Effect.match({
@@ -171,6 +173,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('workspaces-island
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return (input: { readonly title: string; readonly body: string; readonly confirmLabel: string; readonly danger: boolean }) =>
         askPerson<typeof WorkspacesMessage.Type>(dialogs, {
           plugin: 'workspaces',
@@ -194,6 +197,7 @@ export class Integrate extends Command.Service<Integrate>()('workspaces-island/I
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesIntegrate, { thread }).pipe(
           Effect.match({
@@ -222,6 +226,7 @@ export class SetAutoLand extends Command.Service<SetAutoLand>()('workspaces-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project, enabled }: { readonly project: string; readonly enabled: boolean }) =>
         client.invoke(workspacesAutoLand, { project, enabled }).pipe(
           Effect.match({
@@ -241,6 +246,7 @@ export class PlanLandAll extends Command.Service<PlanLandAll>()('workspaces-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project, name }: { readonly project: string; readonly name: string }) =>
         client.invoke(workspacesLandAll, { project }).pipe(
           Effect.match({
@@ -260,6 +266,7 @@ export class LandAll extends Command.Service<LandAll>()('workspaces-island/LandA
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ project }: { readonly project: string }) =>
         client.invoke(workspacesLandAll, { project, confirm: true }).pipe(
           Effect.match({
@@ -279,6 +286,7 @@ export class Remove extends Command.Service<Remove>()('workspaces-island/Remove'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesRemove, { thread, confirm: true }).pipe(
           Effect.match({

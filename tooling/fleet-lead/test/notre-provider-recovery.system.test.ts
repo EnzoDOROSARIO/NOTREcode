@@ -108,6 +108,7 @@ const boot = (input: { readonly filename: string; readonly orders: ReadonlyArray
       fixtureTurn,
       ...(input.orders === null ? [] : [providerRecoveryPlugin({ ownerId: alice.participant.id, orders: input.orders })]),
     ]).pipe(Effect.provideContext(services), Effect.provideContext(tools))
+
     return kernel
   })
 
@@ -116,6 +117,7 @@ const nativeOrder = (kernel: KernelShape, threadId: string) =>
   Effect.gen(function* () {
     const item = yield* kernel.invoke(backlogCreate, { title: 'native order', status: 'doing' }).pipe(withInvocation(alice))
     yield* kernel.invoke(backlogUpdate, { id: item.id, addLinks: [{ type: 'thread', target: threadId, relation: 'attempt' }] }).pipe(withInvocation(alice))
+
     return item.id
   })
 
@@ -158,6 +160,7 @@ const untilNotices = (kernel: KernelShape, count: number) =>
       yield* Effect.yieldNow
     }
     const notices = yield* noticesOf(kernel)
+
     assert.strictEqual(notices.length, count, `expected ${count} notices, saw ${notices.length}`)
     return notices
   })
@@ -180,6 +183,7 @@ const setupAttempt = (input: {
       const itemId = yield* nativeOrder(kernel, thread.id)
       yield* Effect.exit(failedRun(kernel, thread.id, { runId: input.runId, mode: input.mode ?? 'gateway', status: input.status ?? 502 }))
       const detail = yield* kernel.invoke(runsList, { kind: 'fixture.vibe-turn' })
+
       assert.strictEqual(detail[0]?.state, input.mode === 'success' ? 'completed' : 'failed', 'the fixture attempt settled as asked')
       return { itemId, threadId: thread.id }
     }),
@@ -214,6 +218,7 @@ describe('fleet provider recovery: one owner notice per due instant, never a ret
               const parked = yield* kernel.invoke(runsList, { kind: 'fleetOrders.providerRecovery' })
               assert.strictEqual(parked[0]?.state, 'waiting', 'the lineage parks on its first due instant')
               assert.deepStrictEqual(yield* noticesOf(kernel), [], 'nothing is posted before the first instant')
+
               return { opened, itemId }
             }),
           )
@@ -248,6 +253,7 @@ describe('fleet provider recovery: one owner notice per due instant, never a ret
               const after = yield* review(kernel, 'failed-attempt-1')
               assert.strictEqual(after.state, 'existing', 'a delivery after the lineage completed still opens nothing')
               assert.strictEqual((yield* noticesOf(kernel)).length, 3, 'and posts no fourth notice')
+
               return { notices }
             }),
           )
@@ -330,6 +336,7 @@ const repairableSecond = (filename: string, recoveryRunId: string, itemId: strin
     const parked = yield* kernel.invoke(runsGet, { runId: recoveryRunId })
     const start = { kind: 'fleetOrders.providerRecovery', runId: recoveryRunId, input: parked.input }
     const kicked = yield* parked.threadId === null ? kernel.invoke(runsStart, start) : kernel.invoke(runsStart, { ...start, threadId: parked.threadId })
+
     assert.strictEqual(kicked.runId, recoveryRunId, 'the restart kicks the same lineage, not a new one')
     return { kernel }
   })

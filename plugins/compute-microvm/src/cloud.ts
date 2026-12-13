@@ -153,6 +153,7 @@ const cli = (input: {
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 'unbounded' },
       )
+
       const outcome: CliOutcome = { exitCode: Number(exitCode), stdout, stderr }
       return outcome
     }),
@@ -336,6 +337,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
             // the sandbox a later destroy must remove.
             yield* key
             yield* version
+
             const handle: Handle = { name, image }
             return { handle: encodeHandle(handle), isolation: cloudIsolation }
           }).pipe(Effect.provideContext(services), Effect.withSpan('microvm cloud create', { attributes: { machineId: input.machineId } })),

@@ -94,6 +94,7 @@ describe('folder badges', () => {
   const scene = (counts: Readonly<Record<string, BadgeCount>>) =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host(counts), {})
+
       const arranged = folded()
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: arranged, states: {} }, notice: '' }))
       const folder = Layouts.docksOf(arranged).left.folders?.[0]?.id ?? ''

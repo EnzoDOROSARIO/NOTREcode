@@ -28,6 +28,7 @@ const invokeOverHttp = (kernel: KernelShape, operationId: string) =>
       correlationId,
     }
     const outcome = yield* kernel.invokeEncoded(operationId, body).pipe(withInvocation(invocation), Effect.result)
+
     if (outcome._tag === 'Success') return HttpServerResponse.jsonUnsafe({ output: outcome.success }, { headers: { 'x-correlation-id': correlationId } })
     const failure = outcome.failure
     // A domain error crosses as the operation's own encoded error, so clients validate it against the manifest's error schema.
@@ -60,5 +61,6 @@ const gatewayApp = (kernel: KernelShape) =>
 /** Serves the gateway on the current `HttpServer` (`NodeHttpServer.layer` at the entry point) for the lifetime of the scope. */
 export const serveGateway = Effect.fn('http-gateway serve')(function* (kernel: KernelShape) {
   yield* HttpServer.serveEffect()(gatewayApp(kernel))
+
   return { url: yield* HttpServer.addressFormattedWith(Effect.succeed) }
 })

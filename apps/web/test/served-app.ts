@@ -122,6 +122,7 @@ export const servedBundle = Effect.gen(function* () {
     Effect.retry({ while: error => error._tag === 'BundleStillBuilding', schedule: Schedule.spaced('200 millis'), times: 1500 }),
     Effect.catchTag('BundleStillBuilding', error => Effect.die(new Error(`no test file finished building the run's CLI bundle in ${error.directory}`))),
   )
+
   return bundle
 })
 
@@ -186,6 +187,7 @@ export const startServe = (options: {
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* announced(child, 'http://')
     if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address`))
+
     return { child, url: line.value, closeOwnerPipe: owner?.close ?? Effect.void }
   })
 
@@ -255,6 +257,7 @@ export const startServeThroughLauncher = (options: {
     if (Option.isNone(ready)) return yield* Effect.die(new Error(`the launcher exited ${yield* child.exitCode} before READY`))
     const [, url = '', pid = ''] = ready.value.split(' ')
     if (url === '' || !Number.isInteger(Number(pid))) return yield* Effect.die(new Error(`the launcher said neither an address nor a pid: ${ready.value}`))
+
     return { launcher: child, url, serverPid: Number(pid) }
   })
 
@@ -279,6 +282,7 @@ export const mintOwnerLink = (options: { readonly url: string; readonly home: st
     const decoded: unknown = JSON.parse(body)
     if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
       return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+
     return decoded.link
   })
 
@@ -317,6 +321,7 @@ export const runNotre = (options: {
       [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
       { concurrency: 'unbounded' },
     )
+
     return { code: Number(code), stdout, stderr }
   })
 
@@ -393,5 +398,6 @@ export const startOwnedServe = (options: {
     if (Option.isNone(bound)) return yield* Effect.die(new Error(`notre serve printed no address:\n${yield* Ref.get(stderr)}`))
     const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
     yield* Ref.set(booted, Option.some(lock.pid))
+
     return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
   })

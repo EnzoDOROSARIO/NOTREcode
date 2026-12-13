@@ -33,6 +33,7 @@ const scratch = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => fs.chmod(locked, 0o755).pipe(Effect.ignore))
   yield* fs.chmod(locked, 0o000)
   yield* fs.makeDirectory(installed, { recursive: true })
+
   return { harness, installed }
 })
 

@@ -74,6 +74,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, requests: Ref.Ref<Readonly
               requests,
               listed.filter(entry => entry.id !== input.request),
             )
+
             return { request: decided, decision: input.allow ? ('allowed' as const) : ('refused' as const), deviceId: input.allow ? 'device-1' : null }
           }),
       }),

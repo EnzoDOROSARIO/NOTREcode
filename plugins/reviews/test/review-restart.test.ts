@@ -80,6 +80,7 @@ describe('a review an agent read, held across a restart', () => {
             const [summary] = yield* kernel.invoke(reviewsList, { runId })
             if (summary === undefined) return yield* Effect.die('no review for the held run')
             const review = yield* kernel.invoke(reviewsGet, { reviewId: summary.id })
+
             assert.strictEqual(review.status, 'pending', "the reviewer's accept waits for a person")
             assert.strictEqual(review.agentVerdict?.decision, 'accept')
             assert.isNull(review.decidedBy)

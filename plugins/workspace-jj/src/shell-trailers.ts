@@ -132,6 +132,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
       yield* Effect.sync(() => {
         userPaths = discovered
       })
+
       return discovered
     })
 
@@ -143,6 +144,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
       yield* Effect.sync(() => {
         userTrailers = value
       })
+
       return value
     })
 
@@ -151,6 +153,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
     const known = yield* Effect.option(kernel.operation(installationInfoId))
     if (Option.isNone(known)) return Option.none<string>()
     const info = yield* kernel.invokeEncoded(installationInfoId, {}).pipe(Effect.orElseSucceed(() => undefined))
+
     const decoded = Option.fromUndefinedOr(info).pipe(Option.flatMap(value => Schema.decodeUnknownOption(InstallationInfo)(value)))
     return Option.map(decoded, value => value.did)
   })
@@ -190,6 +193,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
       const paths = yield* basePaths(value.path, environment)
       if (Option.isNone(paths)) return environment
       const file = yield* fileFor(thread, configFile({ link, user: yield* trailersOf(value.path) }))
+
       if (Option.isNone(file)) return environment
       // Appended last, so this key wins over a user who sets it, while every other key of theirs still applies.
       return { ...environment, JJ_CONFIG: [...paths.value, file.value].join(':') }
@@ -204,6 +208,7 @@ export const shellTrailerContributions = (options: ShellTrailerOptions) => {
           Effect.gen(function* () {
             const output = yield* next(input)
             const thread = (yield* CurrentInvocation).scope.thread
+
             return { env: yield* decorate(thread, output.env) }
           }),
       }),

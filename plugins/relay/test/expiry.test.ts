@@ -34,6 +34,7 @@ const pairedDevice = (options: { readonly deviceTtlMs: number | null; readonly a
       confirm: false,
     })
     const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did ?? deviceDid, name: 'phone', sas: '0000-0000' })
+
     if (completed === undefined) throw new Error('the pairing did not complete')
     return { store, pairing, device: completed.device }
   })

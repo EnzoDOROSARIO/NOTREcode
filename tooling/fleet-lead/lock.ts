@@ -36,9 +36,11 @@ const probePid = Effect.fn('fleet.probePid')(function* (pid: number) {
       const probe = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid), '-o', 'pid='], { stdin: 'ignore' }))
       const output = yield* probe.all.pipe(Stream.decodeText(), Stream.mkString)
       const status = yield* probe.exitCode
+
       return { status: Number(status), output }
     }),
   )
+
   return classify(answer.status, answer.output)
 })
 
@@ -91,6 +93,7 @@ export const acquireLock = <Requirements>(options: {
       }
       yield* fs.makeDirectory(options.lock)
       yield* fs.writeFileString(pidFile, identity)
+
       const release = Effect.gen(function* () {
         const enteredRelease = yield* fs.makeDirectory(guard).pipe(
           Effect.as(true),

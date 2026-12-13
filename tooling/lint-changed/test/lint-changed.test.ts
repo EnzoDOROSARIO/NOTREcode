@@ -37,6 +37,7 @@ const scratch = Effect.gen(function* () {
   const jj = (args: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const result = yield* Gates.runCommand({ command: 'jj', args, cwd: root, env, timeout: '20 seconds' })
+
       expect(result.code, result.stderr).toBe(0)
       return result.stdout.trim()
     })
@@ -51,6 +52,7 @@ const scratch = Effect.gen(function* () {
   yield* write('tooling/lint-ratchet/caps.json', `${JSON.stringify({ 'notrecode(effect-span-name-format)': 1 })}\n`)
   yield* jj(['describe', '-m', 'caps'])
   yield* jj(['new'])
+
   return {
     root,
     jj,

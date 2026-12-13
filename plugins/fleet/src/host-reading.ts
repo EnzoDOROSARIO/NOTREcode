@@ -74,6 +74,7 @@ export const runProbe = (
       } satisfies ProbeFailure)
     const [stdout, exitCode] = answered.value
     if (Number(exitCode) !== 0) return yield* Effect.fail({ reason: `${command} ${args.join(' ')} exited ${Number(exitCode)}`, hint } satisfies ProbeFailure)
+
     return stdout
   }).pipe(Effect.scoped)
 
@@ -152,6 +153,7 @@ export const HostReadings = {
           sampledAtMs,
         })
       }
+
       return Option.none<HostReading>()
     }).pipe(Effect.withSpan('fleet host reading')),
 } as const

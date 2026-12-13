@@ -32,6 +32,7 @@ const phoneScene = () =>
     yield* Effect.promise(() => registry.load('notes'))
     const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
     const s = yield* HtmlScene.make(Host, {})
+
     const layout = fourPanels()
     const ids = Layouts.panelOrder(layout).map(panel => panel.id)
     return { s: s.given({ ...part.layoutInit().model, phone: true, restored: true, layout, loaded: ['notes'] }), ids }

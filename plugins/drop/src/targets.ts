@@ -268,6 +268,7 @@ export const listTargets = (options: {
           const reachable = Option.isSome(theirs) && (theirs.value.rights.includes('read') || !theirs.value.enforced)
           if (!reachable) return undefined
           const [label, key] = yield* Effect.all([labelOf(kernel, participant), store.keyOf(participant)], { concurrency: 2 })
+
           return {
             target: { kind: 'participant', thread, participant },
             label,
@@ -276,6 +277,7 @@ export const listTargets = (options: {
           } satisfies TargetCandidate
         }),
       )
+
       return candidates.filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== undefined)
     })
 
@@ -382,6 +384,7 @@ export const resolveTarget = (options: {
         'an agent may drop to the owner’s devices and to thread participants, not to a bare peer installation',
         'Send to a thread participant, or ask the user to run it (`notre drop …`).',
       )
+
     const recipient = target.participant ?? target.installation
     return { target, recipient, recipientKind: 'peer', label: recipient, online: false, secretCapable: false, thread: null }
   })

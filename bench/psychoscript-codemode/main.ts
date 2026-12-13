@@ -43,6 +43,7 @@ const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const started = yield* Clock.currentTimeNanos
     const value = yield* effect
+
     return { value, ms: Number((yield* Clock.currentTimeNanos) - started) / 1e6 }
   })
 

@@ -53,6 +53,7 @@ const readFile = (options: { readonly name: string; readonly project: string; re
     }
     if (size > maxInlineBytes) return { _tag: 'TooLarge', name } satisfies Found
     const content = yield* fs.readFileString(file).pipe(Effect.option)
+
     return Option.isNone(content) ? ({ _tag: 'NotAFile', name } satisfies Found) : ({ _tag: 'Text', name, content: content.value } satisfies Found)
   })
 
@@ -71,6 +72,7 @@ export const expandMentions = (options: { readonly text: string; readonly projec
     const forced = new Set(options.attach ?? [])
     const mentioned = yield* Effect.forEach(names, name => readFile({ name, project: options.project, forceAttachment: false }), { concurrency: 8 })
     const explicit = yield* Effect.forEach([...forced], name => readFile({ name, project: options.project, forceAttachment: true }), { concurrency: 8 })
+
     const missing = explicit.flatMap(entry => (entry._tag === 'NotAFile' ? [entry.name] : []))
     const found: ReadonlyArray<Found> = [...mentioned, ...explicit]
     const inlined = found.flatMap(entry => (entry._tag === 'Text' ? [entry] : []))

@@ -100,6 +100,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
         if (!found.includes('SKILL.md')) return { files, contents: null, reason: 'it has no SKILL.md' }
         if (files.length > maxSkillFiles) return { files, contents: null, reason: `it holds more than ${maxSkillFiles} files` }
         const texts = yield* Effect.forEach(files, file => readText(folder, file), { concurrency: 8 })
+
         const record: Record<string, string> = {}
         for (const [index, file] of files.entries()) {
           const text = texts[index]
@@ -116,6 +117,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
     const descriptionOf = (folder: string) =>
       Effect.gen(function* () {
         const text = yield* fs.readFileString(path.join(folder, 'SKILL.md')).pipe(Effect.orElseSucceed(() => ''))
+
         const parsed = Frontmatter.parse(text)
         return Frontmatter.text(parsed.fields, 'description') ?? firstLine(parsed.body)
       })
@@ -125,6 +127,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
         const folder = path.join(options.installed, name)
         if (!(yield* fs.exists(path.join(folder, 'SKILL.md')))) return 'new' as const
         const installed = yield* readContents(folder)
+
         return installed.contents !== null && sameFiles(installed.contents, contents) ? ('installed' as const) : ('differs' as const)
       })
 
@@ -134,6 +137,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
         if (!(yield* fs.exists(path.join(folder, 'SKILL.md')))) return Option.none<HarnessSkill>()
         const named = { source, name, description: yield* descriptionOf(folder), path: folder }
         const detail = yield* readContents(folder)
+
         const skill = { ...named, files: detail.files }
         if (Option.isNone(Schema.decodeUnknownOption(SkillName)(name)))
           return Option.some<HarnessSkill>({
@@ -187,6 +191,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
                     .map(name => ({ source: root.source, folder: path.join(dir, name) })),
                 ),
               )
+
               return perDir.flat()
             }),
         )
@@ -198,6 +203,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
             ),
           { concurrency: 8 },
         )
+
         const found: Array<HarnessSkill> = []
         const seen = new Set<string>()
         for (const skill of skills) {

@@ -56,6 +56,7 @@ export const buildSandbox = (index: ReadonlyArray<SceneIndexEntry>) =>
     const path = yield* Path.Path
     const cacheDir = path.join(root, 'node_modules/.cache/notrecode-sandbox')
     const result = yield* Effect.tryPromise({ try: () => build(sandboxViteConfig({ root, index, cacheDir })), catch: buildFailed })
+
     const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
     return outputs.flatMap(output =>
       output.output.map(file => ({
@@ -95,5 +96,6 @@ export const serveSandbox = Effect.fn('sandbox serve')(function* () {
       return Effect.succeed(HttpServerResponse.text(found.text, { headers: { 'content-type': contentType(found.fileName), 'cache-control': 'no-store' } }))
     }),
   )
+
   return { url, port: Number(new URL(url).port), files }
 })

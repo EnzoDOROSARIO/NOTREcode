@@ -35,6 +35,7 @@ export const annotationsPlugin = () =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'annotations', migrations })
       const changes = yield* PubSub.unbounded<DraftChange>()
+
       const drafts = makeDrafts({ store: makeStore(sql), changes })
       return [
         contribute(annotationsList).impl({ name: 'sqlite', strength: 'default', run: drafts.list }),

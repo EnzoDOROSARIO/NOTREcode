@@ -19,6 +19,7 @@ export const threadFactsContribution = whenLoaded(
             ),
           { concurrency: 8 },
         )
+
         return { facts }
       }),
   }),

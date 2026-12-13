@@ -305,6 +305,7 @@ const runGateOnce = (input: { readonly gate: Gate; readonly cwd: string; readonl
     const started = yield* Clock.currentTimeMillis
     const result = yield* runCommand({ command, args, cwd: input.cwd, env: input.env, timeout: input.gate.timeout })
     const millis = (yield* Clock.currentTimeMillis) - started
+
     const ok = result.code === 0 && !result.timedOut
     const detail = ok
       ? ''
@@ -354,6 +355,7 @@ const runGate = (input: {
     const stable = after.value.size === before.value.size && [...after.value].every(([file, id]) => before.value.get(file) === id)
     if (!stable) return outcome
     yield* recordPass({ gate: input.gate, tree: after.value, context: cache, millis: outcome.millis, log: '' })
+
     return outcome
   })
 
@@ -444,6 +446,7 @@ const runVitest = (input: {
             }),
         ),
       )
+
       return { label: input.label, report, failedFiles: failingFilesOf(report), millis } satisfies TestRun
     }),
   )
@@ -470,6 +473,7 @@ const classifyReruns = <E, R>(input: {
       if (failures.length === 0) flaky.push(file)
       else stillFailing.push(...failures)
     }
+
     return { flaky, stillFailing }
   })
 
@@ -580,6 +584,7 @@ const hasSelector = (cwd: string): Effect.Effect<boolean, GatesFailed, FileSyste
     const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SelectorManifest))(text).pipe(
       Effect.mapError(error => unreadableManifest(path.relative(cwd, file), error.message)),
     )
+
     return manifest.scripts?.['test:select'] !== undefined
   })
 
@@ -596,6 +601,7 @@ const planFor = (input: TestsInput): Effect.Effect<AffectedPlan, GatesFailed, Fi
     if (selectionOptedOut(input.env) || !(yield* hasSelector(input.cwd)))
       return { kind: 'related', files: input.changedFiles, why: 'selected by vitest related' } satisfies AffectedPlan
     const answer = yield* Effect.result(select({ directory: input.cwd, base: input.budgetRange.base }))
+
     if (Result.isFailure(answer))
       return { kind: 'full', why: `— every unit file, because checks.select could not answer (${answer.failure.message})` } satisfies AffectedPlan
     return affectedPlan({
@@ -691,6 +697,7 @@ const runTests = (input: TestsInput) =>
         code: exitCodes.gates,
       })
     }
+
     return { outcomes, flaky } satisfies TestsOutcome
   })
 
@@ -713,6 +720,7 @@ const cacheOf = (input: GatesInput) =>
     const stdio = yield* Stdio.Stdio
     const read = input.cache !== false && cacheEnabled(yield* stdio.args)
     const opened = yield* openCache({ cwd: input.cwd })
+
     return Option.getOrUndefined(Option.map(opened, cache => ({ ...cache, read: cache.read && read }) satisfies CacheContext))
   })
 
@@ -767,6 +775,7 @@ const runAll = (input: GatesInput) =>
         code: exitCodes.gates,
       })
     }
+
     return { outcomes: [...outcomes, ...tests.outcomes, ...heavy], flaky: tests.flaky } satisfies GatesOutcome
   })
 
@@ -802,6 +811,7 @@ const runAgain = (input: GatesInput & { readonly previous: ReadonlyArray<GateOut
       return outcome === undefined ? [] : [outcome]
     })
     const tests = yield* runTests({ ...input, changedFiles: [...new Set([...input.changedFiles, ...input.movedPaths])], recheck: true })
+
     return { outcomes: [...merged, ...tests.outcomes], flaky: tests.flaky } satisfies GatesOutcome
   })
 

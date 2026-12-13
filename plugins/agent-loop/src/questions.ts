@@ -335,6 +335,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
             hint: `Pass a longer prefix or the full id: ${resolution.candidates.join(', ')}.`,
           })
         if (resolution._tag === 'None') return yield* notFound(resolution.prefix)
+
         return resolution.id
       })
 
@@ -366,6 +367,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           } else yield* Effect.raceFirst(Deferred.await(deferred), Effect.sleep(Duration.min(poll, Duration.millis(current.expiresAt - now))))
           current = Option.getOrElse(yield* byId(current.id), () => current)
         }
+
         return outcomeOf(current)
       }).pipe(Effect.ensuring(Effect.sync(() => pending.delete(question.id))))
 
@@ -380,6 +382,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const tree = yield* kernel.invoke(threadsTree, { threadId }).pipe(Effect.orElseSucceed(() => null))
+
         if (tree === null) return null
         const parents = new Map(tree.nodes.map(node => [node.thread.id, node.parent]))
         let current = threadId
@@ -529,6 +532,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         yield* notify(question)
         const outcome = yield* wait(question)
         yield* closeRelay(question, outcome)
+
         return outcome
       }).pipe(Effect.withSpan('question ask', { attributes: { options: input.options?.length ?? 0 } }))
 
@@ -667,6 +671,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         yield* closeRelay(withdrawn, outcomeOf(withdrawn))
         const waiter = pending.get(question.id)
         if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
+
         return withdrawn
       })
 
@@ -755,6 +760,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const waiter = pending.get(question.id)
         if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
         yield* Effect.forEach(yield* askedBefore(answered), older => withdrawOpen(older, 'asked again'), { discard: true })
+
         return answered
       })
 
@@ -797,6 +803,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         }
         if (!(yield* saveOpen(proposed)))
           return yield* new QuestionRefused({ message: `question ${question.id} was answered meanwhile`, hint: 'Read it with `notre questions get`.' })
+
         return proposed
       })
 
@@ -827,6 +834,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           return yield* new QuestionRefused({ message: `question ${question.id} changed meanwhile`, hint: 'Read it with `notre questions get`.' })
         // A Skip settles the repeated ask the way an answer does: the person decided it once, for every copy.
         if (input.skipped === true) yield* Effect.forEach(yield* askedBefore(withdrawn), older => withdrawOpen(older, 'asked again'), { discard: true })
+
         return withdrawn
       })
 
@@ -854,6 +862,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const linked: Question = { ...question, links: [...question.links, labelled] }
         if (!(yield* save(linked)))
           return yield* new QuestionRefused({ message: `question ${question.id} disappeared meanwhile`, hint: 'List questions with `notre questions list`.' })
+
         return linked
       })
 
@@ -880,6 +889,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const unlinked: Question = { ...question, links: question.links.filter(each => each !== held) }
         if (!(yield* save(unlinked)))
           return yield* new QuestionRefused({ message: `question ${question.id} disappeared meanwhile`, hint: 'List questions with `notre questions list`.' })
+
         return unlinked
       })
 
@@ -903,6 +913,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
                 return yield* byKey(callKey({ runId, threadId, question: asked.value.question }))
               }
             }
+
         return Option.none<Question>()
       })
 
@@ -926,6 +937,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
             ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`,
         )
         const places = threadId === null ? new Map<string, { readonly messageId: string; readonly callId: string }>() : yield* anchorsOfThread(threadId)
+
         const direction = input.direction ?? 'all'
         const asked = direction === 'me-asked' ? [] : found.map(question => ({ ...questionRowOf(question), anchor: places.get(question.id) ?? null }))
         return questionBoardOf(asked, { now: yield* Clock.currentTimeMillis, viewer: recipient })

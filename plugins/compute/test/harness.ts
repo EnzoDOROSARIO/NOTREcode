@@ -25,6 +25,7 @@ export const scratch = Effect.gen(function* () {
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')
+
   return { root, workspace, db: path.join(root, 'compute.sqlite'), homes: path.join(root, 'machines') }
 })
 export type Scratch = Effect.Success<typeof scratch>
@@ -58,6 +59,7 @@ export const boot = Effect.fn('compute test boot')(function* (input: {
     ...(input.adapters ?? [inProcessComputePlugin({ homeRoot: input.dir.homes, costMicrosPerHour: ratePerHour })]),
     ...(input.extra ?? []),
   ]).pipe(Effect.provideContext(services))
+
   return kernel
 })
 

@@ -25,6 +25,7 @@ const bundledApiUrl = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = yield* findNearbyFile(fs, path, 'isolation/plugin-api.mjs')
+
   if (file === undefined) return undefined
   return (yield* path.toFileUrl(file)).href
 }).pipe(Effect.orElseSucceed((): string | undefined => undefined))
@@ -72,5 +73,6 @@ export const preparePluginApiSource = (directory: string) =>
     const children: ReadonlyArray<PluginApiChildModule> = yield* Effect.forEach(publicModules, module =>
       Effect.map(urlOf(module.specifier), url => ({ specifier: module.specifier, url })),
     )
+
     return childModulesFor({ children, bundled: yield* bundledApiUrl })
   })

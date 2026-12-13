@@ -45,6 +45,7 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
   )
   if (exit._tag === 'None')
     return yield* new RemoteTestFailure({ message: 'worker ended the stream without an exit status', hint: 'Retry; if it repeats, check the worker stream.' })
+
   const status = exit.value
   const transcript: ShardTranscript = { stdout: tailLines(stdout), stderr: tailLines(stderr) }
   return {

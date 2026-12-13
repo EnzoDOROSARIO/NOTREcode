@@ -214,6 +214,7 @@ const program = Effect.gen(function* () {
         const absolute = path.resolve(path.dirname(each.absolutePath), modulePath)
         if (yield* fs.exists(absolute)) importedSources.set(modulePath, yield* fs.readFileString(absolute))
       }
+
       const elements = arrayElements(source, arrayBounds(source, each.anchor))
       const idsOf = (element: SourceElement) => {
         const ids = new Set(sourceIds(element.code))

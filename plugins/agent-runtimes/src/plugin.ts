@@ -151,6 +151,7 @@ const activeRun = (threadId: string, agent: string) =>
       if (input._tag === 'Some' && input.value.agent === agent)
         return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
     }
+
     return null
   })
 
@@ -217,6 +218,7 @@ const DefaultAgentView = Schema.Struct({ settings: Schema.Array(Schema.Struct({ 
 const selectedDefaultAgent = Effect.gen(function* () {
   const kernel = yield* Kernel
   const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
+
   const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgentView)).pipe(
     Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)),
   )
@@ -293,6 +295,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.andThen(event('applied')),
             Effect.forkIn(forkScope),
           )
+
           return { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
         })
       /** Where a pending wake waits on disk, so a server that restarts while the task runs follows it again. */
@@ -374,6 +377,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             .map(name => name.slice(0, -'.spool.jsonl'.length))
             .filter(id => keeperId === undefined || id === keeperId)
           const spools = yield* Effect.forEach(ids, id => KeeperClient.readSpool({ home: keeperHome, runId: id }).pipe(Effect.map(spool => ({ id, spool }))))
+
           return spools.flatMap(each => (Option.isSome(each.spool) ? [{ keeperId: each.id, spool: each.spool.value }] : []))
         }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path))
       /**
@@ -445,6 +449,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     yield* kernel
                       .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: answer.text }] })
                       .pipe(withInvocation({ ...as, correlationId: key }))
+
                     return true
                   }),
                 )
@@ -456,6 +461,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 input: { ...turn, wake: { keeperId, after } },
                 threadId: input.threadId,
               })
+
               return { mode, runId, after, unposted, started: true, recovered: 0, reason: null }
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path), Effect.orDie),
         }),
@@ -510,6 +516,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const namespace = input.model.split('/', 1)[0] ?? ''
           const kernel = yield* Kernel
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+
           const elsewhere = agents.some(agent => agent.id === namespace)
             ? ` That id names the ${namespace} runtime: notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${namespace}","model":"${input.model}","wait":true}' (or leave the agent out, and the model picks it).`
             : ` Pick a ${definition.id} model instead (notre models list shows the ones this installation can reach).`
@@ -715,6 +722,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   ? (input.reasoningEffort ??
                     Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
                   : (route.effort ?? undefined)
+
               const stored = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
@@ -791,6 +799,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return { runId: claimed.runId, started: true, state: 'queued' as const, ...claimed.posted }
           }
           const run: RunSummary = yield* startRun
+
           return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         })
 
@@ -901,6 +910,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const catalog = yield* kernel
                 .invoke(agentExternalModels, { agent: definition.id, read: input.readModels === true })
                 .pipe(Effect.orElseSucceed((): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail: 'the catalog read failed' })))
+
               return marked.map(row =>
                 row.id === definition.id ? { ...row, modelChoices: catalog.choices, modelCatalog: { state: catalog.state, detail: catalog.detail } } : row,
               )
@@ -964,6 +974,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               }
               const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
               const started = yield* start(nextTurn(threadId, turn.value.model))
+
               return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }
             }),
         }),
@@ -1027,6 +1038,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               if (keeperHome === null) return output
               const kept = yield* KeeperClient.find({ home: keeperHome, runId: output.run.runId })
               if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+
               return output
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path)),
         }),
@@ -1053,6 +1065,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
               const kill = kills.get(input.runId)
               if (kill !== undefined) yield* kill
+
               return { runId: input.runId, state: cancelled.run.state }
             }),
         }),

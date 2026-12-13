@@ -109,6 +109,7 @@ export class LoadTools extends Command.Service<LoadTools>()('palette/LoadTools',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.list(client)),
@@ -127,6 +128,7 @@ export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (rows: { readonly name: string; readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }) =>
         client.invokeById(rows.operation, rows.input).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
@@ -149,6 +151,7 @@ export class ReadScopes extends Command.Service<ReadScopes>()('palette/ReadScope
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ query, threadId }: { readonly query: string; readonly threadId: string }) =>
         (query === '' ? Effect.void : Effect.sleep(Duration.millis(150))).pipe(
           Effect.andThen(PaletteScopes.read({ query, threadId })),
@@ -174,6 +177,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({
         field,
         ...source
@@ -200,6 +204,7 @@ export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ operation, input }: { readonly operation: string; readonly input: Schema.Json }) =>
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.answer(client, { _tag: 'RunTool', operation, input })),

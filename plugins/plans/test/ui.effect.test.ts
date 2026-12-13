@@ -109,6 +109,7 @@ const parked = detail(
 const opened = (plan: PlanDetail) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PlansNoDeps, {})
+
     return s
       .resolve(LoadPlans, PlansMessage.Loaded({ rows: [summary(plan.plan.id, { state: plan.run.state })] }))
       .resolve(ReadClock, PlansMessage.Ticked({ now: 1_700_000_400_000 }))

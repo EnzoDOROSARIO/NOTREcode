@@ -75,6 +75,7 @@ const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   // unprivileged user namespaces) it is refused at load, so the installation runs such plugins with the network anyway.
   // This test claims what the commands print, not the network denial.
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
+
   return {
     root,
     home,
@@ -96,6 +97,7 @@ const pluginSource = (dirs: Scratch, name: string, files: Readonly<Record<string
       yield* fs.makeDirectory(path.dirname(path.join(source, file)), { recursive: true })
       yield* fs.writeFileString(path.join(source, file), text)
     }
+
     return source
   })
 

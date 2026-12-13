@@ -28,6 +28,7 @@ const linesUntil = (lines: Queue.Queue<string>, needle: string) =>
     const seen: Array<string> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- stdout arrives one line at a time
     while (seen.length === 0 || !(seen.at(-1) ?? '').includes(needle)) seen.push(yield* Queue.take(lines))
+
     return seen
   })
 
@@ -50,6 +51,7 @@ const liveHome = (options: {
       ),
     )
     const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'me-token' }).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
+
     return { notre, client }
   })
 
@@ -72,6 +74,7 @@ const stdoutLines = (child: ChildProcessSpawner.ChildProcessHandle) =>
         Stream.runForEach(line => Queue.offer(lines, line)),
       ),
     )
+
     return lines
   })
 

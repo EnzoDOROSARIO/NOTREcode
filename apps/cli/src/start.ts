@@ -69,6 +69,7 @@ const boot = Effect.gen(function* () {
       Effect.promise(() => import('./lkg/launcher.ts')),
       module => module.warnWhenDataIsNewer,
     )
+
   return {
     args,
     environment: {
@@ -109,6 +110,7 @@ const childProcesses = Layer.effect(
         module => Layer.buildWithScope(module.layer, scope),
       ).pipe(Effect.provideContext(platform)),
     )
+
     return ChildProcessSpawner.make(command => Effect.flatMap(spawner, context => Context.get(context, ChildProcessSpawner.ChildProcessSpawner).spawn(command)))
   }),
 )
@@ -123,6 +125,7 @@ const terminal = Layer.effect(
         module => module.make(),
       ).pipe(Scope.provide(scope)),
     )
+
     return Terminal.make({
       columns: Effect.flatMap(service, value => value.columns),
       rows: Effect.flatMap(service, value => value.rows),

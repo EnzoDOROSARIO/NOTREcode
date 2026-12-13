@@ -18,6 +18,7 @@ const longCli = Effect.gen(function* () {
     ChildProcess.make(process.execPath, ['-e', 'console.log("up"); setInterval(() => {}, 1000)'], { stdout: 'pipe', stderr: 'ignore', detached: true }),
   )
   yield* handle.stdout.pipe(Stream.decodeText(), Stream.take(1), Stream.runDrain)
+
   return handle
 })
 
@@ -26,6 +27,7 @@ const goneOwner = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const handle = yield* spawner.spawn(ChildProcess.make(process.execPath, ['-e', ''], { stdout: 'ignore', stderr: 'ignore' }))
   yield* handle.exitCode
+
   return handle.pid
 })
 

@@ -107,6 +107,7 @@ export class LoadDevices extends Command.Service<LoadDevices>()('devices-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => loadWith(client)
     }),
   )
@@ -154,6 +155,7 @@ export class AskMakeMine extends Command.Service<AskMakeMine>()('devices-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, name }: { readonly id: string; readonly name: string }) =>
         askPerson<DevicesMessage>(dialogs, {
           plugin: 'relay',
@@ -174,6 +176,7 @@ export class AskStopMine extends Command.Service<AskStopMine>()('devices-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, name }: { readonly id: string; readonly name: string }) =>
         askPerson<DevicesMessage>(dialogs, {
           plugin: 'relay',
@@ -195,6 +198,7 @@ export class AskRevoke extends Command.Service<AskRevoke>()('devices-island/AskR
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, name, self }: { readonly id: string; readonly name: string; readonly self: boolean }) =>
         askPerson<DevicesMessage>(dialogs, {
           plugin: 'relay',
@@ -231,6 +235,7 @@ export class TrustDevice extends Command.Service<TrustDevice>()('devices-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(devicesTrust, { id, owner: true }).pipe(
           Effect.match({
@@ -249,6 +254,7 @@ export class UntrustDevice extends Command.Service<UntrustDevice>()('devices-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(devicesTrust, { id, owner: false }).pipe(
           Effect.match({
@@ -267,6 +273,7 @@ export class RevokeDevice extends Command.Service<RevokeDevice>()('devices-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(devicesRevoke, { id, confirm: true }).pipe(
           Effect.match({

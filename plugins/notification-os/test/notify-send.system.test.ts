@@ -37,6 +37,7 @@ const fakeNotifySend = (options: { readonly actions: boolean; readonly click: st
     const file = path.join(bin, 'notify-send')
     yield* fs.writeFileString(file, script)
     yield* fs.chmod(file, 0o755)
+
     const calls = fs.readFileString(log).pipe(
       Effect.map(text => text.split('\n').filter(line => line !== '')),
       Effect.catchTag('PlatformError', () => Effect.succeed([])),

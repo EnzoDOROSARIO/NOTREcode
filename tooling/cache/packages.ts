@@ -48,6 +48,7 @@ const ownerOf = (file: string, scopes: ReadonlyArray<Scope>) =>
 const scopesOf = Effect.fn('cache typecheck scopes')(function* (root: string) {
   const path = yield* Path.Path
   const manifests = yield* WorkspaceGraph.load(root)
+
   const edges = WorkspaceGraph.edges(manifests)
   return manifests.flatMap(manifest =>
     manifest.name === undefined
@@ -180,6 +181,7 @@ export const unitsOf = Effect.fn('cache typecheck units')(function* (input: { re
       inputs: [...new Set(own)].sort(),
     })
   }
+
   return units
 })
 

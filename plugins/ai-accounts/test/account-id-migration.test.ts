@@ -63,6 +63,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, 'profiles', 'untouched.json'), config('personal'))
   yield* fs.writeFileString(path.join(home, 'agent-runtimes', 'keepers', 'k1.json'), `{"runId":"r1","account":"claude_work_${hexA}"}`)
   yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), config('opencode-go_mathias'))
+
   return { root, home, project, database: path.join(root, 'notrecode.sqlite') }
 })
 

@@ -83,6 +83,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ai-accounts-' })
+
   return {
     database: path.join(root, 'accounts.db'),
     profilesRoot: path.join(root, 'profiles'),
@@ -120,5 +121,6 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
     const setup = resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient ?? offlineClient))
     const kernel = yield* setup.pipe(Effect.provideContext(services))
+
     return { kernel, ...where }
   })

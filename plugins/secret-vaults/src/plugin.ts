@@ -42,6 +42,7 @@ export const secretVaultsPlugin = (options: SecretVaultsPluginOptions = {}) =>
           order: settings?.order,
         }))
       })
+
       return backends.flatMap(({ backend, order }) => registerSecretBackend(order === undefined ? backend : { ...backend, order }))
     }),
   })

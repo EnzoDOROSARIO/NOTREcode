@@ -16,6 +16,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
         [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
         { concurrency: 'unbounded' },
       )
+
       return { stdout, stderr, exitCode: Number(exitCode) }
     }),
   )
@@ -35,6 +36,7 @@ const waitForExit = (pid: number) =>
       if (!(yield* host.isAlive(pid))) return true
       yield* Effect.sleep('100 millis')
     }
+
     return !(yield* host.isAlive(pid))
   })
 
@@ -88,6 +90,7 @@ describe('the Node bundle copied out of the checkout', () => {
           const registrationFile = path.join(home, 'processes', 'supervisor.json')
           const supervisorPid = Effect.gen(function* () {
             const registration = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Registration))(yield* fs.readFileString(registrationFile))
+
             return registration.pid
           })
           /** Ends the daemon this test started, so a failed assertion never leaves one behind. */

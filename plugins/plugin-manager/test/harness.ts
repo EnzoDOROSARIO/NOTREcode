@@ -21,6 +21,7 @@ export const scratch = Effect.gen(function* () {
   const sources = path.join(root, 'sources')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* fs.makeDirectory(sources, { recursive: true })
+
   return { root, home, project, sources }
 })
 

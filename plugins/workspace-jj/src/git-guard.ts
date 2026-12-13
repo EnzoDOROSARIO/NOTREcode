@@ -149,6 +149,7 @@ export const gitGuardContributions = (options: GitGuardOptions) => {
       if (segment === undefined) return Verdict.allow
       const kernel = yield* Kernel
       const root = yield* kernel.invoke(workspaceRoot, {})
+
       return (yield* colocatedAt(options.path.resolve(root.root, input.cwd ?? '.'))) ? Verdict.deny(refusal(segment)) : Verdict.allow
     }).pipe(Effect.catch(failure => Effect.succeed(Verdict.deny(unchecked(describeFailure(failure))))))
 

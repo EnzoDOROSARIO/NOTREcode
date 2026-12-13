@@ -76,6 +76,7 @@ const settledChildren = (deps: ChildSettledDeps, parentThreadId: string) =>
           if (Option.isNone(run) || !RunStates.isTerminal(run.value.state)) return []
           const reason = Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason)))
           const result = yield* deps.result(row.child_thread)
+
           const entry: InjectedEntry = {
             kind: 'child-settled',
             key: row.run_id,
@@ -86,6 +87,7 @@ const settledChildren = (deps: ChildSettledDeps, parentThreadId: string) =>
         }),
       { concurrency: 4 },
     )
+
     return entries.flat()
   })
 
@@ -104,6 +106,7 @@ export const childSettled = (deps: ChildSettledDeps): EachContribution =>
           const settled = yield* settledChildren(deps, input.threadId).pipe(
             Effect.catchCause(cause => Effect.as(Effect.logWarning('delegation did not describe its settled children', cause), [])),
           )
+
           // Last contribution per kind and key wins, so appending is enough: agent-loop compares this snapshot with what
           // it already posted and posts only what changed.
           return settled.length === 0 ? output : [...output, ...settled]

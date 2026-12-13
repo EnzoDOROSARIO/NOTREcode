@@ -84,6 +84,7 @@ describe('Packs panel', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const entries = yield* kernel.invoke(uiContributions, {})
+
             return entries.flatMap(entry => (entry._tag === 'PanelKind' ? [entry] : []))
           }),
         })

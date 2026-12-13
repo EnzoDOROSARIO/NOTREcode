@@ -38,6 +38,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -45,6 +46,7 @@ const database = Layer.unwrap(
 const leaseRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE name = 'presence_leases'`
+
   if (tables.length === 0) return undefined
   return (yield* sql<{ readonly rows: number }>`SELECT COUNT(*) AS rows FROM presence_leases`)[0]?.rows
 })

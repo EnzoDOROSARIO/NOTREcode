@@ -66,6 +66,7 @@ const twoInstallationsBehindNat = Effect.gen(function* () {
         }),
       ),
   })
+
   return { relay, frames, a, b, sentBodies }
 })
 

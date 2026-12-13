@@ -107,6 +107,7 @@ export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: ViewInput) => read(client, input)
     }),
   )
@@ -117,6 +118,7 @@ export class LoadTargets extends Command.Service<LoadTargets>()('host-monitor/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(hostTargets, {}).pipe(
           Effect.match({
@@ -136,6 +138,7 @@ export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndP
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ pid }: { readonly pid: number }) =>
         client.invoke(hostKill, { pid, confirm: true }).pipe(
           Effect.match({

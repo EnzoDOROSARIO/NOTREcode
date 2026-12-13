@@ -98,6 +98,7 @@ const postInstruction = Effect.fn('plan post instruction')(function* (input: {
       })
       .pipe(withInvocation({ ...caller, correlationId: input.correlationId })),
   )
+
   return Option.isSome(posted) ? { error: null } : { error: `the instruction could not be posted to thread ${input.plan.threadId}` }
 })
 
@@ -130,6 +131,7 @@ const turnOnce = Effect.fn('plan round turn')(function* (input: { readonly plan:
     return { turnRunId: known.success.runId, turnState: known.success.state, error: null }
   }
   const started = yield* Effect.option(kernel.invoke(agentRun, { threadId: input.plan.threadId, runId: input.runId, wait: true }))
+
   return Option.match(started, {
     onNone: (): TurnOutcome => ({
       turnRunId: null,
@@ -178,6 +180,7 @@ const roundOf = (input: { readonly plan: PlanRunInput; readonly step: Step; read
         })
         if (posted.error !== null) return { via: 'do', actions: declared.ran, turnRunId: null, turnState: null, error: posted.error } satisfies RoundOutput
         const turn = yield* turnOnce({ plan: input.plan, runId: identity.runId })
+
         return {
           via: 'do',
           actions: declared.ran,
@@ -203,6 +206,7 @@ const evidenceOf = (input: {
     const page = yield* kernel
       .invoke(messagesList, { thread: input.plan.threadId, order: 'desc', limit: 20 })
       .pipe(Effect.orElseSucceed(() => ({ messages: [], next: null })))
+
     const said = page.messages
       .filter(message => message.author.kind === 'agent')
       .slice(0, 6)
@@ -251,6 +255,7 @@ const proved = Effect.fn('plan step proved')(function* (input: {
     yield* activity(PlanKeys.afterActivityOf(input.step.key), () => runActions({ plan: input.plan, actions: input.step.after ?? [] }), {
       output: Schema.Struct({ ran: CountOutput, error: Schema.NullOr(Schema.String) }),
     })
+
   return { key: input.step.key, rounds: input.round }
 })
 
@@ -285,6 +290,7 @@ const parked = (input: { readonly plan: PlanRunInput; readonly step: Step; reado
   Effect.gen(function* () {
     yield* activity(PlanKeys.parkedActivityOf(input.step.key, input.park), Effect.succeed({ reason: input.reason, hint: input.hint }), { output: ParkedOutput })
     const outcome = yield* awaitEvent(planExtendEvent, { key: `${input.step.key}:extend-${input.park}` })
+
     if (outcome._tag !== 'Received') return 0
     return Option.match(decodeExtend(outcome.data), { onNone: () => 0, onSome: granted => granted.rounds })
   })
@@ -419,6 +425,7 @@ export const runPlan = (input: PlanRunInput, settings: PlanSettings) =>
       yield* activity('plan:on-complete', () => runActions({ plan: input, actions: input.definition.onComplete ?? [] }), {
         output: Schema.Struct({ ran: CountOutput, error: Schema.NullOr(Schema.String) }),
       })
+
     return { steps: steps.flat() }
   })
 
@@ -445,6 +452,7 @@ const runActions = (input: {
       if (result._tag === 'Failure') return { ran, error: PlanConditions.describe(result.failure) }
       ran += 1
     }
+
     return { ran, error: null }
   })
 

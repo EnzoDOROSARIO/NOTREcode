@@ -23,6 +23,7 @@ class LaneReportFailed extends Schema.TaggedError<LaneReportFailed>()('LaneRepor
 const repoOf = () =>
   Effect.gen(function* () {
     const repo = yield* Config.String('GITHUB_REPOSITORY').pipe(Config.withDefault('astahmer/notrecode'))
+
     return repo === '' ? 'astahmer/notrecode' : repo
   })
 
@@ -115,6 +116,7 @@ const pickerReadings = (input: { readonly root: string }) =>
         message: `the picker in auto wrote lane='${outputs['lane'] ?? ''}', which is not a lane`,
         hint: usage,
       })
+
     return {
       provider,
       picked,

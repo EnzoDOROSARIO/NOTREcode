@@ -20,6 +20,7 @@ export interface ConfigHistoryShape {
 const file = Effect.fn('config history file')(function* (location: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   const read = fs.readFileString(location).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(HistoryFile))),
     Effect.map(document => document.entries),

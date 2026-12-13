@@ -171,6 +171,7 @@ const detailOfOne = Effect.fn('leftover detail one')(function* (
   }
   const commits = yield* heldChanges(deps.jj, target.project, target.name)
   const files = yield* ignoredOf(deps, target.project)
+
   return {
     id,
     path: target.project,
@@ -239,6 +240,7 @@ export class WorkspaceLeftovers {
                   ),
                 { concurrency: 1 },
               )
+
               return resultsFor(id, results)
             }),
           { concurrency: 2 },

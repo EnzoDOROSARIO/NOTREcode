@@ -15,6 +15,7 @@ const decodeFailure = Schema.decodeUnknownOption(DropFailure)
 const refusalOf = <A>(effect: Effect.Effect<A, unknown>) =>
   Effect.gen(function* () {
     const failure = yield* Effect.flip(effect)
+
     const decoded = decodeFailure(failure)
     return decoded._tag === 'Some' ? decoded.value : yield* Effect.die(`expected a DropFailure, got ${String(failure)}`)
   })

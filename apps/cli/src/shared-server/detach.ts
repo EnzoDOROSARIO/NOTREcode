@@ -58,6 +58,7 @@ const processEnvironment = Effect.gen(function* () {
   const env = { ...(yield* host.env) }
   const configuredHome = yield* Config.option(Config.String('NOTRECODE_HOME'))
   const configuredUserHome = yield* Config.option(Config.String('HOME'))
+
   if (Option.isSome(configuredHome)) env.NOTRECODE_HOME = configuredHome.value
   if (Option.isSome(configuredUserHome)) env.HOME = configuredUserHome.value
   return env
@@ -148,6 +149,7 @@ const openSession = (client: TransportClient, options: { readonly project: strin
         'Check `notre server status`; a draining server takes no new turn, so run `notre server restart`.',
         'server_unreachable',
       )
+
     return sessionId.value
   })
 
@@ -172,6 +174,7 @@ const submit = (client: TransportClient, options: { readonly sessionId: string; 
     // Bound with the run it starts, so the daemon knows whose end would cancel it — `server.detach` empties that list.
     yield* client.invoke(serverBind, { sessionId: options.sessionId, thread: options.threadId, runId: started.runId })
     yield* client.invoke(serverDetach, { sessionId: options.sessionId })
+
     return started
   }).pipe(Effect.mapError(cliErrors.renderError))
 
@@ -199,6 +202,7 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
         // Bound before the message, so a tool that reads its environment finds this terminal's.
         yield* client.invoke(serverBind, { sessionId, thread: thread.id }).pipe(Effect.ignore)
         const started = yield* submit(client, { sessionId, threadId: thread.id, turn: options })
+
         return { threadId: thread.id, runId: started.runId }
       }),
     )

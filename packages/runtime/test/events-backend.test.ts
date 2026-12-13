@@ -33,6 +33,7 @@ const seenAcross = (home: string, options: ProfileOptions) =>
       )
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- events arrive one at a time
       while (!(yield* Queue.take(events)).includes(created.id));
+
       return created.id
     }).pipe(Effect.scoped),
   )

@@ -165,6 +165,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
           hint: 'retry so the peer follows the owner-signed redirect',
         })
       }
+
       return parsed
     })
 
@@ -190,6 +191,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
         })
         if (denial === undefined) return record
       }
+
       return undefined
     })
 
@@ -209,6 +211,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
       const host = yield* store.hostRecord(request.child)
       if (host === undefined) return undefined
       const decoded = yield* Effect.option(Schema.decodeUnknownEffect(Schema.toCodecJson(Invitation))({ capability: known.signed, host }))
+
       return Option.getOrUndefined(decoded)
     })
 
@@ -272,9 +275,11 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
         operations: [...childOperations],
         ttlMs: Math.max(1_000, Math.min(remaining - 1_000, childGrantTtlMs)),
       })
+
       return { child, thread: sharedChildThread(childThread, child, call.thread), invitation }
     })
     const answer = yield* permits.withPermit(landed)
+
     return Schema.encodeSync(Schema.toCodecJson(ForkAnswer))({
       child: answer.child,
       thread: encodeThread(answer.thread),
@@ -289,6 +294,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
       // A peer's own request is answered here: routing it back out would loop.
       if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
       return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
     })

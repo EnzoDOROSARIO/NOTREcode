@@ -44,6 +44,7 @@ const sourcesOf = (directory: string): Effect.Effect<ReadonlyArray<string>, Plat
       if (info.type === 'Directory') found.push(...(yield* sourcesOf(full)))
       else if (full.endsWith('.ts')) found.push(full)
     }
+
     return found
   })
 

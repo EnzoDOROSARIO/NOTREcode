@@ -145,6 +145,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           const match = MemoryScoring.ftsMatchExpression(terms)
           if (match === undefined) return []
           const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit), includeSuperseded, includeArchived })
+
           return candidates
             .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank), role }) }))
             .sort(MemoryScoring.compareRanked)
@@ -163,6 +164,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       ) =>
         Effect.gen(function* () {
           const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit), includeSuperseded, includeArchived })
+
           return found
             .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms), role }) }))
             .filter(hit => hit.score > 0)
@@ -199,6 +201,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             hit => askJudge(kernel, { question: supersedeQuestion(note), criteria: supersedeCriteria, evidence: supersedeEvidence(note, hit.note) }),
             { concurrency: 1 },
           )
+
           return candidates.filter((_, index) => verdicts[index] === true).map(hit => hit.note.id)
         })
 
@@ -232,6 +235,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               if ((change.action === 'rewrite' || change.action === 'shorten') && change.notes.length !== 1)
                 return yield* invalid(`${change.action} takes one note`)
               if (change.action === 'merge' && new Set(change.notes).size < 2) return yield* invalid('merge takes two or more notes')
+
               const item: ProposalItem = {
                 id: WallClock.randomId(),
                 action: change.action,
@@ -299,6 +303,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             ids,
           )
           yield* store.setArchived({ ids, at: now, reason: reasonOf(item) })
+
           return { ...item, state: 'applied', result: written.id, decidedAt: now } satisfies ProposalItem
         })
 
@@ -362,6 +367,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const kernel = yield* Kernel
               if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return stored
               const replaces = yield* suggestSupersedes(kernel, stored, createdAt)
+
               return replaces.length === 0 ? stored : yield* store.recordSupersedes(stored.id, replaces)
             }),
         }),
@@ -387,6 +393,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 hit => judgeRelevant(kernel, input.query, hit.note),
                 { concurrency: 1 },
               )
+
               return MemoryScoring.applyRerank(ranked, verdicts)
             }),
         }),
@@ -435,6 +442,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const changes = cleanChanges(active, busy)
               if (changes.length === 0) return { proposal: null, hint: 'Nothing to clean: no replaced, repeated or overlong note outside an open proposal.' }
               const proposal = yield* storeProposal({ title: 'Clean up notes', source: 'clean', items: changes })
+
               return {
                 proposal,
                 hint: `Review the ${changes.length} suggested change(s) in Settings › Memory › Review, or \`notre memory apply ${proposal.id} --yes\`.`,
@@ -473,6 +481,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 item.state === 'pending' && (picked === undefined || picked.includes(item.id)) ? applyItem(item, now) : Effect.succeed(item),
               )
               yield* store.updateItems(proposal.id, items)
+
               const changed = items.filter((item, index) => item !== proposal.items[index])
               return {
                 proposal: { ...proposal, items },
@@ -496,6 +505,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                   : item,
               )
               yield* store.updateItems(proposal.id, items)
+
               return { ...proposal, items }
             }),
         }),
@@ -516,6 +526,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const thread = input.thread ?? invocation.scope.thread
               const now = yield* Clock.currentTimeMillis
               const found = yield* store.digestNotes({ project, thread, role: input.role, limit: input.limit ?? defaultDigestLimit })
+
               const ranked = found
                 .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: 1, project, role: input.role }) }))
                 .sort(MemoryScoring.compareRanked)

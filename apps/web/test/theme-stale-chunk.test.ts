@@ -23,6 +23,7 @@ const kernel = Effect.fn('stale chunk kernel')(function* () {
     scene: 'themes',
     fixtures: [{ operation: uiContributions.id, reply: { ok: true, output: JSON.parse(JSON.stringify(themeCatalog)) } }],
   })
+
   return KernelClient.of(scene.client)
 })
 

@@ -60,6 +60,7 @@ const mountLayout = (registry: ReturnType<typeof registryWithBottom>) =>
     )
     const layout = layoutHost({ registry, defaultDocument: () => ({ version: documentVersion, layout: withBottom(), states: {} }) })
     yield* BrowserHost.mountEffect(layout.Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
+
     return element
   })
 

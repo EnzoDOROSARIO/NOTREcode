@@ -52,11 +52,13 @@ const rateLimited = (limited: number, retryAfter: string) =>
               { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } },
               { status: 429, headers: { 'retry-after': retryAfter } },
             )
+
           return HttpServerResponse.text(answer, { contentType: 'text/event-stream' })
         }),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, calls, first }
   })
 
@@ -76,6 +78,7 @@ const advanceUntil = (settled: Effect.Effect<boolean>, limit: number) =>
       yield* TestClock.adjust('100 millis')
       steps += 1
     }
+
     return steps * 100
   })
 

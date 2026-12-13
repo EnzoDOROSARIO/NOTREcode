@@ -101,6 +101,7 @@ export const assistPlugin = (options: AssistOptions) =>
                 )
               }
               yield* options.session.record({ ...call, verdict: answer === 'always' ? 'trusted' : 'approved' })
+
               return Verdict.allow
             }),
         }),

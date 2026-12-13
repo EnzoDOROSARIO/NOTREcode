@@ -22,6 +22,7 @@ export class ReadSession extends Command.Service<ReadSession>()('dsh-meter/ReadS
     Effect.gen(function* () {
       const params = yield* IslandParams
       const client = yield* KernelClient
+
       return () =>
         client.invoke(sessionsDshGet, { thread: params['threadId'] ?? '' }).pipe(
           Effect.map(session => DshMeterMessage.Loaded({ session })),

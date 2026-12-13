@@ -203,6 +203,7 @@ describe('shared server slot', () => {
             const paths = yield* slotPaths({ home: dirs.home, build, envKey })
             yield* fs.makeDirectory(paths.directory, { recursive: true })
             yield* fs.writeFileString(paths.serverFile, text)
+
             return paths
           })
         const first = yield* write('b1', 'e1', JSON.stringify(server({ pid: 1 })))

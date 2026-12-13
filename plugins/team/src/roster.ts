@@ -95,6 +95,7 @@ export const readRepoKey = (options: {
           // Drain stdout before waiting on the exit code: a full pipe would block the child.
           const stdout = yield* capture(handle.stdout)
           const exitCode = yield* handle.exitCode
+
           return { stdout, exitCode: Number(exitCode) }
         }),
       ).pipe(
@@ -110,6 +111,7 @@ export const readRepoKey = (options: {
     if (remote === undefined) return yield* noRemote(options.project, 'no remote is listed')
     const key = repoKey(remote.url)
     if (key === undefined) return yield* noRemote(options.project, `remote ${remote.name} is ${remote.url}`)
+
     return key
   })
 

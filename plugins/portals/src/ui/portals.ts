@@ -138,6 +138,7 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
       const client = yield* KernelClient
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
+
       /** A run whose config is off reads no maximum: the presets then offer the two fixed lifetimes and no more. */
       const limit = client.invokeById('config.get', { key: maxTtlKey }, { readOnly: true }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredValue)),
@@ -177,6 +178,7 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('portals-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(processesList, {}).pipe(
           Effect.match({
@@ -198,6 +200,7 @@ export class LoadAudit extends Command.Service<LoadAudit>()('portals-island/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
+
       return () =>
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
@@ -231,6 +234,7 @@ export class OpenPortal extends Command.Service<OpenPortal>()('portals-island/Op
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: {
         readonly thread: string
         readonly port?: number
@@ -257,6 +261,7 @@ export class ExtendPortal extends Command.Service<ExtendPortal>()('portals-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ portal, ttlSeconds }: { readonly portal: string; readonly ttlSeconds: number }) =>
         client.invoke(portalsExtend, { portal, ttlSeconds }).pipe(
           Effect.match({
@@ -277,6 +282,7 @@ export class AskConfirm extends Command.Service<AskConfirm>()('portals-island/As
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({
         title,
         body,
@@ -309,6 +315,7 @@ export class ClosePortal extends Command.Service<ClosePortal>()('portals-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(portalsClose, { id, confirm: true }).pipe(
           Effect.match({
@@ -337,6 +344,7 @@ export class MintTicket extends Command.Service<MintTicket>()('portals-island/Mi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(portalsTicket, { id }).pipe(
           Effect.map(({ url }) => PortalsMessage.Ticked({ id, url, openedTab: openTab(url) })),
@@ -357,6 +365,7 @@ export class CopyLink extends Command.Service<CopyLink>()('portals-island/CopyLi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(portalsLink, { id }).pipe(
           Effect.flatMap(({ link }) => Effect.map(copyText(link), copied => PortalsMessage.Linked({ id, link, copied }))),
@@ -377,6 +386,7 @@ export class EnableNeed extends Command.Service<EnableNeed>()('portals-island/En
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ need }: { readonly need: PluginNeed }) =>
         PluginNeeds.enable(client, need.plugin).pipe(
           Effect.match({

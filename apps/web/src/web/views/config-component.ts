@@ -124,6 +124,7 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         Effect.all(
           [
@@ -171,6 +172,7 @@ export class SetConfigValue extends Command.Service<SetConfigValue>()('config-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key, value, scope }: { readonly key: string; readonly value: Schema.Json; readonly scope: WriteTarget }) =>
         client.invoke(configSet, scope === null ? { key, value } : { key, value, scope }).pipe(
           Effect.map(result => ConfigMessage.Saved({ key, notice: savedNotice(result) })),
@@ -187,6 +189,7 @@ export class UnsetConfigValue extends Command.Service<UnsetConfigValue>()('confi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ key, scope }: { readonly key: string; readonly scope: WriteTarget }) =>
         client.invoke(configUnset, scope === null ? { key } : { key, scope }).pipe(
           Effect.map(result => ConfigMessage.Saved({ key, notice: `Reset ${key}.${result.restartRequired ? ' Applies after a restart.' : ''}` })),
@@ -204,6 +207,7 @@ export class CreateProfile extends Command.Service<CreateProfile>()('config-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, from }: { readonly name: string; readonly from: ProfileTarget | null }) =>
         SaveTargets.create(client, { name, from }).pipe(
           Effect.as(ConfigMessage.ProfileCreated({ error: '' })),
@@ -274,6 +278,7 @@ export class LoadSource extends Command.Service<LoadSource>()('config-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ source }: { readonly source: SettingSource }) =>
         client.invokeById(source.operation, source.input ?? {}).pipe(
           Effect.map(answer => ConfigMessage.LoadedSource({ key: SettingShape.sourceKey(source), items: [...SettingShape.sourceItems(source, answer)] })),
@@ -290,6 +295,7 @@ export class LoadOutside extends Command.Service<LoadOutside>()('config-island/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(pluginsInfo, { id }).pipe(
           Effect.map(detail => ConfigMessage.LoadedOutside(outsideRows(detail))),
@@ -307,6 +313,7 @@ export class ConfigureOutside extends Command.Service<ConfigureOutside>()('confi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, key, config }: { readonly id: string; readonly key: string; readonly config: Schema.Json | null }) =>
         client.invoke(pluginsConfigure, { id, config }).pipe(
           Effect.map(() => ConfigMessage.Saved({ key, notice: `Saved ${key}.` })),

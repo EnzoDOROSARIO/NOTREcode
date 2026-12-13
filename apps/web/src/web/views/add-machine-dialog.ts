@@ -115,6 +115,7 @@ export class Suggest extends Command.Service<Suggest>()('add-machine/Suggest', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       // Suggestions are a convenience: a server without them (or refusing them) leaves the address field as it was.
       return () =>
         client.invokeById('servers.suggest', {}).pipe(
@@ -168,6 +169,7 @@ export class Test extends Command.Service<Test>()('add-machine/Test', { args: { 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ url }) =>
         client.invokeById('servers.check', { url }).pipe(
           Effect.flatMap(decodeChecked),

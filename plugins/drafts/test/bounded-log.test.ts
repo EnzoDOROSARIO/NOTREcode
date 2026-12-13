@@ -15,6 +15,7 @@ const logRows = (draft: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const rows = yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM draft_updates WHERE draft_id = ${draft}`
+
     return rows[0]?.count ?? 0
   })
 
@@ -29,6 +30,7 @@ const snapshotState = (draft: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const rows = yield* sql<{ readonly state: string }>`SELECT state FROM draft_snapshots WHERE draft_id = ${draft}`
+
     return rows[0]?.state
   })
 
@@ -95,6 +97,7 @@ describe('the bounded update log', () => {
               editor.append('!')
               yield* push(kernel, created.draft.id, editor)
             }
+
             editor.close()
             return created.draft.id
           }),

@@ -96,6 +96,7 @@ export class LoadActivity extends Command.Service<LoadActivity>()('activity-isla
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ since, level, kinds }: { readonly since: string; readonly level: string; readonly kinds: ReadonlyArray<string> }) =>
         client
           .invoke(activityList, {

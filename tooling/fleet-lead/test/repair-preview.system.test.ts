@@ -64,6 +64,7 @@ const runTool = (input: string, home: string) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         return { stdout, stderr, exitCode: Number(exitCode) } satisfies Ran
       }),
     )
@@ -166,6 +167,7 @@ const inputFile = (request: RepairRequest) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-input-' })
     const file = path.join(directory, 'reviewed-input.json')
     yield* fs.writeFileString(file, requestText(request))
+
     return file
   })
 

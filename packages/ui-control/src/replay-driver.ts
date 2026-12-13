@@ -46,6 +46,7 @@ export const writeLog = (
     const lines = records.map(record => JSON.stringify(encodeRecord(record)))
     yield* fs.makeDirectory(path.dirname(file), { recursive: true })
     yield* fs.writeFileString(file, lines.length === 0 ? '' : `${lines.join('\n')}\n`)
+
     return { path: file, records: records.length }
   }).pipe(
     Effect.catchTag(
@@ -100,6 +101,7 @@ export const readLog = (file: string): Effect.Effect<ReadonlyArray<UiCommandReco
         message: `line ${lines[misplaced]?.line ?? misplaced + 1} says seq ${records[misplaced]?.seq} after ${misplaced} records`,
         hint: 'Number every record from 0 in the order the calls happened, or rewrite the file with `writeLog`.',
       })
+
     return records
   })
 
@@ -203,6 +205,7 @@ export const replayLog = (options: ReplayOptions): Effect.Effect<ReplayResult> =
     }
     yield* options.controller.settled()
     const frame = yield* options.controller.snapshot()
+
     const last = options.records[options.records.length - 1]
     if (last === undefined) return { _tag: 'Matched', calls: 0, revision: frame.revision }
     if (frame.revision !== last.revisionAfter)

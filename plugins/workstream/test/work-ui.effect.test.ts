@@ -162,12 +162,14 @@ const workScene = () =>
           s.resolve(LoadHistory, WorkMessage.HistoryLoaded({ key: '', entries: [] }))
       }),
     )
+
     return s
   })
 
 const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', instance: '' })) =>
   Effect.gen(function* () {
     const s = yield* workScene()
+
     return s
       .resolve(workUrl.reading, { ...workUrl.defaults, ...url })
       .resolve(ReadOpening, opening)

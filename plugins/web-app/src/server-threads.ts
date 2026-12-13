@@ -77,6 +77,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           yield* options.store.save(server.name, { rows, answeredAt: yield* Clock.currentTimeMillis })
         }
       }
+
       return rows
     }).pipe(
       Effect.timeoutOption(budget),
@@ -90,6 +91,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       const client = yield* options.links.client(server)
       const answer = yield* client.invokeById(threadsFacts.id, { threads: [...ids] }, { readOnly: true })
       const decoded = yield* decodeFacts(answer)
+
       return decoded.facts.map(each => {
         const fact: ThreadFacts = {
           ...each,
@@ -157,6 +159,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           if (options.servers.length === 0 || input.project !== undefined || input.localOnly === true) return output
           if (!(yield* callerRootedAtOwner)) return output
           const remote = yield* Effect.forEach(options.servers, server => pageOf(server, input), { concurrency: 'unbounded' })
+
           return ThreadPages.merge({
             local: output,
             remote: remote.flat(),
@@ -180,6 +183,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           if (byServer.size === 0 || !(yield* callerRootedAtOwner)) return output
           const asked = options.servers.filter(server => byServer.has(server.name))
           const answered = (yield* Effect.forEach(asked, server => factsOf(server, byServer.get(server.name) ?? []), { concurrency: 'unbounded' })).flat()
+
           const fresh = new Map(answered.map(fact => [fact.thread, fact]))
           return {
             facts: output.facts.map(fact => {

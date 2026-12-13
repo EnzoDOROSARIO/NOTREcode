@@ -168,6 +168,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             const value = yield* entryOf(row).get(alias)
             if (Option.isSome(value)) return { value: value.value, store: row.id, blocked }
           }
+
           return { value: null, store: null, blocked }
         }).pipe(Effect.withSpan('secret lookup', { attributes: { alias } }))
 
@@ -176,6 +177,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
         Effect.gen(function* () {
           const ready = report.backends.filter(row => row.state === 'ready')
           const lists = yield* Effect.forEach(ready, row => Effect.map(entryOf(row).names, names => ({ store: row.id, names })))
+
           const held = new Map<string, string>()
           for (const list of lists) for (const name of list.names) if (!held.has(name)) held.set(name, list.store)
           return held
@@ -276,6 +278,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             }
           yield* Effect.annotateCurrentSpan({ alias, backend: target.id })
           const written = yield* targetSet({ alias, value: Redacted.make(raw) })
+
           return { alias, reference: `secret:${alias}`, store: target.id, location: written.location }
         }).pipe(Effect.withSpan('secret store'))
 
@@ -306,12 +309,14 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             )
           yield* Effect.annotateCurrentSpan({ alias: input.alias, backend: first.id })
           yield* drop(input.alias)
+
           return { alias: input.alias, store: first.id }
         }).pipe(Effect.withSpan('secret store'))
 
       /** The doctor's own answer: which store a new key would land in, and whether that is worth a warning. */
       const doctorFinding = Effect.gen(function* () {
         const list = yield* probed
+
         const chosen =
           writeTo === undefined
             ? list.find(entry => entry.probe.state === 'ready' && entry.backend.set !== undefined)

@@ -175,6 +175,7 @@ const attemptOf = Effect.fn('fleet provider recovery attempt')(function* (
 ): Effect.fn.Return<Option.Option<{ readonly id: string; readonly status: string; readonly attention: boolean }>> {
   return yield* Effect.gen(function* () {
     const board = yield* kernel.invoke(backlogList, {}).pipe(Effect.option)
+
     if (Option.isNone(board)) return Option.none<{ readonly id: string; readonly status: string; readonly attention: boolean }>()
     const item = board.value.items.find(candidate => candidate.links.some(link => link.relation === 'attempt' && link.target === threadId))
     return item === undefined
@@ -212,6 +213,7 @@ const stateAtDue = Effect.fn('fleet provider recovery due state')(function* (
     if (input.revision !== null && (Option.isNone(revision) || revision.value.commitId !== input.revision))
       return { cancelled: true, reason: 'the workspace moved since the reviewed attempt' }
     const runs = yield* kernel.invoke(runsList, { threadId: input.threadId }).pipe(Effect.option)
+
     if (Option.isSome(runs)) {
       const newer = runs.value.find(candidate => {
         const active = candidate.state === 'running' || candidate.state === 'waiting' || candidate.state === 'waitingApproval' || candidate.state === 'queued'
@@ -258,6 +260,7 @@ const recoveryBody = Effect.fn('fleet provider recovery body')(function* (option
       )
       notices += 1
     }
+
     return { state: 'completed' as const, notices, reason: null } satisfies ProviderRecoveryOutcome
   })
 })
@@ -446,6 +449,7 @@ export const providerRecoveryPlugin = (options: ProviderRecoveryOptions) => {
                   }),
               ),
             )
+
             return {
               state: 'watching',
               failedRunId: input.runId,

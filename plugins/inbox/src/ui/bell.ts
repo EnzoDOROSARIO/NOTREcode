@@ -81,6 +81,7 @@ export class Configure extends Command.Service<Configure>()('inbox-bell/Configur
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(BellMessage.Configured({ compact: params.compact !== 'false' }))
     }),
   )

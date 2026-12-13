@@ -49,6 +49,7 @@ const fakeGh = (views: ReadonlyArray<ReturnType<typeof view>>) =>
       ),
     )
     yield* fs.chmod(script, 0o755)
+
     return script
   })
 

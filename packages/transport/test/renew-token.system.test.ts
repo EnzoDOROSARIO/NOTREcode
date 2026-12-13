@@ -44,6 +44,7 @@ const replaced = (renewToken: Effect.Effect<Option.Option<string>> | undefined) 
       Stream.filter(status => status !== 'reconnecting'),
       Stream.runHead,
     )
+
     return { client, status: Option.getOrUndefined(settled) }
   })
 

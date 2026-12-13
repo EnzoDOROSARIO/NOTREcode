@@ -45,6 +45,7 @@ export const makeServerRowsStore: Effect.Effect<ServerRowsStore> = Effect.gen(fu
     Effect.as(true),
     Effect.catchCause(cause => Effect.as(Effect.logWarning('paired servers’ last rows are kept in memory only', { cause }), false)),
   )
+
   if (!ready) return memoryOnly
   return {
     load: sql`SELECT server, rows, answered_at FROM web_app_server_rows`.pipe(

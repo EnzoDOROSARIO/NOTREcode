@@ -95,6 +95,7 @@ export const toolModeContribution = (settings: {
       const kernel = yield* Kernel
       const operations = (yield* kernel.operations).filter(operation => names.has(toolNameOf(operation.id)))
       const api = declarations((yield* kernel.generation).id, operations)
+
       const system = [request.system, codemodePrompt(api.text, { deferred, backend: settings.backend })]
         .filter(part => part !== undefined && part.length > 0)
         .join('\n\n---\n\n')

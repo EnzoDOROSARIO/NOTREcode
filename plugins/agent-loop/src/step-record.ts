@@ -54,6 +54,7 @@ export const makeStepRecorder = () => {
             })
             .pipe(withInvocation(recorder(input.as)), Effect.flatMap(decodeArtifact))).uri
         : null
+
       stored.set(input.hash, ref)
       return ref
     })
@@ -107,5 +108,6 @@ export const replayModelStep =
       const messages = (yield* threadMessages(options.threadId)).filter(message => message.seq <= committed.promptThrough)
       // Not the frozen prefix: the replay reads memory and instructions as they are now.
       const { prompt, toolset } = yield* assemblePrompt({ ...options, messages, frozen: undefined })
+
       return stepInputs(prompt, toolset, committed.toolCalls)
     })

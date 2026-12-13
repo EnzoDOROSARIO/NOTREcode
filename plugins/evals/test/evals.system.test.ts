@@ -20,6 +20,7 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-evals-test-' })
   const runs = path.join(root, 'runs')
   yield* fs.makeDirectory(runs, { recursive: true })
+
   return { home: path.join(root, 'home'), runs, left: fs.readDirectory(runs) }
 })
 

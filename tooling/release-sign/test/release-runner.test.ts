@@ -19,6 +19,7 @@ const leaks = (workflows: ReadonlyArray<{ readonly file: string; readonly text: 
 
 const workflowsDir = Effect.gen(function* () {
   const path = yield* Path.Path
+
   return path.join(new URL('../../../', import.meta.url).pathname, '.github', 'workflows')
 })
 

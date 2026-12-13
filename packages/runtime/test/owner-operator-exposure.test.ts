@@ -39,6 +39,7 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
     const request = HttpClientRequest.post(options.url).pipe(HttpClientRequest.bodyText(options.body, 'application/json'))
     const sent = Object.entries(options.headers ?? {}).reduce((each, [name, value]) => HttpClientRequest.setHeader(each, name, value), request)
     const response = yield* client.execute(sent)
+
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 

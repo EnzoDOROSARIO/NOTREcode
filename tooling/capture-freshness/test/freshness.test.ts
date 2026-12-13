@@ -25,6 +25,7 @@ const scratch = Effect.gen(function* () {
   yield* write('verification/features/generated.json', JSON.stringify({ targets: [{ kind: 'panel', plugin: 'demo', id: 'demo.view' }], features: {} }))
   yield* write('apps/web/artifacts/generated/panel-demo-view-desktop.png', 'png')
   yield* write('apps/web/artifacts/generated/panel-demo-view-phone.webp', 'png')
+
   return { root, write }
 })
 

@@ -142,6 +142,7 @@ export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schem
     Effect.gen(function* () {
       const args = yield* Schema.decodeUnknownEffect(options.args)(input.args)
       const flags = yield* Schema.decodeUnknownEffect(options.flags)(input.flags)
+
       return { args, flags }
     }).pipe(
       Effect.catchTag('SchemaError', error =>

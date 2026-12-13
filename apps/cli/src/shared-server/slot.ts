@@ -47,6 +47,7 @@ export const decodeServerFile = (value: unknown): Option.Option<ServerFile> => S
 /** The slot directory and its files. `home` is the installation home (`NOTRECODE_HOME`, else `$HOME/.notrecode`). */
 export const slotPaths = Effect.fn('slot paths')(function* (options: { readonly home: string; readonly build: string; readonly envKey: string }) {
   const path = yield* Path.Path
+
   const directory = path.join(options.home, 'servers', `${options.build}-${options.envKey}`)
   return {
     directory,
@@ -103,6 +104,7 @@ export const homeKey = Effect.fn('slot home key')(function* (home: string) {
   yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
   const bytes = SecureRandom.randomBytesUnsafe(32)
   const mine = yield* publish({ file, data: bytes })
+
   // Another process published the name first: its bytes are the key, and both of us derive the same slot from them.
   return mine ? bytes : yield* readKey(file)
 })
@@ -123,6 +125,7 @@ const publish = Effect.fn('slot publish')(function* (options: { readonly file: s
     Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
   )
   yield* fs.remove(temporary, { force: true })
+
   return mine
 })
 
@@ -146,6 +149,7 @@ const startLockState = Effect.fn('slot start lock state')(function* (options: { 
     return (live ? 'held' : 'free') satisfies StartLockState
   }
   const info = yield* fs.stat(options.paths.startLock).pipe(Effect.option)
+
   const modifiedAt = Option.getOrUndefined(Option.flatMap(info, stat => stat.mtime))?.getTime()
   return (modifiedAt !== undefined && options.now - modifiedAt <= startLockBodyGraceMs ? 'held' : 'free') satisfies StartLockState
 })
@@ -166,6 +170,7 @@ export const claimStartLock = Effect.fn('slot claim start lock')(function* (opti
   if (yield* claim()) return 'owned'
   if ((yield* startLockState({ paths: options.paths, now: options.now })) === 'held') return 'busy'
   yield* fs.remove(options.paths.startLock, { force: true })
+
   return (yield* claim()) ? 'owned' : 'busy'
 })
 
@@ -194,6 +199,7 @@ const parseServer = (text: string | undefined): Option.Option<ServerFile> =>
 export const slotReadiness = Effect.fn('slot readiness')(function* (options: { readonly paths: SlotPaths; readonly now: number }) {
   if (Option.isSome(parseServer(yield* readOrUndefined(options.paths.serverFile)))) return 'ready' satisfies SlotReadiness
   if ((yield* startLockState({ paths: options.paths, now: options.now })) === 'held') return 'starting' satisfies SlotReadiness
+
   // The daemon writes `server.json` before it removes `start.lock`: a lock gone since the first read means it is ready now.
   return Option.isSome(parseServer(yield* readOrUndefined(options.paths.serverFile))) ? ('ready' satisfies SlotReadiness) : ('failed' satisfies SlotReadiness)
 })
@@ -210,6 +216,7 @@ export const discardSlot = Effect.fn('slot discard')(function* (paths: SlotPaths
 const slotIn = Effect.fn('slot read')(function* (options: { readonly home: string; readonly envKey: string; readonly build: string }) {
   const paths = yield* slotPaths(options)
   const server = parseServer(yield* readOrUndefined(paths.serverFile))
+
   return Option.isNone(server) ? undefined : ({ paths, server: server.value } satisfies Slot)
 })
 
@@ -224,5 +231,6 @@ export const listSlots = Effect.fn('slot list')(function* (options: { readonly h
   const suffix = `-${options.envKey}`
   const builds = names.filter(name => name.endsWith(suffix)).map(name => name.slice(0, -suffix.length))
   const slots = yield* Effect.forEach(builds, build => slotIn({ home: options.home, build, envKey: options.envKey }), { concurrency: 8 })
+
   return slots.filter((slot): slot is Slot => slot !== undefined)
 })

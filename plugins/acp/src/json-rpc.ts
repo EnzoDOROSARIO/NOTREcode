@@ -181,6 +181,7 @@ export const makePeer = Effect.fn('acp peer')(function* (options: AcpPeerOptions
         if (data === undefined) return yield* new AcpRpcError({ code: envelope.error.code, message: envelope.error.message })
         return yield* new AcpRpcError({ code: envelope.error.code, message: envelope.error.message, data })
       }
+
       return envelope.result ?? null
     })
 

@@ -52,6 +52,7 @@ const contractOf = (deployment: Deployment) =>
 
     const listed = yield* invoke('threads.list', { project: 'p1' }, deployment.token)
     assert.deepStrictEqual(yield* decodeThreadPage(listed.body), { threads: [thread], next: null }, label('reads back what it wrote, with the same Schema'))
+
     return { status: [created.status, invalid.status, internal.status], invalid: invalid.body._tag }
   })
 

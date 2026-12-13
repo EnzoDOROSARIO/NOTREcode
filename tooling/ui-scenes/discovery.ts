@@ -111,6 +111,7 @@ export class SceneIndex {
         })
       entries.push({ file, scenes })
     }
+
     return SceneIndex.of(entries)
   })
 }

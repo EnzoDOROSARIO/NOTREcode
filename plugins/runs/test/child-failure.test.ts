@@ -21,6 +21,7 @@ const vanishingChild = (captured: Ref.Ref<Option.Option<SqlClient.SqlClient>>) =
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* Ref.set(captured, Option.some(sql))
+
       return [
         ...runKind({
           kind: 'fixture.parent-of-gone',
@@ -39,6 +40,7 @@ const vanishingChild = (captured: Ref.Ref<Option.Option<SqlClient.SqlClient>>) =
               const scope = yield* RunScope
               const sql = Option.getOrThrow(yield* Ref.get(captured))
               yield* sql`DELETE FROM runs WHERE run_id = ${scope.runId}`
+
               return {}
             }),
         }),

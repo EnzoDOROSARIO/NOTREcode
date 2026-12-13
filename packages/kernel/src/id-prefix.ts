@@ -26,6 +26,7 @@ export const resolveIdPrefix = <E>(options: {
   Effect.gen(function* () {
     const prefix = options.raw.trim()
     const matching = prefix === '' ? [] : [...new Set((yield* options.candidates(prefix)).filter(id => id.startsWith(prefix)))]
+
     const exact = matching.find(id => id === prefix)
     if (exact !== undefined) return { _tag: 'Found', id: exact }
     if (prefix.length < minIdPrefix) return { _tag: 'TooShort', prefix }

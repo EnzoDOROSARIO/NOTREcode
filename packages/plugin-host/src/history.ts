@@ -142,6 +142,7 @@ export const makePluginHistory = (options: {
             closureHash => [key, closureHash] as const,
           ),
         )
+
         return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined))
       })
 
@@ -152,6 +153,7 @@ export const makePluginHistory = (options: {
         const contentHash = yield* hash(text)
         const blob = path.join(blobs, contentHash)
         if (!(yield* fs.exists(blob))) yield* fs.writeFileString(blob, text)
+
         return contentHash
       })
 
@@ -169,6 +171,7 @@ export const makePluginHistory = (options: {
       const hashes = yield* Effect.forEach(keys, key => store(Option.getOrThrow(fileOf(key))), { concurrency: 'unbounded' })
       const files = Object.fromEntries(keys.map((key, index) => [key, hashes[index] ?? '']))
       const imports = yield* importsOf(files)
+
       return { manifest: yield* manifestOf(files, imports), files, imports } satisfies Snapshot
     })
 
@@ -196,6 +199,7 @@ export const makePluginHistory = (options: {
         const stored = yield* fs.readDirectory(blobs)
         const orphans = stored.filter(name => !referenced.has(name))
         yield* Effect.forEach(orphans, name => fs.remove(path.join(blobs, name)), { discard: true })
+
         return orphans.length
       }).pipe(Effect.withSpan('plugin-history prune'))
 
@@ -216,9 +220,11 @@ export const makePluginHistory = (options: {
               key => Option.match(fileOf(key), { onNone: () => Effect.succeed(false), onSome: file => fs.exists(file) }),
               { concurrency: 'unbounded' },
             )
+
             return !present.some(Boolean)
           }),
         )
+
         return entries.filter((_, index) => gone[index] !== true)
       })
 
@@ -233,6 +239,7 @@ export const makePluginHistory = (options: {
         const kept = yield* forgetGone(retainedEntries(all, options.limit ?? defaultHistoryLimit))
         yield* write(kept)
         if (kept.length < all.length) yield* collectBlobs(kept)
+
         return created
       })
 
@@ -249,6 +256,7 @@ export const makePluginHistory = (options: {
       if (kept.length === entries.length) return { forgotten: 0, kept: kept.length }
       yield* write(kept)
       yield* collectBlobs(kept)
+
       return { forgotten: entries.length - kept.length, kept: kept.length }
     })
 

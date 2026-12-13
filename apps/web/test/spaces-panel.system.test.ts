@@ -27,6 +27,7 @@ const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -46,6 +47,7 @@ const seed = (call: DoorCall) =>
     const space = yield* decode(CreatedSpace, yield* call('spaces.create', { title: 'Launch', scope: { kind: 'team' } }))
     yield* call('spaces.page.create', { space: space.space.slug, title: 'Plan', text: 'Ship the launch.\n' })
     yield* call('spaces.page.create', { space: space.space.slug, parent: 'launch/plan', title: 'Risks', text: 'Unknowns.\n' })
+
     return space.space.slug
   })
 
@@ -147,6 +149,7 @@ describe('Spaces panel', () => {
             const first = yield* open(viewports[0]!)
             const seeded = yield* seed(yield* door(first))
             yield* Effect.promise(() => first.close())
+
             return seeded
           })
 

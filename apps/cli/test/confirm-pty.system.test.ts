@@ -23,6 +23,7 @@ const freePort = Effect.scoped(
     const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
     const address = server.address
     if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
     return address.port
   }),
 )
@@ -38,6 +39,7 @@ const notre = (where: Scratch, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const ran = yield* runMainIn({ args, home: where.home, project: where.project })
     if (ran.exitCode !== 0) return yield* Effect.fail(new Error(`notre ${args.join(' ')} exited ${ran.exitCode}: ${ran.stderr.trim() || ran.stdout.trim()}`))
+
     return ran.stdout
   })
 

@@ -27,6 +27,7 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   for (const path of input.trace?.read ?? []) paths.add(path)
   const parts = [...paths].sort().map(path => `${path} ${input.tree.get(path) ?? 'missing'}`)
   for (const folder of [...new Set(input.trace?.listed ?? [])].sort()) parts.push(`listed ${folder} ${yield* input.listing(folder)}`)
+
   for (const path of [...new Set(input.trace?.probed ?? [])].sort()) parts.push(`probe ${path} ${input.tree.has(path) ? 'present' : 'absent'}`)
   return parts
 })

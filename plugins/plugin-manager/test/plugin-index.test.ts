@@ -30,10 +30,12 @@ const indexHost = Effect.gen(function* () {
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       if (!(yield* Ref.get(up))) return HttpServerResponse.text('down', { status: 503 })
+
       if (request.url === '/shot.png') return HttpServerResponse.uint8Array(png, { contentType: 'image/png' })
       return HttpServerResponse.text(yield* Ref.get(body), { contentType: 'application/json' })
     }),
   )
+
   return { url: HttpServer.formatAddress(server.address), up, body }
 })
 

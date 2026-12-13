@@ -42,6 +42,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay.db') })
   }).pipe(Effect.provide(NodeServices.layer)),
 )
@@ -70,6 +71,7 @@ const installation = Effect.gen(function* () {
     Effect.forkScoped,
   )
   yield* Deferred.await(connected)
+
   return { relay, kernel }
 })
 
@@ -89,6 +91,7 @@ const awaitRequest = (kernel: KernelShape, offer: string) =>
 const showingCodes = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const shown = yield* Ref.make<{ readonly sas: string; readonly devices: ReadonlyArray<string> } | undefined>(undefined)
+
     const codes = {
       show: (sas: string) =>
         Effect.andThen(kernel.invoke(devicesList, {}).pipe(Effect.orDie), listed =>
@@ -109,6 +112,7 @@ const watching = (kernel: KernelShape, offer: string, method: 'link' | 'code') =
       Stream.runForEach(event => Queue.offer(events, event)),
       Effect.forkScoped,
     )
+
     return events
   })
 

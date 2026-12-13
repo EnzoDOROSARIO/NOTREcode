@@ -157,6 +157,7 @@ export const runtimePlugin = (
       const runtimeConfig = yield* RuntimeConfig
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+
       const projectOf = (requested: string | undefined): Effect.Effect<string, TrustError> =>
         requested !== undefined
           ? Effect.succeed(requested)
@@ -209,6 +210,7 @@ export const runtimePlugin = (
                     (request.kind === undefined || operation.kind === request.kind),
                 )
                 .sort((left, right) => left.id.localeCompare(right.id))
+
               const row = (
                 operation: (typeof operations)[number],
                 explained: { implementedBy: string | null; contributions: number; direct: boolean; unresolved: string | null },

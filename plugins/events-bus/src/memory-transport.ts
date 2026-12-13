@@ -12,6 +12,7 @@ export const memoryTransport = (options: { readonly maxRecords?: number } = {}) 
     const records: Array<BusRecord> = []
     let offset = 0
     const appended = yield* PubSub.sliding<void>(1)
+
     /** Each bus over this transport waits on its own subscription, so one wake-up reaches every follower. */
     const forBus = Effect.map(PubSub.subscribe(appended), (wakeups): BusTransport => ({
       name: 'memory',

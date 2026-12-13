@@ -205,6 +205,7 @@ const cpuModel = (options: { readonly platform: string; readonly repoRoot: strin
     }
     if (options.platform !== 'darwin') return 'unknown'
     const probed = yield* Commands.run({ command: 'sysctl', args: ['-n', 'machdep.cpu.brand_string'] }).pipe(Effect.orElseSucceed(() => undefined))
+
     return probed === undefined ? 'unknown' : probed.stdout.trim()
   })
 
@@ -277,6 +278,7 @@ export const startupBudgetCheck: Check = {
               `notre ${options.args.join(' ')} exited ${result.exitCode} on ${StartupBudgets.names[options.artifact.runtime]}`,
               Checks.tail(result.stdout, result.stderr),
             )
+
           return round(StartupBudgets.median(samples.map(([duration]) => Duration.toMillis(duration))))
         })
 
@@ -296,10 +298,12 @@ export const startupBudgetCheck: Check = {
             })
             const text = yield* Commands.asCheck(fs.readFileString(report), 'could not read the time report')
             yield* Effect.ignore(fs.remove(report))
+
             const memory = StartupBudgets.peakMemory(text)
             return context.platform === 'darwin' ? memory.footprintMb : memory.rssMb
           })
           const samples = yield* Effect.forEach(Array.from({ length: peakSamples }), () => measure)
+
           return round(StartupBudgets.median(samples))
         })
 
@@ -363,6 +367,7 @@ export const startupBudgetCheck: Check = {
                     `footprint -p ${pid}`,
                   )
                 : ''
+
             return {
               readyMs,
               rssMb: Number(rss.trim()) / 1024,
@@ -385,6 +390,7 @@ export const startupBudgetCheck: Check = {
           // Two idle probes at a time: each sample is its own process and its own pid, and twenty settle windows in
           // sequence would not fit the runner's bound.
           const idles = yield* Effect.forEach(Array.from({ length: runs }), () => probeIdle(artifact), { concurrency: 2 })
+
           return {
             runtime: artifact.runtime,
             version: { medianMs: versionMs, peakMb: versionPeakMb },
@@ -446,6 +452,7 @@ export const startupBudgetCheck: Check = {
           hint: `Find what the boot loads or allocates; plans/03 states each budget and this run recorded its numbers in ${path.relative(context.repoRoot, results)}. A budget is only raised by the change that measured why.`,
           evidence,
         })
+
       const gated = verdicts.filter(verdict => verdict.budget !== undefined)
       return Checks.passed(
         `${gated.length} budget(s) held on ${artifacts.length} artifact(s) (${artifacts.map(artifact => StartupBudgets.names[artifact.runtime]).join(', ')}), ${runs} runs each, plus ${StartupBudgets.generated.length} ungated generated-command medians on ${generatedRuns} runs, recorded in ${path.relative(context.repoRoot, results)}`,

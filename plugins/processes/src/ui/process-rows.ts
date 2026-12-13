@@ -52,6 +52,7 @@ export class LoadProcessRows extends Command.Service<LoadProcessRows>()('process
     Effect.gen(function* () {
       const client = yield* KernelClient
       const threadId = (yield* IslandParams).threadId ?? ''
+
       return () =>
         threadId === ''
           ? Effect.succeed(ProcessRowsMessage.Loaded({ threadId, rows: [], now: 0 }))
@@ -86,6 +87,7 @@ export class RestartSupervisor extends Command.Service<RestartSupervisor>()('pro
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(processesShutdown, { confirm: true }).pipe(
           Effect.match({
@@ -102,6 +104,7 @@ export class StopProcessRow extends Command.Service<StopProcessRow>()('process-r
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name }: { readonly name: string }) =>
         client.invoke(processesStop, { name }).pipe(
           Effect.match({

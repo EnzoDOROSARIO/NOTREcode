@@ -54,6 +54,7 @@ const testSlot = (
     const slot = options.item === undefined ? every : { ...every, item: options.item }
     const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { slot })
     const s = yield* HtmlScene.make(Host, {})
+
     return s.given({ ...part.layoutInit().model, loaded: keys, phone: options.phone ?? false })
   })
 
@@ -106,6 +107,7 @@ class ReadParams extends Command.Service<ReadParams>()('test/ReadParams', { args
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(ParamsMessage.Read({ params: JSON.stringify(params) }))
     }),
   )

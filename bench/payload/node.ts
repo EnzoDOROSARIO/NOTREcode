@@ -103,6 +103,7 @@ const program = Effect.gen(function* () {
       yield* Stream.run(Stream.fromIterable([input]), child.stdin).pipe(Effect.ignore)
       const output = yield* Fiber.join(collector)
       const code = yield* child.exitCode
+
       return { output, code, ms: Math.round((performance.now() - started) * 100) / 100 }
     }).pipe(Effect.scoped)
   }

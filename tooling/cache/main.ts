@@ -89,6 +89,7 @@ const signerFor = (
     // `readSignerFile` answers `None` when the machine has no key file, which is the normal state on CI and on a fresh
     // checkout: that is "nothing is signed", not a crash.
     const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => Option.none<SignerFile>()))
+
     return Option.isNone(stored) ? undefined : signerOf(stored.value)
   })
 
@@ -116,6 +117,7 @@ const contextOf = (args: ReadonlyArray<string>) =>
     const trustFlag = args.indexOf('--trust')
     // A gate sets this in its environment, so a command line that never ran through `tooling/land` cannot weaken it.
     const signedOnly = (yield* host.env)['NOTRECODE_CACHE_SIGNED_ONLY'] === '1'
+
     return {
       cwd: path.resolve(import.meta.dirname, '../..'),
       stores,
@@ -174,6 +176,7 @@ const filesOf = () =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const config = yield* options
+
     return {
       trusted: path.join(import.meta.dirname, trustedKeysFile),
       signer: config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile,

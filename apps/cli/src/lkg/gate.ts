@@ -56,6 +56,7 @@ const prepareDataHome = (options: { readonly input: GateInput; readonly home: st
     }
     const database = path.join(options.home, 'data', 'notrecode.sqlite')
     if (yield* fs.exists(options.input.liveDatabase)) yield* LkgData.snapshotDatabase({ from: options.input.liveDatabase, to: database })
+
     return database
   })
 
@@ -191,6 +192,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
         }))
       )
         return Option.none<string>()
+
       return Option.some(version)
     })
 
@@ -198,6 +200,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
   const finish = (migrations: ReadonlyArray<MigrationRef>) =>
     Effect.gen(function* () {
       const all = yield* Ref.get(checks)
+
       return {
         ok: all.length > 0 && all.every(check => check.ok),
         version: Option.getOrElse(passed, () => 'unknown'),

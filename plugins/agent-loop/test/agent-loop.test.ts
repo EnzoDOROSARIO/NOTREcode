@@ -21,6 +21,7 @@ const startThread = (text: string) =>
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+
     return thread.id
   })
 
@@ -648,6 +649,7 @@ describe('agent loop', () => {
           yield* Deferred.await(reached)
           // The process dies while the second model call is in flight: the run stays `running` in the journal.
           yield* Fiber.interrupt(run)
+
           return id
         }),
       )

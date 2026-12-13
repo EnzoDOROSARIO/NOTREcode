@@ -84,6 +84,7 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
         const report = yield* SetupWalk.status(calls)
         yield* render(report, SetupWalk.nextStep(report))
         yield* SetupWalk.incomplete(report, 'pipe')
+
         return report
       }),
     { pluginLoad: 'once', capabilities: ['sessions', 'ai-accounts'] },

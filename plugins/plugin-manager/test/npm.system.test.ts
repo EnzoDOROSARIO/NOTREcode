@@ -37,6 +37,7 @@ describe('plugin manager, npm sources', () => {
           use: Effect.gen(function* () {
             const result = yield* invoke(kernel => kernel.invoke(pluginsInstall, { source: `npm:${packageDirectory}` }))
             assert.strictEqual(yield* greet('ada'), 'hello ada')
+
             return result
           }),
         })

@@ -27,6 +27,7 @@ const daemonLog = (daemon: ChildProcessSpawner.ChildProcessHandle) =>
       Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
       Effect.forkScoped,
     )
+
     return log
   })
 
@@ -51,12 +52,14 @@ const readySlot = (options: { readonly home: string; readonly daemon: ChildProce
     // `repeat` keeps the `undefined` its predicate narrows away, so this branch is the type's way out, not a runtime one.
     const slot = yield* Effect.raceFirst(ready, exited)
     if (slot === undefined) return yield* Effect.fail(new Error('server.json did not appear'))
+
     return slot
   })
 
 const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${number} seconds`) =>
   Effect.gen(function* () {
     const exit = yield* child.exitCode.pipe(Effect.timeoutOption(duration))
+
     return Option.getOrUndefined(Option.map(exit, code => Number(code)))
   })
 
@@ -252,6 +255,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
               'the scripted turn never parked on its approval',
             )
             assert.deepStrictEqual((yield* client.invoke(runsDriving, {})).runIds, [], 'a parked run holds no lease')
+
             return started.runId
           }),
         )
@@ -320,6 +324,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
             yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
             const messages = (yield* client.invoke(messagesList, { thread: thread.id })).messages
             yield* Fiber.interrupt(session)
+
             return messages
           }),
         )

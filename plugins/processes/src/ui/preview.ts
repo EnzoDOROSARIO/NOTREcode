@@ -69,6 +69,7 @@ export class ReadParams extends Command.Service<ReadParams>()('preview/ReadParam
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       const list = (name: string) => Option.getOrElse(Schema.decodeUnknownOption(Strings)(params[name] ?? '[]'), () => [])
       return () =>
         Effect.succeed(
@@ -93,6 +94,7 @@ export class LoadServers extends Command.Service<LoadServers>()('preview/LoadSer
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threadId }) =>
         threadId === ''
           ? Effect.succeed(PreviewMessage.ServersLoaded({ servers: [] }))
@@ -117,6 +119,7 @@ export class Probe extends Command.Service<Probe>()('preview/Probe', { args: { u
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ url }) =>
         client.invoke(processesProbe, { url, origin: pageOf().origin }).pipe(
           Effect.match({

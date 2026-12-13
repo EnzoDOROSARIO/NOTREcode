@@ -139,6 +139,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             })
           }
           const worker = yield* invoke(fleetAwaitWorker, { workerId: input.machineId, timeoutMs: enrollTimeoutMs })
+
           return { workerId: worker.id }
         })
 
@@ -186,6 +187,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* step(input.machineId, { type: 'booted', handle: created.handle })
           const joined = yield* activity('enroll', enroll(input, created.handle), { output: Joined })
           yield* step(input.machineId, { type: 'joined', workerId: joined.workerId })
+
           return { machineId: input.machineId, workerId: joined.workerId }
         }).pipe(
           Effect.tapError(error =>
@@ -314,6 +316,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           yield* invoke(runsCancel, { runId: machine.runId, reason: input.reason }).pipe(
             Effect.ignore({ log: 'Warn', message: `compute could not cancel run ${machine.runId} of ${machine.id}; its machine is already destroyed` }),
           )
+
         return (yield* machineOf(machine.id)).machine
       })
 
@@ -392,6 +395,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
                 }),
             ),
           )
+
           return { workerId: machine.workerId, summary: `provisioned ${machine.id} on ${machine.provider} (released after ${machine.idleTtlMs} ms idle)` }
         })
 

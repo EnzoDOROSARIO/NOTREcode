@@ -171,6 +171,7 @@ const readDefaults = (options: { readonly repoRoot: string }) =>
           }),
       ),
     )
+
     const defaults = new Map<string, RegistryDefault>()
     for (const plugin of decoded.plugins)
       for (const setting of plugin.settings) defaults.set(setting.key, { hasDefault: setting.hasDefault, default: setting.default ?? null })
@@ -196,6 +197,7 @@ export const docsKeySettings: Check = {
         `${verdict.wrong.length} catalog page${verdict.wrong.length === 1 ? '' : 's'} state a default the plugin disagrees with: ${disagreements.join('; ')}`,
         `→ change the page's prose, or the setting's default, so both say one value (plans/17 DOC4).`,
       )
+
       const evidence = verdict.stated
         .filter(each => !verdict.unconfirmed.includes(each))
         .map(each => `${each.key} = ${JSON.stringify(each.stated)}`)

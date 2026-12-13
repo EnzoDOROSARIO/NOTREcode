@@ -11,6 +11,7 @@ export const database = temporaryDatabase('threads.db')
 /** Two independent connections to one fresh file, as two processes sharing a database would have. */
 export const twoConnections = Effect.gen(function* () {
   const filename = yield* temporaryDatabaseFile('threads.db')
+
   return [yield* Layer.build(SqlitePlatform.node({ filename })), yield* Layer.build(SqlitePlatform.node({ filename }))] as const
 })
 
@@ -39,6 +40,7 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
       Stream.runForEach(event => Queue.offer(events, event)),
       Effect.forkScoped,
     )
+
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 

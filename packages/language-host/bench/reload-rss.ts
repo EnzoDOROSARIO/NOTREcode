@@ -26,6 +26,7 @@ const base = definePlugin({
 const rssMb = Effect.gen(function* () {
   for (let index = 0; index < 3; index++) globalThis.gc?.()
   const usage = yield* (yield* Host).memory
+
   return { rss: usage.rss / 1024 / 1024, retained: (usage.heapUsed + usage.external) / 1024 / 1024 }
 })
 

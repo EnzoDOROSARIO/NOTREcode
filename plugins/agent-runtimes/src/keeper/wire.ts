@@ -95,6 +95,7 @@ const encoder = new TextEncoder()
  */
 export const socketLines = Effect.fn('keeper socket open')(function* (socket: Socket.Socket) {
   const writer = yield* socket.writer
+
   const lines = Stream.unwrap(Effect.map(socket.reader, reader => Stream.fromEffectRepeat(reader.pull))).pipe(
     Stream.flattenIterable,
     Stream.map(chunk => (typeof chunk === 'string' ? encoder.encode(chunk) : chunk)),

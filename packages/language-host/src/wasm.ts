@@ -103,6 +103,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
         Bind.fault(plugin, `its hello is invalid: ${error.message}`, 'Output the hello document of protocol 1 from the "hello" export.'),
       ),
     )
+
     const transport: Transport = {
       call: request =>
         lock.withPermit(

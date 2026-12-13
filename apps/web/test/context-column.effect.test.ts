@@ -88,6 +88,7 @@ const loaded = (
 ) =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
+
     scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
     scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))

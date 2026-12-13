@@ -40,6 +40,7 @@ const program = Effect.gen(function* () {
         yield* Effect.forkScoped(Stream.runDrain(child.stdout))
         yield* Effect.forkScoped(Stream.runDrain(child.stderr))
         const exit = yield* Effect.timeoutOption(child.exitCode, Duration.seconds(30))
+
         return { ms: (yield* Clock.currentTimeMillis) - started, code: Option.match(exit, { onNone: () => 'timeout', onSome: String }) }
       }),
     )

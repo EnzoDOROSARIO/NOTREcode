@@ -133,6 +133,7 @@ const joinWorker = (home: string) =>
       ).pipe(Effect.provide(platformLayer)),
     )
     yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+
     return { workerHome, fiber }
   })
 
@@ -144,6 +145,7 @@ const writeFixture = (dirs: Scratch, name: string, source: string) =>
     const file = path.join(dirs.home, name)
     yield* fs.makeDirectory(dirs.home, { recursive: true })
     yield* fs.writeFileString(file, source)
+
     return file
   })
 
@@ -272,6 +274,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 3 },
       )
+
       return { stdout: stdout.trim(), stderr: stderr.trim(), code: Number(code) }
     }),
   )
@@ -295,6 +298,7 @@ const readOnlyOrigin = (dirs: Scratch) =>
     const hook = path.join(bare, 'hooks', 'pre-receive')
     yield* fs.writeFileString(hook, originRoleHook())
     yield* fs.chmod(hook, 0o755)
+
     return { bare, lander }
   })
 
@@ -307,6 +311,7 @@ const runTurn = (agent: string, text: string) =>
     const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent, wait: true })
     const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
     const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })
+
     const textOf = page.messages
       .flatMap(message => message.parts)
       .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
@@ -347,6 +352,7 @@ const installed = (binary: string) =>
         [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
         { concurrency: 3 },
       )
+
       return { version: `${stdout}${stderr}`.trim(), code: Number(code) }
     }),
   )

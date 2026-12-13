@@ -490,6 +490,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         Effect.gen(function* () {
           const code = yield* Ref.get(exitCode)
           const lines = yield* Ref.get(stderr)
+
           const stateStore = codexStateStoreHint({
             binary: options.binary,
             home: options.environment?.CODEX_HOME ?? '${CODEX_HOME:-$HOME/.codex}',
@@ -613,6 +614,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
                 message: `codex app-server refused ${method}: ${value.error.message}`,
                 hint: 'Call agent.run again once the server accepts the request; `codex login status` says whether this profile can.',
               })
+
             return value.result ?? null
           }),
         )
@@ -673,6 +675,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             const turnId = Option.match(decodeTurnStarted(reply), { onNone: () => null, onSome: started => started.turn.id })
             if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
+
             const answered = Stream.fromQueue(messages).pipe(
               Stream.filter(message => message.method === 'item/started' || message.method === 'item/completed' || !onOtherThread(message, threadId)),
               Stream.tap(message =>
@@ -780,6 +783,7 @@ export const runCodexAppServerTurn = <E>(
       Effect.andThen(Ref.get(killed)),
       Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
     )
+
     return {
       exitCode: stopped ? null : 0,
       signal: stopped ? 'SIGTERM' : null,

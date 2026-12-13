@@ -148,6 +148,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('work-island/Rea
     Effect.gen(function* () {
       const params = yield* IslandParams
       const instance = yield* Effect.serviceOption(IslandInstance)
+
       return () =>
         Effect.succeed(
           WorkMessage.Opened({
@@ -169,10 +170,12 @@ export class LoadBoard extends Command.Service<LoadBoard>()('work-island/LoadBoa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ window }: { readonly window: Window }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const board = yield* client.invoke(workstreamBoard, { since: now - windowDays[window] * day })
+
           return WorkMessage.Loaded({ board, now })
         }).pipe(
           Effect.match({
@@ -192,6 +195,7 @@ export class ResolveAsk extends Command.Service<ResolveAsk>()('work-island/Resol
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly root: string; readonly id: string; readonly state: 'closed-by-owner' | 'declined'; readonly words: string }) =>
         client.invoke(workstreamAsksClose, { root: input.root, id: input.id, state: input.state, words: input.words, by: 'owner', apply: true }).pipe(
           Effect.match({
@@ -212,10 +216,12 @@ export class LoadHistory extends Command.Service<LoadHistory>()('work-island/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly root: string; readonly item: string; readonly key: string; readonly window: Window }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const read = yield* client.invoke(workstreamHistory, { root: input.root, item: input.item, since: now - windowDays[input.window] * day })
+
           return WorkMessage.HistoryLoaded({ key: input.key, entries: read.entries })
         }).pipe(
           Effect.match({

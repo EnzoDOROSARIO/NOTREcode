@@ -85,6 +85,7 @@ export const vaultBackend = (
         // The contract says a probe never fails: a binary that cannot answer its version is not usable, and `next` says how.
         Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
       )
+
       if (Option.isNone(answer) || answer.value.exitCode !== 0) return Option.none<Detected>()
       return Option.some({ path: found.value, version: versionOf(answer.value.stdout) })
     })
@@ -105,6 +106,7 @@ export const vaultBackend = (
         Effect.map(Option.some),
         Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
       )
+
       if (Option.isNone(answer)) return 'missing' as const
       if (answer.value.exitCode !== 0) return 'locked' as const
       if (definition.readyExpects !== 'bw-status') return 'ready' as const
@@ -139,6 +141,7 @@ export const vaultBackend = (
         if (Option.isNone(found)) return { state: 'missing' as const, location: definition.location, next: install }
         const location = found.value.version === undefined ? definition.location : `${definition.location} ${found.value.version}`
         const state = yield* readiness
+
         if (state === 'missing') return { state: 'missing' as const, location, next: install }
         if (state === 'locked') return { state: 'locked' as const, location, next: definition.unlock }
         return { state: 'ready' as const, location, next: null }

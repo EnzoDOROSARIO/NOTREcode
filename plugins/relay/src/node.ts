@@ -24,6 +24,7 @@ export const serveRelay = Effect.fn('relay serve')(function* (
   const relay = makeRelayApp(options)
   const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: { clientTracking: false } })
   yield* server.serve(relay.app)
+
   const url = HttpServer.formatAddress(server.address)
   const running: RelayServer = { url, wsUrl: url.replace(/^http/, 'ws'), rooms: relay.hub.rooms, connections: relay.connections }
   return running

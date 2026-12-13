@@ -245,6 +245,7 @@ export const makeAnimationFrames = Effect.fn('animation frames make')(function* 
       )
     if (window.scanFps < 10) warnings.push('A long window lowers the scan rate; narrow it around one animation for finer timings.')
     yield* Effect.annotateCurrentSpan({ 'tweet_context.frames': stored.length, 'tweet_context.motions': described.motions.length })
+
     const output: AnimationFrames = {
       source: { path: file, ...source },
       window: { ...window, timingPrecisionSeconds: Math.round(1_000 / window.scanFps) / 1_000 },

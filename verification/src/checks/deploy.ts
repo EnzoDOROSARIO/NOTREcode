@@ -44,6 +44,7 @@ const plan = (options: PlanOptions): Check => ({
         'alchemy printed no plan: the stack may not have been resolved',
         Checks.quote(result.stdout, 15),
       )
+
       return Checks.passed(`alchemy resolved ${options.config} against the provider (plan only)`, Checks.quote(result.stdout, 12))
     }),
 })
@@ -218,6 +219,7 @@ export const cloudflareLive: Check = {
         env: { NOTRECODE_TOKEN: context.env[inputs[2]] ?? '' },
         timeoutMs: 120_000,
       })
+
       return CloudflareLive.verdict(run)
     }),
 }

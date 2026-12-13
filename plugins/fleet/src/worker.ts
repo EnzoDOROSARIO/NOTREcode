@@ -570,6 +570,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           )
           const completed =
             message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
+
           return {
             started: true as const,
             ...Option.match(completed, {
@@ -633,6 +634,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             args: message.args,
             environment: yield* WorkerClaudeProfile.trustedEnvironment,
           })
+
           return { ...plain(), binary: resolved.binary, args: resolved.args, env: resolved.env, extendEnv: false }
         }),
       )
@@ -661,6 +663,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         const excluded = new Set(collect.map(relative => relative.split('/')[0] ?? relative))
         yield* reportChanges(message.snapshotId, requestId, ownDirectory, excluded)
       }
+
       return outcome
     })
 
@@ -745,6 +748,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
                 timeoutMs: message.timeoutMs,
                 outputLimit: commandOutputLimit,
               })
+
               const result: CommandResult = {
                 command: message.command,
                 cwd: message.cwd,

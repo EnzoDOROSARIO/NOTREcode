@@ -55,6 +55,7 @@ const fakeGitLab = (options: { readonly merged?: boolean } = {}) =>
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, requests }
   })
 

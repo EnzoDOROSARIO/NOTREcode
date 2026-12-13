@@ -45,6 +45,7 @@ const parseTargets = (raw: string | undefined) =>
     const targets = releaseTargets.filter(target => names.includes(target))
     if (targets.length === 0)
       return yield* new BuildFailed({ message: '--targets was empty', hint: `Pass --targets with one of: ${releaseTargets.join(', ')}.` })
+
     return targets
   })
 

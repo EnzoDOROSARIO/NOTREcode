@@ -88,6 +88,7 @@ export class SignalAdvice {
           adviceTimeout,
         ),
       )
+
       if (Exit.isFailure(answer)) return input.classified
       return SignalAdvice.demote({ classified: input.classified, verdict: parseVerdict(answer.value) })
     })
@@ -109,6 +110,7 @@ export class SignalAdvice {
             maxOutputTokens: input.maxOutputTokens ?? defaultAdviceTokens,
           }),
         )
+
         return Array.from(parts)
           .flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : []))
           .join('')

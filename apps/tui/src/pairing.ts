@@ -81,6 +81,7 @@ const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.E
       const called: TuiAnswer = { _tag: 'Called', text: yield* options.drawn() }
       return called
     }
+
     // Every other action of the catalogue -- the frame read and the three row tools, until each one is a command -- runs
     // in the loop as the person's own key does, and answers with the frame it drew.
     const listed = offered(options)

@@ -677,6 +677,7 @@ const readDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
     if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
     const raw = read.value
     const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
+
     return Option.some({ raw, value: decoded })
   })
 
@@ -697,6 +698,7 @@ const decodeDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
         invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
       ),
     )
+
     return decoded
   })
 
@@ -718,6 +720,7 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
           problem: 'neither NOTRECODE_HOME nor HOME is set',
           hint: 'Set NOTRECODE_HOME to the directory notrecode should keep its data in.',
         })
+
   if (options.project === null) return { home, project: null }
   const project = path.resolve(options.project ?? '.')
   return { home, project: (yield* isInstallationHome({ home, project })) ? null : project }
@@ -733,6 +736,7 @@ const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${
 export const notreCommandFor = Effect.fn('runtime notre command')(function* (options: { readonly home: string }) {
   const path = yield* Path.Path
   const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
   const isDefault = Option.isSome(userHome) && path.resolve(userHome.value, '.notrecode') === path.resolve(options.home)
   return isDefault ? 'notre' : `NOTRECODE_HOME=${shellWord(options.home)} notre`
 })
@@ -750,6 +754,7 @@ export const isInstallationHome = Effect.fn('runtime project is home')(function*
   const canonical = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(path.resolve(directory))))
   const own = yield* canonical(path.join(options.project, '.notrecode'))
   if (own === (yield* canonical(options.home))) return true
+
   return Option.isSome(userHome) && own === (yield* canonical(path.join(userHome.value, '.notrecode')))
 })
 
@@ -771,6 +776,7 @@ export const loadInstallation = Effect.fn('runtime installation config')(functio
   const store = options.store ?? (yield* defaultStore(options.home))
   const target: ConfigTarget = { scope: 'installation' }
   const read = yield* readDocument({ store, target, schema: InstallationConfigFile, forbidden: [], hint: '' })
+
   return Option.match(read, {
     onNone: (): InstallationDocument => ({ file: store.location(target), raw: {}, value: {} }),
     onSome: (document): InstallationDocument => ({ file: store.location(target), raw: document.raw, value: document.value }),
@@ -782,6 +788,7 @@ const profileNames = (options: { readonly store: ConfigStoreShape; readonly proj
   Effect.gen(function* () {
     const home = yield* options.store.listProfiles({ project: null })
     const project = options.project === null ? [] : yield* options.store.listProfiles({ project: options.project })
+
     return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
   })
 
@@ -859,6 +866,7 @@ const readProfile = (options: {
       if (problem !== undefined)
         return yield* invalidConfig({ file, problem: sharedProfileProblemText(problem), hint: sharedProfileProblemHint(problem, options.name) })
     }
+
     return Option.some({ document: decoded, file })
   })
 
@@ -1002,6 +1010,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
       problem: `federation.enabled needs a fixed, reachable address, but server is ${merged.server.host}:${merged.server.port}`,
       hint: 'Set server.port to the fixed port the transport binds, or federation.publicUrl to the URL peers reach this installation at.',
     })
+
   const loaded: LoadedConfig = {
     config: merged,
     installation,

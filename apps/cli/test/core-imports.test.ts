@@ -50,9 +50,11 @@ const pluginNames = Effect.gen(function* () {
       const file = path.join(root, 'plugins', directory, 'package.json')
       if (!(yield* fs.exists(file))) return undefined
       const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(manifestName)))
+
       return manifest.name
     }).pipe(Effect.orDie),
   )
+
   return new Set(names.filter((name): name is string => name !== undefined))
 })
 
@@ -62,6 +64,7 @@ const guardedFiles = Effect.gen(function* () {
   const path = yield* Path.Path
   const directory = path.join(root, 'apps/cli/src/shared-server')
   const shared = yield* fs.readDirectory(directory)
+
   return [
     ...shared.filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => `apps/cli/src/shared-server/${name}`),
     'apps/cli/src/profile.ts',
@@ -79,6 +82,7 @@ describe('the CLI core names no plugin', () => {
       const offenders = yield* Effect.forEach(files, file =>
         Effect.gen(function* () {
           const source = yield* fs.readFileString(`${root}/${file}`)
+
           return specifiersIn(source)
             .filter(entry => !allowed(entry.specifier, plugins))
             .map(entry => `${file}:${entry.line} names ${entry.specifier}, which a plugin package owns`)

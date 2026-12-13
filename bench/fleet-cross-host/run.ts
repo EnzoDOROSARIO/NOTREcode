@@ -127,6 +127,7 @@ const makeWorkspace = Effect.fn('cross-host workspace')(function* (input: { read
     yield* fs.writeFile(path.join(root, 'data', `pad-${pad(index)}.bin`), content)
     written += size
   }
+
   return { root, files: input.files, bytes: written, sizes }
 })
 
@@ -138,6 +139,7 @@ const procFacts = Effect.gen(function* () {
   const cpus = cpuinfo.split('\n').filter(line => line.startsWith('processor')).length
   const model = /^model name\s*:\s*(.+)$/m.exec(cpuinfo)?.[1]?.trim() ?? 'unknown'
   const hostname = yield* fs.readFileString('/proc/sys/kernel/hostname').pipe(Effect.orElseSucceed(() => 'unknown'))
+
   return { name: hostname.trim(), load: load.trim().split(/\s+/).slice(0, 3).join(' '), cpus, model }
 })
 
@@ -147,6 +149,7 @@ const firstLine = (command: string, args: ReadonlyArray<string>) =>
     const child = yield* ChildProcess.make(command, args, { cwd: checkout, stdin: 'ignore', stderr: 'ignore' })
     const text = yield* Stream.mkString(Stream.decodeText(child.stdout))
     yield* child.exitCode
+
     return text.split('\n')[0]?.trim() ?? ''
   }).pipe(Effect.orElseSucceed(() => 'unknown'))
 
@@ -154,6 +157,7 @@ const commitFacts = Effect.gen(function* () {
   const sha = yield* firstLine('git', ['rev-parse', 'HEAD'])
   const branch = yield* firstLine('git', ['rev-parse', '--abbrev-ref', 'HEAD'])
   const dirty = yield* firstLine('git', ['status', '--porcelain'])
+
   return { sha: sha.slice(0, 12), branch, dirty: dirty !== '' }
 })
 
@@ -251,6 +255,7 @@ const bench = Effect.scoped(
           kernel.stream(fleetExec, { workerId: worker.id, binary: 'cat', args: ['/proc/loadavg'], returnEdits: false, timeoutMs: flags.timeoutMs }),
         ),
       )
+
       const text = events.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join('')
       return text.trim().split(/\s+/).slice(0, 3).join(' ') || 'unavailable'
     }).pipe(Effect.orElseSucceed(() => 'unavailable'))

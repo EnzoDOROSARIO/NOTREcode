@@ -24,6 +24,7 @@ const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ valu
 const defaultAgent = Effect.gen(function* () {
   const kernel = yield* Kernel
   const read = yield* Effect.option(kernel.invokeEncoded('config.get', { key: 'agent-loop.defaultAgent' }))
+
   const value = Option.flatMap(read, Schema.decodeUnknownOption(DefaultAgent)).pipe(Option.flatMap(decoded => Option.fromNullishOr(decoded.settings[0]?.value)))
   return Option.isSome(value) && typeof value.value === 'string' ? value.value : 'default'
 })
@@ -96,6 +97,7 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
             return account === undefined ? [] : [{ agent, kind, priority: account.account.priority }]
           })
           const loaded = yield* Effect.filter(candidates, candidate => isLoaded(candidate.agent))
+
           const runtimesMissing = candidates.filter(candidate => !loaded.includes(candidate)).map(candidate => candidate.agent)
           const ordered = loaded.toSorted((left, right) => left.priority - right.priority)
           /**
@@ -178,5 +180,6 @@ export const healthyAlternative = Effect.fn('accounts healthy alternative')(func
     // The sentence the next step prints, verbatim: the brief's words, so the QA case and the test agree.
     return `${agentNames.get(agent) ?? agent} is signed in: \`notre chat --agent ${agent} …\` or \`notre config set agent-loop.defaultAgent ${agent}\`.`
   }
+
   return null
 })

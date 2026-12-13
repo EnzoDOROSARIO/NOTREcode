@@ -46,6 +46,7 @@ const archivedWorkspace = (kernel: KernelShape, project: string, title: string) 
     const thread = yield* kernel.invoke(threadsCreate, { title, project })
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(withInvocation(asThread(thread.id)))
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
+
     return { thread, workspace }
   })
 
@@ -136,6 +137,7 @@ const faultyJj = Effect.gen(function* () {
     ].join('\n'),
   )
   yield* fs.chmod(command, 0o755)
+
   return { command, inject: (fault: 'fail-log' | 'bad-date' | 'fail-file-list' | 'truncate-file-list') => fs.writeFileString(mode, fault) }
 })
 
@@ -148,6 +150,7 @@ const addAgentWorkspace = (jj: Effect.Success<typeof initRepo>['jj'], root: stri
     yield* fs.makeDirectory(owner, { recursive: true })
     const directory = path.join(owner, name)
     yield* jj.text(['workspace', 'add', '--name', name, '--revision', 'main', directory], { cwd: root })
+
     return directory
   })
 
@@ -277,6 +280,7 @@ describe.concurrent('leftovers kind jj-workspace', () => {
             yield* fs.makeDirectory(owner, { recursive: true })
             const directory = path.join(owner, name)
             yield* jj.text(['workspace', 'add', '--name', name, '--revision', 'main', directory], { cwd: root })
+
             return directory
           })
 

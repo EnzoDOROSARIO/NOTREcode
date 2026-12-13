@@ -49,6 +49,7 @@ const home = (items: ReadonlyArray<TestDocument>) =>
       secretExists: () => Effect.succeed(false),
       installedPlugins: Effect.succeed(null),
     })
+
     const profiles = makeProfileService({
       registry,
       store,

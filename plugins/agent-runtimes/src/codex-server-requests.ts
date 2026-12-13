@@ -60,6 +60,7 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
     })
     answers[asked.id] = { answers: [...answer.selected, ...(answer.custom === null ? [] : [answer.custom])] }
   }
+
   return { answers }
 })
 
@@ -122,6 +123,7 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
     options: (field.enum ?? (field.type === 'boolean' ? ['true', 'false'] : [])).map(label => ({ label })),
     allowCustom: field.enum === undefined && field.type !== 'boolean',
   })
+
   const text = answer.selected[0] ?? answer.custom
   if (text === undefined || text === null) return decline
   return Option.match(fieldValue(field, text), { onNone: () => decline, onSome: value => ({ action: 'accept', content: { [name]: value } }) })
@@ -150,5 +152,6 @@ export const answerServerRequest = Effect.fn('codex server request answer')(func
     return { result: { decision: (yield* allowed(answerers, permissionOf(id, method, fields))) ? 'approved' : 'denied' } }
   if (method === 'item/tool/requestUserInput') return { result: yield* userInputAnswers(answerers, params) }
   if (method === 'mcpServer/elicitation/request') return { result: yield* elicitationAnswer(answerers, id, params) }
+
   return { error: { code: -32601, message: `notrecode cannot answer ${method}` } }
 })

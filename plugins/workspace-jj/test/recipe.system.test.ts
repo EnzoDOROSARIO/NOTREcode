@@ -36,6 +36,7 @@ const recipeRepo = (recipe: string | TestRecipe, extra: Readonly<Record<string, 
     yield* write('.env', 'DATABASE_URL=postgres://local\n')
     yield* write(recipeFile, typeof recipe === 'string' ? recipe : JSON.stringify(recipe))
     yield* Effect.forEach(Object.entries(extra), ([file, content]) => write(file, content), { discard: true })
+
     return { root, jj, fs, path }
   })
 
@@ -51,6 +52,7 @@ const largeListingRepo = Effect.gen(function* () {
   yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
   yield* jj.text(['new'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'README.md'), 'edited in the project\n')
+
   return { root, jj, fs, path }
 })
 
@@ -68,6 +70,7 @@ const largeListingGitRepo = Effect.gen(function* () {
   yield* git.text(['add', '-A'], { cwd: root })
   yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'large listing fixture'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'README.md'), 'edited in the project\n')
+
   return { root, git, fs, path }
 })
 

@@ -99,6 +99,7 @@ export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMe
       const params = yield* IslandParams
       const scope = params[mediaThreadParam] ?? ''
       const instance = Option.match(yield* Effect.serviceOption(IslandInstance), { onNone: () => 'media', onSome: found => found.id })
+
       return () =>
         readMedia(scope).pipe(
           Effect.provideService(KernelClient, client),
@@ -126,6 +127,7 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('media-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ wanted }: { readonly wanted: ReadonlyArray<{ readonly thread: string; readonly uri: string }> }) =>
         Effect.forEach(
           wanted,
@@ -137,6 +139,7 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('media-island/Load
                 return `data:${image.mediaType};base64,${image.base64}`
               }
               const found = yield* client.invoke(artifactsGet, { id, include: 'base64' })
+
               return found.base64 === null ? '' : `data:${found.artifact.mediaType};base64,${found.base64}`
             })
             return read.pipe(

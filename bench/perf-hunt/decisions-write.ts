@@ -43,6 +43,7 @@ const program = Effect.gen(function* () {
       return yield* sql.unsafe<ReadonlyArray<{ total: number }>>('SELECT COUNT(*) AS total FROM decisions')
     }),
   )
+
   return { decisions, rowsPersisted: rows[0]?.total ?? 0, ms: Math.round(elapsed), msPerThousand: Math.round((elapsed / decisions) * 1_000_000) / 1_000 }
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

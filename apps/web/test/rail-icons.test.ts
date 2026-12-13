@@ -59,6 +59,7 @@ const declaredEntries = Effect.gen(function* () {
       }
     }
   }
+
   return found
 })
 
@@ -66,6 +67,7 @@ const declaredEntries = Effect.gen(function* () {
 const declaredIcons = Effect.gen(function* () {
   const icons: Array<{ readonly file: string; readonly id: string; readonly tag: string; readonly icon: string }> = []
   for (const entry of yield* declaredEntries) if (entry.icon !== undefined) icons.push({ ...entry, icon: entry.icon })
+
   return icons
 })
 

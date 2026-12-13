@@ -50,6 +50,7 @@ return {
 }
 `,
   )
+
   return { id: 'probe', version: '1.0.0', kind: 'lua' as const, root, entry: ['probe.lua'], grant: { ...noGrant, operations: ['probe.*'] } }
 })
 

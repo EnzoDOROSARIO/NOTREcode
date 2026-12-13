@@ -80,6 +80,7 @@ const exportsOf = (manifest: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const parsed = yield* fs.readFileString(manifest).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Manifest)))
+
     return Object.keys(parsed.exports).map(key => (key === '.' ? parsed.name : `${parsed.name}/${key.slice(2)}`))
   })
 
@@ -108,6 +109,7 @@ const usedKitComponents = Effect.gen(function* () {
       }
     }
   }
+
   return [...used].sort()
 })
 

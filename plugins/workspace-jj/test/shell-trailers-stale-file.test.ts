@@ -84,6 +84,7 @@ const userJjConfig = (config: string) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-jj-user-' })
     const file = path.join(directory, 'config.toml')
     yield* fs.writeFileString(file, config)
+
     return file
   })
 
@@ -92,6 +93,7 @@ const shell = (options: { readonly kernel: TrailerKernel; readonly command: stri
   Effect.gen(function* () {
     const result = yield* options.kernel.invoke(shellRun, { command: options.command }).pipe(withInvocation(asThread('tr1')))
     if (result._tag !== 'Completed') return yield* Effect.die(new Error(`shell.run started a background job: ${result.jobId}`))
+
     assert.strictEqual(result.exitCode, 0, result.stderr)
     return result
   })

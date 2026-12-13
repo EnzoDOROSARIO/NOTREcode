@@ -84,6 +84,7 @@ const opened = (panel: string, seed: Partial<TimelineFacts> = {}) =>
   Effect.gen(function* () {
     timelineChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Timeline, { panel })
+
     s.expectMount(MentionCards({}))
     // The answer's closed `ts` fence is coloured by the one highlighter (`@notrecode/web-plugin/highlight`).
     if (seed.items === undefined) s.expectMount(CodeHighlight({ code: 'export const add = (a: number, b: number) => a + b', language: 'ts' }))

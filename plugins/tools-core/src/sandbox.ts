@@ -130,6 +130,7 @@ const findBinary = (options: { readonly fs: FileSystem.FileSystem; readonly conf
     for (const candidate of wanted) {
       if (yield* exists(candidate)) return candidate
     }
+
     return undefined
   })
 
@@ -156,6 +157,7 @@ const linuxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly 
     const prlimit = capped ? yield* findBinary({ fs, configured: undefined, candidates: prlimitCandidates }) : undefined
     const memoryCgroupMb = sandbox.memoryCgroupMb
     const systemdRun = memoryCgroupMb === undefined ? undefined : yield* findBinary({ fs, configured: undefined, candidates: systemdRunCandidates })
+
     const noBwrap =
       sandbox.bwrap === undefined
         ? 'no bubblewrap binary was found (`/usr/bin/bwrap`, `/bin/bwrap` or a Nix profile)'
@@ -172,6 +174,7 @@ const linuxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly 
       command: ({ command, resolved }) =>
         Effect.gen(function* () {
           if (bwrap === undefined) return yield* Effect.fail(noSandbox(command, noBwrap))
+
           return sandboxCommand({
             bwrap,
             root: resolved.root,
@@ -197,6 +200,7 @@ const linuxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly 
             return yield* Effect.fail(
               noCgroup(command, '`systemd-run --user` could not reach a systemd user manager, so the scope that carries the cap could not be created'),
             )
+
           // 137 is SIGKILL: inside a scope with no swap that is the OOM killer charging this command past its cap.
           if (memoryCgroupMb !== undefined && output.exitCode === 137) return appendLine(output, memoryCapHint(memoryCgroupMb))
           return withHint(output, readOnlyRefusal, readOnlyHint)
@@ -213,6 +217,7 @@ const darwinMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly
     const fs = options.fs
     const sandbox = options.sandbox
     const sandboxExec = yield* findBinary({ fs, configured: undefined, candidates: sandboxExecCandidates })
+
     const capsConfigured = sandbox.capped || sandbox.memoryCgroupMb !== undefined
     return {
       refuse: (command: string) => {
@@ -225,6 +230,7 @@ const darwinMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly
         Effect.gen(function* () {
           if (sandboxExec === undefined) return yield* Effect.fail(noSandboxExec(command))
           const [root = resolved.root, ...allowWrite] = yield* resolvedPaths({ fs, paths: [resolved.root, ...sandbox.allowWrite] })
+
           return sandboxExecCommand({ sandboxExec, profile: seatbeltProfile({ root, allowWrite, network: sandbox.network }), command })
         }),
       report: (output: ShellRunResult) => Effect.succeed(withHint(output, seatbeltRefusal, seatbeltHint)),
@@ -269,6 +275,7 @@ export const sandboxContributions = (options: { readonly resolve: Resolver; read
     if (sandbox.mode === 'off') return []
     const fs = yield* FileSystem.FileSystem
     const mechanism = yield* sandboxMechanism({ fs, sandbox, platform: (yield* Host).platform })
+
     const prepare = contribute(shellRun).prepare({
       name: 'sandbox',
       band: 'policy',
@@ -283,6 +290,7 @@ export const sandboxContributions = (options: { readonly resolve: Resolver; read
           }
           // A named contract instead of a spread: the wrapped command is the only field this changes.
           const sandboxed: SandboxedShellRun = { command: yield* mechanism.command({ command: input.command, resolved }) }
+
           if (input.cwd !== undefined) sandboxed.cwd = input.cwd
           if (input.timeoutMs !== undefined) sandboxed.timeoutMs = input.timeoutMs
           if (input.background !== undefined) sandboxed.background = input.background

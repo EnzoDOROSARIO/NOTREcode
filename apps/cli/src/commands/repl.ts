@@ -147,6 +147,7 @@ export const inProcessRepl = Effect.gen(function* () {
   }).pipe(Effect.provideContext(environment))
   /** Starts the boot once, whoever asks first: the first prompt, or a call that comes before it (`-c`, `--resume <id>`). */
   const start = yield* Effect.cached(Effect.asVoid(Effect.forkIn(bootRecordingFailure, scope)))
+
   return {
     home,
     project,

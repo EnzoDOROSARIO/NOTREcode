@@ -25,6 +25,7 @@ const seed = (page: Page, project: string) =>
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Created))),
     )
     yield* invokeOperation({ server, token, operation: 'messages.send', input: { thread: created.id, parts: [{ _tag: 'Text', text: 'Measure the row' }] } })
+
     return created.id
   })
 

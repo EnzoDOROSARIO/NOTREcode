@@ -117,6 +117,7 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
       Effect.catch(error => Queue.fail(events, error)),
       Effect.forkScoped,
     )
+
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 

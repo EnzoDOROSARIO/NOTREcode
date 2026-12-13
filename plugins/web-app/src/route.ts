@@ -160,6 +160,7 @@ const serveFrame = (
 ) =>
   Effect.gen(function* () {
     const file = yield* readUiFile({ plugin: frame.plugin, path: `ui/${frame.file}` })
+
     if (file === null) return notFound()
     return respond(request, {
       status: 200,
@@ -189,6 +190,7 @@ const markServed = (html: string): string => {
 const serveIndex = (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) =>
   Effect.gen(function* () {
     const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
+
     return respond(request, {
       status: 200,
       body: new TextEncoder().encode(html),
@@ -201,6 +203,7 @@ const serveAsset = (request: HttpServerRequest.HttpServerRequest, path: string, 
   Effect.gen(function* () {
     const gzipped = acceptsGzip(request)
     const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
+
     // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
     const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
     const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
@@ -230,6 +233,7 @@ const serve = (
     if (Option.isNone(assets)) return missingBuild()
     const found = assets.value.get(path === '/' ? '/index.html' : path)
     if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+
     // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
     // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
     return notFound()

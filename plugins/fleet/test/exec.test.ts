@@ -65,6 +65,7 @@ const startObservedWorker = Effect.fn('exec test worker')(function* (input: { re
     ),
   )
   yield* Deferred.await(joined)
+
   return { coordinator, kernel, cancelled, seen }
 })
 

@@ -79,6 +79,7 @@ const endpoint = (kernel: KernelShape, options: Partial<McpServeOptions> = {}) =
     assert.isNotNull(session)
     if (session === null) return yield* Effect.die(new Error('the handshake handed out no session id'))
     yield* textOf({ jsonrpc: '2.0', method: 'notifications/initialized' }, session)
+
     return { post, textOf, session }
   })
 
@@ -93,6 +94,7 @@ const watch = (response: Response) =>
   Effect.gen(function* () {
     const incoming = yield* Queue.unbounded<string>()
     yield* Stream.runForEach(messagesOf(response), message => Queue.offer(incoming, message)).pipe(Effect.forkScoped)
+
     return incoming
   })
 

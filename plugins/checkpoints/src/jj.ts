@@ -70,6 +70,7 @@ export const makeJj = (options: JjOptions = {}) =>
         Effect.gen(function* () {
           const operationId = yield* text(['op', 'log', '-n1', '--no-graph', '-T', 'id'], cwd)
           const ids = yield* revset(String.raw`change_id ++ "\t" ++ commit_id`, cwd, '@', true)
+
           const [changeId = '', commitId = ''] = ids.split('\t')
           return { operationId, changeId, commitId }
         }),

@@ -166,6 +166,7 @@ const program = Effect.gen(function* () {
         yield* Deferred.succeed(ended, exit)
       }),
     )
+
     return child
   })
 
@@ -327,6 +328,7 @@ const program = Effect.gen(function* () {
       if ((yield* Ref.get(attached)) > 0) return false
       if (yield* Deferred.isDone(ended)) return true
       const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
+
       return quiet > session.idleMs && (runningTasks === 0 || quiet > session.backgroundPinMs)
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
     const how = yield* Effect.raceFirst(
@@ -345,6 +347,7 @@ const program = Effect.gen(function* () {
   // Nobody attached for too long: the server that owned this turn is gone and none took it over.
   const abandoned = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
+
     return (yield* Ref.get(attached)) === 0 && now - (yield* Ref.get(lastSeen)) > spec.attachTimeoutMs
   }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: gone => gone }))
 

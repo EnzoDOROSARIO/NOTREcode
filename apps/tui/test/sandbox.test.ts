@@ -148,6 +148,7 @@ const nextPicker = (pickers: Queue.Queue<string>) =>
       Effect.map(option => (option._tag === 'Some' ? option.value : undefined)),
     )
     if (next === undefined) return yield* Effect.die(new Error('the picker stopped drawing: no frame within 10 s, so the viewer hung'))
+
     return next
   })
 

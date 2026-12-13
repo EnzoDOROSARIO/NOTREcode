@@ -20,6 +20,7 @@ const client = '203.0.113.9'
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'share-links.db')
 })
 

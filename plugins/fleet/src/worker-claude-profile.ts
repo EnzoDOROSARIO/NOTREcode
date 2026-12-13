@@ -43,6 +43,7 @@ export class WorkerClaudeProfile {
       const value = yield* Effect.option(Config.String(name).parse(provider))
       if (Option.isSome(value)) environment[name] = value.value
     }
+
     return environment
   })
 
@@ -64,6 +65,7 @@ export class WorkerClaudeProfile {
         if ((target.value.mode & 0o111) === 0) continue
         return Option.some(candidate)
       }
+
       return Option.none<string>()
     })
 

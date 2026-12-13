@@ -279,6 +279,7 @@ export const makeStore = Effect.gen(function* () {
           const rows = yield* sql`INSERT OR IGNORE INTO trigger_fires (id, trigger_id, trigger_name, at, outcome, reason, dedup_key, event, result, depth)
             VALUES (${fire.id}, ${fire.triggerId}, ${fire.triggerName}, ${fire.at}, ${fire.outcome}, ${fire.reason}, ${fire.dedupKey}, ${event}, NULL, ${fire.depth})
             RETURNING id`
+
           return rows.length > 0
         }),
       ),

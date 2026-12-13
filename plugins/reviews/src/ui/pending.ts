@@ -50,6 +50,7 @@ export class LoadPendingReviews extends Command.Service<LoadPendingReviews>()('r
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(reviewsList, { status: 'pending', limit: pageSize }).pipe(
           // The read's own clock reading rides the answer, so every row's age is drawn from one moment.

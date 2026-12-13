@@ -29,6 +29,7 @@ export const pluginsOffByDefault = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panels-list-' })
   const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
+
   return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 })
 
@@ -56,6 +57,7 @@ export const makeProject = Effect.gen(function* () {
   yield* jj(['describe', '-m', 'base'])
   yield* jj(['bookmark', 'create', 'main', '-r', '@'])
   yield* jj(['new'])
+
   return root
 })
 

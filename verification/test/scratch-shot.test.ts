@@ -123,6 +123,7 @@ const repository = (features: ReadonlyArray<Feature>) =>
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
       yield* fs.writeFileString(path.join(root, file), content)
     }
+
     return root
   })
 

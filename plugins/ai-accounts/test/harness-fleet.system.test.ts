@@ -56,6 +56,7 @@ const twoMachines = () =>
     const targetKernel = (yield* accountsKernel({ accounts: { cli: {}, machineId: targetMachineId } })).kernel
     const coordinatorWork = yield* workspace()
     const coordinatorKernel = (yield* accountsKernel({ accounts: { cli: {}, machineId: 'machine-coordinator' } })).kernel
+
     const target: Peer = { work: targetWork, kernel: targetKernel }
     return { target, coordinator: { work: coordinatorWork, kernel: coordinatorKernel } }
   })

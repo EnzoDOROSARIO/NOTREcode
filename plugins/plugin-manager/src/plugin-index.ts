@@ -84,6 +84,7 @@ const verified = Effect.fn('plugin index release verify')(function* (identities:
     return unsigned
   }
   const holds = yield* identities.verify({ did: release.signature.did, payload: signedPayload(release), signature: release.signature.sig })
+
   const checked: IndexedRelease = holds
     ? { ...narrowed, signature: 'verified', signer: release.signature.did }
     : { ...narrowed, signature: 'mismatch', signer: null }
@@ -97,6 +98,7 @@ const parse = Effect.fn('plugin index parse')(function* (identities: KeyIdentiti
   const decoded = document.value.plugins.map(each => decodeRelease(each))
   const releases = decoded.flatMap(each => (Option.isSome(each) ? [each.value] : []))
   const checked = yield* Effect.forEach(releases, release => verified(identities, release), { concurrency: 'unbounded' })
+
   return { releases: checked, skipped: decoded.length - releases.length }
 })
 
@@ -154,6 +156,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
   ) =>
     Effect.gen(function* () {
       const parsed = yield* parse(options.identities, copy.text)
+
       if (parsed === null)
         return {
           status: {
@@ -204,6 +207,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
     if (usable !== null) return yield* answer('stale', usable, `${why} Showing the copy fetched earlier; Refresh fetches it again.`)
     if (url === defaultUrl)
       return yield* answer('stale', { url, fetchedAt: null, text: yield* bundled }, 'Showing the catalog this build carries; Refresh fetches it again.')
+
     return { status: { url, state: 'unreachable' as const, fetchedAt: null, releases: 0, detail: `${why} ${indexHint}` }, releases: [] } satisfies IndexAnswer
   })
 
@@ -230,6 +234,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
     const bytes = new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(() => Store.failed(`${input.file} broke off`, 'Try again later.'))))
     if (bytes.byteLength > screenshotBytes)
       return yield* Store.failed(`${input.file} is over 2 MB`, 'Ask its author for a smaller screenshot (2000×1250 PNG fits).')
+
     return { mediaType, bytes }
   })
 

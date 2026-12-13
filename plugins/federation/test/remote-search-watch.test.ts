@@ -13,6 +13,7 @@ const temporaryDirectory = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix })
+
     return { directory, path, databasePath: (name: string) => path.join(directory, `${name}.sqlite`) }
   })
 
@@ -25,6 +26,7 @@ const startOwnerPeer = (options: { readonly remoteThreads?: { readonly ttlMs?: n
     const peer: InstallationOptions =
       options.remoteThreads === undefined ? { databasePath } : { databasePath, federation: { remoteThreads: options.remoteThreads } }
     const a = yield* startInstallation(peer)
+
     return { a, b }
   })
 
@@ -45,6 +47,7 @@ const shareThread = (options: {
       operations: ['messages.list', 'messages.send', 'messages.watch'],
       ttlMs: 60_000,
     })
+
     return { thread, resource, invitation }
   })
 
@@ -68,10 +71,12 @@ const openThreadWatch = (installation: Installation, invocation: Invocation): Ef
       Effect.catch(error => Queue.fail(queue, error)),
       Effect.forkScoped,
     )
+
     const until = (predicate: (event: ThreadsEvent) => boolean) =>
       Effect.gen(function* () {
         let seen: ThreadsEvent | undefined
         while (seen === undefined || !predicate(seen)) seen = yield* Queue.take(queue)
+
         return seen
       })
     return { until }

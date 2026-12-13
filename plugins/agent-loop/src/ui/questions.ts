@@ -125,6 +125,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('questions-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () => Effect.succeed(QuestionsMessage.Opened({ thread: params['thread'] ?? '', item: params['item'] ?? '' }))
     }),
   )
@@ -139,6 +140,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/Lo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       const read = ({ thread }: { readonly thread: string }) => {
         const input = thread === '' ? {} : { threadId: thread }
         const threads = client.invoke(threadsList, { includeArchived: true, limit: 200 }).pipe(
@@ -189,6 +191,7 @@ export class AnswerQuestion extends Command.Service<AnswerQuestion>()('questions
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return row => answerRow(client, row)
     }),
   )
@@ -202,6 +205,7 @@ export class UseReplyCommand extends Command.Service<UseReplyCommand>()('questio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, messageId }) =>
         client.invoke(questionsAnswer, { id: questionIdOf(id), fromMessageId: messageId }).pipe(
           Effect.match({
@@ -224,6 +228,7 @@ export class ReadThreadsSeen extends Command.Service<ReadThreadsSeen>()('questio
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ threads }) =>
         client.invoke(threadsSeenMany, { threads }).pipe(
           Effect.map(answer => QuestionsMessage.SawThreads({ seen: answer.seen.map(each => ({ thread: each.thread, at: each.at })) })),

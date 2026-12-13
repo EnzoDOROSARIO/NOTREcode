@@ -22,6 +22,7 @@ const runKnip = Effect.fn('knip run')(function* (input: { readonly root: string;
     [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
     { concurrency: 'unbounded' },
   )
+
   return { stdout, stderr }
 }, Effect.scoped)
 
@@ -69,6 +70,7 @@ const check = Effect.fn('knip gate check')(function* (input: {
       findings,
     })
   }
+
   return { total: diagnostics.length, counts: verdict.counts, lowerable: verdict.slack.length }
 })
 

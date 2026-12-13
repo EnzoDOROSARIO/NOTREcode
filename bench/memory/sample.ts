@@ -60,12 +60,14 @@ const treePids = (root: number) =>
         .filter(pid => !pids.has(pid))
       for (const pid of frontier) pids.add(pid)
     }
+
     return [...pids]
   })
 
 const sampleOne = (pid: number) =>
   Effect.gen(function* () {
     const [rss, report] = yield* Effect.all([run('ps', ['-o', 'rss=', '-p', String(pid)]), run('footprint', ['-p', String(pid)])], { concurrency: 2 })
+
     return { footprintMb: footprintMbOf(report), rssMb: Number(rss.trim()) / 1024 }
   })
 
@@ -74,6 +76,7 @@ const sampleTree = (pid: number) =>
   Effect.gen(function* () {
     const pids = yield* treePids(pid)
     const samples = yield* Effect.forEach(pids, pid => sampleOne(pid), { concurrency: 4 })
+
     const alive = samples.filter(sample => Number.isFinite(sample.rssMb) && sample.rssMb > 0)
     return {
       footprintMb: alive.reduce((total, sample) => total + (Number.isFinite(sample.footprintMb) ? sample.footprintMb : 0), 0),
@@ -94,6 +97,7 @@ const window = (options: { readonly pid: number; readonly seconds: number }) =>
       if (second > 0) yield* Effect.sleep('1 second')
       samples.push(yield* sampleTree(options.pid))
     }
+
     return samples
   })
 

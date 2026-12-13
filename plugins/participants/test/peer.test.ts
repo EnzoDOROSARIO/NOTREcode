@@ -33,6 +33,7 @@ const twoInstallations = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-participants-peer-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeParticipantsPlugin()] })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeParticipantsPlugin()] })
+
   return { a, b }
 })
 
@@ -48,6 +49,7 @@ const sharedThread = (options: { readonly a: Installation; readonly grantee: str
     const invitation = yield* options.a.kernel
       .invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: options.operations, ttlMs: 60_000 })
       .pipe(withInvocation(aliceOnA))
+
     return { resource, invitation }
   })
 

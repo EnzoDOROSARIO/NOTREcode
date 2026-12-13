@@ -53,6 +53,7 @@ const agentFor = (id: string, holder: Invocation, thread?: string): Invocation =
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'portals.db')
 })
 

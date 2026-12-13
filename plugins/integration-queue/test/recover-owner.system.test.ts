@@ -54,6 +54,7 @@ const queuedThread = (input: { readonly filename: string; readonly root: string;
       const kernel = yield* boot({ filename: input.filename, paused: true })
       const prepared = yield* preparedThread(kernel, { ...input, content: `${input.title}\n` })
       yield* kernel.invoke(integrationsEnqueue, { thread: prepared.id }).pipe(withInvocation(asThread(prepared.id)))
+
       return prepared.id
     }).pipe(Effect.provide(platform)),
   )

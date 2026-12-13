@@ -22,6 +22,7 @@ const nextFrame = (output: Queue.Queue<string>) => Queue.take(output).pipe(Effec
 const inMemoryStdio = Effect.gen(function* () {
   const input = yield* Queue.unbounded<Uint8Array, Cause.Done>()
   const output = yield* Queue.unbounded<string>()
+
   return {
     input,
     output,

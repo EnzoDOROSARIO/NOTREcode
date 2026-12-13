@@ -31,6 +31,7 @@ export const processesSupervisorPlugin = (options: Pick<SupervisorClientOptions,
       const client = yield* makeSupervisorClient(options)
       const owners = makeOwners({ fs: yield* FileSystem.FileSystem, path: yield* Path.Path, home: options.home })
       const attention = yield* makeAttention({ home: options.home })
+
       return [
         contribute(processesShutdown).impl({
           name: 'supervisor',
@@ -56,6 +57,7 @@ export const processesSupervisorPlugin = (options: Pick<SupervisorClientOptions,
               Effect.gen(function* () {
                 if (input.id !== 'processes') return result
                 const running = yield* client.running
+
                 if (running === 0) return result
                 const followUp = {
                   plugin: 'processes',

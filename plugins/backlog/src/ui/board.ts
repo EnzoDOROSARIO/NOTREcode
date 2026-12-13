@@ -198,6 +198,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('backlog-island/Load
     Effect.gen(function* () {
       const client = yield* KernelClient
       const item = (yield* IslandParams).item ?? ''
+
       return (): Effect.Effect<BacklogReply> => readBoard(client, item)
     }),
   )
@@ -210,6 +211,7 @@ export class LoadItem extends Command.Service<LoadItem>()('backlog-island/LoadIt
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(backlogGet, { id }).pipe(
           Effect.map(detail => BacklogMessage.LoadedDetail({ detail })),
@@ -227,6 +229,7 @@ export class AskAccept extends Command.Service<AskAccept>()('backlog-island/AskA
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<typeof BacklogMessage.Type>(dialogs, {
           plugin: 'backlog',
@@ -249,6 +252,7 @@ export class MoveItem extends Command.Service<MoveItem>()('backlog-island/MoveIt
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, status, acceptReview }: { readonly id: string; readonly status: string; readonly acceptReview: boolean }) =>
         writeThenLoad(client)(client.invoke(backlogMove, acceptReview ? { id, status, acceptReview } : { id, status }))
     }),
@@ -262,6 +266,7 @@ export class CommentItem extends Command.Service<CommentItem>()('backlog-island/
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, body }: { readonly id: string; readonly body: string }) => writeThenLoad(client)(client.invoke(backlogComment, { id, body }))
     }),
   )
@@ -274,6 +279,7 @@ class StartItem extends Command.Service<StartItem>()('backlog-island/StartItem',
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) => writeThenLoad(client)(client.invoke(backlogStart, { id }))
     }),
   )
@@ -286,6 +292,7 @@ class ReconcileBoard extends Command.Service<ReconcileBoard>()('backlog-island/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () => writeThenLoad(client)(client.invoke(backlogReconcile, {}))
     }),
   )
@@ -302,6 +309,7 @@ export class WriteItems extends Command.Service<WriteItems>()('backlog-island/Wr
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (args: {
         readonly writes: ReadonlyArray<ItemWrite>
         readonly reorder: { readonly ids: ReadonlyArray<string>; readonly after: string | null } | null
@@ -324,6 +332,7 @@ export class CaptureItems extends Command.Service<CaptureItems>()('backlog-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ text, status }: { readonly text: string; readonly status: string }) =>
         writeThenLoad(client)(client.invoke(backlogCapture, status === '' ? { text } : { text, status }))
     }),
@@ -339,6 +348,7 @@ export class SuggestTriage extends Command.Service<SuggestTriage>()('backlog-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(backlogTriage, { mode: 'preview' }).pipe(
           Effect.map(entries => BacklogMessage.Suggested({ entries })),
@@ -357,6 +367,7 @@ export class AnswerTriage extends Command.Service<AnswerTriage>()('backlog-islan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id, mode }: { readonly id: string; readonly mode: 'apply' | 'dismiss' }) =>
         writeThenLoad(client)(client.invoke(backlogTriage, { ids: [id], mode }))
     }),

@@ -78,6 +78,7 @@ const launch = (sandbox: Sandbox, workload: Options['workload']) =>
     const outcome = yield* sandbox.execute({ ...workloads[workload], limits: defaultLimits, call: () => Effect.succeed(answer) })
     const millis = Number((yield* Clock.currentTimeNanos) - started) / 1e6
     if (!outcome.ok) return yield* Effect.fail(new Error(`the trivial program failed: ${JSON.stringify(outcome.error)}`))
+
     return millis
   })
 
@@ -96,6 +97,7 @@ const measure = (options: Options, sandbox: Sandbox, before: Effect.Effect<unkno
       yield* before
       samples.push(yield* launch(sandbox, options.workload))
     }
+
     return samples
   })
 

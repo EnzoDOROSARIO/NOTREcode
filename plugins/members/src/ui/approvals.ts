@@ -40,6 +40,7 @@ export class LoadApprovals extends Command.Service<LoadApprovals>()('members/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams)['threadId'] ?? ''
+
       return () =>
         thread === ''
           ? Effect.succeed(ApprovalsMessage.Failed({ message: 'Open this from a thread’s menu: it sets who needs approval in that thread.' }))
@@ -61,6 +62,7 @@ export class SetApprovals extends Command.Service<SetApprovals>()('members/SetAp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, policy }: { readonly thread: string; readonly policy: ApprovalPolicy }) =>
         client.invoke(threadsApprovalsSet, { thread, policy }).pipe(
           Effect.match({
@@ -77,6 +79,7 @@ export class AskApprovals extends Command.Service<AskApprovals>()('members/AskAp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
+
       return () =>
         askPerson<ApprovalsMessage>(dialogs, {
           plugin: 'members',

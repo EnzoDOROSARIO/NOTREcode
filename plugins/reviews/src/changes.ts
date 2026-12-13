@@ -22,6 +22,7 @@ const runMessages = (threadId: string, runId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 500 })
+
     return page.messages
       .filter(message =>
         message.parts.some(
@@ -92,6 +93,7 @@ const defaultChanges = (input: { readonly threadId: string; readonly runId: stri
       }
     }
     const files = touchedFiles(yield* runMessages(input.threadId, input.runId))
+
     return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet
   })
 
@@ -137,6 +139,7 @@ const threadChanges = (input: { readonly threadId: string; readonly maxBytes: nu
         }),
       )
     }
+
     const value = outcome.success
     // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which is
     // also their path under the thread workspace root, so line comments and quote checks still resolve.

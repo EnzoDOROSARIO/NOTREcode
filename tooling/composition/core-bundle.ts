@@ -78,6 +78,7 @@ export const buildCoreBundle = Effect.fn('composition core-bundle build')(functi
       }),
     catch: error => new CoreBundleFailed({ message: `rolldown could not bundle the CLI: ${String(error)}` }),
   })
+
   const chunks = output.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
   const named = (specifiers: ReadonlyArray<string>) =>
     pattern === undefined ? [] : [...new Set(specifiers.filter(specifier => pattern.test(specifier)).map(packageNameOf))].sort()

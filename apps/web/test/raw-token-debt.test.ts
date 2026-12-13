@@ -229,6 +229,7 @@ const collectRawEscapes = (
         escapes.push(...rawEscapesIn(path.relative(root, file), text))
       }
     }
+
     return { files, escapes }
   })
 

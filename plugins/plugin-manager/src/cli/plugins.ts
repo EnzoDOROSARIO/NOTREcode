@@ -62,6 +62,7 @@ const stateWords = {
 const frameWidth = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
   const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+
   return columns > 0 ? columns : 80
 })
 

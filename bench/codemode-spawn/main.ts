@@ -64,6 +64,7 @@ const launch = (sandbox: Awaited<ReturnType<typeof makeSandbox>>, program: strin
     const outcome = yield* sandbox.execute({ code: program, operations: [], limits: defaultLimits, call: () => Effect.succeed(answer) })
     const millis = Number((yield* Clock.currentTimeNanos) - started) / 1e6
     if (!outcome.ok) return yield* Effect.fail(new Error(`the trivial program failed: ${JSON.stringify(outcome.error)}`))
+
     return millis
   })
 

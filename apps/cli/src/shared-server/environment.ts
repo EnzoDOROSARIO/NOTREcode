@@ -46,5 +46,6 @@ export const envKey = (options: { readonly key: Uint8Array; readonly env: Readon
     const mac = yield* Mac.Mac
     const hmacKey = yield* Mac.key(Mac.hmacSha256, options.key)
     const tag = yield* mac.sign(hmacKey, encoder.encode(secretSet(options.env)))
+
     return hex(tag).slice(0, 16)
   }).pipe(Effect.provide(macLayer))

@@ -95,6 +95,7 @@ const parse = (args: ReadonlyArray<string>) =>
       }
     }
     if (result.all && result.only.length > 0) return yield* new UsageError({ message: '--all and --only select differently; pass one of them', hint: usage })
+
     return result satisfies Arguments
   })
 
@@ -220,6 +221,7 @@ const run = Effect.fn('verify periodic')(function* (options: {
       message: `${report.summary.failed} periodic check(s) failed`,
       hint: `Read ${written.markdownPath}; fix the claim or the code, then re-run \`pnpm run verify:periodic --only <id>\`.`,
     })
+
   return 0
 })
 

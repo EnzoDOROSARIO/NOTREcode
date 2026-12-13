@@ -51,11 +51,13 @@ const collector = (options: { readonly status: number; readonly expect: number }
           bodies.push(yield* Effect.flatMap(request.text, decodeBody))
           headers.push(request.headers)
           if (headers.length >= options.expect) yield* Deferred.succeed(received, undefined)
+
           return HttpServerResponse.text('{}', { status: options.status, contentType: 'application/json' })
         }).pipe(Effect.orDie),
       )
       return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
     }).pipe(Effect.provideContext(context))
+
     return { baseUrl, bodies, headers, received: Deferred.await(received) }
   })
 

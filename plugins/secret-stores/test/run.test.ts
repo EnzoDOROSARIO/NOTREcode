@@ -13,6 +13,7 @@ const fakeBackend = (body: string) =>
     const binary = path.join(directory, 'fixture-store')
     yield* fs.writeFileString(binary, `#!/bin/sh\n${body}\n`)
     yield* fs.chmod(binary, 0o755)
+
     return binary
   })
 

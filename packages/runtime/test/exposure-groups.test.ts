@@ -262,6 +262,7 @@ const workspaceSources = Effect.gen(function* () {
       '.tmp',
     ],
   })).filter(file => sourceFile.test(file))
+
   const read = (file: string) => fs.readFileString(path.join(root, file))
   return { files, read }
 })
@@ -328,6 +329,7 @@ const operationsThePageInvokes = Effect.gen(function* () {
       for (const id of resolved) invoked.set(id, where)
     }
   }
+
   assert.isAbove(invoked.size, 60, "the call-site scan reached the page's operations")
   return { invoked, ownerOnly }
 })

@@ -14,6 +14,7 @@ const gate = (line: string) =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
+
     const plugin = definePlugin({
       id: 'gate',
       version: '1.0.0',

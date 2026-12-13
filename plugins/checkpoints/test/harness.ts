@@ -39,6 +39,7 @@ const turnBody = (input: { readonly threadId: string; readonly path: string; rea
     const kernel = yield* Kernel
     yield* kernel.invoke(fsRead, { path: input.path }).pipe(Effect.catchTag('FileNotFound', () => Effect.void))
     yield* kernel.invoke(fsWrite, { path: input.path, content: input.content })
+
     return { path: input.path }
   })
 
@@ -86,6 +87,7 @@ const git = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`git ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -115,6 +117,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
           { concurrency: 'unbounded' },
         )
         if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
+
         return stdout
       }),
     )
@@ -125,6 +128,7 @@ export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const root = yield* fs.makeTempDirectory()
   yield* initRepoAt(root)
+
   return root
 })
 

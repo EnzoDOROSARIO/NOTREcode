@@ -145,6 +145,7 @@ const entryAt = (options: {
     const entries = yield* entriesOf({ directory: parent, method: options.method, input: options.input })
     const found = entries.find(entry => entry.name === name)
     if (found === undefined) return yield* Effect.fail(notFound(options.method, options.input))
+
     return found.handle
   })
 
@@ -180,6 +181,7 @@ const infoAt = (options: {
     const handle = options.handle
     if (handle.kind === 'directory') return infoOf({ type: 'Directory', size: 0n, mtime: Option.none(), mode: 0o755 })
     const file = yield* call({ method: options.method, input: options.input, run: () => handle.getFile() })
+
     return infoOf({ type: 'File', size: BigInt(file.size), mtime: Option.some(new Date(file.lastModified)), mode: 0o644 })
   })
 
@@ -195,6 +197,7 @@ const implementation = (root: FileSystemDirectoryHandle): Partial<FileSystem.Fil
       const handle = yield* entryAt({ root, segments, method, input })
       if (handle.kind === 'directory') return yield* Effect.fail(invalid(method, input, 'the path is a folder, not a file'))
       const file = yield* call({ method, input, run: () => handle.getFile() })
+
       return new Uint8Array(yield* call({ method, input, run: () => file.arrayBuffer() }))
     })
 
@@ -240,6 +243,7 @@ const implementation = (root: FileSystemDirectoryHandle): Partial<FileSystem.Fil
               paths.push(path)
               if (entry.handle.kind === 'directory') paths.push(...(yield* walk(entry.handle, path)))
             }
+
             return paths
           })
         return yield* walk(directory, '')
@@ -249,6 +253,7 @@ const implementation = (root: FileSystemDirectoryHandle): Partial<FileSystem.Fil
         const segments = yield* insideRoot('readDirectoryEntries', input)
         const directory = yield* directoryAt({ root, segments, method: 'readDirectoryEntries', input })
         const entries = yield* entriesOf({ directory, method: 'readDirectoryEntries', input })
+
         return entries.map(entry => ({ name: entry.name, type: typeOf(entry.handle) }))
       }),
     readFile: input => readBytes('readFile', input),
@@ -265,6 +270,7 @@ const implementation = (root: FileSystemDirectoryHandle): Partial<FileSystem.Fil
         const segments = yield* insideRoot('realPath', input)
         if (segments.length === 0) return absoluteOf(segments)
         yield* entryAt({ root, segments, method: 'realPath', input })
+
         return absoluteOf(segments)
       }),
     remove: (input, options) =>

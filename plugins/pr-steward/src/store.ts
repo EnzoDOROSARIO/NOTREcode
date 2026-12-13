@@ -54,6 +54,7 @@ const encodeIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.
 /** Stewards and their action log on the `SqlClient` in context. */
 export const makeStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
+
   const failed = (cause: unknown) => new StewardStorageFailed({ message: `pr-steward storage: ${String(cause)}` })
   const guard = <A, E>(effect: Effect.Effect<A, E>) => Effect.mapError(effect, failed)
   return {

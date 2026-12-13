@@ -163,6 +163,7 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
           cached: false,
         })
         yield* Effect.annotateCurrentSpan({ 'decide.jev.outcome': 'abstained', 'decide.jev.abstain': refused.reason, 'decide.jev.input': address })
+
         return { _tag: 'Abstained' as const, ...refused }
       })
 
@@ -255,6 +256,7 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
             const answer = yield* HttpClientResponse.schemaBodyJson(JevAnswer)(response).pipe(
               Effect.match({ onFailure: () => null, onSuccess: value => value }),
             )
+
             if (answer === null && timedOut) return { _tag: 'Unreachable' as const, failure: unavailable('timeout') }
             if (answer === null) return { _tag: 'Unreadable' as const }
             return { _tag: 'Read' as const, value: answer }
@@ -323,6 +325,7 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
         })
         if (inputTokens !== null) yield* Effect.annotateCurrentSpan({ 'gen_ai.usage.input_tokens': inputTokens })
         if (outputTokens !== null) yield* Effect.annotateCurrentSpan({ 'gen_ai.usage.output_tokens': outputTokens })
+
         return { _tag: 'Classified' as const, ...classified, cached: false }
       }).pipe(Effect.withSpan('jev classify'))
 

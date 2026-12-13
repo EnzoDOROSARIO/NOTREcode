@@ -39,6 +39,7 @@ const shim = (dirs: Scratch, fake: 'replay' | 'warm', environment: Readonly<Reco
       .join('')
     yield* fs.writeFileString(file, `#!/bin/sh\nexec env ${exports}'${process.execPath}' '${script}' "$@"\n`)
     yield* fs.chmod(file, 0o755)
+
     return file
   })
 
@@ -81,6 +82,7 @@ const sessionsOf = (home: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
     return names.filter(name => name.startsWith('session-') && name.endsWith('.json'))
   })
 
@@ -249,9 +251,11 @@ const steered = (input: { readonly capture: string; readonly prompt: string; rea
             Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
             Effect.timeout('20 seconds'),
           )
+
         return { steer, settled, text: textOf(yield* messagesOf(thread.id)) }
       }),
     )
+
     return { ...outcome, spawns: yield* spawnsOf(spawns) }
   })
 
@@ -327,6 +331,7 @@ describe('background tasks of a warm Claude Code session', () => {
           const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
           // While the task ran the thread had a run of its own saying so; the task's end settled it.
           const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id })
+
           // The subagent's answer is the `Agent` call's tool result, posted by the wake run.
           return {
             posted: JSON.stringify(yield* messagesOf(thread.id)),
@@ -418,6 +423,7 @@ describe('Now on a warm Claude Code turn', () => {
               Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
               Effect.timeout('20 seconds'),
             )
+
           return { queued, now, settled, text: textOf(yield* messagesOf(thread.id)) }
         }),
       )
@@ -437,6 +443,7 @@ describe('Now on a warm Claude Code turn', () => {
 const filesOf = (dirs: Scratch) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+
     const beside = (name: string) => path.join(path.dirname(dirs.home), name)
     return { spawns: beside('spawns.log'), gate: beside('gate'), tasks: beside('task-gate'), inputs: beside('inputs.log') }
   })
@@ -460,6 +467,7 @@ const serverDiesMidTurn = (threadTitle: string, text: string) =>
     // its session's keeper, or the drain waits out its cap (incident 2026-12-12-stuck-warm).
     assert.include(KeeperTurns.handOver(), runId)
     yield* Fiber.interrupt(drive)
+
     return { threadId: thread.id, runId }
   })
 
@@ -479,6 +487,7 @@ const sessionKeeper = (home: string) =>
     const live = Option.getOrThrow(record)
     // A signal to process group 0 would be this test's own: no CLI pid is a failure, never a fallback.
     if (live.childPid === null) return yield* Effect.die('the session keeper never named its CLI')
+
     return { ...live, childPid: live.childPid }
   })
 
@@ -499,6 +508,7 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+
           return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
         }),
       )
@@ -534,6 +544,7 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+
           return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
         }),
       )
@@ -594,6 +605,7 @@ describe('a warm Claude Code turn across a server crash', () => {
           )
           assert.include(KeeperTurns.handOver(), runId)
           yield* Fiber.interrupt(drive)
+
           return { threadId: thread.id, runId }
         }),
       )
@@ -604,6 +616,7 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId }).pipe(Effect.timeout('30 seconds'))
+
           return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
         }),
       )
@@ -635,6 +648,7 @@ describe('a warm Claude Code turn across a server crash', () => {
           assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
           // The pending wake is written down before this server stops.
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+
           return thread.id
         }),
       )
@@ -680,6 +694,7 @@ describe('a warm Claude Code turn across a server crash', () => {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'unposted' })
           assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+
           return thread.id
         }),
       )

@@ -28,6 +28,7 @@ const alive = (pid: number) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid)]))
     const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+
     return Number(code) === 0 && out.includes(String(pid))
   })
 

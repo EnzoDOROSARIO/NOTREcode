@@ -138,6 +138,7 @@ const filesMatching = (root: string, pattern: string) =>
           }),
       ),
     )
+
     return found.map(file => path.join(root, file))
   })
 
@@ -166,6 +167,7 @@ const listProcesses = Effect.scoped(
       Effect.mapError(error => failure(String(error))),
     )
     if (Number(exitCode) !== 0) return yield* failure(`it exited ${Number(exitCode)}`)
+
     return output
   }),
 )
@@ -186,6 +188,7 @@ const temporaryRoots = Effect.gen(function* () {
   const root = path.dirname(probe)
   const real = yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root))
   yield* fs.remove(probe, { recursive: true, force: true }).pipe(Effect.ignore)
+
   return [root, real, '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp']
 })
 
@@ -211,6 +214,7 @@ const prefixesOf = (repoRoot: string) =>
       Effect.map(found => [...new Set(found.flat())]),
     )
     const sources = yield* Effect.forEach(files, readText, { concurrency: 16 })
+
     const prefixes = new Set<string>()
     for (const source of sources) for (const prefix of TestLeaks.tempPrefixesNamed(source)) prefixes.add(prefix)
     return [...prefixes]
@@ -330,6 +334,7 @@ export class TestLeaks {
   /** Every live pid: a pid present before the run is another run's leftover, not this run's leak. */
   static readonly pids = Effect.gen(function* () {
     const output = yield* listProcesses
+
     return new Set(TestLeaks.namedProcesses(output).map(named => named.pid))
   })
 
@@ -365,6 +370,7 @@ export class TestLeaks {
           ),
         { concurrency: 4 },
       )
+
       return TestLeaks.temporaryHomes({ entries: listed.flat(), prefixes })
     })
 
@@ -389,6 +395,7 @@ export class TestLeaks {
             if (parent === current) return undefined
             current = parent
           }
+
           return undefined
         })
       const commands = [...new Set(options.commands)]
@@ -400,10 +407,12 @@ export class TestLeaks {
               const found = yield* rootOf(candidate)
               if (found !== undefined) return [command, found] as const
             }
+
             return [command, undefined] as const
           }),
         { concurrency: 8 },
       )
+
       const resolved = new Map(answers.filter(([, found]) => found !== undefined))
       return { root: options.root, of: (command: string) => resolved.get(command) }
     })
@@ -440,6 +449,7 @@ export class TestLeaks {
         root: options.repoRoot,
         commands: processes.filter(entry => TestLeaks.homesNamed(entry.command).length > 0).map(entry => entry.command),
       })
+
       const lookup: LeakLookup = {
         output,
         roots,

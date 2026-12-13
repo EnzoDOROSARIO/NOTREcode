@@ -18,6 +18,7 @@ const scratchHome = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(home, 'dev', 'notes'), { recursive: true })
   yield* fs.makeDirectory(path.join(home, '.config'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'dev', 'README.md'), 'not a folder')
+
   return { home, path }
 })
 

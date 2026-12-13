@@ -80,6 +80,7 @@ const capture = (input: { readonly command: string; readonly args: ReadonlyArray
         [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
+
       return { code: Number(code), stdout, stderr } satisfies Captured
     }),
   )
@@ -170,6 +171,7 @@ const program = Effect.gen(function* () {
         { concurrency: 'unbounded' },
       )
       const baseline = yield* lint({ dir: scratch, entries: copies.map(row => row.entry), span: 'oxlint parent run' })
+
       return LintRatchet.countsOf(baseline.diagnostics)
     }),
   )

@@ -56,6 +56,7 @@ const writePass = (kernel: KernelShape, input: { readonly treeHash: string; read
       signer: Stores.signerFromSeed(input.machine),
     })
     yield* kernel.invoke(cachePut, { key, body: JSON.stringify(signed) })
+
     return key
   })
 

@@ -80,6 +80,7 @@ const scratchHome = Effect.gen(function* () {
       '',
     ].join('\n'),
   )
+
   return { root, home, project, started, gate, script, crash, preload }
 })
 
@@ -513,6 +514,7 @@ const warmScratch = Effect.gen(function* () {
       plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { claudeSessions: true, mcpGateway: false } } } },
     }),
   )
+
   const env = {
     NOTRECODE_SHARED_SERVER: 'off',
     NOTRECODE_SERVE_DRAIN_MS: '120000',
@@ -533,6 +535,7 @@ const linesOf = (file: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+
     return text.split('\n').filter(Boolean)
   })
 

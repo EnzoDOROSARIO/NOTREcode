@@ -63,6 +63,7 @@ const archiveListing = (entry: string) =>
         { path: entry, bytes: payload },
       ],
     })
+
     return { archive, home: dirs.home }
   })
 

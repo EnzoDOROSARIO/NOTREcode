@@ -123,6 +123,7 @@ const callbacksFor =
       }
       const exit = yield* Effect.exit(options.kernel.invokeEncoded(request.operation, request.input))
       if (Exit.isSuccess(exit)) return { ok: yield* Codec.encodeValue(undefined, exit.value).pipe(Effect.orElseSucceed(() => null)) } satisfies CallbackReply
+
       const wire = Cause.findErrorOption(exit.cause)
       if (Option.isNone(wire)) return { error: { _tag: 'Defect', message: String(Cause.squash(exit.cause)) } } satisfies CallbackReply
       const error = wire.value._tag === 'OperationFailed' ? wire.value.error : wire.value
@@ -137,6 +138,7 @@ const callbacksFor =
 const callRuntime: Effect.Effect<CallRuntime, never, Scope.Scope> = Effect.gen(function* () {
   const context = yield* Effect.context<never>()
   const runPromise = yield* FiberSet.makeRuntimePromise()
+
   return {
     promise: effect => runPromise(effect),
     syncExit: effect => Effect.runSyncExitWith(context)(effect),

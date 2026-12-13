@@ -43,6 +43,7 @@ const startSharedPair = Effect.gen(function* () {
   yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
   // Fill B's cache the way a person would: by listing the thread the peer shared with them.
   const listed = yield* b.kernel.invoke(threadsList, {}).pipe(as(bob))
+
   return { a, b, bob, resource, listed, unshared: ResourceIds.of({ owner: a.did, thread: unshared.id }) }
 })
 

@@ -90,6 +90,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
         Effect.gen(function* () {
           const calls = input.calls ?? 1
           yield* store.grant({ budgetId: input.id, subject: input.subject ?? '*', calls })
+
           return { count: calls, runs: [] }
         })
 
@@ -106,6 +107,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           const roots = [...new Set(yield* Effect.forEach(targets, engine.rootOf))]
           const at = yield* Clock.currentTimeMillis
           yield* Effect.forEach(roots, rootRun => store.grantRun({ budgetId: input.id, rootRun, at }), { discard: true })
+
           return { count: roots.length, runs: roots }
         })
 
@@ -152,6 +154,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             Effect.gen(function* () {
               const entry = yield* entryOf(input.id)
               const subjects = yield* engine.subjectsOf(entry.budget, undefined)
+
               return { entry, statuses: yield* Effect.forEach(subjects, key => engine.statusOf(entry.budget, key)) }
             }),
         }),
@@ -168,6 +171,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 input.resume === false || input.budget.enabled === false
                   ? { resumed: [], failed: [] }
                   : yield* engine.resume({ budgetId: input.budget.id, onlyUnder: input.budget, wait: input.wait })
+
               return { entry: { budget: input.budget, source: 'stored' as const }, previous, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
@@ -186,6 +190,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               yield* engine.invalidateDefinitions
               // Dogfooding F11: the runs it held stayed paused, and `budgets.resume` then failed BudgetNotFound.
               const outcome = input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, wait: input.wait })
+
               return { removed: entry, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
@@ -199,6 +204,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               const granted = scope === 'call' ? yield* grantCalls(input) : yield* grantRuns(input)
               const outcome =
                 input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
+
               return { scope, granted: granted.count, runs: granted.runs, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),

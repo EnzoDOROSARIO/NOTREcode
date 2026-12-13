@@ -16,5 +16,6 @@ export const findNearbyFile = (fs: FileSystem.FileSystem, path: Path.Path, relat
       if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) return candidate
       directory = path.dirname(directory)
     }
+
     return undefined
   })

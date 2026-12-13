@@ -265,6 +265,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         Effect.gen(function* () {
           const server = yield* pairedServer(input.server)
           const answer = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+
           return { link: answer.link, expiresAt: answer.expiresAt }
         }).pipe(Effect.withSpan('web server open'))
 
@@ -293,6 +294,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           if (input.text.trim() !== '') yield* callServer(server, 'messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
           yield* callServer(server, 'agent.run', { threadId: thread })
           const login = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+
           return { thread, link: linkToThread(login.link, thread) }
         }).pipe(Effect.withSpan('web server start'))
 

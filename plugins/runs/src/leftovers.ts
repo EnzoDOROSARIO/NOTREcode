@@ -22,6 +22,7 @@ const scan = (criteria: Criteria) =>
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
     const runs = yield* kernel.invoke(runsList, { states: [...parkedStates], limit: 1000 })
+
     return runs
       .filter(run => run.updatedAt <= cutoff)
       .map((run): Leftover => ({

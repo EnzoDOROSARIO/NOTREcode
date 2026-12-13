@@ -128,6 +128,7 @@ const standIns = (fixtures: Fixtures) =>
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+
   return path.join(yield* fs.makeTempDirectoryScoped(), 'disk.db')
 })
 
@@ -143,6 +144,7 @@ const makeTree = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(one, 'src', 'main.ts'), 'x'.repeat(64))
   yield* fs.writeFileString(path.join(one, 'node_modules', 'pkg', 'index.js'), 'y'.repeat(256))
   yield* fs.writeFileString(path.join(two, 'dist', 'app.js'), 'z'.repeat(128))
+
   return { fs, path, base, one, two }
 })
 

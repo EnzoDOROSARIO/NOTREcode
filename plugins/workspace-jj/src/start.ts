@@ -106,6 +106,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
     const invocation = yield* CurrentInvocation
     const { thread: _scoped, ...scope } = invocation.scope
     const answer = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope }), Effect.exit)
+
     return Exit.isSuccess(answer) ? answer.value.root : ''
   })
 
@@ -206,6 +207,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
     Effect.gen(function* () {
       const own = yield* real(cwd)
       const listed = yield* vcs === 'jj' ? jjWorkspaces(cwd) : gitWorktrees(cwd)
+
       return newestFirst(listed.filter(entry => entry.path !== own && !threadOwned(entry.name)))
     })
 
@@ -221,6 +223,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       const vcs = resolved.value.kind === 'multi' ? 'multi' : first.vcs
       const [listed, workspaces] = yield* Effect.all([basesOf(first.vcs, first.project), workspacesOf(first.vcs, first.project)], { concurrency: 2 })
       const remembered = yield* defaults.find(project)
+
       const rememberedBase = Option.flatMapNullishOr(remembered, entry => entry.base)
       const names = listed.map(entry => entry.base)
       const fallback = Option.getOrUndefined(rememberedBase) ?? (names.includes(base) || names.length === 0 ? base : (names[0] ?? base))
@@ -257,6 +260,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
           const project = path.resolve(input.project)
           const chosen = input.base ?? null
           yield* defaults.save({ project, mode: input.mode, base: chosen, at: yield* Clock.currentTimeMillis })
+
           return { project, mode: input.mode, base: chosen }
         }),
     }),
@@ -286,6 +290,7 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
             ),
             Effect.catch(error => compensate(thread.id, error)),
           )
+
           return { thread, workspace }
         }).pipe(Effect.withSpan('workspace start-thread')),
     }),

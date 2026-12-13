@@ -118,10 +118,12 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ refresh }: { readonly refresh: boolean }) =>
         Effect.gen(function* () {
           const answer = yield* client.invoke(leftoversList, { refresh })
           const now = yield* Clock.currentTimeMillis
+
           return PanelMessage.Loaded({ items: [...answer.items], kinds: [...answer.kinds], asOf: answer.asOf, cached: answer.cached, now })
         }).pipe(
           Effect.match({
@@ -141,6 +143,7 @@ export class InspectLeftovers extends Command.Service<InspectLeftovers>()('lefto
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(leftoversInspect, { ids: [id] }).pipe(
           Effect.match({
@@ -160,6 +163,7 @@ export class PreviewLeftovers extends Command.Service<PreviewLeftovers>()('lefto
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ action, ids }: { readonly action: LeftoverAction; readonly ids: ReadonlyArray<string> }) =>
         client.invoke(leftoversPreview, { action, ids: [...ids] }).pipe(
           Effect.match({
@@ -180,6 +184,7 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ action, ids, token }: { readonly action: LeftoverAction; readonly ids: ReadonlyArray<string>; readonly token: string }) =>
         Effect.gen(function* () {
           const confirm = true

@@ -117,5 +117,6 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
       )
     }
   }
+
   return { plugins, ids: plugins.map(plugin => plugin.id), expose }
 })

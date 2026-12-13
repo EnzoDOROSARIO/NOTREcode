@@ -33,6 +33,7 @@ describe('web: the composer agent menu', () => {
               Effect.gen(function* () {
                 const shown = Schema.decodeUnknownSync(Shown)((yield* tools.call('page.thread.open', { threadId })).structuredContent)
                 yield* tools.call('page.layout.activate', { panel: shown.thread.panel })
+
                 return shown
               })
             const created = Schema.decodeUnknownSync(CreatedThread)(

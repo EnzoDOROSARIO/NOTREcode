@@ -52,6 +52,7 @@ const walk = (root: string) =>
         ),
       )
     if (yield* fs.exists(root).pipe(Effect.orElseSucceed(() => false))) yield* visit('')
+
     return { files, skipped }
   })
 
@@ -145,6 +146,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
   }).pipe(Effect.mapError(readError('write the archive')))
   yield* fs.rename(staged, archive).pipe(Effect.mapError(io('could not write the archive')))
   yield* Effect.annotateCurrentSpan({ files: files.length, bytes: written.bytes })
+
   return {
     archive,
     bytes: written.bytes,
@@ -179,6 +181,7 @@ const locationsOf = (options: { readonly home: string; readonly config: Uint8Arr
         : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DataLocation))(new TextDecoder().decode(options.config)).pipe(
             Effect.orElseSucceed(() => ({})),
           )
+
     const dataDir = path.resolve(options.home, parsed.dataDir ?? 'data')
     return { dataDir, sqlite: path.resolve(dataDir, parsed.sqlite ?? 'notrecode.sqlite') }
   })
@@ -261,12 +264,14 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
     Effect.gen(function* () {
       if (!(yield* exists(target))) return 'add' as const
       const current = yield* BackupArchive.hash(fs.stream(target, { chunkSize: BackupArchive.chunkSize })).pipe(Effect.option)
+
       return Option.isSome(current) && current.value === sha256 ? ('unchanged' as const) : ('change' as const)
     })
   const files = yield* Effect.forEach(manifest.files, file =>
     Effect.map(actionOf(targetOf(file.path), file.sha256), action => ({ path: targetOf(file.path), entry: file.path, action })),
   )
   const fresh = !(yield* exists(path.join(home, 'config.json'))) && !(yield* exists(locations.sqlite))
+
   const atRestart = path.resolve(options.current.sqlite) === locations.sqlite
   return {
     archivePath,
@@ -332,6 +337,7 @@ const restore = Effect.fn('installation restore')(function* (options: {
     yield* put(target, database)
   }
   yield* Effect.annotateCurrentSpan({ files: planned.files.length, atRestart: planned.plan.database.atRestart })
+
   return {
     ...planned.plan,
     applied: true,

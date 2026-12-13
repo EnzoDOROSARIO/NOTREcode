@@ -19,6 +19,7 @@ export const makeMemoryRemote = Effect.fn('sync memory remote make')(function* (
     Effect.gen(function* () {
       const entity: RemoteEntity = { remoteId, version: yield* nextVersion, fields }
       yield* Ref.update(entities, map => new Map(map).set(remoteId, entity))
+
       return entity
     })
 
@@ -45,6 +46,7 @@ export const makeMemoryRemote = Effect.fn('sync memory remote make')(function* (
       const written = yield* apply(request)
       if (yield* Ref.getAndSet(loseAnswer, false))
         return yield* new SyncRemoteLost({ message: 'the connection closed before the answer arrived', hint: 'Read the entity back before sending again.' })
+
       return written
     })
 

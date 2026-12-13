@@ -63,6 +63,7 @@ const readUiFolder = (input: {
         }
       })
     yield* walk('')
+
     return files
   })
 
@@ -98,6 +99,7 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
         bytes += new TextEncoder().encode(source).byteLength
       }
     }
+
     const files = Object.fromEntries(Object.entries(map).sort(([left], [right]) => (left < right ? -1 : 1)))
     return { files, count: Object.keys(files).length, bytes }
   })

@@ -38,6 +38,7 @@ const measure = <I>(calls: number, kernel: KernelShape, operation: string, input
     const start = yield* Clock.currentTimeNanos
     for (let index = 0; index < calls; index++) yield* kernel.invokeEncoded(operation, input)
     const elapsed = (yield* Clock.currentTimeNanos) - start
+
     return Number(elapsed / BigInt(calls)) / 1000
   })
 

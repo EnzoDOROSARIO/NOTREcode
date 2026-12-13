@@ -145,6 +145,7 @@ export const makeEngine = (options: EngineOptions) => {
     const now = yield* Clock.currentTimeMillis
     if (now - definitions.loadedAt < options.cacheMillis) return definitions.entries
     const [stored, revision] = yield* Effect.all([store.definitions, store.revision])
+
     const storedIds = new Set(stored.map(budget => budget.id))
     const merged: ReadonlyArray<BudgetEntry> = [
       ...options.configured.filter(budget => !storedIds.has(budget.id)).map(budget => ({ budget, source: 'config' as const })),
@@ -164,6 +165,7 @@ export const makeEngine = (options: EngineOptions) => {
     const latest = (yield* store.revision).definitions
     if (latest === definitions.fingerprint) return false
     yield* invalidateDefinitions
+
     return true
   })
   /** The rules that hold now: enabled, inside their `from`/`until` period, and with windows left to cover. */
@@ -174,6 +176,7 @@ export const makeEngine = (options: EngineOptions) => {
     return yield* Effect.filter(inside, budget =>
       Effect.gen(function* () {
         const progress = yield* progressOf(budget)
+
         const until = untilOf(budget, progress)
         if (until !== null && now >= until) return false
         return progress === null || progress.seen < progress.of
@@ -200,6 +203,7 @@ export const makeEngine = (options: EngineOptions) => {
       }
       const link: RunLink = { runId: id, rootRun: id, parentRun: null, triggerId: null, createdAt: run.value.createdAt }
       yield* Effect.ignore(store.putLink(link))
+
       links.set(id, link)
       return link
     })
@@ -230,6 +234,7 @@ export const makeEngine = (options: EngineOptions) => {
     Effect.gen(function* () {
       const invocation = input.invocation
       const link = yield* linkOf(invocation.correlationId)
+
       return {
         participant: input.participant ?? invocation.participant.id,
         agent: invocation.participant.kind === 'agent' ? invocation.participant.id : null,
@@ -272,6 +277,7 @@ export const makeEngine = (options: EngineOptions) => {
       const cached = totalsCache.get(cacheKey)
       if (cached !== undefined && cached.seq === seq && input.budget.window !== 'rolling') return cached.totals
       const totals = yield* store.totals({ column: input.column, key: input.column === null ? null : input.key, from: input.span.start })
+
       if (totalsCache.size > 5_000) totalsCache.clear()
       totalsCache.set(cacheKey, { seq, totals })
       return totals
@@ -292,6 +298,7 @@ export const makeEngine = (options: EngineOptions) => {
   const quotaPercent = (budget: Budget) =>
     Effect.gen(function* () {
       yield* seedQuotas
+
       const counted = quotaWindowsFor(budget)
       return Math.round(Math.max(0, ...counted.map(window => window.usedPercent ?? 0)))
     })
@@ -308,6 +315,7 @@ export const makeEngine = (options: EngineOptions) => {
   const quotaUnknown = (budget: Budget) =>
     Effect.gen(function* () {
       yield* seedQuotas
+
       return !quotaWindowsFor(budget).some(window => window.usedPercent !== null)
     })
 
@@ -366,6 +374,7 @@ export const makeEngine = (options: EngineOptions) => {
       const found = (yield* Effect.forEach(quotaWindowsFor(budget), window => store.baseline({ budgetId: budget.id, from, windowId: window.id }))).flatMap(
         Option.toArray,
       )
+
       if (found.length === 0) return { seen: 0, of, resetsAt: null }
       const latest = found.reduce((left, right) => (right.resetsSeen > left.resetsSeen ? right : left))
       return { seen: latest.resetsSeen, of, resetsAt: latest.resetsAt }
@@ -394,9 +403,11 @@ export const makeEngine = (options: EngineOptions) => {
             lastUsed: usedPercent,
             resetsSeen: 0,
           })
+
           return 0
         }),
       )
+
       return { spent: Math.round(Math.max(0, ...spends)), unknown: false }
     })
 
@@ -440,6 +451,7 @@ export const makeEngine = (options: EngineOptions) => {
           ),
         }
       }
+
       return prices.byModel.get(model)
     })
 
@@ -464,6 +476,7 @@ export const makeEngine = (options: EngineOptions) => {
       const outputTokens = Math.min(ceiling, observedOutput.get(request.value.model) ?? ceiling)
       if (budget.metric === 'tokens') return inputTokens + outputTokens
       const price = yield* priceOf(request.value.model)
+
       return price === undefined ? 0 : Math.ceil((inputTokens * price.input + outputTokens * price.output) / 1_000_000)
     })
 
@@ -548,6 +561,7 @@ export const makeEngine = (options: EngineOptions) => {
         budget.scope === 'run'
           ? [key, ...(yield* store.treeRuns(key))]
           : yield* store.runsIn({ column, key: column === null ? null : key, from: budget.window === 'run' ? 0 : span.start })
+
       return [...new Set(current === null ? candidates : [...candidates, current])]
     })
 
@@ -576,9 +590,11 @@ export const makeEngine = (options: EngineOptions) => {
           )
           if (Option.isNone(result)) return []
           yield* store.hold({ runId, budgetId: input.budget.id, subject: input.key, mode: 'paused', reason: input.reason, at: now })
+
           return [runId]
         }),
       )
+
       return paused.flat()
     })
 
@@ -759,6 +775,7 @@ export const makeEngine = (options: EngineOptions) => {
       const progress = yield* progressOf(budget)
       const overrides = yield* store.overrides(budget.id)
       const held = yield* store.holds({ budgetId: budget.id, subject: key })
+
       const percent = budget.limit === 0 ? (spent > 0 ? 100 : 0) : Math.floor((spent * 100) / budget.limit)
       const status: BudgetStatus = {
         id: budget.id,
@@ -791,6 +808,7 @@ export const makeEngine = (options: EngineOptions) => {
       const span = BudgetWindows.at(budget, yield* Clock.currentTimeMillis)
       const seen = yield* store.subjects({ column, from: budget.window === 'run' ? 0 : span.start, limit: maxSubjects, thread })
       const held = (yield* store.holds({ budgetId: budget.id })).map(row => row.subject)
+
       return [...new Set([...seen, ...(thread === undefined ? held : [])])]
     })
 
@@ -817,6 +835,7 @@ export const makeEngine = (options: EngineOptions) => {
           return yield* Effect.forEach(subjects, key => statusOf(budget, key))
         }),
       )
+
       return statuses.flat().toSorted((left, right) => right.percent - left.percent || left.id.localeCompare(right.id))
     })
 
@@ -867,6 +886,7 @@ export const makeEngine = (options: EngineOptions) => {
           )
         resumed.push(held.runId)
       }
+
       return { resumed, released, failed }
     })
 

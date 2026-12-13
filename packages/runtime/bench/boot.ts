@@ -19,6 +19,7 @@ const bench = Effect.gen(function* () {
 
   const bootOnce = Effect.gen(function* () {
     const runtime = yield* Runtime
+
     return (yield* runtime.info).bootMillis ?? Number.NaN
   }).pipe(
     Effect.provide(

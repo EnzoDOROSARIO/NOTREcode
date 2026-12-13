@@ -71,6 +71,7 @@ const driver = (start: ShellModel) =>
           for (const message of messages) model = update.update(model, message).model
         }),
     })
+
     return { controller, model: () => model }
   })
 

@@ -104,10 +104,12 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
       const params = yield* IslandParams
       const focused = yield* FocusedThread
       const instance = yield* Effect.serviceOption(IslandInstance)
+
       const keyFor = (panel: string, thread: string) =>
         Effect.gen(function* () {
           const adopted = `terminal:${thread === '' ? 'here' : thread}:${panel}`
           const running = yield* client.invoke(terminalList, thread === '' ? {} : { thread }).pipe(Effect.orElseSucceed(() => []))
+
           if (running.some(each => each.name === adopted && each.status === 'running')) return panel
           return `${panel}-${(yield* Clock.currentTimeMillis).toString(36)}`
         })
@@ -118,6 +120,7 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
           const key = params.key ?? (panel === undefined ? undefined : yield* keyFor(panel.id, thread))
           const request = key === undefined ? { size: initialSize } : { size: initialSize, key }
           const opened = yield* client.invoke(terminalOpen, thread === '' ? request : { ...request, thread })
+
           const pinned = key === undefined || (params.key !== undefined && params.thread !== undefined)
           return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: pinned ? null : { key, thread }, run: params.run ?? '' })
         }).pipe(
@@ -143,6 +146,7 @@ export class RestartSupervisor extends Command.Service<RestartSupervisor>()('ter
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return () =>
         client.invoke(processesShutdown, { confirm: true }).pipe(
           Effect.as(TerminalMessage.Restarted()),
@@ -162,6 +166,7 @@ export class TypeInTerminal extends Command.Service<TypeInTerminal>()('terminal-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ name, text }) =>
         client.invoke(terminalInput, { name, data: `${text.replaceAll(/\r?\n/gu, '\r')}\r` }).pipe(
           Effect.as(TerminalMessage.Typed()),
@@ -180,6 +185,7 @@ export class SendSelection extends Command.Service<SendSelection>()('terminal-is
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ thread, text, label }) =>
         client.invoke(annotationsAdd, { threadId: thread, text, comment: '', messageId: '' }).pipe(
           Effect.as(TerminalMessage.Sent({ label })),
@@ -254,6 +260,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
         ),
       )
       yield* Queue.offer(sizes, attached.size())
+
       attached.focus()
       return Stream.fromQueue(messages)
     }),

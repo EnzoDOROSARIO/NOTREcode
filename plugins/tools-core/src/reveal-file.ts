@@ -20,6 +20,7 @@ export const revealFile = Effect.fn('fs reveal setup')(function* (options: {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const platform = (yield* Host).platform
+
   const local = options.localParticipant ?? localParticipant
   return contribute(fsReveal).impl({
     name: 'file-manager',
@@ -40,6 +41,7 @@ export const revealFile = Effect.fn('fs reveal setup')(function* (options: {
             hint: `Nothing exists at ${target.relative}: it was moved or removed since it was mentioned.`,
           })
         yield* Reveal.run(spawner, Reveal.command({ platform, file: target.absolute, folder: path.dirname(target.absolute) }))
+
         return { path: target.absolute }
       }).pipe(Effect.withSpan('fs reveal')),
   })
