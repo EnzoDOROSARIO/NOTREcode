@@ -17,6 +17,8 @@ const isObject = Schema.is(JsonObject)
 
 /** A JSON file as an object; missing means none. */
 const readJsonObject = Effect.fn('config file read')(function* (file: string) {
+  // The span names its file, so a trace tells the onboarding state read from the installation's settings.
+  yield* Effect.annotateCurrentSpan('file', file)
   const fs = yield* FileSystem.FileSystem
   if (!(yield* fs.exists(file))) return Option.none<JsonObject>()
   const value = yield* Schema.decodeUnknownEffect(JsonText)(yield* fs.readFileString(file)).pipe(
