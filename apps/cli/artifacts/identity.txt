@@ -1,5 +1,5 @@
 $ notre identity
 participant local (human)
-federation  off · `notre config set federation.enabled true` to get a did:key
+federation  <did> · http://127.0.0.1:4999
 project     <project>
 trust       ✓ trusted · nothing to load
