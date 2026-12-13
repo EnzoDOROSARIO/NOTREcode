@@ -363,6 +363,40 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         })
       })
 
+    /**
+     * A key that names a setting, or a field inside an object setting (`web.theme.mode` of `web.theme`): the setting and
+     * the path below it. Each segment is checked against the setting's JSON Schema, so a mistyped field names the real
+     * ones instead of being stored where nothing reads it.
+     */
+    const settingOrField = (key: string) =>
+      Effect.gen(function* () {
+        const exact = registry.byKey.get(key)
+        const holder = registry.settings
+          .filter(definition => key.startsWith(`${definition.info.key}.`))
+          .toSorted((left, right) => right.info.key.length - left.info.key.length)[0]
+        if (exact !== undefined || holder === undefined) return { definition: yield* definitionOf(key), field: [] }
+        const field = key.slice(holder.info.key.length + 1).split('.')
+        let schema: Schema.Json | undefined = holder.info.jsonSchema
+        for (const [index, segment] of field.entries()) {
+          const properties: JsonObject = isObject(schema) && isObject(schema['properties']) ? schema['properties'] : {}
+          const extra: Schema.Json | undefined = isObject(schema) ? schema['additionalProperties'] : undefined
+          schema = Object.hasOwn(properties, segment) ? properties[segment] : isObject(extra) ? extra : undefined
+          if (schema !== undefined) continue
+          const parent = [holder.info.key, ...field.slice(0, index)].join('.')
+          const suggestions = Object.keys(properties).map(name => `${parent}.${name}`)
+          return yield* new ConfigKeyUnknown({
+            key,
+            suggestions,
+            message: `${parent} has no field ${segment}`,
+            hint:
+              suggestions.length === 0
+                ? `Set ${holder.info.key} whole: \`notre config schema --key ${holder.info.key}\` shows what it accepts.`
+                : `Its fields are ${suggestions.join(', ')}.`,
+          })
+        }
+        return { definition: holder, field }
+      })
+
     const pluginKnown = (plugin: string) =>
       registry.plugins.some(entry => entry.id === plugin)
         ? Effect.void
@@ -491,7 +525,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         readonly revertOf?: string | undefined
       },
     ) {
-      const definition = yield* definitionOf(input.key)
+      const located = yield* settingOrField(input.key)
+      const definition = located.definition
       // `--thread <id>` alone means the thread scope: writing the installation while naming a thread would surprise.
       const scope = input.scope ?? (input.thread === undefined ? yield* landing(definition, input) : 'thread')
       if (scope === 'profile' && !definition.info.scopes.includes('project'))
@@ -506,18 +541,27 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const before = yield* readTarget(target)
       const path = pathIn(target, definition.info.path)
       const previous = ConfigDocument.getAt(before, path)
-      const documentWith = (value: Schema.Json | undefined) =>
-        value === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, value)
+      // A field is written into the value in effect (this layer's, else the one that wins, else the default).
+      const holding = located.field.length === 0 ? undefined : (previous ?? resolveSetting(definition, yield* readLayers(input)).value)
+      const settingValue = (value: Schema.Json | undefined): Schema.Json | undefined => {
+        if (located.field.length === 0) return value
+        const base = isObject(holding) ? holding : {}
+        return value === undefined ? ConfigDocument.unsetAt(base, located.field) : ConfigDocument.setAt(base, located.field, value)
+      }
+      const documentWith = (value: Schema.Json | undefined) => {
+        const whole = settingValue(value)
+        return whole === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, whole)
+      }
       // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
       // refuses the string: `server.port 8080` stays a port.
       const asNumber = isDigitString(input.value) ? Number(input.value) : undefined
       const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(input.value)).pipe(
-        Effect.as(input.value),
+        Effect.as(settingValue(input.value)),
         Effect.catchTag('ConfigValueInvalid', error =>
           asNumber === undefined || !Number.isSafeInteger(asNumber)
             ? Effect.fail(error)
             : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
-              writeTarget(target, documentWith(asNumber)).pipe(Effect.as(asNumber)),
+              writeTarget(target, documentWith(asNumber)).pipe(Effect.as(settingValue(asNumber))),
         ),
         Effect.mapError(error =>
           error._tag === 'ConfigValueInvalid'

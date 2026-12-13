@@ -485,7 +485,7 @@ const searchScore = (info: Pick<SettingInfo, 'key' | 'plugin' | 'description'>, 
 
 /**
  * Keys close to a mistyped one, nearest first: the object setting the key is a field of (`fleet.listen` for
- * `fleet.listen.host`, set whole), the same last segment, then the same prefix, then a key that merely contains the last
+ * `fleet.listen.host`, read whole), the same last segment, then the same prefix, then a key that merely contains the last
  * segment (`imports` contains `port`, which is not what `sever.port` meant).
  */
 const suggestKeys = (registry: SettingsRegistry, key: string): ReadonlyArray<string> => {

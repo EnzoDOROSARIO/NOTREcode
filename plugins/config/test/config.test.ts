@@ -224,11 +224,22 @@ describe('set and unset', () => {
       const unknown = yield* Effect.flip(fixture.service.set({ key: 'sever.port', value: 1 }))
       assert.strictEqual(unknown._tag, 'ConfigKeyUnknown')
       assert.include(unknown.hint, 'server.port')
-      // A field of an object setting (`fleet.listen.host` of `fleet.listen`) names the setting that holds it, never a
-      // namesake elsewhere (dogfood 2026-12-05 evening: `fleet.listen.host` suggested `server.host`).
-      const field = yield* Effect.flip(fixture.service.set({ key: 'participant.id', value: 'me' }))
-      assert.strictEqual(field._tag, 'ConfigKeyUnknown')
-      assert.strictEqual(field._tag === 'ConfigKeyUnknown' ? field.suggestions[0] : undefined, 'participant')
+      // A field of an object setting is set inside it, merged into the value in effect and validated whole (quality
+      // session 2026-12-13: `config set web.theme dark` and `web.theme.mode dark` both failed, the hint was a JSON edit).
+      yield* fixture.service.set({ key: 'participant', value: { id: 'first', kind: 'human' } })
+      const field = yield* fixture.service.set({ key: 'participant.id', value: 'me' })
+      assert.deepInclude(field, { key: 'participant', value: { id: 'me', kind: 'human' } })
+      const mode = yield* fixture.service.set({ key: 'web.theme.mode', value: 'dark' })
+      assert.deepInclude(mode, { key: 'web.theme', previous: null, value: { mode: 'dark', name: 'default' } })
+      const badMode = yield* Effect.flip(fixture.service.set({ key: 'web.theme.mode', value: 'purple' }))
+      assert.strictEqual(badMode._tag, 'ConfigValueInvalid')
+      // A mistyped field names the setting's real fields, never a namesake elsewhere (dogfood 2026-12-05 evening:
+      // `fleet.listen.host` suggested `server.host`).
+      const typo = yield* Effect.flip(fixture.service.set({ key: 'web.theme.mdoe', value: 'dark' }))
+      assert.strictEqual(typo._tag, 'ConfigKeyUnknown')
+      assert.includeMembers(typo._tag === 'ConfigKeyUnknown' ? [...typo.suggestions] : [], ['web.theme.mode', 'web.theme.name'])
+      yield* fixture.service.unset({ key: 'web.theme' })
+      yield* fixture.service.unset({ key: 'participant' })
 
       const unset = yield* fixture.service.unset({ key: 'runs.pollIntervalMillis' })
       assert.deepInclude(unset, { previous: 250, value: null })
