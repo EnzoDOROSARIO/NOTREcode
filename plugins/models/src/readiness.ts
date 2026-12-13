@@ -1,6 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, Schema } from 'effect'
+import { Array, Effect, Schema } from 'effect'
 import { modelsReadiness, modelsRecommend, type ModelRecommendation } from './contracts.ts'
 
 /** What a turn can reach: the recommendation's id, whether anything answers it, and the subscriptions that do. */
@@ -17,7 +17,7 @@ type ModelState = Pick<ModelRecommendation, 'usable' | 'fallback'> & {
  */
 const modelText = (model: ModelState) => {
   if (model.id !== null) return model.usable ? model.id : model.fallback ? `${model.id} — the offline demo answers` : `${model.id} — nothing answers yet`
-  return model.answering.length > 0 ? model.answering.join('; ') : 'none — nothing answers yet'
+  return Array.isReadonlyArrayNonEmpty(model.answering) ? model.answering.join('; ') : 'none — nothing answers yet'
 }
 
 /**

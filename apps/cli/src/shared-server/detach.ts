@@ -122,36 +122,38 @@ const threadFor = (client: TransportClient, options: Pick<DetachOptions, 'thread
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Opens the session the turn is bound to, so its tools run in this terminal's environment. */
-const openSession = (client: TransportClient, options: { readonly project: string; readonly env: Readonly<Record<string, string>>; readonly build: string }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    // Attached carries the session id; a stream that ends or fails before it settles the deferred with `undefined`.
-    const attached = yield* Deferred.make<string | undefined>()
-    yield* client
-      .stream(serverSession, { cwd: options.project, project: options.project, env: options.env, client: { pid: host.pid, build: options.build } })
-      .pipe(
-        Stream.runForEach(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(attached, event.sessionId)) : Effect.void)),
-        Effect.catchCause(() => Effect.asVoid(Deferred.succeed(attached, undefined))),
-        Effect.ensuring(Effect.ignore(Deferred.succeed(attached, undefined))),
-        Effect.forkScoped,
-      )
-    // A project's first attach boots its runtime, so the wait is generous; a daemon draining refuses, which settles at once.
-    const sessionId = yield* Deferred.await(attached).pipe(Effect.timeoutOption('30 seconds'))
-    if (Option.isNone(sessionId))
-      return yield* cliErrors.failure(
-        'the shared server did not attach this terminal',
-        'Check `notre server status`, or restart it with `notre server restart`.',
-        'server_unreachable',
-      )
-    if (sessionId.value === undefined)
-      return yield* cliErrors.failure(
-        'the shared server refused this terminal’s session',
-        'Check `notre server status`; a draining server takes no new turn, so run `notre server restart`.',
-        'server_unreachable',
-      )
+const openSession = Effect.fn('detached session open')(function* (
+  client: TransportClient,
+  options: { readonly project: string; readonly env: Readonly<Record<string, string>>; readonly build: string },
+) {
+  const host = yield* Host
+  // Attached carries the session id; a stream that ends or fails before it settles the deferred with `undefined`.
+  const attached = yield* Deferred.make<string | undefined>()
+  yield* client
+    .stream(serverSession, { cwd: options.project, project: options.project, env: options.env, client: { pid: host.pid, build: options.build } })
+    .pipe(
+      Stream.runForEach(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(attached, event.sessionId)) : Effect.void)),
+      Effect.catchCause(() => Effect.asVoid(Deferred.succeed(attached, undefined))),
+      Effect.ensuring(Effect.ignore(Deferred.succeed(attached, undefined))),
+      Effect.forkScoped,
+    )
+  // A project's first attach boots its runtime, so the wait is generous; a daemon draining refuses, which settles at once.
+  const sessionId = yield* Deferred.await(attached).pipe(Effect.timeoutOption('30 seconds'))
+  if (Option.isNone(sessionId))
+    return yield* cliErrors.failure(
+      'the shared server did not attach this terminal',
+      'Check `notre server status`, or restart it with `notre server restart`.',
+      'server_unreachable',
+    )
+  if (sessionId.value === undefined)
+    return yield* cliErrors.failure(
+      'the shared server refused this terminal’s session',
+      'Check `notre server status`; a draining server takes no new turn, so run `notre server restart`.',
+      'server_unreachable',
+    )
 
-    return sessionId.value
-  })
+  return sessionId.value
+})
 
 /**
  * Submits the turn and returns: the run keeps its own lease on the daemon, and `server.detach` records that this

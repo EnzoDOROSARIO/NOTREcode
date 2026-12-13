@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Clock, Effect } from 'effect'
+import { Array, Clock, Effect } from 'effect'
 import { type ElsewhereProbe, type ElsewhereReport, runsElsewhere, runsElsewhereLines, runsList, runsStatusLines, type RunSummary } from './contracts.ts'
 
 /**
@@ -98,7 +98,7 @@ const liveRow = (row: ElsewhereRow) => `live “${row.title ?? row.threadId}” 
 const probeOutcome = (report: ElsewhereReport) => {
   if (report.runs === null) return 'probe unavailable: no live scan (notre ops describe runs.elsewhere)'
   const states = Object.values(report.probes ?? {}).map(probe => probe.state)
-  if (states.includes('running') || report.runs.length > 0) return null
+  if (states.includes('running') || Array.isReadonlyArrayNonEmpty(report.runs)) return null
   if (states.some(state => state !== 'idle')) return null
   return 'no active runs reported elsewhere'
 }
@@ -142,7 +142,7 @@ const elsewhereLines = (report: ElsewhereReport, probed: boolean): ReadonlyArray
     ...(report.runs ?? []).map(liveRow),
   ]
   // Nothing to list and nothing asked: one row names the check nobody ran instead of implying a quiet world.
-  if (!probed && places.length === 0) return ['not checked (notre servers list, notre harness peers)']
+  if (!probed && Array.isReadonlyArrayEmpty(places)) return ['not checked (notre servers list, notre harness peers)']
   const closing = probed ? probeOutcome(report) : 'not probed: cached places only · notre status --probe'
   return closing === null ? places : [...places, closing]
 }

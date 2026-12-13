@@ -2,7 +2,7 @@ import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from './settings.ts'
 
 /** The environment variable that points at a JSON script of model turns. */
-export const scriptedModelVariable = 'NOTRECODE_SCRIPTED_MODEL'
+const scriptedModelVariable = 'NOTRECODE_SCRIPTED_MODEL'
 
 export class ScriptedModelInvalid extends Schema.TaggedError<ScriptedModelInvalid>()('ScriptedModelInvalid', {
   message: Schema.String,

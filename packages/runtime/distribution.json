@@ -138,6 +138,7 @@
     "@notrecode/agent-loop",
     "@notrecode/capability-builtins",
     "@notrecode/checkpoints",
+    "@notrecode/cli-repl",
     "@notrecode/config",
     "@notrecode/federation",
     "@notrecode/inbox",

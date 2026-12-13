@@ -1157,7 +1157,7 @@ export const runsElsewhere = defineOperation({
 })
 
 /** The rows a status block prints, each naming the command that shows more: `notre status` draws them under its heading. */
-export const StatusLines = Schema.Struct({ lines: Schema.Array(Schema.String) })
+const StatusLines = Schema.Struct({ lines: Schema.Array(Schema.String) })
 
 export const runsStatusLines = defineOperation({
   id: 'runs.statusLines',

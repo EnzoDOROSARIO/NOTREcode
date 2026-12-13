@@ -6,7 +6,7 @@
   "antislop(no-unknown-returns)": 1,
   "antislop(no-unsafe-dictionary-type)": 3,
   "effect-antislop(no-domain-effect-run)": 3,
-  "effect-antislop(prefer-effect-array-helpers)": 3770,
+  "effect-antislop(prefer-effect-array-helpers)": 3768,
   "effect-antislop(use-named-combinators)": 196,
   "eslint(no-restricted-properties)": 219,
   "notrecode(dispatch-unions-exhaustively)": 145,

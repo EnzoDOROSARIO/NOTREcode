@@ -241,7 +241,7 @@ export const InboxEvent = Schema.Union([
 ])
 export type InboxEvent = typeof InboxEvent.Type
 
-export const InboxCounts = Schema.Struct({
+const InboxCounts = Schema.Struct({
   unseen: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   needsYou: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -252,7 +252,6 @@ export const InboxCounts = Schema.Struct({
   /** One entry per kind, in `attentionKinds` order, counting unread rows only. */
   byKind: Schema.Array(Schema.Struct({ kind: AttentionKind, unread: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) })),
 })
-export type InboxCounts = typeof InboxCounts.Type
 
 export class InboxStorageFailure extends Schema.TaggedError<InboxStorageFailure>()('InboxStorageFailure', {
   message: Schema.String,

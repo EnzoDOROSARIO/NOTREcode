@@ -9,6 +9,10 @@
       "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
     },
     {
+      "package": "@notrecode/cli-repl",
+      "reason": "static import: apps/cli/src/commands/repl.ts → @notrecode/cli-repl/loop; apps/cli/src/shared-server/thin-repl.ts → @notrecode/cli-repl/loop"
+    },
+    {
       "package": "@notrecode/drafts",
       "reason": "static import: plugins/spaces/src/apply.ts → @notrecode/drafts/document"
     },
@@ -67,6 +71,10 @@
     {
       "package": "@notrecode/triggers",
       "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers"
+    },
+    {
+      "package": "@notrecode/tui-mcp",
+      "reason": "static import: apps/tui/src/app/commands.ts → @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts → @notrecode/tui-mcp/terminal"
     }
   ],
   "binary": [
@@ -101,6 +109,10 @@
     {
       "package": "@notrecode/triggers",
       "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers"
+    },
+    {
+      "package": "@notrecode/tui-mcp",
+      "reason": "static import: apps/tui/src/app/commands.ts → @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts → @notrecode/tui-mcp/terminal"
     }
   ]
 }
