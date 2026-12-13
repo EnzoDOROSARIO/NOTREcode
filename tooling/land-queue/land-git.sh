@@ -84,9 +84,24 @@ failing_ids() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ FAIL ' | sed -E 's/^
 # repro_command names the staged commit and the exact red step; log_tail keeps the last 40 lines of that step's log. The
 # command installs first because a checkout of the sha is a fresh one (`pnpm install --frozen-lockfile`), then reruns only
 # what the gate failed on (the failing test files, or the project's own command for a static step).
+# A refusal with several red steps (REDS) reruns each of them, every one to its end: `install && { a; b; }`.
 repro_command() { # repro_command <gate> → `<sha> <command>`, or nothing for a gate with no runnable step
-  local gate=$1 sha cmd files project workers
+  local gate=$1 sha step cmd cmds="" n=0
   sha=$(git -C "$R" rev-parse HEAD 2>/dev/null) || return 0
+  for step in $(red_steps "$gate"); do
+    cmd=$(step_command "$step")
+    [ -n "$cmd" ] || continue
+    cmds="${cmds:+$cmds; }$cmd"; n=$((n + 1))
+  done
+  [ -n "$cmds" ] || return 0
+  [ "$n" -gt 1 ] && cmds="{ $cmds; }"
+  echo "$sha pnpm install --frozen-lockfile && $cmds"
+}
+red_steps() { # red_steps <gate> → the red steps a refusal reports: REDS when it names this gate, else the gate alone
+  case ",${REDS:-}," in *",$1,"*) echo "${REDS//,/ }" ;; *) echo "$1" ;; esac
+}
+step_command() { # step_command <step> → the command that reruns that step alone
+  local gate=$1 cmd files project workers
   case $gate in
     tests | system)
       files=$(failing_ids "$G/$gate.log" | sed 's/ > .*//' | sort -u | head -10 | tr '\n' ' ')
@@ -104,12 +119,23 @@ repro_command() { # repro_command <gate> → `<sha> <command>`, or nothing for a
     features) cmd="node --run features:check" ;;
     *) return 0 ;;
   esac
-  echo "$sha pnpm install --frozen-lockfile && $cmd"
+  echo "$cmd"
 }
-log_tail() { # log_tail <gate> → the last 40 lines of its log, ANSI stripped, 200 columns each
-  local log=$G/$1.log
-  [ -f "$log" ] || return 0
-  sed 's/\x1b\[[0-9;]*m//g' "$log" | tail -40 | cut -c1-200
+# Several red steps share the 40 lines, each under a `== <step>` header, so the kept tail shows every one of them.
+log_tail() { # log_tail <gate> → the last 40 lines of its log (of each red step's), ANSI stripped, 200 columns each
+  local steps step each
+  steps=$(red_steps "$1")
+  if [ "$(echo $steps | wc -w)" -le 1 ]; then
+    [ -f "$G/$1.log" ] || return 0
+    sed 's/\x1b\[[0-9;]*m//g' "$G/$1.log" | tail -40 | cut -c1-200
+    return 0
+  fi
+  each=$(( 40 / $(echo $steps | wc -w) - 1 ))
+  for step in $steps; do
+    [ -f "$G/$step.log" ] || continue
+    echo "== $step"
+    sed 's/\x1b\[[0-9;]*m//g' "$G/$step.log" | grep -v '^\s*$' | tail -"$each" | cut -c1-200
+  done
 }
 # What no test read and what the line did to tests (2026-12-08, tooling/land-queue/README.md): advice in the
 # verdict, never a refusal. `verdict-notes.ts` reads the gate's own file list and main-check's traced reads, so the clause
@@ -794,7 +820,20 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
   printf 'the host ran out of memory: %s was killed twice (%s), so the line was never gated; the queue requeues it\n' "$n" "$why" >"$G/$n.host"
   return 1
 }
-gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
+red_line() { # red_line <step> → the one line a refusal names that red step by
+  local n=$1 line
+  case $n in tests|system)  # a test gate's verdict names a failing test id, never a log line
+    line=$(failing_ids "$G/$n.log" | head -1 | cut -c1-200)
+    [ -s "$G/$n.new" ] && line="reds new=$(wc -l <"$G/$n.new" | tr -d ' ') already-red-on-main=$(grep -cxF -f "$G/reds.main" "$G/$n.failing") flaky=$(wc -l <"$G/$n.flaky" | tr -d ' '); first new: $(head -1 "$G/$n.new" | cut -c1-160); reran alone on $(rerun_where "$n")"
+    [ -z "$line" ] && line="vitest exited $(cat "$G/$n.rc") without naming a failing test (gate-logs/$n.log)"
+    echo "$line"; return ;;
+  esac
+  line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -m1 -E '^ FAIL ' | cut -c1-200)
+  [ -z "$line" ] && line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -E 'error|Error|FAIL|✗|over cap' | grep -vE 'oxlint: 0 errors|within caps|Tests +[0-9]+' | head -1 | cut -c1-200)
+  [ -z "$line" ] && line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -v '^\s*$' | tail -1 | cut -c1-200)
+  echo "$line"
+}
+gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
   # The gate ends itself before the queue's budget can (owner target, 2026-12-13: a batch lands in ≤5 min, ≤10 on a busy
   # host). LAND_GATE_DEADLINE seconds after the unit test step STARTED (install, regen and the static steps never spend
@@ -966,23 +1005,22 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE)"
+  # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
+  # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
+  # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
+  for n in typecheck lint fmt regen map features tests system; do
+    [ -s "$G/$n.host" ] && { FAILGATE=host; FAILLINE=$(cat "$G/$n.host"); return 1; }
+  done
+  REDS=""; FAILLINE=""
+  local red
   for n in typecheck lint fmt regen map features tests system; do
     [ -f "$G/$n.killed" ] && continue  # ended by fail_fast: its red is the cheap step's, named below
-    if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then
-      FAILGATE=$n
-      if [ -s "$G/$n.host" ]; then FAILGATE=host; FAILLINE=$(cat "$G/$n.host"); return 1; fi
-      case $n in tests|system)  # a test gate's verdict names a failing test id, never a log line
-        FAILLINE=$(failing_ids "$G/$n.log" | head -1 | cut -c1-200)
-        [ -s "$G/$n.new" ] && FAILLINE="reds new=$(wc -l <"$G/$n.new" | tr -d ' ') already-red-on-main=$(grep -cxF -f "$G/reds.main" "$G/$n.failing") flaky=$(wc -l <"$G/$n.flaky" | tr -d ' '); first new: $(head -1 "$G/$n.new" | cut -c1-160); reran alone on $(rerun_where "$n")"
-        [ -z "$FAILLINE" ] && FAILLINE="vitest exited $(cat "$G/$n.rc") without naming a failing test (gate-logs/$n.log)"
-        return 1 ;;
-      esac
-      FAILLINE=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -m1 -E '^ FAIL ' | cut -c1-200)
-      [ -z "$FAILLINE" ] && FAILLINE=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -E 'error|Error|FAIL|✗|over cap' | grep -vE 'oxlint: 0 errors|within caps|Tests +[0-9]+' | head -1 | cut -c1-200)
-      [ -z "$FAILLINE" ] && FAILLINE=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -v '^\s*$' | tail -1 | cut -c1-200)
-      return 1
-    fi
+    [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] || continue
+    red=$(red_line "$n")
+    REDS="${REDS:+$REDS,}$n"
+    FAILLINE="${FAILLINE:+$FAILLINE | also red $n: }$red"
   done
+  if [ -n "$REDS" ]; then FAILGATE=${REDS%%,*}; return 1; fi
   # A gate whose unit step ran (or the cache served) no file proved nothing: never READY. It is the host's failure, not the
   # line's, so the queue requeues it (2026-12-13: a batch landed with `tests  system  s` empty and main went red).
   local ran; ran=$(tr -dc '0-9' <"$G/tests.ran" 2>/dev/null)
@@ -1030,7 +1068,7 @@ land() { # land <branch>...
   fi
   if [ ${#MEMBERS[@]} = 1 ]; then
     A=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]}; mkdir -p "$A" && cp "$G"/*.log "$A"/ 2>/dev/null; find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
-    local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
+    local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
     # The kept output and the runnable repro: written before the verdict names the commit, and kept beside the gate logs.
     log_tail "${FAILGATE:-gates}" >"$tailfile"
     if [ -s "$tailfile" ]; then cp "$tailfile" "$A/tail-40.log"; extra=(--tail-file "$tailfile"); else tailfile=""; fi
