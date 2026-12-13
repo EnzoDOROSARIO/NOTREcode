@@ -160,6 +160,10 @@ Codemods touching > 50 files are **lead scripts in a quiet window** ([repo-layou
 4. S4 `tooling/ui-scenes` → `packages/ui-scenes`; `apps/web/test/{dev-session,paired-page,served-app,scene-captures}.ts`
    + `fixtures/{appeared,plugin-slots,shell-root}.ts` → `packages/web-testing`; `apps/cli/test/harness.ts` →
    `packages/cli-testing`; rewrite relative imports. M.
+   1. Still open after `packages/web-testing` landed (2026-12-13), which froze test-only edges: move
+      `tooling/ui-scenes` → `packages/ui-scenes` (drops G12 `packages/web-testing/src/scene.ts` →
+      `tooling/ui-scenes/{contracts,kernel}.ts`), and give `packages/web-testing` `@notrecode/{artifacts,models,webmcp}`
+      through contracts or injection (drops G3); then shrink the lists with `node tooling/composition/guards.ts --write`.
 
 0B, executor chunks in parallel (disjoint files):
 

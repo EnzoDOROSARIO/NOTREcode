@@ -11,7 +11,6 @@
     "plugins/portals → @notrecode/docklayout",
     "plugins/presence → @notrecode/docklayout",
     "plugins/project-checks → @notrecode/docklayout",
-    "plugins/server-clients → @notrecode/docklayout",
-    "plugins/webmcp → @notrecode/docklayout"
+    "plugins/server-clients → @notrecode/docklayout"
   ]
 }

@@ -146,6 +146,9 @@
     "packages/sdk → @notrecode/plugin-manager",
     "packages/sdk → @notrecode/presence",
     "packages/sdk → @notrecode/runs",
-    "packages/sdk → @notrecode/threads"
+    "packages/sdk → @notrecode/threads",
+    "packages/web-testing → @notrecode/artifacts",
+    "packages/web-testing → @notrecode/models",
+    "packages/web-testing → @notrecode/webmcp"
   ]
 }
