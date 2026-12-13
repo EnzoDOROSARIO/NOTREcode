@@ -39,7 +39,7 @@ EOF
 chmod +x "$T/bin/"*
 run_gate() { # run_gate → GATERV, GATETIME, ELAPSED S
   local t0; t0=$(date +%s)
-  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+  PATH="$T/bin:$PATH" LAND_FAIL_FAST=${STUB_FAIL_FAST:-always} LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
     unit_tests() { echo 1 >"$G/tests.ran"; echo "$BASHPID" >"'"$T"'/tests.pid"; sleep "$(cat '"$T"'/slow 2>/dev/null || echo 0)"; echo unit ran; }

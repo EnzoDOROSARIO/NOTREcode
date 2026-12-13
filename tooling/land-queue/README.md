@@ -200,7 +200,7 @@ gate that never lands records nothing as pushed. The verdict carries `SLOW <n>x 
 the gate took over 1.5 times the median of the previous seven days' gates in the same mode (at least five of them). The
 consumer mirrors the file to `$LANDQ_DIR/gates.jsonl` after each batch.
 
-A refusal names every red step at once (`gate=<first red step> reds=<step>,<step> first=<line> | also red <step>: <line>`): `gate=` stays the first one, which the ledger and the stats read, the repro reruns each red step and the kept tail shows each under a `== <step>` header (2026-12-13: one line was refused eight times in an hour, once per cheap step the same gate had already seen red; `test/all-reds-stub.sh`).
+A refusal names every red step at once (`gate=<first red step> reds=<step>,<step> first=<line> | also red <step>: <line>`): `gate=` stays the first one, which the ledger and the stats read, the repro reruns each red step and the kept tail shows each under a `== <step>` header (2026-12-13: one line was refused eight times in an hour, once per cheap step the same gate had already seen red; `test/all-reds-stub.sh`). A single line keeps its test run when a cheap step is red (`LAND_FAIL_FAST=batch`, the default; `always` ends the slow steps for every gate as before), so its test reds join the same refusal; a features red beside a generator red is repaired with it (`derived_fix` checks features again).
 
 A refusal also carries what a helper needs to fix it without an ssh roundtrip (after land's `repro`): the verdict ends with
 `repro=<sha> <command>`, the staged commit and one command that installs then reruns exactly the red step (the failing test

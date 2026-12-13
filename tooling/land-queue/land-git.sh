@@ -746,16 +746,21 @@ derived_test_readers() { # every new failing test of gate $1 is a file that only
   done <"$G/$1.new"
   return 0
 }
+# A features red beside a generator red is the generator's too (2026-12-13: two lines were refused at features for a
+# web scene "in no declaration of tooling/ui-scenes/index.json", a generated index regen rewrites): derived_fix
+# regenerates, then checks features again. A features red with every generator green still refuses.
 derived_owned() { # the only red steps are the ones derived_fix owns → 0
-  local n reds=0
+  local n reds=0 gen=0 feat=0
   for n in typecheck lint fmt regen map features tests system; do
     [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
     case $n in
-      fmt | regen | map) reds=$((reds + 1)) ;;
+      fmt | regen | map) reds=$((reds + 1)); gen=1 ;;
+      features) feat=1 ;;
       tests) derived_test_readers tests && reds=$((reds + 1)) || return 1 ;;
       *) return 1 ;;
     esac
   done
+  [ $feat = 1 ] && [ $gen = 0 ] && return 1
   [ $reds -gt 0 ]
 }
 derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three
@@ -775,6 +780,7 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
   g fmt cached fmt-check node --run fmt:check
   g regen cached regen-check node --run regen -- --check
   g map node verification/src/scratch/main.ts map --check
+  [ "$(cat "$G/features.rc" 2>/dev/null)" != 0 ] && g features node --run features:check
   # A test that only reads a generated file was red because the file was: rerun those files now that it is current.
   if [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && [ -s "$G/tests.new" ]; then
     local files; files=$(sed 's/ > .*//' "$G/tests.new" | sort -u | tr '\n' ' ')
@@ -919,11 +925,23 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # line already red on a cheap step used to hold the whole lander for its test run too. As soon as typecheck, lint,
   # features (or a step a generator owns) is red for good, the slow steps are ended and the verdict names the cheap
   # step; a derived red is not acted on here because derived_fix repairs and re-checks it after this wait.
+  # LAND_FAIL_FAST (2026-12-13, land-10x): `batch` (default) ends the slow steps only for a batch of several lines, where a
+  # red must bisect anyway; a single line keeps its test run, so one refusal names its test reds beside its cheap ones
+  # instead of a second round finding them (a refusal round cost a median 17 min of fix and restage on 2026-12-13, the
+  # lander about 2 min). `always` is the old behaviour, `never` never ends them.
+  fail_fast_now() {
+    case ${LAND_FAIL_FAST:-batch} in
+      always) return 0 ;;
+      never) return 1 ;;
+      *) [ "${#MEMBERS[@]}" -gt 1 ] ;;
+    esac
+  }
   fast_wait() {
     local n p pending red
     while :; do
       red=""
       for n in typecheck lint fmt regen map features; do
+        fail_fast_now || break
         [ -f "$G/$n.rc" ] || continue
         [ "$(cat "$G/$n.rc")" = 0 ] && continue
         host_death "$n" && continue  # the host killed it, not the line: no fail-fast, and host_retry runs it again

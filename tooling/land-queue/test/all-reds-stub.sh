@@ -52,6 +52,19 @@ check "every red static step is named, in gate order" '[ "$(val REDS)" = typeche
 check "the refusal line carries the first line of each red step" 'val FAILLINE | grep -q "error TS2322" && val FAILLINE | grep -q "first-paint.ts:17" && val FAILLINE | grep -q "artifacts-card-page"'
 check "the repro reruns every red step" 'val REPRO | grep -q "node --run typecheck" && val REPRO | grep -q "node --run lint" && val REPRO | grep -q "node --run features:check"'
 check "the kept tail holds every red step" 'grep -q "== typecheck" "$T/tail" && grep -q "== lint" "$T/tail" && grep -q "== features" "$T/tail"'
+# A single line keeps its test run when a cheap step is red (LAND_FAIL_FAST=batch, the default), so its test reds join
+# the same refusal; a batch of several still ends the slow steps at once, since it bisects anyway.
+policy() { # policy <members...> → "killed" or "ran"
+  rm -f "$G"/*.killed "$T/unit-done"
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+    . "$1"; shift
+    MEMBERS=("$@"); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+    unit_tests() { echo 1 >"$G/tests.ran"; sleep 3; echo done >"'"$T"'/unit-done"; }
+    gates' _ "$LG" "$@" >/dev/null 2>&1
+  if [ -f "$G/tests.killed" ]; then echo killed; elif [ -f "$T/unit-done" ]; then echo ran; else echo neither; fi
+}
+check "a single line keeps its test run beside a cheap red" '[ "$(policy one)" = ran ]'
+check "a batch of two still ends its slow steps at the first cheap red" '[ "$(policy one two)" = killed ]'
 [ "$fail" -gt 0 ] && { echo "--- out"; cat "$T/out"; }
 echo "all-reds-stub: $pass passed, $fail failed"
 [ "$fail" = 0 ]
