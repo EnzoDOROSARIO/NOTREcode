@@ -2,7 +2,7 @@ import { contribute, type Contribution, CurrentInvocation, Kernel, type Operatio
 import { threadsGet } from '@notrecode/threads/contracts'
 import { projectsList } from '@notrecode/threads/projects'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
+import { Array, Clock, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
 import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
@@ -163,7 +163,7 @@ const countLines = (patch: string): ReadonlyMap<string, { readonly additions: nu
 }
 
 /** A file's counts in its change summary line: a renamed file's summary names both paths, its patch the new one. */
-const withCounts = (files: ReadonlyArray<Omit<VcsFileChange, 'additions' | 'deletions'>>, patch: string): Array<VcsFileChange> => {
+const withCounts = (files: ReadonlyArray<Omit<VcsFileChange, 'additions' | 'deletions'>>, patch: string): globalThis.Array<VcsFileChange> => {
   const counts = patch.length >= patchBytes ? new Map() : countLines(patch)
   return files.map(file => {
     const counted = counts.get(file.path) ?? counts.get(file.path.split(' => ').at(-1) ?? file.path)
@@ -176,10 +176,13 @@ const withCounts = (files: ReadonlyArray<Omit<VcsFileChange, 'additions' | 'dele
  * trunk's head while the landed revisions are hidden), a revision whose parents the view all left out is laid out as a
  * child of it, so its lane runs into the trunk it forked from instead of floating; its `parents` stay the real ones.
  */
-const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null): Array<VcsRevision> => {
+const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null): globalThis.Array<VcsRevision> => {
   const byCommit = new Map(revisions.map(revision => [revision.commitId, revision]))
   const joined = (revision: Unplaced): ReadonlyArray<string> =>
-    joinTo !== null && revision.commitId !== joinTo && revision.parents.length > 0 && revision.parents.every(parent => !byCommit.has(parent))
+    joinTo !== null &&
+    revision.commitId !== joinTo &&
+    Array.isReadonlyArrayNonEmpty(revision.parents) &&
+    revision.parents.every(parent => !byCommit.has(parent))
       ? [joinTo]
       : revision.parents
   const rows = layoutGraph(
@@ -196,7 +199,7 @@ const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null
 }
 
 /** The four revisions the chips jump to; one not in the list keeps its label with no change id. */
-const landmarksOf = (revisions: ReadonlyArray<Unplaced>, defaultWorkspace: string): Array<VcsLandmark> => {
+const landmarksOf = (revisions: ReadonlyArray<Unplaced>, defaultWorkspace: string): globalThis.Array<VcsLandmark> => {
   const remoteTrunk = revisions.flatMap(revision =>
     revision.bookmarks.flatMap(ref => (ref.remote !== null && ref.remote !== 'git' && trunkNames.has(ref.name) ? [{ revision, ref }] : [])),
   )[0]
@@ -222,8 +225,8 @@ const landmarksOf = (revisions: ReadonlyArray<Unplaced>, defaultWorkspace: strin
 
 /** git's `%D` with `--decorate=full`: `HEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/main`. */
 const decorations = (text: string) => {
-  const bookmarks: Array<VcsRef> = []
-  const tags: Array<string> = []
+  const bookmarks: globalThis.Array<VcsRef> = []
+  const tags: globalThis.Array<string> = []
   let head = false
   for (const item of text.split(', ').map(part => part.trim())) {
     if (item === '') continue
@@ -362,7 +365,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       maxOutputBytes: logOutputBytes,
     })
 
-    const revisions = lines(output).flatMap((line): Array<Unplaced> => {
+    const revisions = lines(output).flatMap((line): globalThis.Array<Unplaced> => {
       const decoded = decodeJjRevision(line)
       if (Option.isNone(decoded)) return []
       const raw = decoded.value
@@ -422,7 +425,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
    */
   const gitTrunkRefs = Effect.fn('vcs trunk refs git')(function* (root: string) {
     const remote = lines(yield* git.text(['for-each-ref', '--format=%(refname)', ...remoteTrunkGlobs], { cwd: root }))
-    if (remote.length > 0) return remote
+    if (Array.isReadonlyArrayNonEmpty(remote)) return remote
 
     return lines(yield* git.text(['for-each-ref', '--format=%(refname)', ...[...trunkNames].map(name => `refs/heads/${name}`)], { cwd: root }))
   })
@@ -443,7 +446,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     ]
     // `ref^@` is a ref's parents: excluding them excludes every commit the trunk holds, its head aside.
     const exclusions = hideLanded && revset === undefined ? (yield* gitTrunkRefs(root)).map(ref => `${ref}^@`) : []
-    const view = [...currentView, ...(exclusions.length === 0 ? [] : ['--not', ...exclusions])]
+    const view = [...currentView, ...(Array.isReadonlyArrayEmpty(exclusions) ? [] : ['--not', ...exclusions])]
     const revisions = revset === undefined ? view : ['--end-of-options', ...revset.split(/\s+/)]
     const output = yield* git.text(['log', '--no-color', '--topo-order', '--decorate=full', `--format=%x1e${format}`, '-n', String(limit + 1), ...revisions], {
       cwd: root,
@@ -494,15 +497,16 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
 
     const listed = uncommitted === null ? unplaced : [uncommitted, ...unplaced.map(revision => ({ ...revision, workingCopy: false }))]
     // The landed commits the view left out: every ancestor of the trunks' parents, counted up to one past `limit`.
-    const landedHidden =
-      exclusions.length === 0 ? 0 : Number((yield* git.text(['rev-list', '--count', `--max-count=${limit + 1}`, ...exclusions], { cwd: root })).trim()) || 0
+    const landedHidden = Array.isReadonlyArrayEmpty(exclusions)
+      ? 0
+      : Number((yield* git.text(['rev-list', '--count', `--max-count=${limit + 1}`, ...exclusions], { cwd: root })).trim()) || 0
 
     return {
       revisions: listed,
       defaultWorkspace: worktrees[0]?.name ?? current,
       extra: uncommitted === null ? 0 : 1,
       landedHidden,
-      revset: revset ?? ['HEAD --branches', ...(exclusions.length === 0 ? [] : ['--not', ...exclusions])].join(' '),
+      revset: revset ?? ['HEAD --branches', ...(Array.isReadonlyArrayEmpty(exclusions) ? [] : ['--not', ...exclusions])].join(' '),
     }
   })
 
