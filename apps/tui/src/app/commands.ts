@@ -1,6 +1,5 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { agentContext } from '@notrecode/agent-loop/context'
-import { budgetsStatus } from '@notrecode/budgets/contracts'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { TuiContributions } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -145,8 +144,6 @@ const featureOf = (command: Command): Feature | undefined => {
     case 'LoadInboxItems':
     case 'MarkRead':
       return 'inbox'
-    case 'LoadBudget':
-      return 'budgets'
     case 'LoadContext':
       return 'context'
     case 'LoadGoal':
@@ -323,13 +320,13 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           text: command.action === 'approve' ? 'Sign-in approved' : command.action === 'deny' ? 'Sign-in denied' : 'Update started',
         }),
       )
-    // The plugins' status items as the layout reads them (`ui.statusItems`), by id: the TUI imports no UI contracts, and a
-    // server without the layout serves none.
+    // The plugins' status items as the layout reads them (`ui.statusItems`), by id, for the open thread: the budget and the
+    // context share are items their plugins declare. A server without the layout serves none.
     case 'LoadStatusItems':
-      return connection.invokeEncoded('ui.statusItems', {}).pipe(
+      return connection.invokeEncoded('ui.statusItems', command.thread === null ? {} : { threadId: command.thread }).pipe(
         Effect.flatMap(decodeStatusItems),
         Effect.orElseSucceed(() => []),
-        Effect.flatMap(items => emit({ _tag: 'StatusItemsLoaded', items })),
+        Effect.flatMap(items => emit({ _tag: 'StatusItemsLoaded', thread: command.thread, items })),
       )
     case 'LoadCards':
       return readCards(connection, emit, command.thread)
@@ -338,10 +335,6 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.andThen(
         connection.invokeEncoded(command.operation, command.input),
         Effect.andThen(emit({ _tag: 'Notice', text: command.title }), command.thread === null ? Effect.void : readCards(connection, emit, command.thread)),
-      )
-    case 'LoadBudget':
-      return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>
-        emit({ _tag: 'BudgetLoaded', budget: statuses[0] ?? null }),
       )
     case 'LoadGoal':
       return Effect.flatMap(connection.invoke(goalsGet, { threadId: command.thread }), result =>
@@ -367,7 +360,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         emit({
           _tag: 'ContextLoaded',
           thread: command.thread,
-          context: { through: context.through, percent: context.window.percent, mode: context.mode, hitPercent: context.cache?.hitPercent ?? null },
+          context: { through: context.through, mode: context.mode },
         }),
       )
     case 'LoadReview':

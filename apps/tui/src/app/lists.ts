@@ -22,7 +22,6 @@ export type PaletteAction =
   | { readonly _tag: 'PauseGoal' }
   | { readonly _tag: 'ResumeGoal' }
   | { readonly _tag: 'CompleteGoal' }
-  | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
   | { readonly _tag: 'Pairing' }
   | { readonly _tag: 'Help' }
   | { readonly _tag: 'Quit' }
@@ -89,14 +88,6 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
       label: 'Complete the goal with evidence',
       detail: 'goals.complete · /goal complete',
       action: { _tag: 'CompleteGoal' },
-    })
-  const tree = model.tools?.find(tool => tool.operation === 'threads.tree')
-  if (tree !== undefined && model.selected !== null)
-    actions.push({
-      key: 'branches',
-      label: 'Branches of this thread',
-      detail: 'threads.tree',
-      action: { _tag: 'Branches', tool: tree, thread: model.selected },
     })
   // The lease an agent drives this terminal through, and the one key that revokes it (the chip does the same).
   if (model.pairing !== null)

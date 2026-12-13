@@ -185,17 +185,16 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     pointerDrag: null,
     overlay: { _tag: 'None' },
     focus,
-    budget: null,
     goal: null,
     context: null,
     cards: null,
   }
-  if (id === null) return run(base, { _tag: 'LoadBudget', thread: null })
+  if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
   return run(
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
     { _tag: 'FindRun', thread: id },
-    { _tag: 'LoadBudget', thread: id },
+    { _tag: 'LoadStatusItems', thread: id },
     { _tag: 'LoadCards', thread: id },
     ...(model.unavailable.includes('questions') ? [] : [{ _tag: 'LoadQuestions', thread: id, attempts: 1 } as const]),
     ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
@@ -607,8 +606,6 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return setGoal(closed, 'resume')
     case 'CompleteGoal':
       return askEvidence(closed)
-    case 'Branches':
-      return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
     case 'Help':
       return openHelp(closed)
     case 'Screen':
@@ -1792,8 +1789,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadInbox' },
-        { _tag: 'LoadBudget', thread: model.selected },
-        { _tag: 'LoadStatusItems' },
+        { _tag: 'LoadStatusItems', thread: model.selected },
         { _tag: 'LoadStarters' },
         ...paired,
       )
@@ -1945,8 +1941,7 @@ const update = (model: Model, msg: Msg): Next => {
         const thread = model.selected
         return run(
           ended,
-          { _tag: 'LoadBudget', thread },
-          { _tag: 'LoadStatusItems' },
+          { _tag: 'LoadStatusItems', thread },
           ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
           ...(thread === null || model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread } as const]),
           ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
@@ -1961,11 +1956,12 @@ const update = (model: Model, msg: Msg): Next => {
       // A waiting run says why on the status line (a rate limit's countdown): its wait is read once, with the run.
       if (msg.state === 'waiting') return run(next, { _tag: 'ReadRun', runId: msg.runId })
       if (msg.state !== 'waitingApproval') return stay(next)
-      // A parked turn's prompt grew by the step it parked on: the status line's context follows it.
+      // A parked turn's prompt grew by the step it parked on: the status line's context share follows it.
       const parkedOn = model.selected
       return run(
         next,
         { _tag: 'ReadRun', runId: msg.runId },
+        ...(parkedOn === null ? [] : [{ _tag: 'LoadStatusItems', thread: parkedOn } as const]),
         ...(parkedOn === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: parkedOn } as const]),
       )
     }
@@ -2064,10 +2060,9 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, inbox: msg.counts })
     case 'InboxItems':
       return stay({ ...model, inboxItems: msg.items })
-    case 'BudgetLoaded':
-      return stay({ ...model, budget: msg.budget })
     case 'StatusItemsLoaded':
-      return stay({ ...model, statusItems: msg.items })
+      // Items read for a thread the user already left never draw over the open one's.
+      return stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model)
     case 'ContextLoaded':
       // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
       return stay(

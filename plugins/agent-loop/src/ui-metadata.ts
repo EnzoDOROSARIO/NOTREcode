@@ -119,6 +119,20 @@ export const contextUpdatedRow = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/context-row' },
 } satisfies UiContribution
 
+/**
+ * The open thread's share of the context window, and of its input the provider cache served, on a terminal status line.
+ * Whole percents: a decimal costs two columns nobody acts on, and at 80 columns the chip dropped from the line. A window
+ * share that rounds to 0% draws nothing, so an idle fresh thread shows no number to act on.
+ */
+export const contextStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'agent-loop',
+  id: 'context',
+  title: 'Context',
+  query: { operation: 'agent.context', input: { threadId: '{threadId}' }, field: 'window.percent' },
+  label: ['ctx {window.percent}% · cache {cache.hitPercent}%', 'ctx {window.percent}%'],
+} satisfies UiContribution
+
 /** The line under each finished agent turn (`turnSummary.footer`). */
 export const turnFooter = {
   _tag: 'SlotItem',

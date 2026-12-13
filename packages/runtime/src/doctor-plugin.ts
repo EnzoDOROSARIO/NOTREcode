@@ -12,6 +12,7 @@ import { SqlClient } from 'effect/sql'
 import { InvalidConfig, loadConfig, RuntimeProfile } from './config.ts'
 import { builtinPlugins } from './builtins.ts'
 import { type DoctorFinding, installationDoctor } from '@notrecode/runtime-contracts/doctor'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { nodeDns } from './lazy-dns.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
@@ -659,6 +660,21 @@ export const doctorPlugin = definePlugin({
 
             return { worst: worstOf(findings), findings }
           }).pipe(Effect.provideContext(services)),
+      }),
+      contributeUi({
+        plugin: 'doctor',
+        entries: [
+          {
+            _tag: 'ComposerCommand',
+            plugin: 'doctor',
+            id: 'doctor.run',
+            slash: 'doctor',
+            title: 'Doctor',
+            description: 'Check this installation and say what to fix',
+            section: 'commands',
+            run: { _tag: 'Operation', operation: 'installation.doctor', input: {} },
+          },
+        ],
       }),
     ]
     // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.

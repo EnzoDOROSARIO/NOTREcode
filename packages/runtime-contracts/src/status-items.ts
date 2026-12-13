@@ -9,19 +9,21 @@ import { Effect, Option, Schema, type Types } from 'effect'
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 
 /** A dotted path into a JSON answer (`threads`, `item.title`). */
-export const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/))
+export const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/))
 
 const isJsonObject = Schema.is(JsonObject)
 
 /** One step of a dotted path: the field of an object, or nothing. */
-export const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
-  value !== undefined && isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
+export const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined => {
+  if (Array.isArray(value)) return /^\d+$/u.test(key) ? value[Number(key)] : undefined
+  return value !== undefined && isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
+}
 
 /** The count a `field` names in a query's answer: a whole number, or a list's length; anything else counts none. */
 export const countOf = (answer: Schema.Json, field: string | undefined): number => {
   const value = (field === undefined ? [] : field.split('.')).reduce<Schema.Json | undefined>(fieldOf, answer)
   if (Array.isArray(value)) return value.length
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
+  return typeof value === 'number' && Math.round(value) > 0 ? Math.round(value) : 0
 }
 
 /**
@@ -32,6 +34,8 @@ export const countOf = (answer: Schema.Json, field: string | undefined): number 
  * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view). `section`
  * names the block `notre status` prints it under (`Elsewhere`, or a heading of its own); without one it joins `Activity`.
  */
+const StatusTone = Schema.Literals(['accent', 'warning', 'danger'])
+
 export const StatusItem = Schema.TaggedStruct('StatusItem', {
   plugin: Schema.NonEmptyString,
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
@@ -43,7 +47,8 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
     watch: Schema.optionalKey(Schema.NonEmptyString),
   }),
   label: Schema.NonEmptyArray(Schema.NonEmptyString),
-  tone: Schema.optionalKey(Schema.Literals(['accent', 'warning', 'danger'])),
+  tone: Schema.optionalKey(StatusTone),
+  tones: Schema.optionalKey(Schema.Struct({ field: FieldPath, values: Schema.Record(Schema.String, StatusTone) })),
   command: Schema.optionalKey(Schema.Struct({ command: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)), input: JsonObject })),
   rank: Schema.optionalKey(Schema.Number),
   hiddenByDefault: Schema.optionalKey(Schema.Boolean),
@@ -52,7 +57,7 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
 export type StatusItem = typeof StatusItem.Type
 
 /** A field's text in a label: a string as it is, a number in digits; anything else (missing, a list) fills nothing. */
-const labelTextOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
+const labelTextOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(Math.round(value)) : '')
 
 /**
  * The text an item draws from its query's answer: `null` while its `field` counts zero, else the first `label` whose
@@ -67,7 +72,7 @@ const text = (options: {
   if (field !== undefined && count === 0) return null
   for (const template of options.item.label) {
     let empty = false
-    const filled = template.replace(/\{([A-Za-z_][A-Za-z0-9_.]*)\}/gu, (_, path: string) => {
+    const filled = template.replace(/\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}/gu, (_, path: string) => {
       const value = path === 'count' ? String(count) : labelTextOf(path.split('.').reduce<Schema.Json | undefined>(fieldOf, options.answer))
       if (value === '') empty = true
       return value
@@ -75,6 +80,17 @@ const text = (options: {
     if (!empty && filled.trim() !== '') return filled
   }
   return null
+}
+
+/** The tone an item draws: the one `tones` maps its field's string value to, else `tone`. */
+const tone = (options: {
+  readonly item: { readonly tone?: typeof StatusTone.Type; readonly tones?: StatusItem['tones'] }
+  readonly answer: Schema.Json
+}): typeof StatusTone.Type | null => {
+  const tones = options.item.tones
+  const value = tones === undefined ? undefined : tones.field.split('.').reduce<Schema.Json | undefined>(fieldOf, options.answer)
+  if (tones !== undefined && typeof value === 'string' && Object.hasOwn(tones.values, value)) return tones.values[value] ?? null
+  return options.item.tone ?? null
 }
 
 const decodeItem = Schema.decodeUnknownOption(StatusItem)
@@ -86,7 +102,7 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<StatusItem> => entri
 export const StatusItemText = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
-  tone: Schema.NullOr(Schema.Literals(['accent', 'warning', 'danger'])),
+  tone: Schema.NullOr(StatusTone),
   section: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type StatusItemText = typeof StatusItemText.Type
@@ -96,24 +112,34 @@ export type StatusItemText = typeof StatusItemText.Type
  * the CLI's caller): `ui.contributions`, then each item's query. An unserved `ui.contributions` reads as no items, and an
  * item whose query fails, or whose text is empty, is left out: a status line is never worth an error.
  */
-const read = <E>(invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>): Effect.Effect<ReadonlyArray<StatusItemText>> =>
+const namesThread = (input: Record<string, Schema.Json>) => Object.values(input).includes('{threadId}')
+const fillThread = (input: Record<string, Schema.Json>, threadId: string) =>
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, value === '{threadId}' ? threadId : value]))
+
+const read = <E>(
+  invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
+  options: { readonly threadId?: string | undefined } = {},
+): Effect.Effect<ReadonlyArray<StatusItemText>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
     Effect.flatMap(items =>
       Effect.forEach(
         items,
-        item =>
-          invoke(item.query.operation, item.query.input ?? {}).pipe(
+        item => {
+          const input = item.query.input ?? {}
+          if (namesThread(input) && options.threadId === undefined) return Effect.succeed([])
+          return invoke(item.query.operation, options.threadId === undefined ? input : fillThread(input, options.threadId)).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
-            Effect.map(answer => text({ item, answer })),
-            Effect.orElseSucceed(() => null),
-            Effect.map(shown => {
+            Effect.map(answer => ({ shown: text({ item, answer }), tone: tone({ item, answer }) })),
+            Effect.orElseSucceed(() => ({ shown: null, tone: null })),
+            Effect.map(({ shown, tone }) => {
               if (shown === null) return []
-              const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: item.tone ?? null }
+              const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone }
               if (item.section !== undefined) row.section = item.section
               return [row]
             }),
-          ),
+          )
+        },
         { concurrency: 'unbounded' },
       ),
     ),
@@ -126,4 +152,5 @@ export class StatusItems {
   static readonly text = text
   static readonly of = of
   static readonly read = read
+  static readonly tone = tone
 }

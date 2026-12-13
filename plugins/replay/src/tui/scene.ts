@@ -1,7 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@notrecode/agent-loop/contracts'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { questionsList } from '@notrecode/agent-loop/questions'
-import { budgetsStatus } from '@notrecode/budgets/contracts'
 import { goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
 import { inboxCounts, inboxList, inboxWatch } from '@notrecode/inbox/contracts'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
@@ -57,7 +56,6 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   inboxCounts,
   inboxList,
   inboxWatch,
-  budgetsStatus,
   goalsGet,
   goalsPause,
   goalsResume,
@@ -89,7 +87,6 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['runs.watch'], fields: ['runId', 'after', 'threadId'] },
   { operations: ['inbox.counts'], fields: [] },
   { operations: ['inbox.watch'], fields: ['after', 'status'] },
-  { operations: ['budgets.status'], fields: ['id', 'thread'] },
   { operations: ['goals.get'], fields: ['id', 'threadId'] },
   { operations: ['goals.pause'], fields: ['id', 'threadId'] },
   { operations: ['goals.resume'], fields: ['id', 'threadId'] },
@@ -102,5 +99,5 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
   { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },
   { operations: ['starters.list'], fields: [] },
-  { operations: ['ui.statusItems'], fields: [] },
+  { operations: ['ui.statusItems'], fields: ['threadId'] },
 ]

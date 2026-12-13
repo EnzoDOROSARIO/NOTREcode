@@ -30,6 +30,20 @@ export const budgetChipItem = {
   source: { _tag: 'Island', module: '@notrecode/budgets/ui/chip' },
 } satisfies UiContribution
 
+/**
+ * The open thread's fullest budget on a terminal status line (`budgets.status` answers fullest first): muted while it is
+ * ok, a warning once it alerts, runs out or cannot be read. No budget on the thread draws nothing.
+ */
+export const budgetStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'budgets',
+  id: 'thread',
+  title: 'Budget',
+  query: { operation: 'budgets.status', input: { thread: '{threadId}' } },
+  label: ['budget {0.percent}%'],
+  tones: { field: '0.state', values: { alert: 'warning', exhausted: 'warning', unknown: 'warning' } },
+} satisfies UiContribution
+
 const BudgetIdInput = Schema.Struct({ budgetId: Schema.NonEmptyString })
 const HeldRunInput = Schema.Struct({ budgetId: Schema.NonEmptyString, runId: Schema.NonEmptyString })
 

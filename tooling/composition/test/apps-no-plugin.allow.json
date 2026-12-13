@@ -18,7 +18,7 @@
     "apps/cli/src/scripted.ts": 1,
     "apps/cli/src/serve-handoff.ts": 1,
     "apps/cli/src/turn.ts": 3,
-    "apps/tui/src/app/commands.ts": 12,
+    "apps/tui/src/app/commands.ts": 11,
     "apps/tui/src/app/first-frame.ts": 1,
     "apps/tui/src/app/timeline.ts": 2,
     "apps/tui/src/app/update.ts": 2,

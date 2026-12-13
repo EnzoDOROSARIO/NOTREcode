@@ -4,7 +4,6 @@ import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
-import { contextChipText } from './context-chip.ts'
 import { Fuzzy } from './fuzzy.ts'
 import { Layout } from './layout.ts'
 import { Pastes } from './pastes.ts'
@@ -345,8 +344,6 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   const running = ModelChanges.currentOf(model.messages)
   const shownModel = model.choice.model ?? (running === null ? null : ModelChanges.label(running))
   const choice = `${model.choice.agent ?? 'default'}${shownModel === null ? '' : ` · ${shownModel}`}`
-  // Null when it has no share to report (`context-chip.ts`): a number that rounds to nothing does not draw a chip.
-  const contextChip = model.context === null ? null : contextChipText(model.context)
   // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
   const standing: ReadonlyArray<StatusChip> = [
     { text: ` ${model.place} `, style: clickable(theme.statusKey), action: 'connection' },
@@ -374,24 +371,13 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
   const metrics: ReadonlyArray<StatusChip> = [
-    // The plugins' status items, as their declarations fill them (`StatusItem`): the web status bar's, in the same words.
+    // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
+    // status bar's items, in the same words.
     ...model.statusItems.map(item => ({
       text: ` ${item.text} `,
       style: bar(theme[statusTones[item.tone ?? 'muted']]),
       action: null,
     })),
-    ...(model.budget === null
-      ? []
-      : [{ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn), action: null }]),
-    ...(contextChip === null
-      ? []
-      : [
-          {
-            text: contextChip,
-            style: bar(theme.muted),
-            action: null,
-          },
-        ]),
     ...(model.goal === null
       ? []
       : [

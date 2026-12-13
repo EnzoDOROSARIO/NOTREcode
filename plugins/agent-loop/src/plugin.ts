@@ -79,7 +79,7 @@ import { threadListContributions } from './thread-facts.ts'
 import { questionContributions } from './questions.ts'
 import { turnOperations } from './turn-summary-contracts.ts'
 import { turnSummaryContributions } from './turn-summary.ts'
-import { contextUpdatedRow, liveWorkItem, runningToolItem } from './ui-metadata.ts'
+import { contextStatusItem, contextUpdatedRow, liveWorkItem, runningToolItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
@@ -626,6 +626,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         contributeUi({ plugin: 'agent-loop', part: 'timeline', entries: [contextUpdatedRow] }),
         // The running turn above and beside the composer: the Working row and the tool it runs now.
         contributeUi({ plugin: 'agent-loop', part: 'composer', entries: [liveWorkItem, runningToolItem] }),
+        contributeUi({ plugin: 'agent-loop', part: 'status', entries: [contextStatusItem] }),
         ...questions,
         ...(queue?.contributions ?? []),
         failedTurnHold,
@@ -690,6 +691,17 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               section: 'commands',
               // Asked for by name, so it compacts now: below the threshold `context.compact` would do nothing.
               run: { _tag: 'Operation', operation: 'context.compact', input: { threadId: '{threadId}', force: true } },
+              needsThread: true,
+            },
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'agent-loop',
+              id: 'agent-loop.context',
+              slash: 'context',
+              title: 'Context',
+              description: 'What the next model call sends and how much of the window it fills',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'agent.context', input: { threadId: '{threadId}' } },
               needsThread: true,
             },
           ],

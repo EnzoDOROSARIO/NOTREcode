@@ -119,7 +119,7 @@ describe('the status line and the panel headers open what they name', () => {
   it('a click on the plan chip opens the mode switch', () => {
     const tui = makeRawDriver(
       base({
-        context: { through: 3, percent: 40, mode: 'plan', hitPercent: null },
+        context: { through: 3, mode: 'plan' },
         tools: [tool('agent.mode', 'Switches a thread between build and plan.')],
       }),
     )
@@ -213,7 +213,7 @@ describe('a contributed status item', () => {
     const tui = makeRawDriver(base({ connection: 'connecting' }))
     tui.send({ _tag: 'Connected', me: 'local' })
     assert.include(operations(tui), 'LoadStatusItems')
-    tui.send({ _tag: 'StatusItemsLoaded', items: [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }] })
+    tui.send({ _tag: 'StatusItemsLoaded', thread: tui.model.selected, items: [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }] })
     assert.deepStrictEqual(tui.model.statusItems, [{ id: 'watchtower.new', text: 'Watchtower · 3 new', tone: 'accent' }])
   })
 })

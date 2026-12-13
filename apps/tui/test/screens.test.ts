@@ -105,25 +105,7 @@ const inThread = (width: number, height: number, change: Partial<Model> = {}): M
     focus: 'card',
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: ['c2'] },
     inbox: { unread: 3, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
-    budget: {
-      id: 'daily',
-      scope: 'installation',
-      metric: 'costMicros',
-      window: 'day',
-      subject: null,
-      spent: 42,
-      limit: 100,
-      remaining: 58,
-      percent: 42,
-      state: 'ok',
-      windowStart: 0,
-      windowEnd: null,
-      forecast: null,
-      until: null,
-      windows: null,
-      overrides: 0,
-      held: [],
-    },
+    statusItems: [{ id: 'budgets.thread', text: 'budget 42%', tone: null }],
     ...change,
   })
 
@@ -305,7 +287,8 @@ describe('screens', () => {
     await snapshot(
       'status-affordances',
       status(80, 24, {
-        context: { through: 3, percent: 12, mode: 'plan', hitPercent: null },
+        context: { through: 3, mode: 'plan' },
+        statusItems: [{ id: 'agent-loop.context', text: 'ctx 12%', tone: null }],
         inbox: { unread: 0, unseen: 2, needsYou: 0, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
       }),
     )
@@ -313,7 +296,8 @@ describe('screens', () => {
       'status-affordances',
       status(120, 40, {
         choice: { agent: null, model: 'scripted/default' },
-        context: { through: 3, percent: 12, mode: 'plan', hitPercent: 40 },
+        context: { through: 3, mode: 'plan' },
+        statusItems: [{ id: 'agent-loop.context', text: 'ctx 12% · cache 40%', tone: null }],
         inbox: { unread: 3, unseen: 3, needsYou: 1, forYou: 0, needsAction: 0, agents: 0, byKind: [] },
       }),
     )

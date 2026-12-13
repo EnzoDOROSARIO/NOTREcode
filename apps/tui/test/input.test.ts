@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
+import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { localConnection } from '@notrecode/sdk'
 import type { Message, Thread } from '@notrecode/threads/contracts'
@@ -67,10 +68,47 @@ const tools: ReadonlyArray<ToolDescriptor> = [
   tool('team.feed', 'The threads of every teammate this installation may see.'),
 ]
 
+/** The `/tree`, `/status` and `/doctor` rows as threads, runtime and doctor declare them (`ComposerCommand`). */
+const composerCommands = ComposerCommands.read([
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'threads',
+    id: 'threads.tree',
+    slash: 'tree',
+    title: 'Branches',
+    section: 'thread',
+    run: { _tag: 'Operation', operation: 'threads.tree', input: { threadId: '{threadId}' } },
+    needsThread: true,
+  },
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'runtime',
+    id: 'runtime.status',
+    slash: 'status',
+    title: 'Status',
+    section: 'commands',
+    run: { _tag: 'Operation', operation: 'runtime.info', input: {} },
+  },
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'doctor',
+    id: 'doctor.run',
+    slash: 'doctor',
+    title: 'Doctor',
+    section: 'commands',
+    run: { _tag: 'Operation', operation: 'installation.doctor', input: {} },
+  },
+])
+
+/** The `Invoke` commands a drive emitted for one operation, without the contributed row they came from. */
+const invokesOf = (commands: ReadonlyArray<Command>, operation: string) =>
+  commands.flatMap(command => (command._tag === 'Invoke' && command.operation === operation ? [{ input: command.input, render: command.render }] : []))
+
 const base = (change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
   connection: 'ready',
   me: 'local',
+  composerCommands,
   threads: [thread('t1', 'Fix the flaky watcher test', 5), thread('t2', 'Port the inbox to the TUI', 4)],
   selected: 't1',
   messages: [message(1, 'human', 'Why does the watcher test flake?'), message(2, 'agent', 'It races its first event with the ready line.')],
@@ -236,11 +274,11 @@ describe('slash commands in the composer', () => {
     assert.strictEqual(names(), second, 'tab moves like down')
   })
 
-  it('an operation alias runs on the open thread; a typed command with its argument runs on enter', () => {
+  it('a contributed command runs on the open thread; a typed command with its argument runs on enter', () => {
     const tui = drive(base())
     tui.type('/tree')
     tui.press('return')
-    assert.deepInclude(tui.commands, { _tag: 'Invoke', operation: 'threads.tree', input: '{"threadId":"t1"}', render: undefined })
+    assert.deepInclude(invokesOf(tui.commands, 'threads.tree'), { input: '{"threadId":"t1"}', render: undefined })
 
     tui.type('/model scripted/default')
     tui.press('return')
@@ -252,15 +290,15 @@ describe('slash commands in the composer', () => {
     assert.strictEqual(tui.model.overlay._tag === 'OpForm' ? tui.model.overlay.tool.operation : '', 'memory.search')
   })
 
-  it('runs doctor from the short slash alias', () => {
+  it('runs doctor from the command the doctor contributes', () => {
     const doctor = tool('installation.doctor', 'Checks the health of this installation and says how to fix each problem. Reads only.')
     const tui = drive(base({ tools: [...tools, doctor] }))
     tui.type('/doc')
     assert.include(tui.screen, '› /doctor ', '/doc offers the short doctor alias')
     tui.press('return')
-    const invokes = tui.commands.filter(command => command._tag === 'Invoke' && command.operation === 'installation.doctor')
-    assert.strictEqual(invokes.length, 1, 'the alias reads the doctor once, and writes nothing')
-    assert.deepInclude(invokes[0], { input: '{}', render: undefined })
+    const invokes = invokesOf(tui.commands, 'installation.doctor')
+    assert.strictEqual(invokes.length, 1, 'the command reads the doctor once, and writes nothing')
+    assert.deepStrictEqual(invokes[0], { input: '{}', render: undefined })
     assert.strictEqual(tui.model.composer.text, '', 'the run clears the composer')
 
     // A connection that does not expose installation.doctor has no row to run: the alias never invokes it blind.
@@ -339,7 +377,7 @@ describe('mouse (SGR 1006 reports)', () => {
     tui.type('/st')
     const row = tui.find('/status')
     tui.mouse(0, row.x, row.y)
-    assert.deepInclude(tui.commands, { _tag: 'Invoke', operation: 'runtime.info', input: '{}', render: undefined })
+    assert.deepInclude(invokesOf(tui.commands, 'runtime.info'), { input: '{}', render: undefined })
     assert.strictEqual(tui.model.composer.text, '')
   })
 

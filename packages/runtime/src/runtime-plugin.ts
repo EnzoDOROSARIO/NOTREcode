@@ -18,6 +18,7 @@ import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-cont
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -178,6 +179,21 @@ export const runtimePlugin = (
         ...(yield* pluginSwitch),
         httpStreamsBase,
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        contributeUi({
+          plugin: 'runtime',
+          entries: [
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'runtime',
+              id: 'runtime.status',
+              slash: 'status',
+              title: 'Status',
+              description: 'The profile, home, project, plugins and server this installation runs with',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'runtime.info', input: {} },
+            },
+          ],
+        }),
         // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed.
         contribute(notificationsAudience).impl({
           name: 'undecided',

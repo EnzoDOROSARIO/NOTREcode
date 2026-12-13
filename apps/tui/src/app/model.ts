@@ -3,7 +3,6 @@ import type { TuiCommand } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import type { RenderSpec } from '@notrecode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
-import type { BudgetStatus } from '@notrecode/budgets/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { Goal } from '@notrecode/goals/contracts'
@@ -177,7 +176,7 @@ export interface StarterTask {
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
+export type Feature = 'inbox' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
 
 /** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
 export interface ThreadChoice {
@@ -299,11 +298,13 @@ export interface Model {
   readonly starters: ReadonlyArray<StarterTask>
   readonly inbox: InboxCounts | null
   readonly inboxItems: ReadonlyArray<InboxItem>
-  readonly budget: BudgetStatus | null
-  /** The plugins' status items (`StatusItem`) with a text now, in their declared order: drawn among the status line's numbers. */
+  /**
+   * The plugins' status items (`StatusItem`) with a text now for the open thread, in their declared order: drawn among the
+   * status line's numbers (the budget, the context share).
+   */
   readonly statusItems: ReadonlyArray<StatusItemText>
-  /** The selected thread's window use and mode (`agent.context`), for the status line. */
-  readonly context: { readonly through: number; readonly percent: number; readonly mode: 'build' | 'plan'; readonly hitPercent: number | null } | null
+  /** The selected thread's mode (`agent.context`) and the message it was read through, for the status line's mode chip. */
+  readonly context: { readonly through: number; readonly mode: 'build' | 'plan' } | null
   /** The open thread's goal (`goals.get`), shown in the status bar while it has one. */
   readonly goal: Goal | null
   readonly overlay: Overlay
@@ -371,7 +372,6 @@ const initialModel = (options: {
   starters: [],
   inbox: null,
   inboxItems: [],
-  budget: null,
   statusItems: [],
   context: null,
   goal: null,
@@ -440,8 +440,7 @@ export type Msg =
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
   | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
-  | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }
-  | { readonly _tag: 'StatusItemsLoaded'; readonly items: ReadonlyArray<StatusItemText> }
+  | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
   /** A pause or a resume answered: the goal the operation returned, drawn by the status line's chip. */
@@ -533,9 +532,8 @@ export type Command =
   | { readonly _tag: 'LoadInboxItems' }
   | { readonly _tag: 'MarkRead'; readonly id: string }
   | { readonly _tag: 'DecideInbox'; readonly id: string; readonly eventId: string; readonly action: string; readonly confirm?: boolean }
-  | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
-  /** Reads the plugins' status items (`ui.contributions`) and each one's query. */
-  | { readonly _tag: 'LoadStatusItems' }
+  /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
+  | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadCards'; readonly thread: string }
   /** Runs a contributed page command's operation (a key or a card action), then reads the thread's cards again. */

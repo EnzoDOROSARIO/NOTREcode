@@ -323,26 +323,11 @@ describe('tui navigation', () => {
   it('keeps the keys of what the user is doing when the contextual chips do not fit', () => {
     const busy = base({
       width: 80,
-      budget: {
-        id: 'daily',
-        scope: 'installation',
-        metric: 'costMicros',
-        window: 'day',
-        subject: null,
-        spent: 42,
-        limit: 100,
-        remaining: 58,
-        percent: 42,
-        state: 'ok',
-        windowStart: 0,
-        windowEnd: null,
-        forecast: null,
-        until: null,
-        windows: null,
-        overrides: 0,
-        held: [],
-      },
-      context: { through: 30, percent: 88, mode: 'plan', hitPercent: 12 },
+      statusItems: [
+        { id: 'budgets.thread', text: 'budget 42%', tone: null },
+        { id: 'agent-loop.context', text: 'ctx 88% · cache 12%', tone: null },
+      ],
+      context: { through: 30, mode: 'plan' },
       goal: {
         id: 'g1',
         threadId: 't1',

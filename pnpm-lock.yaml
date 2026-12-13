@@ -7294,9 +7294,6 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
-      '@notrecode/budgets':
-        specifier: workspace:*
-        version: link:../budgets
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
