@@ -8,4 +8,4 @@ $ notre processes shutdown --yes
 }
 $ notre processes list
 no processes yet; `notre processes start <name> "<command>"` starts one.
-# Before (live install, dogfood 2026-12-05 d-web #1): docs/research/dogfood-2026-12-05-d-web.md, apps/web/artifacts/dogfood-2026-12-05/d-web/11-terminal.png
+# Before (live install, dogfood 2026-12-05 d-web #1): apps/web/artifacts/dogfood-2026-12-05/d-web/11-terminal.png
