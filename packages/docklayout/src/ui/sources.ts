@@ -7,7 +7,7 @@ import type { PluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { PluginUrl } from '@notrecode/web-plugin/url'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@notrecode/ui-control/dialog'
-import { Effect, Layer, Option, Queue, Schema, Stream, Struct } from 'effect'
+import { Effect, Layer, Match, Option, Queue, Schema, Stream, Struct } from 'effect'
 import { settingControls, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@notrecode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectionSlot } from './body.ts'
@@ -559,8 +559,8 @@ const registerContributions = <R>(options: {
     // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the registry's loaders are Promises: the kernel call leaves Effect here.
     Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
   const loader = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' | 'SlotItem' }>, source: UiSource) => (): Promise<Body<R | IslandParams>> => {
-    switch (source._tag) {
-      case 'Island': {
+    return Match.typeTags<UiSource, Promise<Body<R | IslandParams>>>()({
+      Island: source => {
         const host = options.island
         if (host === undefined) return Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
         const request = { id: entry.id, module: source.module, panel: entry._tag === 'PanelKind', slot: entry._tag === 'SlotItem' ? entry.slot : undefined }
@@ -572,8 +572,8 @@ const registerContributions = <R>(options: {
           .then(([code, sheet]) => importPrebuiltIsland<R>({ plugin: entry.plugin, name: `${entry.plugin}/${path}`, source: code, style: sheet }))
           .then(prebuilt => host({ ...request, prebuilt }))
           .then(module => islandBody({ id: entry.id, island: module, search }))
-      }
-      case 'Module': {
+      },
+      Module: source => {
         const name = `${entry.plugin}/${source.path}`
         const effectUi = options.effectUi
         // Reading the file on a page without Effect UI would only report it as a broken body: refuse here, naming the
@@ -584,8 +584,8 @@ const registerContributions = <R>(options: {
             island => islandBody({ id: entry.id, island, search }),
           ),
         )
-      }
-      case 'Frame':
+      },
+      Frame: source => {
         // The document is served from its own route (`/ui/frame/<plugin>/<file>`) with a frame policy: a `srcdoc` frame
         // inherits the page's CSP, which refuses the script every frame needs. Reading it here keeps a missing file an
         // error the panel reports, rather than a blank 404 document.
@@ -601,7 +601,8 @@ const registerContributions = <R>(options: {
             url: source.url,
           }),
         )
-    }
+      },
+    })(source)
   }
   const iconOf = (name: string | undefined) => (name === undefined ? undefined : options.icons?.(name))
   /**

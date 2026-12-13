@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Redacted, Schema, Stream } from 'effect'
+import { Duration, Effect, Match, Option, Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { DiscordMessagePayload, isHumanMessage } from './message.ts'
 
@@ -62,17 +62,16 @@ const actionRow = (buttons: ReadonlyArray<MessageButton>) => [
 ]
 
 const interactionCallback = (answer: InteractionAnswer) => {
-  switch (answer._tag) {
-    case 'Reply':
-      return { type: channelMessage, data: { content: clip(answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }
-    case 'Update':
-      return { type: updateMessage, data: { content: clip(answer.text, maxContent), components: [], allowed_mentions: { parse: [] } } }
-    case 'Choices':
+  return Match.valueTags(answer, {
+    Reply: answer => ({ type: channelMessage, data: { content: clip(answer.text, maxContent), flags: ephemeral, allowed_mentions: { parse: [] } } }),
+    Update: answer => ({ type: updateMessage, data: { content: clip(answer.text, maxContent), components: [], allowed_mentions: { parse: [] } } }),
+    Choices: answer => {
       return {
         type: autocompleteResult,
         data: { choices: answer.choices.slice(0, maxChoices).map(choice => ({ name: clip(choice, 100), value: clip(choice, 100) })) },
       }
-  }
+    },
+  })
 }
 
 /** How often one call waits out a 429 before giving up: Discord's buckets reset in seconds, not minutes. */

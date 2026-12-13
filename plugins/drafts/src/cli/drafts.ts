@@ -1,5 +1,5 @@
 import { Caller, defineCliCommand, Output, renderElement } from '@notrecode/cli-plugin'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Match, Schema, Stream } from 'effect'
 import { type DraftEvent, draftsGet, draftsWatch } from '../contracts.ts'
 
 /**
@@ -8,17 +8,15 @@ import { type DraftEvent, draftsGet, draftsWatch } from '../contracts.ts'
  * padded into a column the reader has to realign). `--json` prints the event, CRDT bytes and all.
  */
 const describeEvent = (event: DraftEvent): string => {
-  switch (event._tag) {
-    case 'Snapshot':
-      return `${event.seq} · snapshot · ${event.draft.title} · ${event.draft.characters} characters`
-    case 'Updated':
-      return `${event.seq} · updated · ${event.title} · ${event.text.length} characters`
-    case 'Removed':
-      return `${event.draftId} · removed · the draft is gone`
-    case 'Cursor':
+  return Match.valueTags(event, {
+    Snapshot: event => `${event.seq} · snapshot · ${event.draft.title} · ${event.draft.characters} characters`,
+    Updated: event => `${event.seq} · updated · ${event.title} · ${event.text.length} characters`,
+    Removed: event => `${event.draftId} · removed · the draft is gone`,
+    Cursor: event => {
       // Live carets are ephemeral: print who moved, with no log position and no stored row.
       return `${event.participant.id} · caret in ${event.session} · anchor ${event.anchor ?? '-'} · head ${event.head ?? '-'}`
-  }
+    },
+  })
 }
 
 /**

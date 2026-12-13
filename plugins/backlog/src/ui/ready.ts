@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { Readiness, type ReadinessReason, backlogReady } from '../contracts.ts'
 
 /**
@@ -53,18 +53,13 @@ export class LoadReady extends Command.Service<LoadReady>()('backlog-ready/LoadR
 
 /** One reason in the words the frame used, so a person who read this panel before reads the same sentence. */
 export const reasonText = (reason: ReadinessReason): string => {
-  switch (reason._tag) {
-    case 'BlockedBy':
-      return `blocked by b:${reason.item} (${reason.status})`
-    case 'OpenChildren':
-      return `${String(reason.items.length)} open ${reason.items.length === 1 ? 'child' : 'children'}`
-    case 'Claimed':
-      return `claimed by ${reason.holder.id}`
-    case 'InProgress':
-      return `in progress (${reason.status})`
-    case 'Closed':
-      return reason.status
-  }
+  return Match.valueTags(reason, {
+    BlockedBy: reason => `blocked by b:${reason.item} (${reason.status})`,
+    OpenChildren: reason => `${String(reason.items.length)} open ${reason.items.length === 1 ? 'child' : 'children'}`,
+    Claimed: reason => `claimed by ${reason.holder.id}`,
+    InProgress: reason => `in progress (${reason.status})`,
+    Closed: reason => reason.status,
+  })
 }
 
 /** Why an item waits, as one line: `ready` when nothing stops it, else every reason in the order the read answered. */

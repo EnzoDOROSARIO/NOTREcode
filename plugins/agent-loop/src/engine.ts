@@ -3,7 +3,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Finish, ModelError, ModelRouteAudit, type ModelRequest, modelsInvoke, type RouteAttemptSink } from '@notrecode/models/contracts'
 import { type MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Deferred, Effect, type Schema, Stream } from 'effect'
+import { Deferred, Effect, Match, type Schema, Stream } from 'effect'
 
 /**
  * Posts a message once per `key`: the key is the message's correlation id, so a step re-run after a crash finds the
@@ -70,21 +70,25 @@ export const callModel = Effect.fn('call model')(function* (input: {
   const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
   yield* (stops.length === 0 ? parts : Stream.interruptWhen(parts, Effect.raceAll(stops))).pipe(
     Stream.runForEach(part => {
-      switch (part._tag) {
-        case 'TextDelta':
+      return Match.valueTags(part, {
+        TextDelta: part => {
           text += part.delta
           return input.onText?.(part.delta) ?? Effect.void
-        case 'ReasoningDelta':
+        },
+        ReasoningDelta: part => {
           reasoning += part.delta
           return input.onReasoning?.(part.delta) ?? Effect.void
-        case 'ToolCall':
+        },
+        ToolCall: part => {
           toolCalls.push({ id: part.id, name: part.name, params: part.params })
           return Effect.void
-        case 'Finish':
+        },
+        Finish: part => {
           finishReason = part.reason
           finish = part
           return Effect.void
-      }
+        },
+      })
     }),
     withInvocation(input.as),
     Effect.catchTag('ResolutionError', (error): Effect.Effect<never, ResolutionError | ModelError> => {

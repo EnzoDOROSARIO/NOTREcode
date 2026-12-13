@@ -5,7 +5,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { exposeTools, type Exposure, InternalExposure } from '@notrecode/mcp/contracts'
 import { Codec, matchesOperation } from '@notrecode/plugin-host'
-import { Cause, type Duration, Effect, Exit, FiberSet, JsonSchema, Option, Schema, SchemaRepresentation, type Scope } from 'effect'
+import { Cause, type Duration, Effect, Exit, FiberSet, JsonSchema, Match, Option, Schema, SchemaRepresentation, type Scope } from 'effect'
 import type { CallbackReply, CallExit, ContributionSpec, Hello, InvocationInfo, LanguageGrant, OperationSpec } from './protocol.ts'
 
 type Json = Schema.Json
@@ -150,20 +150,15 @@ const decodeVerdict = Schema.decodeUnknownEffect(
 
 const encodeEvent = Effect.fn('event encode')(function* (operation: AnyOperation, event: ObserveEvent<unknown, unknown, unknown>) {
   const input = yield* Codec.encodeValue(operation.input, event.input)
-  switch (event._tag) {
-    case 'Succeeded':
-    case 'Element':
-      return { _tag: event._tag, input, output: yield* Codec.encodeValue(operation.output, event.output) }
-    case 'Failed':
-      return { _tag: event._tag, input, error: yield* Codec.encodeFailure(operation.error, event.error) }
-    case 'Completed':
-      return { _tag: event._tag, input, elements: event.elements }
-    case 'Denied':
-    case 'Asked':
-      return { _tag: event._tag, input, reason: event.reason, by: event.by }
-    case 'Started':
-      return { _tag: event._tag, input }
-  }
+  // `Denied` and `Asked` share one member, so their tag alone cannot narrow it out of the union.
+  if ('reason' in event) return { _tag: event._tag, input, reason: event.reason, by: event.by }
+  return yield* Match.valueTags(event, {
+    Succeeded: event => Effect.map(Codec.encodeValue(operation.output, event.output), output => ({ _tag: event._tag, input, output })),
+    Element: event => Effect.map(Codec.encodeValue(operation.output, event.output), output => ({ _tag: event._tag, input, output })),
+    Failed: event => Effect.map(Codec.encodeFailure(operation.error, event.error), error => ({ _tag: event._tag, input, error })),
+    Completed: event => Effect.succeed({ _tag: event._tag, input, elements: event.elements }),
+    Started: event => Effect.succeed({ _tag: event._tag, input }),
+  })
 })
 
 const kernelTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])

@@ -1,7 +1,7 @@
 import { Component, Mount } from '@effect/ui'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { copyText } from './clipboard.ts'
@@ -328,27 +328,23 @@ const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs:
     )
 
 const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined, at: number) => {
-  switch (item._tag) {
-    case 'Paragraph':
+  return Match.valueTags(item, {
+    Paragraph: item => {
       return h.p.children(
         ...(refs?.breaks === true
           ? item.text.split('\n').flatMap((line, index) => (index === 0 ? inline(h, line, refs) : [h.br, ...inline(h, line, refs)]))
           : inline(h, item.text, refs)),
       )
-    case 'Heading':
-      return h.p
-        .class(item.level <= 2 ? topHeadingStyle : headingStyle)
-        .attr('data-markdown-heading', String(item.level))
-        .children(...inline(h, item.text, refs))
-    case 'List':
-      return list(h, item, refs)
-    case 'Code':
-      return codeFrameOf(h, item, refs, at)
-    case 'Quote':
-      return h.blockquote.children(...inline(h, item.text, refs))
-    case 'Table':
-      return table(h, item, refs)
-  }
+    },
+    Heading: item => h.p
+      .class(item.level <= 2 ? topHeadingStyle : headingStyle)
+      .attr('data-markdown-heading', String(item.level))
+      .children(...inline(h, item.text, refs)),
+    List: item => list(h, item, refs),
+    Code: item => codeFrameOf(h, item, refs, at),
+    Quote: item => h.blockquote.children(...inline(h, item.text, refs)),
+    Table: item => table(h, item, refs),
+  })
 }
 
 /** Markdown as elements, for a `prose` container; `refs` draws what the message names (revisions, images). */

@@ -2,7 +2,7 @@ import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, ty
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type PendingApproval, type RunSummary, runsApprove, runsGet, runsReject, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Match, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpPeer } from './json-rpc.ts'
 import { acpMethods, RequestPermissionResponse, type SessionUpdate, type StopReason, type ToolKind } from './schema.ts'
 
@@ -45,25 +45,25 @@ const titleOf = (operationId: string, input: Schema.Json): string => {
 
 /** The `session/update` an agent event streams, or undefined for the events ACP has no equivalent for. */
 const updateOf = (event: AgentEvent): SessionUpdate | undefined => {
-  switch (event._tag) {
-    case 'TextDelta':
-      return { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: event.delta } }
-    case 'ReasoningDelta':
-      return { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: event.delta } }
-    case 'ToolCalled':
-      return {
-        sessionUpdate: 'tool_call',
-        toolCallId: event.callId,
-        title: titleOf(event.operationId, event.input),
-        kind: kindOf(event.operationId),
-        status: 'pending',
-        rawInput: event.input,
-      }
-    case 'ToolFinished':
-      return { sessionUpdate: 'tool_call_update', toolCallId: event.callId, status: event.isError ? 'failed' : 'completed' }
-    default:
-      return undefined
-  }
+  return Match.value(event).pipe(
+    Match.withReturnType<SessionUpdate | undefined>(),
+    Match.tags({
+      TextDelta: event => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: event.delta } }),
+      ReasoningDelta: event => ({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: event.delta } }),
+      ToolCalled: event => {
+        return {
+          sessionUpdate: 'tool_call',
+          toolCallId: event.callId,
+          title: titleOf(event.operationId, event.input),
+          kind: kindOf(event.operationId),
+          status: 'pending',
+          rawInput: event.input,
+        }
+      },
+      ToolFinished: event => ({ sessionUpdate: 'tool_call_update', toolCallId: event.callId, status: event.isError ? 'failed' : 'completed' }),
+    }),
+    Match.orElse(() => undefined),
+  )
 }
 
 /** How notrecode's progress maps onto ACP: the tool kind and title a `tool_call` carries, and the update a delta becomes. */

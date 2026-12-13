@@ -1,3 +1,4 @@
+import { Match } from 'effect'
 import { Layouts } from './ops.ts'
 import type { RailEdit } from './rail-edit.ts'
 import { Rail, type RailEntry } from './rail.ts'
@@ -78,15 +79,15 @@ const setSection = (layout: Layout, edit: Extract<RailEdit, { _tag: 'SetSection'
 
 /** Applies one rail edit; an edit naming nothing the layout holds, or changing nothing, returns the same layout. */
 const apply = (layout: Layout, edit: RailEdit): Layout => {
-  switch (edit._tag) {
-    case 'Fold': {
+  return Match.valueTags(edit, {
+    Fold: edit => {
       const side = sideOf(layout, edit.onto)
       if (side === undefined) return layout
       const to =
         edit.index === undefined ? { _tag: 'Folder' as const, side, onto: edit.onto } : { _tag: 'Folder' as const, side, onto: edit.onto, index: edit.index }
       return Layouts.movePanel(layout, { panel: edit.panel, to })
-    }
-    case 'CreateFolder': {
+    },
+    CreateFolder: edit => {
       const dock = Layouts.docksOf(layout)[edit.side]
       const members = (edit.panels ?? []).filter(panel => groupPanels(layout, edit.side).includes(panel))
       if (dock.group === null) return layout
@@ -101,8 +102,8 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
       const at = members.length === 0 ? order.length : order.findIndex(panel => members.includes(panel))
       const others = (panels: ReadonlyArray<string>) => panels.filter(panel => !members.includes(panel))
       return withOrder(created, edit.side, [...others(order.slice(0, at)), ...members, ...others(order.slice(at))])
-    }
-    case 'RenameFolder': {
+    },
+    RenameFolder: edit => {
       const side = sideOf(layout, edit.folder)
       if (side === undefined) return layout
       const folders = Rail.foldersOf(Layouts.docksOf(layout)[side])
@@ -113,8 +114,8 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
         side,
         folders.map(folder => (folder.id === edit.folder ? { ...folder, name } : folder)),
       )
-    }
-    case 'SetFolderIcon': {
+    },
+    SetFolderIcon: edit => {
       const side = sideOf(layout, edit.folder)
       if (side === undefined) return layout
       const folders = Rail.foldersOf(Layouts.docksOf(layout)[side])
@@ -128,8 +129,8 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
           return edit.icon === undefined ? rest : { ...rest, icon: edit.icon }
         }),
       )
-    }
-    case 'DeleteFolder': {
+    },
+    DeleteFolder: edit => {
       const side = sideOf(layout, edit.folder)
       if (side === undefined) return layout
       return withFolders(
@@ -137,12 +138,10 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
         side,
         Rail.foldersOf(Layouts.docksOf(layout)[side]).filter(folder => folder.id !== edit.folder),
       )
-    }
-    case 'RemoveFromFolder':
-      return removeFromFolder(layout, edit.panel)
-    case 'Reorder':
-      return reorder(layout, edit)
-    case 'SetHidden': {
+    },
+    RemoveFromFolder: edit => removeFromFolder(layout, edit.panel),
+    Reorder: edit => reorder(layout, edit),
+    SetHidden: edit => {
       const side = sideOf(layout, edit.panel)
       if (side === undefined) return layout
       const dock = Layouts.docksOf(layout)[side]
@@ -150,16 +149,15 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
       if (hidden.includes(edit.panel) === edit.hidden) return layout
       const next = edit.hidden ? [...hidden, edit.panel] : hidden.filter(panel => panel !== edit.panel)
       return { ...layout, docks: { ...Layouts.docksOf(layout), [side]: Rail.withRail(dock, { folders: Rail.foldersOf(dock), hidden: next }) } }
-    }
-    case 'SetSection':
-      return setSection(layout, edit)
-    case 'Reset': {
+    },
+    SetSection: edit => setSection(layout, edit),
+    Reset: edit => {
       const dock = Layouts.docksOf(layout)[edit.side]
       if (dock.folders === undefined && dock.hidden === undefined && dock.foot === undefined && dock.lifted === undefined) return layout
       const reset = Rail.withSections(Rail.withRail(dock, { folders: [], hidden: [] }), { foot: [], lifted: [] })
       return { ...layout, docks: { ...Layouts.docksOf(layout), [edit.side]: reset } }
-    }
-  }
+    },
+  })
 }
 
 /** The HTML drag data type of a host's foot launcher, so either rail section takes it (`LayoutViewInputs.railTop`). */

@@ -1,7 +1,7 @@
 import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { type AlertDialogParts, Dialog } from '@effect/ui-kit'
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -205,18 +205,13 @@ const GalleryDef = Html.component({
 const shownUri = (props: typeof GalleryProps.Type) => props.images[props.index]?.uri ?? ''
 
 /** The component's message for a gesture the picture reported. */
-const fromGesture = (gesture: ZoomGesture): GalleryMessage => {
-  switch (gesture._tag) {
-    case 'Zoomed':
-      return GalleryMessage.Zoomed({ factor: gesture.factor, cx: gesture.cx, cy: gesture.cy, box: gesture.box })
-    case 'Panned':
-      return GalleryMessage.Panned({ dx: gesture.dx, dy: gesture.dy, box: gesture.box })
-    case 'Toggled':
-      return GalleryMessage.Toggled({ cx: gesture.cx, cy: gesture.cy, actual: gesture.actual, box: gesture.box })
-    case 'Fitted':
-      return GalleryMessage.Fitted()
-  }
-}
+const fromGesture = (gesture: ZoomGesture): GalleryMessage =>
+  Match.valueTags(gesture, {
+    Zoomed: zoomed => GalleryMessage.Zoomed({ factor: zoomed.factor, cx: zoomed.cx, cy: zoomed.cy, box: zoomed.box }),
+    Panned: panned => GalleryMessage.Panned({ dx: panned.dx, dy: panned.dy, box: panned.box }),
+    Toggled: toggled => GalleryMessage.Toggled({ cx: toggled.cx, cy: toggled.cy, actual: toggled.actual, box: toggled.box }),
+    Fitted: () => GalleryMessage.Fitted(),
+  })
 
 export const ImageGallery = GalleryDef.make({
   // A picture opens fitted: nothing is zoomed until the reader says so.

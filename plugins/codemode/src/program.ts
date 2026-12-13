@@ -3,7 +3,7 @@ import { ApprovalRequired, WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Match, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'
 import { type JournalEntry, makeJournal, makeReplay, type ProgramKey } from './journal.ts'
@@ -30,19 +30,13 @@ const replyFor = (operationId: string, error: WireError, encoded: Json): CallRep
     const message = [textField(inner, 'message'), textField(inner, 'hint')].filter(text => text !== undefined).join(' ') || JSON.stringify(inner)
     return { ok: false, error: { tag, operationId, message, data: inner } }
   }
-  const message = (() => {
-    switch (error._tag) {
-      case 'OperationDenied':
-        return `${operationId} was denied by ${error.by}: ${error.reason}`
-      case 'ApprovalRequired':
-        return `${operationId} needs approval: ${error.reason}`
-      case 'InvalidInput':
-      case 'ResolutionError':
-        return error.message
-      case 'PlanDrift':
-        return `the loaded plugins changed while the program ran (${error.expected} → ${error.actual}); run it again`
-    }
-  })()
+  const message = Match.valueTags(error, {
+    OperationDenied: error => `${operationId} was denied by ${error.by}: ${error.reason}`,
+    ApprovalRequired: error => `${operationId} needs approval: ${error.reason}`,
+    InvalidInput: error => error.message,
+    ResolutionError: error => error.message,
+    PlanDrift: error => `the loaded plugins changed while the program ran (${error.expected} → ${error.actual}); run it again`,
+  })
   return { ok: false, error: { tag: error._tag, operationId, message, data: encoded } }
 }
 

@@ -1,3 +1,4 @@
+import { Match, Record } from 'effect'
 import {
   type BottomDock,
   bottomHeightBounds,
@@ -291,12 +292,10 @@ const placeInNewGroup = (layout: Layout, panel: PanelId, place: (layout: Layout,
 }
 
 const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
-  switch (to._tag) {
-    case 'Tab':
-      return insertTab(layout, { group: to.group, panel, index: to.index })
-    case 'Center':
-      return insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 })
-    case 'Edge': {
+  return Match.valueTags(to, {
+    Tab: to => insertTab(layout, { group: to.group, panel, index: to.index }),
+    Center: to => insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 }),
+    Edge: to => {
       if (layout.root === null || !leaves(layout.root).includes(to.group))
         return insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 })
       const root = layout.root
@@ -306,28 +305,27 @@ const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
           mapLeaf(root, to.group, leaf => split({ existing: leaf, added: id, edge: to.edge, addedSize: 0.5 })),
         ),
       )
-    }
-    case 'Root':
+    },
+    Root: to => {
       return placeInNewGroup(layout, panel, (next, id) => {
         if (next.root === null) return { ...next, root: { _tag: 'Leaf', group: id } }
         const siblings = next.root._tag === 'Branch' && next.root.orientation === orientationOf(to.edge) ? next.root.children.length : 1
         return withRoot({ ...next, maximized: null }, split({ existing: next.root, added: id, edge: to.edge, addedSize: 1 / (siblings + 1) }))
       })
-    case 'Float':
-      return placeInNewGroup(layout, panel, (next, id) => ({ ...next, floating: [...next.floating, { group: id, rect: to.rect }] }))
-    case 'Dock': {
+    },
+    Float: to => placeInNewGroup(layout, panel, (next, id) => ({ ...next, floating: [...next.floating, { group: id, rect: to.rect }] })),
+    Dock: to => {
       const group = docksOf(layout)[to.side].group
       if (group !== null) return insertTab(layout, { group, panel, index: to.index })
       return placeInNewGroup(layout, panel, (next, id) => withDock(next, to.side, { group: id, collapsed: false }))
-    }
-    case 'Bottom': {
+    },
+    Bottom: to => {
       const group = bottomOf(layout).group
       if (group !== null) return insertTab(layout, { group, panel, index: to.index })
       return placeInNewGroup(layout, panel, (next, id) => withBottom(next, { group: id, collapsed: false }))
-    }
-    case 'Folder':
-      return placeInFolder(layout, panel, to)
-    case 'DockEdge': {
+    },
+    Folder: to => placeInFolder(layout, panel, to),
+    DockEdge: to => {
       const half = stackedGroup(layout, to.side, to.edge)
       if (half !== undefined) return insertTab(layout, { group: half, panel, index: layout.groups[half]?.panels.length ?? 0 })
       const group = docksOf(layout)[to.side].group
@@ -335,8 +333,8 @@ const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
         const shown = withDock(next, to.side, group === null ? { group: id, collapsed: false } : { collapsed: false })
         return group === null ? shown : withStack(shown, to.side, { group: id, edge: to.edge, split: 0.5 })
       })
-    }
-  }
+    },
+  })
 }
 
 const targetExists = (layout: Layout, to: DropTarget) => {
@@ -440,7 +438,7 @@ const foldClosedDockView = (before: Layout, after: Layout, panel: PanelId): Layo
 const closeGroup = (layout: Layout, options: { readonly group: GroupId }): Layout => {
   const group = layout.groups[options.group]
   if (group === undefined) return layout
-  const panels = Object.fromEntries(Object.entries(layout.panels).filter(([id]) => !group.panels.includes(id)))
+  const panels = Record.filter(layout.panels, (_, id) => !group.panels.includes(id))
   return { ...removeGroup(layout, group.id), panels }
 }
 

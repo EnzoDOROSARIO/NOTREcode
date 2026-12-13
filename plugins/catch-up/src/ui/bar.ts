@@ -5,7 +5,7 @@ import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-pl
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { catchUpRecap, Recap } from '../contracts.ts'
 import { Jump, Landing, LandingReport } from './landing.ts'
 
@@ -156,18 +156,13 @@ export const CatchUpBarNoDeps = BarDef.make({
   init: $ => $.set({ phase: 'opening', after: 0, recap: null, atBottom: true, dividerAbove: false, dismissed: false, jump: null }),
   update: {
     Reported: ($, { report }) => {
-      switch (report._tag) {
-        case 'Landed':
-          return $.evolve({ phase: 'landed', after: report.seq }).run(ReadRecap.make({ after: report.seq }))
-        case 'NothingNew':
-          return $.evolve({ phase: 'quiet' })
-        case 'Scrolled':
-          return $.evolve({ atBottom: report.atBottom, dividerAbove: report.dividerAbove })
-        case 'Grew':
-          return $.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({})
-        case 'PressedJump':
-          return $.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({})
-      }
+      return Match.valueTags(report, {
+        Landed: report => $.evolve({ phase: 'landed', after: report.seq }).run(ReadRecap.make({ after: report.seq })),
+        NothingNew: () => $.evolve({ phase: 'quiet' }),
+        Scrolled: report => $.evolve({ atBottom: report.atBottom, dividerAbove: report.dividerAbove }),
+        Grew: () => $.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({}),
+        PressedJump: () => $.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({}),
+      })
     },
     GotRecap: ($, { recap, dismissed }) => $.evolve({ recap, dismissed }),
     // A recap that cannot be read (the server restarting) keeps the one drawn; with none, the row stays away.

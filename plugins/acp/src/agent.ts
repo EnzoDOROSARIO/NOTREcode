@@ -1,7 +1,7 @@
 import { agentInterrupt } from '@notrecode/agent-loop/contracts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type MessagePart, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { Console, Effect, type Path, Schema } from 'effect'
+import { Console, Effect, Match, type Path, Schema } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpNotificationHandler, type AcpPeer, type AcpRequestHandler } from './json-rpc.ts'
 import { acpProgress, runAcpPrompt } from './prompt-turn.ts'
 import {
@@ -71,36 +71,37 @@ const initializeResponse = {
 /** One `session/update` per stored message part, so `session/load` replays the history an editor shows. */
 const updatesOf = (message: Message): ReadonlyArray<SessionUpdate> =>
   message.parts.flatMap(part => {
-    switch (part._tag) {
-      case 'Text': {
-        const chunk: SessionUpdate = {
-          sessionUpdate: message.author.kind === 'agent' ? 'agent_message_chunk' : 'user_message_chunk',
-          content: { type: 'text', text: part.text },
-        }
-        return [chunk]
-      }
-      case 'ToolCall': {
-        const call: SessionUpdate = {
-          sessionUpdate: 'tool_call',
-          toolCallId: part.callId,
-          title: acpProgress.titleOf(part.tool, part.input),
-          kind: acpProgress.kindOf(part.tool),
-          status: 'completed',
-          rawInput: part.input,
-        }
-        return [call]
-      }
-      case 'ToolResult': {
-        const result: SessionUpdate = {
-          sessionUpdate: 'tool_call_update',
-          toolCallId: part.callId,
-          status: part.isError ? 'failed' : 'completed',
-        }
-        return [result]
-      }
-      default:
-        return []
-    }
+    return Match.value(part).pipe(
+      Match.tags({
+        Text: part => {
+          const chunk: SessionUpdate = {
+            sessionUpdate: message.author.kind === 'agent' ? 'agent_message_chunk' : 'user_message_chunk',
+            content: { type: 'text', text: part.text },
+          }
+          return [chunk]
+        },
+        ToolCall: part => {
+          const call: SessionUpdate = {
+            sessionUpdate: 'tool_call',
+            toolCallId: part.callId,
+            title: acpProgress.titleOf(part.tool, part.input),
+            kind: acpProgress.kindOf(part.tool),
+            status: 'completed',
+            rawInput: part.input,
+          }
+          return [call]
+        },
+        ToolResult: part => {
+          const result: SessionUpdate = {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: part.callId,
+            status: part.isError ? 'failed' : 'completed',
+          }
+          return [result]
+        },
+      }),
+      Match.orElse(() => []),
+    )
   })
 
 /** Replays one page of a thread, then the next one the cursor names, so history arrives oldest first. */

@@ -19,7 +19,7 @@ import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, r
 import { ConfigStores, runtimePaths } from '@notrecode/runtime'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { connect } from '@notrecode/transport/client'
-import { Clock, ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
+import { Clock, ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Match, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import {
   type AssistDelivery,
@@ -469,16 +469,14 @@ const runSession = (args: {
         const serveFailed = yield* Deferred.make<string>()
         yield* caller.stream(relayServe, {}).pipe(
           Stream.runForEach((event): Effect.Effect<void> => {
-            switch (event._tag) {
-              case 'Connected':
-                return out.status('relay connected; waiting for the helper to join')
-              case 'Paired':
-                return Deferred.succeed(paired, { deviceId: event.deviceId, name: event.name, sas: event.sas })
-              case 'Disconnected':
-                return out.status(`relay connection lost (${event.reason}); reconnecting`)
-              default:
-                return Effect.void
-            }
+            return Match.value(event).pipe(
+              Match.tags({
+                Connected: () => out.status('relay connected; waiting for the helper to join'),
+                Paired: event => Deferred.succeed(paired, { deviceId: event.deviceId, name: event.name, sas: event.sas }),
+                Disconnected: event => out.status(`relay connection lost (${event.reason}); reconnecting`),
+              }),
+              Match.orElse(() => Effect.void),
+            )
           }),
           // A stream failure reaches a command as the CLI renders it (the relay's own message), which is what this prints.
           Effect.catch(error => Deferred.succeed(serveFailed, error.message)),

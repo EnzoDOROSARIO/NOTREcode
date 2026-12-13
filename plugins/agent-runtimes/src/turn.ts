@@ -21,7 +21,7 @@ import {
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
@@ -134,21 +134,18 @@ const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Jso
 const remoteReportDirectory = '.notrecode-report'
 
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
-  switch (event._tag) {
-    case 'Text':
-      return event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text }
-    case 'Reasoning':
-      return { _tag: 'Extension', kind: 'agent.reasoning', data: { text: event.text } }
-    case 'ToolCall':
-      return { _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }
-    case 'ToolResult':
-      return { _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }
-    // Apart from the agent's own rows: the turn's subagent list reads it as that subagent's transcript.
-    case 'Subagent':
-      return { _tag: 'Extension', kind: subagentPartKind, data: { parent: event.parent, activity: event.activity } }
-    default:
-      return undefined
-  }
+  return Match.value(event).pipe(
+    Match.withReturnType<MessagePart | undefined>(),
+    Match.tags({
+      Text: event => event.text.trim() === '' ? undefined : { _tag: 'Text', text: event.text },
+      Reasoning: event => ({ _tag: 'Extension', kind: 'agent.reasoning', data: { text: event.text } }),
+      ToolCall: event => ({ _tag: 'ToolCall', callId: event.callId, tool: event.tool, input: event.input }),
+      ToolResult: event => ({ _tag: 'ToolResult', callId: event.callId, output: event.output, isError: event.isError }),
+      // Apart from the agent's own rows: the turn's subagent list reads it as that subagent's transcript.
+      Subagent: event => ({ _tag: 'Extension', kind: subagentPartKind, data: { parent: event.parent, activity: event.activity } }),
+    }),
+    Match.orElse(() => undefined),
+  )
 }
 
 /**
