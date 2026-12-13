@@ -15,15 +15,16 @@ import { writeScreenshotReported } from './screenshot-write.ts'
 
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
-/** A finger resting on `selector` past the hold, then lifting: the events a touch screen sends. */
-const longPress = (page: Page, selector: string) =>
+/** A finger resting on `selector` until the hold opens `opens`, then lifting: the events a touch screen sends. */
+const longPress = (page: Page, selector: string, opens: string) =>
   Effect.promise(async () => {
     const target = page.locator(selector).first()
     const box = await target.boundingBox()
     if (box === null) throw new Error(`${selector} has no box to press`)
     const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, pointerType: 'touch', isPrimary: true, bubbles: true }
     await target.dispatchEvent('pointerdown', at)
-    await page.waitForTimeout(700)
+    // The hold opens the menu while the finger still rests, so the menu itself says the hold has passed.
+    await page.locator(opens).waitFor({ state: 'attached', timeout: 10_000 })
     await target.dispatchEvent('pointerup', at)
     // The lift's click, as a touch screen sends it: the long press swallows it, so the tab is not also activated.
     await target.dispatchEvent('click', at)
@@ -56,7 +57,7 @@ describe('web: the phone tab switcher’s long-press menu', () => {
           const tab = '[data-wb-switch][aria-selected="true"]'
           yield* seeText(page, tab, 'Release notes')
 
-          yield* longPress(page, tab)
+          yield* longPress(page, tab, '#tab-menu')
           yield* seeAttached(page, '#tab-menu')
           assert.strictEqual(yield* Effect.promise(() => page.locator(tab).getAttribute('aria-expanded')), 'true', 'the item says its menu is open')
           yield* seeText(page, '#tab-menu', 'Edit title')
