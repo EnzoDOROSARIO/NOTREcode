@@ -40,7 +40,8 @@ const queued: RunDetail = {
 }
 
 /** The answer an operation's own output Schema accepts, so the fake cannot drift from the contract the turn reads. */
-const answering = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, value: Schema.Json) => Schema.decodeUnknownEffect(operation.output)(value)
+const answering = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, value: Schema.Json) =>
+  Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie)
 
 /**
  * A server whose `agent.run` answers a run id that no journal records yet, and whose journal never says a word about it:

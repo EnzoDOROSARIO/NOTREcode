@@ -429,6 +429,12 @@ importers:
       '@notrecode/checkpoints':
         specifier: workspace:*
         version: link:../../plugins/checkpoints
+      '@notrecode/cli-chat':
+        specifier: workspace:*
+        version: link:../../plugins/cli-chat
+      '@notrecode/cli-headless':
+        specifier: workspace:*
+        version: link:../../plugins/cli-headless
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin

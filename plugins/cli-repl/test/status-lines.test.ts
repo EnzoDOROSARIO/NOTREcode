@@ -9,10 +9,11 @@ import { statusLines } from '../src/repl-loop.ts'
  * answer it used to guess.
  */
 describe('a hand-written command reads its operation by contract', () => {
-  it('the REPL `/status` renders a `runtime.info` answer, not a local shape', () => {
-    // `runtime.info` answers `RuntimeInfo` (packages/runtime/src/runtime-plugin.ts); `approvals` is the field a local
-    // `Schema.Struct({ …, approvals: Schema.String })` widened, so a renamed or narrowed contract field failed nowhere.
-    expectTypeOf(statusLines).parameter(0).toEqualTypeOf<RuntimeInfo>()
+  it('the REPL `/status` renders fields every `runtime.info` answer has', () => {
+    // `runtime.info` answers `RuntimeInfo` (packages/runtime/src/runtime-plugin.ts). The REPL reads it by id (the runtime
+    // depends on cli-repl, not back), so this pins the fields it prints to the contract: renaming or narrowing
+    // `approvals`, `home` or `project` there fails here at typecheck.
+    expectTypeOf<RuntimeInfo>().toExtend<Parameters<typeof statusLines>[0]>()
     expectTypeOf(statusLines).returns.toEqualTypeOf<ReadonlyArray<string>>()
   })
 })

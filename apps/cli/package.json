@@ -24,6 +24,8 @@
     "@notrecode/budgets": "workspace:*",
     "@notrecode/capability-builtins": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
+    "@notrecode/cli-chat": "workspace:*",
+    "@notrecode/cli-headless": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/cli-repl": "workspace:*",
     "@notrecode/code-intel": "workspace:*",

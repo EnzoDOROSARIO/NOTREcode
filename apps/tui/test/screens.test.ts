@@ -4,7 +4,6 @@ import type { Message, MessagePart, Thread } from '@notrecode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { TranscriptViewport } from '../src/app/transcript-viewport.ts'
 import { darkTheme, monoTheme } from '../src/app/theme.ts'
-import { Update } from '../src/app/update.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { Canvas } from '../src/render/screen.ts'
@@ -147,25 +146,7 @@ describe('screens', () => {
         toolStatus: {},
         focus: 'composer',
         run: null,
-        goal: {
-          id: 'g1',
-          threadId: 't1',
-          objective: 'Ship the release notes.',
-          phase: 'paused',
-          revision: 7,
-          rounds: 4,
-          maxRounds: 20,
-          idleRounds: 3,
-          blockReports: 0,
-          reason: { code: 'stalled', message: '3 rounds in a row produced no new messages, evidence or diff' },
-          evidence: null,
-          triggerId: 'goal-g1',
-          budgetId: null,
-          owner: 'local',
-          createdBy: 'local',
-          createdAt: 0,
-          updatedAt: 0,
-        },
+        statusItems: [{ id: 'goals.goal', text: 'goal 4/20 paused', tone: null }],
       }),
     ))
 

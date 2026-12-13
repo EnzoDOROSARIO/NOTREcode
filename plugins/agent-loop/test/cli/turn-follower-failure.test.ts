@@ -50,11 +50,12 @@ const lifecycle = (state: RunState, cursor: number): RunEvent => ({
 const delta = { _tag: 'Delivery', cursor: 1, event: { _tag: 'TextDelta', runId, threadId, step: 0, delta: 'Partial answer' } } as const
 
 /** The answer an operation's own output Schema accepts, so the fake cannot drift from the contract the turn reads. */
-const answering = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, value: Schema.Json) => Schema.decodeUnknownEffect(operation.output)(value)
+const answering = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, value: Schema.Json) =>
+  Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie)
 
 /** The same for a subscription: the deliveries it sends, decoded the way the CLI reads them. */
 const delivering = <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, values: ReadonlyArray<Schema.Json>) =>
-  Stream.mapEffect(Stream.fromIterable(values), value => Schema.decodeUnknownEffect(operation.output)(value))
+  Stream.mapEffect(Stream.fromIterable(values), value => Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie))
 
 /**
  * A kernel whose `agent.events` subscription hands over one delta and then fails, and whose journal reaches a terminal

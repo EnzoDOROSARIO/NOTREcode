@@ -359,15 +359,13 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     const shown = KeyHelp.footer(model, Math.max(0, room))
     return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
-  const metrics: ReadonlyArray<StatusChip> = [
-    // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
-    // status bar's items, in the same words.
-    ...model.statusItems.map(item => ({
-      text: ` ${item.text} `,
-      style: bar(theme[statusTones[item.tone ?? 'muted']]),
-      action: null,
-    })),
-  ]
+  // The plugins' status items, as their declarations fill them (`StatusItem`): the budget, the context share, the web
+  // status bar's items, in the same words.
+  const metrics: ReadonlyArray<StatusChip> = model.statusItems.map(item => ({
+    text: ` ${item.text} `,
+    style: bar(theme[statusTones[item.tone ?? 'muted']]),
+    action: null,
+  }))
   for (const chip of metrics) {
     if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break
     put(chip)

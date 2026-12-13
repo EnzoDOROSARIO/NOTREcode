@@ -9,7 +9,7 @@ import { contributedEntries } from './contributed-index.ts'
  */
 
 /** What a command calls. A command that changes or reads domain state names its operations; anything else is a documented local action. */
-export type CommandTarget =
+type CommandTarget =
   | { readonly kind: 'operations'; readonly operations: ReadonlyArray<string> }
   /** `ops run` / `ops watch`: whichever operation the caller names. */
   | { readonly kind: 'any-operation' }

@@ -562,8 +562,8 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-agent-mail-messages-desktop.png",
-          "apps/web/artifacts/generated/panel-agent-mail-messages-phone.png"
+          "apps/web/artifacts/generated/panel-agent-mail-messages-desktop.webp",
+          "apps/web/artifacts/generated/panel-agent-mail-messages-phone.webp"
         ],
         "from": [
           "panel:agent-mail.messages"
@@ -913,6 +913,48 @@
         ],
         "from": [
           "op:checkpoints.diff"
+        ]
+      }
+    },
+    "cli-chat/chat-turn": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt"
+        ],
+        "from": [
+          "op:messages.send"
+        ]
+      }
+    },
+    "cli-headless/headless-turn": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.send.txt"
+        ],
+        "from": [
+          "op:messages.send"
+        ]
+      }
+    },
+    "cli-repl/model-routes": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/models.list.txt",
+          "apps/cli/artifacts/generated/messages.list.txt"
+        ],
+        "from": [
+          "op:models.list",
+          "op:messages.list"
+        ]
+      }
+    },
+    "cli-repl/resume-picker": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/messages.list.txt"
+        ],
+        "from": [
+          "op:messages.list"
         ]
       }
     },
@@ -2537,6 +2579,17 @@
         ]
       }
     },
+    "threads/archive-holds-panel": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-threads-desktop.webp",
+          "apps/web/artifacts/generated/panel-threads-phone.webp"
+        ],
+        "from": [
+          "panel:threads"
+        ]
+      }
+    },
     "threads/branches": {
       "cli": {
         "files": [
@@ -2760,10 +2813,14 @@
     "triggers/wake-me": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/wake.me.txt"
+          "apps/cli/artifacts/generated/wake.me.txt",
+          "apps/cli/artifacts/generated/triggers.list.txt",
+          "apps/cli/artifacts/generated/triggers.disable.txt"
         ],
         "from": [
-          "op:wake.me"
+          "op:wake.me",
+          "op:triggers.list",
+          "op:triggers.disable"
         ]
       },
       "web": {

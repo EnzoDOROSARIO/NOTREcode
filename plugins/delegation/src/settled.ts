@@ -67,12 +67,8 @@ export const settledSteps =
           }
         }).pipe(Effect.withSpan('delegation wake wait', { attributes: { thread: input.threadId } }))
         const wakes = Stream.unfold(undefined, () =>
-          Effect.map(
-            nextWake,
-            Option.match({
-              onNone: () => undefined,
-              onSome: (runId): readonly [SettledStep, undefined] => [{ _tag: 'Woken', runId }, undefined],
-            }),
+          Effect.map(nextWake, wake =>
+            Option.getOrUndefined(Option.map(wake, (runId): readonly [SettledStep, undefined] => [{ _tag: 'Woken', runId }, undefined])),
           ),
         )
 

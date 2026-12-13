@@ -3,7 +3,6 @@ import { HistoryEntry } from '@notrecode/plugin-host/contracts'
 import { ChangeResult, PluginStatus, PluginSummary as FullSummary } from '@notrecode/runtime/plugin-switch-contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Result, Schema, Struct } from 'effect'
-import { PluginDetail as FullDetail } from '../contracts.ts'
 
 /** As much of `PluginSummary` as a row reads; `core` and `hosts` may be left out by a host that predates them. */
 const PluginSummary = Schema.Struct({
@@ -19,20 +18,18 @@ const Disabled = Schema.Struct(Struct.pick(ChangeResult.fields, ['followUps']))
 const followUpsText = (output: Schema.Json): string =>
   (ScreenSpecs.decode(Disabled, output).followUps ?? []).map(followUp => `${followUp.message} · next: ${followUp.next}`).join(' · ')
 
+/** One config file's word on a plugin, as `plugins.info` answers it (`ScopeSettings` in this plugin's contracts). */
+const ScopeSettings = Schema.Struct({ enabled: Schema.NullOr(Schema.Boolean), config: Schema.NullOr(Schema.Json) })
+
+/**
+ * As much of `plugins.info` as the detail reads. The summary fields come from the runtime's contract; the rest is spelled
+ * here, because this plugin's contracts module loads the triggers contracts and every terminal test would load them too.
+ */
 const PluginDetail = Schema.Struct({
-  ...Struct.pick(FullDetail.fields, [
-    'description',
-    'status',
-    'kind',
-    'version',
-    'source',
-    'exposes',
-    'config',
-    'requires',
-    'missing',
-    'settings',
-    'diagnostics',
-  ]),
+  ...Struct.pick(FullSummary.fields, ['description', 'status', 'kind', 'version', 'source', 'exposes', 'missing', 'diagnostics']),
+  config: Schema.NullOr(Schema.Json),
+  requires: Schema.Array(Schema.String),
+  settings: Schema.Struct({ installation: ScopeSettings, project: Schema.NullOr(ScopeSettings) }),
   steps: Schema.Array(Schema.Struct({ title: Schema.String, status: Schema.String, hint: Schema.String })),
 })
 

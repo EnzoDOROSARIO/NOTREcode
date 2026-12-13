@@ -35,7 +35,7 @@ command or a generated command runs on the current backend (this process, or the
 3. `test/prompt-before-boot.test.ts` — the prompt is drawn before the boot, and an initial prompt starts the boot first.
 4. `test/model-routes.system.test.ts` — `/model` sets the runtime with a CLI's own id; a choice belongs to its thread.
 5. `test/picker-lazy.test.ts` — the picker is reached only through a dynamic import.
-6. `test/status-lines.test.ts` — `/status` reads `runtime.info` by contract.
+6. `test/status-lines.test.ts` — `/status` reads `runtime.info` by id, pinned to its contract at typecheck.
 
 The CLI keeps the end-to-end proofs that need its process: `apps/cli/test/repl.test.ts`, `repl-contributed.test.ts`,
 `repl-complete-pty.system.test.ts`, `resume-picker-lazy.system.test.ts`, `repl-prompt-lazy.test.ts`, `bundle-ascii.test.ts`.

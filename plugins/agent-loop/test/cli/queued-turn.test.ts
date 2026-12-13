@@ -38,10 +38,11 @@ const lifecycle = (runId: string, state: 'running' | 'completed', cursor: number
   event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null },
 })
 
-const answering = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, value: Schema.Json) => Schema.decodeUnknownEffect(operation.output)(value)
+const answering = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, value: Schema.Json) =>
+  Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie)
 
 const delivering = <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, values: ReadonlyArray<Schema.Json>) =>
-  Stream.mapEffect(Stream.fromIterable(values), value => Schema.decodeUnknownEffect(operation.output)(value))
+  Stream.mapEffect(Stream.fromIterable(values), value => Schema.decodeUnknownEffect(operation.output)(value).pipe(Effect.orDie))
 
 /** The journal as a REPL sees it after a queued steer: its own turn ends, other threads and other kinds run, then the next turn. */
 const kernel = (): ReplCalls => ({

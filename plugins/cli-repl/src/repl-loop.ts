@@ -269,12 +269,9 @@ export interface StatusSession {
   readonly project: string
 }
 
-/** The fields of the installation's `runtime.info` answer `/status` prints (the runtime depends on this plugin, not back). */
-export interface StatusInfo {
-  readonly project: string | null
-  readonly home: string
-  readonly approvals: string
-}
+/** The fields of the installation's `runtime.info` answer `/status` prints, read by id: the runtime depends on this plugin, not back. */
+const StatusInfo = Schema.Struct({ project: Schema.NullOr(Schema.String), home: Schema.String, approvals: Schema.String })
+type StatusInfo = typeof StatusInfo.Type
 
 /** What `/status` prints: the thread, run, agent and model this terminal holds, then the installation's `runtime.info` answer. */
 export const statusLines = (info: StatusInfo, session: StatusSession): ReadonlyArray<string> => [
@@ -727,7 +724,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           const result = yield* foreground(
             turnRender.withProgress(
               phase,
-              turns.run({
+              turns.run<R | Output>({
                 kernel: calls,
                 threadId,
                 start,
@@ -1096,9 +1093,10 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               yield* host.slashFallback(['context', current.threadId])
               return false
             case 'status': {
-              // Lazily: `@notrecode/runtime` is the one import a thin client must not pay for (the type above is free).
-              const { runtimeInfo } = yield* Effect.promise(() => import('@notrecode/runtime'))
-              const info = yield* calls.invoke(runtimeInfo, {})
+              const info = yield* calls.invokeEncoded('runtime.info', {}).pipe(
+                Effect.flatMap(Schema.decodeUnknownEffect(StatusInfo)),
+                Effect.mapError(() => failure('runtime.info answered no status', 'Run `notre status` for the installation, or restart `notre`.')),
+              )
               for (const line of statusLines(info, current)) yield* out.line(line)
               return false
             }

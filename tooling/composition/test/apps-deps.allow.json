@@ -2,7 +2,7 @@
   "regenerate": "node tooling/composition/guards.ts --write apps-deps",
   "offenders": {
     "apps/chat-bridge-worker": 1,
-    "apps/cli": 68,
+    "apps/cli": 70,
     "apps/tui": 67,
     "apps/web": 104
   }

@@ -32,7 +32,14 @@
           "file": "plugins/delegation/test/delegation.test.ts",
           "test": "delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet"
         }
-      ]
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/delegation-chain.txt"]
+        }
+      }
     }
   ]
 }

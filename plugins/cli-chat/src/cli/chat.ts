@@ -244,7 +244,7 @@ export const chat = defineCliCommand({
   }),
   // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over. Every other turn boots
   // the full profile, so `notre runs approve` resumes it on the same plugin set it pinned.
-  prepare: ({ flags }) => Effect.succeed({ value: undefined, ...(flags.follow === true ? { recoverRuns: false } : {}) }),
+  prepare: ({ flags }) => Effect.succeed(flags.follow === true ? { value: undefined, recoverRuns: false as const } : { value: undefined }),
   run: ({ args, flags }) =>
     Effect.gen(function* () {
       const follow = flags.follow === true

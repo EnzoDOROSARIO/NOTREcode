@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, type Types } from 'effect'
+import { Effect, Option, Record, Schema, type Types } from 'effect'
 
 /**
  * A status-bar item as data (`StatusItem`) and the one reader of its text, in a module of its own: the web status bar,
@@ -113,8 +113,7 @@ export type StatusItemText = typeof StatusItemText.Type
  * item whose query fails, or whose text is empty, is left out: a status line is never worth an error.
  */
 const namesThread = (input: Record<string, Schema.Json>) => Object.values(input).includes('{threadId}')
-const fillThread = (input: Record<string, Schema.Json>, threadId: string) =>
-  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, value === '{threadId}' ? threadId : value]))
+const fillThread = (input: Record<string, Schema.Json>, threadId: string) => Record.map(input, value => (value === '{threadId}' ? threadId : value))
 
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,

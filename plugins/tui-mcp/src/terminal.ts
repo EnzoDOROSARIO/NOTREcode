@@ -19,7 +19,7 @@ import { Effect, type Schema } from 'effect'
  * What the terminal's half needs of its connection: one typed unary call. The TUI's SDK `Connection` is one; naming the
  * method here keeps this plugin off the SDK, which boots the runtime that loads this plugin.
  */
-export interface PairingConnection {
+interface PairingConnection {
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown>
 }
 
@@ -29,7 +29,7 @@ const pairedCaller: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
 /** One action's outcome, from the loop: the frame it drew, or the reason the action refused it. */
 export type ActionOutcome = { readonly text: string } | { readonly reason: string }
 
-export interface PairingLoopOptions {
+interface PairingLoopOptions {
   readonly connection: PairingConnection
   readonly pairing: string
   /**
@@ -113,7 +113,7 @@ const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.E
  * so the loop returns rather than fails. Anything else — a defect in the channel, an interrupt — is not a lease ending
  * and is left to surface: the fiber above decides what to do with it.
  */
-export const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
+const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
   Effect.gen(function* () {
     while (true) {
       const polled = yield* options.connection.invoke(tuiPairOp, { _tag: 'Poll', pairing: options.pairing }).pipe(Effect.result)
@@ -131,10 +131,10 @@ export const pairingLoop = (options: PairingLoopOptions): Effect.Effect<void> =>
   })
 
 /** A lease the terminal now holds, or the channel's answer that it gave none. */
-export type LeaseOpened = { readonly _tag: 'Opened'; readonly pairing: string; readonly expiresAt: number } | { readonly _tag: 'NoLease' }
+type LeaseOpened = { readonly _tag: 'Opened'; readonly pairing: string; readonly expiresAt: number } | { readonly _tag: 'NoLease' }
 
 /** Asks the channel for a lease: a random id, five minutes, revocable from the status line. */
-export const openLease = (connection: PairingConnection) =>
+const openLease = (connection: PairingConnection) =>
   connection
     .invoke(tuiPairOp, { _tag: 'Open' })
     .pipe(
@@ -144,5 +144,12 @@ export const openLease = (connection: PairingConnection) =>
     )
 
 /** Revokes the terminal's own lease; the caller says it is gone once this answers, never before. */
-export const closeLease = (options: { readonly connection: PairingConnection; readonly pairing: string }) =>
+const closeLease = (options: { readonly connection: PairingConnection; readonly pairing: string }) =>
   Effect.asVoid(options.connection.invoke(tuiPairOp, { _tag: 'Close', pairing: options.pairing }))
+
+/** The terminal's side of a tui-mcp pairing: open and close its lease, and run the loop that answers paired agents. */
+export class TerminalPairing {
+  static readonly loop = pairingLoop
+  static readonly openLease = openLease
+  static readonly closeLease = closeLease
+}

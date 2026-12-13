@@ -1,7 +1,5 @@
 /** What a REPL slash command calls: its operations, or a documented action local to the session. */
-export type ReplCommandTarget =
-  | { readonly kind: 'operations'; readonly operations: ReadonlyArray<string> }
-  | { readonly kind: 'local'; readonly action: string }
+type ReplCommandTarget = { readonly kind: 'operations'; readonly operations: ReadonlyArray<string> } | { readonly kind: 'local'; readonly action: string }
 
 export interface ReplCommand {
   readonly name: string

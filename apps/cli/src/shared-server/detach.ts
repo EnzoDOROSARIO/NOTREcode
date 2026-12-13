@@ -211,23 +211,23 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** The prompt of `notre -p --detach`: the argument, or stdin when it is `-` or missing and stdin is not a terminal. */
-const readPrompt = (prompt: string | undefined) =>
-  Effect.gen(function* () {
-    if (prompt !== undefined && prompt !== '-') return prompt
-    const stdio = yield* Stdio.Stdio
-    if (prompt === undefined && (yield* stdio.stdinIsTerminal))
-      return yield* cliErrors.failure(
-        'no prompt: -p needs the prompt as an argument or on stdin',
-        'Run `notre -p "<prompt>" --detach`, or pipe it: `printf "<prompt>" | notre -p --detach`.',
-        'missing_required',
-      )
-    const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
-      Effect.mapError(error => cliErrors.failure(`stdin could not be read: ${error.message}`, 'Pass the prompt as an argument instead.')),
+const readPrompt = Effect.fn('detached prompt read')(function* (prompt: string | undefined) {
+  if (prompt !== undefined && prompt !== '-') return prompt
+  const stdio = yield* Stdio.Stdio
+  if (prompt === undefined && (yield* stdio.stdinIsTerminal))
+    return yield* cliErrors.failure(
+      'no prompt: -p needs the prompt as an argument or on stdin',
+      'Run `notre -p "<prompt>" --detach`, or pipe it: `printf "<prompt>" | notre -p --detach`.',
+      'missing_required',
     )
-    if (text.trim().length === 0)
-      return yield* cliErrors.failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
-    return text
-  })
+  const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
+    Effect.mapError(error => cliErrors.failure(`stdin could not be read: ${error.message}`, 'Pass the prompt as an argument instead.')),
+  )
+  if (text.trim().length === 0)
+    return yield* cliErrors.failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
+
+  return text
+})
 
 /** A new thread's title from the prompt: its first non-empty line, cut to 80 characters (this core seam names no plugin). */
 const titleOf = (prompt: string): string => {

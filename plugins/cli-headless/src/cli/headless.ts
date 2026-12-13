@@ -7,7 +7,7 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type RunSummary, runsGet } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@notrecode/threads/contracts'
-import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Scope, Stdio, Stream } from 'effect'
 
 const outputFormats = ['text', 'json', 'stream-json'] as const
 type OutputFormat = (typeof outputFormats)[number]
@@ -36,24 +36,22 @@ interface HeadlessOptions {
 
 const parseJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
-const readPrompt = (prompt: string | undefined) =>
-  Effect.gen(function* () {
-    if (prompt !== undefined && prompt !== '-') return prompt
-    const stdio = yield* Stdio.Stdio
-    if (prompt === undefined && (yield* stdio.stdinIsTerminal))
-      return yield* failure(
-        'no prompt: -p needs the prompt as an argument or on stdin',
-        'Run `notre -p "<prompt>"`, or pipe it: `printf "<prompt>" | notre -p`.',
-        'missing_required',
-      )
-    const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
-      Effect.mapError(error => failure(`stdin could not be read: ${error.message}`, 'Pass the prompt as an argument instead.')),
+const readPrompt = Effect.fn('headless prompt read')(function* (prompt: string | undefined) {
+  if (prompt !== undefined && prompt !== '-') return prompt
+  const stdio = yield* Stdio.Stdio
+  if (prompt === undefined && (yield* stdio.stdinIsTerminal))
+    return yield* failure(
+      'no prompt: -p needs the prompt as an argument or on stdin',
+      'Run `notre -p "<prompt>"`, or pipe it: `printf "<prompt>" | notre -p`.',
+      'missing_required',
     )
-    if (text.trim().length === 0)
-      return yield* failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
+  const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
+    Effect.mapError(error => failure(`stdin could not be read: ${error.message}`, 'Pass the prompt as an argument instead.')),
+  )
+  if (text.trim().length === 0) return yield* failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
 
-    return text
-  })
+  return text
+})
 
 const readFile = (file: string) =>
   Effect.gen(function* () {
@@ -198,6 +196,7 @@ const threadFor = (caller: CallerShape, options: HeadlessOptions, project: strin
         ),
       ),
     )
+
     return created
   })
 
@@ -232,9 +231,10 @@ const awaitDelegated = <R>(options: {
 }) =>
   Effect.gen(function* () {
     let last = Option.none<string>()
+    // Scoped to the wait: the trigger supervisors it forks stop once the delegation tree is quiet.
     yield* options.caller.streamEncoded('delegation.settled', { threadId: options.threadId, after: options.firstRunId }).pipe(
-      Stream.mapEffect(decodeSettled),
-      Stream.runForEach(step =>
+      Stream.mapEffect(answer => decodeSettled(answer)),
+      Stream.runForEach((step): Effect.Effect<void, never, R | Scope.Scope> =>
         step._tag === 'Delegated'
           ? Effect.asVoid(Effect.forkScoped(superviseTriggers(options.kernel)))
           : Effect.andThen(
@@ -245,6 +245,7 @@ const awaitDelegated = <R>(options: {
             ),
       ),
       Effect.ignore,
+      Effect.scoped,
     )
     if (Option.isNone(last)) return Option.none<RunSummary>()
     return yield* options.caller.invoke(runsGet, { runId: last.value }).pipe(Effect.option)
