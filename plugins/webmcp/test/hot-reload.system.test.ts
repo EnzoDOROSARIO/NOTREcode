@@ -42,7 +42,7 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
           const page = yield* open(desktop)
-          // The page registers a tool only when this browser opted in (`diagnosticContext` in `page-agent.ts`).
+          // The page registers a tool only when this browser opted in (`diagnosticContext` in `src/web/page-agent.ts`).
           yield* Effect.promise(() => page.evaluate(key => localStorage.setItem(key, 'mcp-b'), polyfillKey))
           // The page's own token: what a person's `notre plugins …` and Settings › WebMCP go through on this installation.
           const request = yield* pageCaller(page)

@@ -273,5 +273,5 @@ const makeRegistry = (modelContext: ModelContext) => {
   return { sync, clear }
 }
 
-/** The bridge's entry points, for the shell glue (`apps/web/src/web/page-agent.ts`) and its tests. */
+/** The bridge's entry points, for the page glue (`web/page-agent.ts`) and its tests. */
 export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, makeRegistry, answer, refusal }

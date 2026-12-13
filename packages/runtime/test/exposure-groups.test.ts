@@ -154,6 +154,7 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/memory/src/ui/memory.ts',
   'plugins/models/src/ui/models.ts',
   'plugins/portals/src/ui/portals.ts',
+  'plugins/presence/src/web/follow.ts',
   'plugins/reviews/src/ui/review.ts',
   'plugins/self-improve/src/ui/improve.ts',
   'plugins/sessions/src/ui/past-sessions.ts',
@@ -165,6 +166,7 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/web-auth/src/ui/access-requests.ts',
   'plugins/web-auth/src/ui/browsers.ts',
   'plugins/web-auth/src/ui/sign-out-timer.ts',
+  'plugins/webmcp/src/web/page-agent.ts',
 ]
 
 /** The source files the page runs: the shell under `apps/web/src`, every plugin's `ui/` module and the moved islands. */
@@ -197,8 +199,6 @@ const importAliases = (text: string): ReadonlyMap<string, string> => {
  * another read supplied, and the transport still checks it as for any client.
  */
 const runtimeDispatch = (file: string, argument: string) =>
-  // The WebMCP bridge: a tool call the page published (`tools.surface`, itself asserted below) names the operation.
-  (file === 'apps/web/src/web/page-agent.ts' && argument === 'call.operation') ||
   // The onboarding step's command runs the id `onboarding.status` named; `RunOnboardingAction` moved from
   // onboarding-body.ts to onboarding-component.ts when the Effect UI view landed.
   (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||

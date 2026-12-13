@@ -9,7 +9,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The WebMCP pairing strip: a tab's binding, drawn above the layout and never as an overlay, so it cannot cover the
- * controls it protects. Its Message, Model and view live here (`webmcp-strip.ts`), a child of the shell root.
+ * controls it protects. Its Message, Model and view live here, a child the shell root loads with the pairing that draws it.
  *
  * Chrome's "is being controlled by automated test software" bar (owner rounds 11 and 13, r11-img9, r13-img5): one quiet
  * line, "An agent can drive this page · who paired", Revoke as a quiet button and × to hide. No countdown: the pairing

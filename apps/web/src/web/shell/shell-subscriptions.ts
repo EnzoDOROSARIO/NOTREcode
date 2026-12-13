@@ -420,7 +420,7 @@ export interface ShellSubscriptionOptions {
   }) => Effect.Effect<PluginUiLoaded, unknown, KernelClient>
   /** The page's dialog surface: every open and settle becomes `DialogChanged`, so the Model holds what it shows. */
   readonly dialogs: DialogHost
-  /** The WebMCP bridge (`page-agent.ts`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
+  /** The WebMCP bridge (`@notrecode/webmcp/web/page-agent`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
   readonly pageAgent?:
     | ((options: { readonly messages: ShellMessages; readonly model: () => ShellModel }) => Stream.Stream<ShellMessage, never, KernelClient>)
     | undefined
@@ -492,7 +492,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('follow', model.follow?.participant ?? '', participant =>
         participant === ''
           ? Stream.empty
-          : Stream.unwrap(Effect.promise(() => import('./follow.ts')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
+          : Stream.unwrap(Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
               Stream.map(heard =>
                 heard._tag === 'Moved'
                   ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })

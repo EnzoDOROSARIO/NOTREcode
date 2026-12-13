@@ -330,9 +330,9 @@ const SettingsSectionsFiltered = Command.make(
     Effect.succeed(ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.UrlState({ query, modified, origin }) })),
 )
 
-/** Scrolls the focused thread to the message the followed participant is on, once it is drawn (`follow.ts`, lazy). */
+/** Scrolls the focused thread to the message the followed participant is on, once it is drawn (presence's `follow.ts`, lazy). */
 const RevealFollowed = Command.make('RevealFollowed', { args: { messageId: Schema.String } }, ({ messageId }) =>
-  Effect.promise(() => import('./follow.ts')).pipe(
+  Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(
     Effect.andThen(follow => follow.Follow.reveal(messageId)),
     Effect.as(ShellMessage.MovedFocus()),
   ),

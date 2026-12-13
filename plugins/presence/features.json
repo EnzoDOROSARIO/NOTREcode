@@ -138,6 +138,16 @@
           "test": "past three people the stack shows three faces and +N inside the same button; an agent is a square"
         },
         {
+          "kind": "unit",
+          "file": "plugins/presence/test/follow.test.ts",
+          "test": "a press on a follow control (an avatar, the frame’s Stop) is not an own input that ends it; Escape always is"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/follow.test.ts",
+          "test": "frames the page in the person’s colour with their name and Stop on its top edge"
+        },
+        {
           "kind": "system",
           "file": "apps/web/test/multiplayer.system.test.ts",
           "test": "the owner sees where the viewer reads, follows it, and stops on its own key, at 1280 and 390 px"

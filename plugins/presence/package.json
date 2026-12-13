@@ -8,7 +8,9 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
-    "./ui/watching": "./src/ui/watching.ts"
+    "./ui/watching": "./src/ui/watching.ts",
+    "./web/follow": "./src/web/follow.ts",
+    "./web/follow-frame": "./src/web/follow-frame.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

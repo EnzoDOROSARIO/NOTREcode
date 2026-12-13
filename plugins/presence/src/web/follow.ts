@@ -1,6 +1,6 @@
-import { presenceWhereabouts } from '@notrecode/presence/contracts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Option, Queue, Stream } from 'effect'
-import { KernelClient } from '../kernel-client.ts'
+import { presenceWhereabouts } from '../contracts.ts'
 
 /**
  * Follow mode (M2, D2/D3): the focused thread panel tracks where one participant is. Loaded with the first follow,
@@ -9,8 +9,8 @@ import { KernelClient } from '../kernel-client.ts'
  */
 
 /**
- * What follow mode hears, as data the shell turns into its own messages: this module imports nothing of the shell, so
- * loading it lazily splits no shared chunk out of the page's entry.
+ * What follow mode hears, as data the shell turns into its own messages: this module imports nothing of the shell, which
+ * loads it with the first follow.
  */
 export type FollowHeard =
   | { readonly _tag: 'Moved'; readonly thread: string | null; readonly panel: string | null; readonly anchor: string | null }

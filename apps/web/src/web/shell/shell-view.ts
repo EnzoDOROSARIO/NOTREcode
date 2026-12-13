@@ -66,8 +66,8 @@ const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.panel
 type H = Html.H<ShellMessage>
 type Content = View.Content<ShellMessage, KernelClient>
 
-/** The WebMCP strip (`webmcp-strip.ts`): its own chunk, loaded with the pairing that draws it. */
-const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-strip.ts').then(module => module.WebMcpStrip))
+/** The WebMCP strip (`@notrecode/webmcp/web/pairing-strip`): its own chunk, loaded with the pairing that draws it. */
+const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('@notrecode/webmcp/web/pairing-strip').then(module => module.WebMcpStrip))
 
 /**
  * The Settings dialog's frame (`settings-dialog.ts`): its own chunk, loaded with the first open. The sections stay the
@@ -77,9 +77,9 @@ const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
-const FollowFrame = Component.lazy('FollowFrame', () => import('../views/follow-frame.ts').then(module => module.FollowFrame))
+const FollowFrame = Component.lazy('FollowFrame', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowFrame))
 /** The folded tag's status-bar chip, from the same chunk: a follow that is tucked away loads one module, not two. */
-const FollowTagChip = Component.lazy('FollowTagChip', () => import('../views/follow-frame.ts').then(module => module.FollowTagChip))
+const FollowTagChip = Component.lazy('FollowTagChip', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowTagChip))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 /** A panel's width handle, keyed by the panel: two unkeyed handles would share one instance once a panel is copied. */
 const DocumentColumnChild = Component.lazy('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
@@ -649,7 +649,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   const webmcpFolded = (model: ShellModel) => model.webmcpRequested && model.webmcpPairing !== null && model.webmcpHidden
 
   /**
-   * The tab's WebMCP binding, a strip of its own (`webmcp-strip.ts`): loaded with its first draw, so the entry does not
+   * The tab's WebMCP binding, a strip of its own (`pairing-strip.ts` in plugins/webmcp): loaded with its first draw, so the entry does not
    * carry it. `folded` draws it as the status bar's icon, otherwise it is the row above the layout.
    */
   // A tab pairing itself folded on load draws no "Pairing this tab…" row: it would push the layout down, then fold away.

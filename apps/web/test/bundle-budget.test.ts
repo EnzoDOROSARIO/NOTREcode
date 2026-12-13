@@ -46,8 +46,8 @@ describe('web bundle budget', () => {
         assert.deepStrictEqual(
           initialModules.filter(
             id =>
-              /\/web\/(page-agent|page-actions|shell-actions)\.ts$/u.test(id) ||
-              id.includes('/plugins/webmcp/src/bridge.ts') ||
+              /\/web\/(page-agent-host|page-actions|shell-actions)\.ts$/u.test(id) ||
+              /\/plugins\/webmcp\/src\/(bridge|web\/page-agent|web\/pairing-strip)\.ts$/u.test(id) ||
               /\/node_modules\/(@mcp-b|@modelcontextprotocol|zod)\//u.test(id),
           ),
           [],

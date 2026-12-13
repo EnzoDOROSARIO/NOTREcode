@@ -18,6 +18,8 @@
     "./devtools": "./src/devtools.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/settings": "./src/ui/settings.ts",
+    "./web/page-agent": "./src/web/page-agent.ts",
+    "./web/pairing-strip": "./src/web/pairing-strip.ts",
     "./cli/page": "./src/cli/page.ts"
   },
   "dependencies": {

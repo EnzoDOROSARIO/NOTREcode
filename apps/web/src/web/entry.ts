@@ -196,7 +196,8 @@ const servedConnection = async () => {
 
 /**
  * The shell root (`shell/root.ts`) on the page's registry, for the page's lifetime: its Commands get the connection and
- * the layout store, and the WebMCP glue (`page-agent.ts`) is a chunk of its own, fetched only once that plugin is on.
+ * the layout store, and the WebMCP glue (`@notrecode/webmcp/web/page-agent` over `page-agent-host.ts`) is a chunk of its
+ * own, fetched only once that plugin is on.
  * `connected` runs beside the shell once its connection is welcomed (the served page checks its kept session there).
  */
 const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
@@ -209,7 +210,11 @@ const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effe
     registry: pageRegistry,
     loadShellActions,
     pageAgent: options =>
-      Stream.unwrap(Effect.promise(() => import('./page-agent.ts')).pipe(Effect.map(glue => glue.pageAgent({ ...options, registry: pageRegistry })))),
+      Stream.unwrap(
+        Effect.promise(() => Promise.all([import('./page-agent-host.ts'), import('@notrecode/webmcp/web/page-agent')])).pipe(
+          Effect.map(([host, glue]) => glue.pageAgent(host.pageAgentHost({ ...options, registry: pageRegistry }))),
+        ),
+      ),
   })
   // Built once in the page's scope: a layer provided to the mount alone would close the connection once mounted.
   const services = (devtools: Layer.Layer<never>) => Layer.build(Layer.merge(Layer.provideMerge(layoutStoreLayer, resources), devtools))

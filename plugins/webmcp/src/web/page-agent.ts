@@ -1,57 +1,47 @@
 import { toolsSurface } from '@notrecode/mcp/contracts'
-import { type PageCall, WebMcpBridge } from '@notrecode/webmcp/bridge'
-import { PagePick } from '@notrecode/webmcp/pick'
-import { PageReads } from '@notrecode/webmcp/reads'
-import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@notrecode/webmcp/contracts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
-import { KernelClient } from './kernel-client.ts'
-import type { ShellRegistry } from './shell/shell-layout.ts'
-import { modelPickerItem } from './shell/model-picker-item.ts'
-import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
-import { shellPageActions } from './page-actions.ts'
-import { pageActions } from './shell-actions.ts'
-import { WebCommands } from './ui-control/commands.ts'
-import { makeWebUiController } from './ui-control/controller.ts'
+import { type PageCall, WebMcpBridge } from '../bridge.ts'
+import { type PageAction, type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '../contracts.ts'
+import { PagePick } from '../pick.ts'
+import { PageReads } from '../reads.ts'
 
-/** What `page.state` reports: what the user sees, never drafts, tokens or message bodies. */
-const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegistry) => {
-  const layout = model.panels.layout
-  const current = model.threads[model.currentPanel]
-  return {
-    /**
-     * Monotonic renders seen: every Model change moves it, so a caller can wait for the next one instead of sleeping.
-     * It is not the frame's `revision`, which counts the commands the controller applied.
-     */
-    renderRevision,
-    connection: model.status,
-    thread: { panel: model.currentPanel, threadId: current?.threadView.threadId ?? '' },
-    overlays: { palette: model.palette.open, picker: model.composerPopover === modelPickerItem, settings: model.settings.isOpen, sidebar: model.sidebarOpen },
-    layout: {
-      focusedGroup: layout.active,
-      // Which menu is open (`menu:<group>`, `tabs:<group>`, `tabs:phone`) and whether the phone layout is the one showing.
-      menu: model.panels.menu,
-      phone: model.panels.phone,
-      maximized: layout.maximized,
-      floating: layout.floating.map(floating => floating.group),
-      groups: Object.values(layout.groups)
-        .slice(0, 32)
-        .map(group => ({
-          id: group.id,
-          active: group.active,
-          panels: group.panels.slice(0, 32).flatMap(id => {
-            const panel = layout.panels[id]
-            return panel === undefined ? [] : [{ id, kind: panel.kind }]
-          }),
-        })),
-    },
-    kinds: registry
-      .kinds()
-      .slice(0, 128)
-      // `params` names what `page.layout.open` fills from the focused thread; `instanceKey` the param one tab is per
-      // (`threadId` for a thread tab), so an agent knows which kinds show one thread.
-      .map(kind => ({ id: kind.id, title: kind.title, multiple: kind.multiple ?? true, params: kind.params ?? [], instanceKey: kind.instanceKey ?? null })),
-    plugins: model.enabledPlugins.slice(0, 128),
-  }
+/** The pairing a tab holds, as its strip shows it. */
+export interface TabPairing {
+  readonly id: string
+  readonly origin: string
+  readonly participant: string
+}
+
+/** The page as a controller over the glue's own dispatch: what an agent reads and the command runner a click takes too. */
+export interface PageController {
+  /**
+   * `page.state` at `renderRevision`: what the user sees (never drafts, tokens or message bodies) and the typed frame the
+   * controller last published.
+   */
+  readonly state: (renderRevision: number) => Schema.Json
+  /** Runs a catalogue command as the agent `webmcp`, failing with the refusal's message and hint. */
+  readonly run: (options: { readonly id: string; readonly input: Schema.Json }) => Effect.Effect<void, string>
+}
+
+/**
+ * What the page lends the WebMCP glue: the shell builds it, so this module reads no shell type and the page's entry
+ * carries none of it. `Message` and `Model` are the page's own types, which the glue only hands back or compares.
+ */
+export interface PageAgentHost<Message, Model> {
+  /** The page's Model now, compared by identity only: each new one is one render. */
+  readonly model: () => Model
+  /** Whether this tab still holds `pairing` on a live connection. */
+  readonly holds: (pairing: string) => boolean
+  /** The tab pairs itself on load (`webmcp.autoPair`). */
+  readonly autoPairing: () => boolean
+  /** The panel kinds the layout shows: the view `tools.surface` lists operations for. */
+  readonly openKinds: () => ReadonlyArray<string>
+  /** The page actions an agent may run now; `command` is the typed command one stands for. */
+  readonly actions: () => ReadonlyArray<PageAction<Message> & { readonly command?: string }>
+  readonly controller: (dispatch: (messages: ReadonlyArray<Message>) => Effect.Effect<void>) => Effect.Effect<PageController>
+  readonly paired: (pairing: TabPairing) => Message
+  readonly ended: (error: string) => Message
 }
 
 /**
@@ -67,7 +57,7 @@ const nextFrame = (): Effect.Effect<void> =>
  * The page has applied a dispatch once its Model changed and the browser painted the new tree. A dispatch that changes
  * nothing (closing a closed palette) settles after thirty frames, half a second.
  */
-const applied = (options: { readonly model: () => ShellModel; readonly before: ShellModel }) =>
+const applied = <Model>(options: { readonly model: () => Model; readonly before: Model }) =>
   Effect.gen(function* () {
     let changed = false
     for (let frame = 0; frame < 30 && !changed; frame++) {
@@ -84,7 +74,7 @@ const diagnosticContext = Effect.gen(function* () {
   if (globalThis.localStorage?.getItem(polyfillKey) !== 'mcp-b') return undefined
   const native = WebMcpBridge.findModelContext()
   if (native !== undefined) return native
-  yield* Effect.promise(() => import('@notrecode/webmcp/polyfill').then(module => module.installPolyfill()))
+  yield* Effect.promise(() => import('../polyfill.ts').then(module => module.installPolyfill()))
 
   return WebMcpBridge.findModelContext()
 })
@@ -105,25 +95,24 @@ const summarize = (tool: ReturnType<typeof WebMcpBridge.stateTool>): PageTool =>
   return summary
 }
 
-export const pageAgent = (options: {
-  readonly messages: ShellMessages
-  readonly model: () => ShellModel
-  /** The page's registry, whose kinds `page.state` lists. */
-  readonly registry: ShellRegistry
-}): Stream.Stream<ShellMessage, never, KernelClient> =>
+/**
+ * The page half of WebMCP for one pairing: opens it, answers the server's polls with the page's tools, and ends it when
+ * the stream is interrupted. The shell runs it while the tab asked for a pairing and hands its messages to its update.
+ */
+export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): Stream.Stream<Message, never, KernelClient> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* KernelClient
       const origin = globalThis.location.origin
-      const opened = yield* client.invoke(webmcpTab, { _tag: 'Open', origin, auto: options.model().webmcpAuto === 'pairing' })
-      if (opened._tag !== 'Opened') return Stream.make(options.messages.WebMcpPairEnded({ error: 'Could not pair this tab. Try again.' }))
+      const opened = yield* client.invoke(webmcpTab, { _tag: 'Open', origin, auto: host.autoPairing() })
+      if (opened._tag !== 'Opened') return Stream.make(host.ended('Could not pair this tab. Try again.'))
       const pairing = opened.pairing
       yield* Effect.addFinalizer(() => client.invoke(webmcpTab, { _tag: 'Close', pairing }).pipe(Effect.timeout('2 seconds'), Effect.result, Effect.asVoid))
       const context = yield* diagnosticContext
       const diagnostics = context === undefined ? undefined : WebMcpBridge.makeRegistry(context)
       if (diagnostics !== undefined) yield* Effect.addFinalizer(() => diagnostics.clear)
-      const dispatched = yield* Queue.unbounded<ShellMessage>()
-      const current = () => options.model().webmcpPairing?.id === pairing && options.model().status === 'connected'
+      const dispatched = yield* Queue.unbounded<Message>()
+      const current = () => host.holds(pairing)
       let renderRevision = 0
       /** What `page.wait` calls wait on: each gate opens on the first render past its own `after`. */
       const pending = new Set<{ readonly after: number; readonly gate: Deferred.Deferred<void> }>()
@@ -132,9 +121,9 @@ export const pageAgent = (options: {
        * watcher below calls this on each frame, and a dispatch calls it before answering, so an answer's render
        * revision already includes the update it caused and `page.wait` can catch what lands later.
        */
-      let seen = options.model()
+      let seen = host.model()
       const note = Effect.gen(function* () {
-        const now = options.model()
+        const now = host.model()
         if (now === seen) return
         seen = now
         renderRevision += 1
@@ -147,6 +136,7 @@ export const pageAgent = (options: {
        * gate and the bound are Effect's own, so a canceled pairing cancels the wait.
        */
       const wait = (input: { readonly after: number; readonly timeoutMs: number }) =>
+        // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the page controller answers the WebMCP draft's Promise callback, the browser boundary where the program must run
         Effect.runPromise(
           Effect.gen(function* () {
             if (renderRevision > input.after) return { waited: true, renderRevision }
@@ -161,37 +151,17 @@ export const pageAgent = (options: {
             return { waited: renderRevision > input.after, renderRevision }
           }),
         )
-      const dispatch = (messages: ReadonlyArray<ShellMessage>) =>
+      const dispatch = (messages: ReadonlyArray<Message>) =>
         Effect.suspend(() => {
           if (!current()) return Effect.void
-          const before = options.model()
-          return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(applied({ model: options.model, before })), Effect.andThen(note))
+          const before = host.model()
+          return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(applied({ model: host.model, before })), Effect.andThen(note))
         })
       /** The page as a controller: an agent's `page.<name>` call and a person's click take the same path through it. */
-      const controller = yield* makeWebUiController({
-        model: options.model,
-        url: () => globalThis.location.href,
-        commands: () => WebCommands.of(pageActions()),
-        action: name => pageActions().find(candidate => candidate.name === name),
-        messages: options.messages,
-        dispatch,
-      })
-
-      /**
-       * What an agent reads: the page's summary, and the typed frame (`UiSnapshot`) the controller last published --
-       * place, overlays, focus, rows, `composerLength` and the revision a command moved to, never the text on screen.
-       */
-      const state = () => ({ ...stateOf(options.model(), renderRevision, options.registry), frame: Effect.runSync(controller.snapshot()) })
-      const page: PageCall<ShellMessage> = {
-        dispatch,
-        state,
-        /** A catalogue command runs through the controller, so an agent's call decodes, checks and settles as a click's. */
-        command: ({ id, input }) =>
-          controller.run(id, input, { _tag: 'agent', name: 'webmcp' }).pipe(
-            Effect.mapError(refused => `${refused.message} ${refused.hint}`),
-            Effect.asVoid,
-          ),
-      }
+      const controller = yield* host.controller(dispatch)
+      const state = () => controller.state(renderRevision)
+      /** A catalogue command runs through the controller, so an agent's call decodes, checks and settles as a click's. */
+      const page: PageCall<Message> = { dispatch, state, command: controller.run }
       const reads = { document: () => globalThis.document, state, renderRevision: () => renderRevision, wait }
       /**
        * The page's tools as they stand now: `page.state`, then every shell action and plugin page command an agent may run
@@ -199,7 +169,7 @@ export const pageAgent = (options: {
        */
       const actionTools = () => [
         WebMcpBridge.stateTool(page.state),
-        ...shellPageActions(options.messages, options.model).map(action => {
+        ...host.actions().map(action => {
           const command = action.command
           return WebMcpBridge.pageTool(command === undefined ? { action, page } : { action, page, command })
         }),
@@ -220,7 +190,7 @@ export const pageAgent = (options: {
           if (!current() || !access.allowed) return refusal('Pairing is no longer authorized. Pair the tab again.')
           if (dispatch._tag === 'Check') return access.operations ? { _tag: 'Checked' } : refusal('Kernel operations are off for this tab.')
           if (dispatch._tag === 'List') {
-            const view = [...new Set(Object.values(options.model().panels.layout.panels).map(panel => panel.kind))]
+            const view = [...new Set(host.openKinds())]
             const listed = access.operations ? (yield* client.invoke(toolsSurface, { channel: 'webmcp', surface: access.surface, view })).tools : []
             const local = registered(access)
             const catalog = listed.map(tool =>
@@ -261,12 +231,8 @@ export const pageAgent = (options: {
       /** The render clock: a Model change bumps the render revision whether a page action, a server push or a reply caused it. */
       const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore))
       return Stream.concat(
-        Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant })),
+        Stream.make(host.paired({ id: pairing, origin, participant: opened.participant })),
         Stream.merge(Stream.fromQueue(dispatched), Stream.merge(Stream.fromEffect(watchRenders).pipe(Stream.drain), work)),
       )
-    }).pipe(
-      Effect.catch(() =>
-        Effect.succeed(Stream.make(options.messages.WebMcpPairEnded({ error: 'Could not pair this tab. Check WebMCP permissions and try again.' }))),
-      ),
-    ),
-  ).pipe(Stream.catch(() => Stream.make(options.messages.WebMcpPairEnded({ error: 'Tab pairing ended. Pair again to reconnect.' }))))
+    }).pipe(Effect.catch(() => Effect.succeed(Stream.make(host.ended('Could not pair this tab. Check WebMCP permissions and try again.'))))),
+  ).pipe(Stream.catch(() => Stream.make(host.ended('Tab pairing ended. Pair again to reconnect.'))))
