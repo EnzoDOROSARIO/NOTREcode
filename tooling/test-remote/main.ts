@@ -7,8 +7,9 @@ import { Config, Console, Effect, FileSystem, Layer, Path, type PlatformError, S
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, makeCoordinator } from '../../plugins/fleet/src/index.ts'
+import { PreflightStamp } from '../preflight/stamp.ts'
 import { bootstrap, bootstrapInput } from './bootstrap.ts'
-import { select } from '../../plugins/project-checks/src/test-select.ts'
+import { select, TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
 import { fromSelection, localSteps, parseRequest, routeWithoutWorkers, type TestRequest, typecheckWorker, usage } from './route.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
 import {
@@ -192,6 +193,28 @@ const selectChanged = Effect.fn('remote tests select')(function* (input: { reado
   return chosen.request
 })
 
+const selectFailure = (failure: { readonly message: string; readonly hint?: string }) =>
+  new RemoteTestFailure({ message: failure.message, hint: failure.hint ?? 'Run `node --run test:select` here to see why the selection cannot be read.' })
+
+/**
+ * The preflight's test plan, the one a landing gate runs: the files `checks.select` picks for the stack, plus every tree
+ * guard. A full selection is the one answer a gate never runs whole (it runs a floor within its `--wall` budget), so the
+ * preflight runs the guards and leaves the rest to the gate.
+ */
+const gatePlan = Effect.fn('remote tests preflight plan')(function* (root: string) {
+  const answer = yield* select({ directory: root, base: stackBase }).pipe(Effect.mapError(selectFailure))
+  const selected = answer.selection._tag === 'Selected' ? answer.selection.files : []
+  const picked = TestSelectCore.treeGuardsIn(selected)
+  const guards = picked.length > 0 ? picked : TestSelectCore.treeGuardsIn(yield* TestSelectCore.unitFiles(root).pipe(Effect.mapError(selectFailure)))
+  const files = [...new Set([...selected, ...guards])]
+  const note =
+    answer.selection._tag === 'Full'
+      ? `[preflight] checks.select chose the whole unit project (${answer.selection.reason}): running the ${guards.length} tree guards, the landing gate runs its budgeted floor`
+      : `[preflight] the gate's test plan: ${selected.length} selected unit file${selected.length === 1 ? '' : 's'} and ${guards.length} tree guards (${files.length} files)`
+
+  return { files, guards, note }
+})
+
 const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
   const parsedRequest = parseRequest(yield* stdio.args)
@@ -204,6 +227,12 @@ const program = Effect.gen(function* () {
   const request = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : asked
   if (request.project === 'none' && !request.typecheck) return 0
   const preflight = request.project === 'preflight'
+  // The preflight also runs the gate's test plan, and its identity is read now, before any file is synced.
+  const plan = preflight ? yield* gatePlan(root) : undefined
+  if (plan !== undefined) yield* Console.error(plan.note)
+  const identity = plan === undefined ? undefined : yield* PreflightStamp.identify({ root, plan })
+  const testProject = plan === undefined ? request.project : 'unit'
+  const testFiles = plan === undefined ? request.files : plan.files
   const configured = yield* Config.all({
     workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
     worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
@@ -253,12 +282,13 @@ const program = Effect.gen(function* () {
     for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
     return yield* runHere({ request, reason: unconnected.map(worker => `${worker.workerId}: ${worker.message}`).join('; '), root })
   }
-  const tests = request.project === 'none' || preflight ? [] : planShards(connections.map(connection => connection.worker))
+  const tests =
+    request.project === 'none' || (plan !== undefined && plan.files.length === 0) ? [] : planShards(connections.map(connection => connection.worker))
   // The typecheck and the preflight are one job each, on the roomiest worker, so the test shards keep their even split.
   const checker = request.typecheck || preflight ? typecheckWorker(connections.map(connection => connection.worker)) : undefined
   const single = preflight ? 'preflight' : 'typecheck'
   const jobs = [
-    ...tests.map(assignment => ({ label: request.project, assignment, job: [request.project, ...request.files] })),
+    ...tests.map(assignment => ({ label: testProject, assignment, job: [testProject, ...testFiles] })),
     ...(checker === undefined ? [] : [{ label: single, assignment: { workerId: checker.workerId, shard: { index: 1, total: 1 } }, job: [single] }]),
   ]
   yield* Console.error(`[remote] ${jobs.map(job => `${job.label} on ${job.assignment.workerId}`).join(', ')}; syncing ${inventory.length} workspace paths`)
@@ -311,6 +341,10 @@ const program = Effect.gen(function* () {
     if (worker._tag === 'Failure') return yield* new RemoteTestFailure({ message: `${errorReason(worker.failure)}`, hint: sshHint })
     if (worker.success.code !== 0)
       return yield* new RemoteTestFailure({ message: `SSH cleanup on ${worker.success.workerId} returned ${worker.success.code}`, hint: sshHint })
+  }
+  if (identity !== undefined && exitCode === 0) {
+    const stamp = yield* PreflightStamp.write({ root, identity, steps: [...new Set(jobs.map(job => job.label))] })
+    yield* Console.error(`[preflight] green: stamped ${path.relative(root, stamp)}`)
   }
 
   return exitCode

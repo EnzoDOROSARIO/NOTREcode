@@ -1262,6 +1262,8 @@ export class QuarantineSelect {
 export class TestSelectCore {
   /** Every `unit` file Vitest collects in a checkout: what a bounded answer to a refusal is cut from. */
   static readonly unitFiles = unitFiles
+  /** The tree guards among a list of unit files: what the preflight adds to a selection that carries none. */
+  static readonly treeGuardsIn = treeGuardsIn
   static readonly answer = answer
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces

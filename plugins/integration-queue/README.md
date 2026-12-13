@@ -67,6 +67,24 @@ base, publication included when it is configured. It is a duration, not a receip
   landed file and leaves every other ref alone; with publication off, the same timed landing leaves every remote ref
   where it was.
 
+## The fleet queue's preflight stamp
+
+`notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it hands the line to `qadd.sh`. A green
+`node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the workspace it ran from. The
+key is the tree the landing would test: `@` merged onto main@origin. The stamp also binds main@origin's commit, a hash of
+the check plan (the files `checks.select` picks, every tree guard and the static steps) and a hash of the toolchain
+(`pnpm-lock.yaml`, `.node-version`, `package.json`). The enqueue merges the commit onto today's main@origin in
+`integration-queue.fleet.repo` and accepts only a stamp for that exact tree. Otherwise the answer is "stale preflight,
+rerun" (or "does not merge cleanly"), with the one command to run: `node --run test:remote -- preflight`.
+
+`LANDQ_PREFLIGHT_STAMP` decides what that answer does:
+
+| Value           | What a missing or stale stamp does                                              |
+| --------------- | ------------------------------------------------------------------------------- |
+| unset, `shadow` | enqueues, and appends `would refuse: <why>` to `queue-ops.log` beside the queue |
+| `enforce`       | refuses the line; nothing is appended                                           |
+| `0`             | skips the check: the lead's bypass, not for helpers                             |
+
 ## Design
 
 1. **One batch per target is the invariant.** `integration_batches` holds one row per target (`target TEXT PRIMARY KEY`),

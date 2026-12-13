@@ -5,6 +5,10 @@ the typecheck) on other machines. This directory is
 that harness; [verification/README.md](../../verification/README.md#run-heavy-tests-on-a-remote-worker) is what a user
 runs. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
 named, the steps the lander regenerates reported apart) as one job on the roomiest worker, and never on this machine.
+Beside it, the gate's test plan runs sharded over every worker: the unit files `checks.select` picks since
+`fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). When both are green it writes
+`.notrecode/preflight/<merged tree>.json` (keyed by `@` merged onto main@origin), the stamp `notre landing enqueue` asks for (`LANDQ_PREFLIGHT_STAMP=0` skips that check:
+the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
 
 | File           | What it owns                                                                                                                                                                                               |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

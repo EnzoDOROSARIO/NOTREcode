@@ -17,7 +17,9 @@ export const usage = [
   '',
   '--changed    the unit files checks.select picks for the stack since fork_point(@ | main@origin)',
   '--typecheck  the whole-repository typecheck too, beside the tests',
-  'preflight    every static landing check at once (node --run preflight), on one worker',
+  "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
+  '             (checks.select files and every tree guard) sharded; green writes .notrecode/preflight/<merged tree>.json,',
+  "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
   'unit runs here when no worker answers; system, acceptance and preflight never do.',
 ].join('\n')

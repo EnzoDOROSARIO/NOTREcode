@@ -16,6 +16,7 @@ import {
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
 import { requireMergeable } from './mergeability.ts'
+import { preflightIntake } from './landing-preflight.ts'
 
 /**
  * The fleet landing queue, read from the files the shell consumer owns and written under the same lock it pops with.
@@ -169,6 +170,7 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
       }),
     )
   yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id })
+  yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
   const ran = yield* captureProcess({
     command: 'bash',
     args: [script, input.id, input.bookmark],

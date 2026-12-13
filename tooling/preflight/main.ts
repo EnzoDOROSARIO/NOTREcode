@@ -1,7 +1,8 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, Runtime, Schema } from 'effect'
-import { LintAll, type LintStep, type StepOutcome } from '../lint-all/main.ts'
+import { LintAll, type StepOutcome } from '../lint-all/main.ts'
+import { preflightSteps } from './steps.ts'
 
 /**
  * `node --run preflight`: every static check a landing gate runs, at once, each to its end, and one verdict that names
@@ -15,15 +16,6 @@ import { LintAll, type LintStep, type StepOutcome } from '../lint-all/main.ts'
  * The verdict follows the gate: fmt, regen and map are regenerated and committed by the lander (land-git.sh derived_fix),
  * and so is a features red beside one of them, so they are reported as `lander fixes` and never fail the preflight.
  */
-
-const steps: ReadonlyArray<LintStep> = [
-  { name: 'typecheck', command: ['node', 'tooling/typecheck/main.ts', '--all'] },
-  { name: 'lint', command: ['node', 'tooling/lint-all/main.ts'] },
-  { name: 'fmt', command: ['node', '--run', 'fmt:check'] },
-  { name: 'regen', command: ['node', '--run', 'regen', '--', '--check'] },
-  { name: 'map', command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'] },
-  { name: 'features', command: ['node', '--run', 'features:check'] },
-]
 
 const generators = new Set(['fmt', 'regen', 'map'])
 
@@ -67,7 +59,7 @@ const report = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<string> => 
   return [...lines, `${failing}${repaired}`]
 }
 
-export const Preflight = { steps, judge, report, excerpt }
+export const Preflight = { steps: preflightSteps, judge, report, excerpt }
 
 class PreflightRed extends Schema.TaggedError<PreflightRed>()('PreflightRed', { message: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 1
@@ -75,7 +67,7 @@ class PreflightRed extends Schema.TaggedError<PreflightRed>()('PreflightRed', { 
 }
 
 const program = Effect.gen(function* () {
-  const outcomes = yield* LintAll.runAll({ steps, concurrency: 3 })
+  const outcomes = yield* LintAll.runAll({ steps: preflightSteps, concurrency: 3 })
   for (const outcome of outcomes) {
     if (outcome.code === 0) continue
     yield* Console.error(`== ${outcome.name} (exit ${outcome.code})\n${excerpt(`${outcome.stdout}\n${outcome.stderr}`)}`)
