@@ -5,6 +5,7 @@ import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform, type Viewport } from './dev-session.ts'
 import { servedBundle } from './served-app.ts'
+import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 
 /**
  * Owner, 2026-12-06: "the Share link is a localhost URL; I need a quick way to expose it for my friend". Sam's `notre serve`
@@ -134,6 +135,8 @@ describe('web: Share reaches a friend outside this computer', () => {
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
+          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
           const tailscale = yield* fakeTailscale({ dir: scratch })
           const ownerToken = `owner-${crypto.randomUUID()}`
           const port = yield* reservePort
@@ -157,7 +160,7 @@ describe('web: Share reaches a friend outside this computer', () => {
             )}\n`,
           )
           const serve = yield* Effect.acquireRelease(
-            startServe({ bundle: path.join(yield* servedBundle, 'notre.mjs'), home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken } }),
+            startServe({ bundle, home: serveHome, outside, env: { NOTRECODE_SECRET_OWNER: ownerToken } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const owner = (operation: string, body: typeof Schema.Json.Type) =>
