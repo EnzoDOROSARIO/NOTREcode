@@ -98,11 +98,25 @@ const tab = (page: Page, text: string) => page.locator('[data-wb-center] [data-w
 
 const graph = '#vcs-history-panel[data-vcs="git"]'
 
-/** Shows the thread tab named `text`, then the graph's tab again: the graph reads what that focus left it. */
+/** The graph's tab in the left rail: the kind asks for one (`rail: true`), and the palette opens that one. */
+const railGraph = '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")'
+
+/**
+ * Shows the graph's rail tab unless the sidebar already draws it. A tab the layout restored draws its panel a moment
+ * later, and pressing a selected rail tab folds the sidebar: wait for the drawing, and press only an unselected tab.
+ */
+const showGraph = (page: Page) =>
+  Effect.gen(function* () {
+    if (yield* attachedWithin(page, graph, 10_000)) return
+    if (yield* attachedWithin(page, `${railGraph}[aria-selected="true"]`, 500)) return
+    yield* Effect.promise(() => page.locator(railGraph).first().click())
+  })
+
+/** Shows the thread tab named `text`; the rail's graph beside it reads what that focus left it. */
 const focusThenGraph = (page: Page, text: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => tab(page, text).click())
-    yield* Effect.promise(() => tab(page, 'VCS').click())
+    yield* showGraph(page)
   })
 
 const seeRoot = (page: Page, root: string) => seeVisible(page, `${graph}[data-vcs-root="${root}"] [data-vcs-rows]`, 60_000)
@@ -172,12 +186,17 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
           yield* Effect.promise(() => page.reload())
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* Effect.promise(() => tab(page, 'VCS').click())
+          yield* showGraph(page)
           yield* seeRoot(page, gamma)
 
           // The phone layout draws the panel anew: still C. The drawn panel is marked first, so the check waits for the new one.
           yield* Effect.promise(() => page.evaluate(() => document.querySelector('#vcs-history-panel')?.setAttribute('data-test-desktop', '')))
           yield* Effect.promise(() => page.setViewportSize(phone))
+          // A phone shows one pane, the thread: the palette brings the rail's graph forward, its pick kept.
+          if (!(yield* attachedWithin(page, `${graph}:not([data-test-desktop])`, 10_000))) {
+            const onPhone = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
+            yield* Effect.promise(() => page.locator(onPhone).first().click())
+          }
           yield* seeVisible(page, `${graph}:not([data-test-desktop])[aria-busy="false"][data-vcs-root="${gamma}"] [data-vcs-rows]`, 60_000)
           const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
           assert.isAtMost(overflow, 0)
@@ -185,6 +204,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
 
           // Follow focused thread: the graph follows focus again.
           yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
+          yield* showGraph(page)
           yield* Effect.promise(() => picker.click())
           yield* Effect.promise(() => page.locator('[data-select-option="vcs-history-root"][data-value="follow"]').click())
           yield* seeVisible(page, `${graph} [data-select-field="vcs-history-root"]:has-text("Focused thread")`, 30_000)

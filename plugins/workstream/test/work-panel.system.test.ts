@@ -571,7 +571,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             }
             yield* seeAttached(page, '[data-work-row="tm000002"][data-work-stage="built"]')
             yield* seeAttached(page, '[data-work-row="tm000004"][data-work-stage="in-progress"]')
-            // A ledger line reads `**NOT STARTED** Images reach … (B2) — queue C; no workspace`: the row shows its words
+            // A ledger line reads `**PARTIAL** Images reach … (B2) — queue C; no workspace — …`: the row shows its words
             // and never the author's status beside the stage; its `(B2)` tag is a chip in the rail (council round 20).
             yield* seeText(page, '[data-work-row="n3khr430"] [data-work-text]', 'Images reach Claude Code and Codex turns')
             yield* seeText(page, '[data-work-row="n3khr430"] [data-work-meta-tag] [data-work-tag="B2"]', 'B2')
@@ -667,8 +667,14 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
               0,
               'no em dash row for a property the item lacks',
             )
-            // The ledger line's own words without its title: raw ledger shorthand, so a quiet Ledger property, no body section.
-            yield* seeText(page, '[data-work-detail="n3khr430"] [data-work-fact="ledger"]', 'queue C; no workspace')
+            // The ledger line's own words without its title: past the shorthand's 80 characters they are prose, so they read as
+            // the description and not as a quiet Ledger property.
+            yield* seeText(page, '[data-work-detail="n3khr430"] [data-work-detail-body]', 'queue C; no workspace')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-work-detail="n3khr430"] [data-work-fact="ledger"]').count()),
+              0,
+              'a long line is not a Ledger property',
+            )
             if (viewport.width >= 768) {
               // Opening the sheet never pushes or narrows the rows: the same box before and after.
               const afterSheet = yield* rowGeometry(page)

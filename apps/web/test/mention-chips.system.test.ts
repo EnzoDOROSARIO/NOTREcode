@@ -77,7 +77,7 @@ describe('web: picked @ references are chips', () => {
                   '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n',
                 )
                 // No version control pane: on a phone the dock's view can take the one pane while the person types.
-                yield* notreCli(home, ['plugins', 'disable', 'workspace'])
+                yield* notreCli(home, ['plugins', 'disable', 'workspace-jj'])
                 const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
                   yield* notreCli(home, ['threads', 'new', 'Fix the login flow', '--json']),
                 )
@@ -170,6 +170,8 @@ describe('web: picked @ references are chips', () => {
                 yield* Effect.promise(() =>
                   page.locator(`${sent} [data-mention-chip="thread"][data-state="known"]`, { hasText: 'Fix the login flow' }).waitFor({ timeout: 15_000 }),
                 )
+                // The page's own "Sending…" copy stays until the run takes the message: count the stored one alone.
+                yield* Effect.promise(() => page.locator('#messages [data-part="message-sending"]').waitFor({ state: 'detached', timeout: 15_000 }))
                 assert.deepStrictEqual(
                   (yield* chipsIn(page, sent)).map(chip => chip.kind),
                   ['thread', 'skill', 'agent', 'file'],

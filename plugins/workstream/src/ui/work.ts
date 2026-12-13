@@ -1724,7 +1724,8 @@ const styles = {
   needsRow: css.class({ minHeight: '44px', cursor: 'pointer' }),
   /** The view switch: three icon segments, 44 px wide targets on a phone. */
   views: css.class({ display: 'inline-flex', flex: 'none' }),
-  viewSegment: css.class({ minWidth: '32px', paddingInline: 0.75, phone: { minWidth: '44px', minHeight: '44px' } }),
+  // As tall as the Filter field beside it: the segmented control lost its track, which used to make up the difference.
+  viewSegment: css.class({ minWidth: '32px', minHeight: '32px', paddingInline: 0.75, phone: { minWidth: '44px', minHeight: '44px' } }),
   /** The toolbar stays one row on a phone: the switch, the Filter field and the Filters button. */
   toolbar: css.class({ phone: { flexWrap: 'nowrap', gap: 1 } }),
 }

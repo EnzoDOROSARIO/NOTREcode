@@ -1081,7 +1081,8 @@ const styles = {
     borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
-    '&:focus-within': { borderColor: 'accent' },
+    // The thread composer card's ring: the field inside hands its focus ring to the card, which a keyboard user follows.
+    '&:focus-within': { borderColor: 'accent', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   }),
   /** The lent field: one line at rest, as tall as the draft up to 40 % of the window, then it scrolls. */
   composerField: css.class({

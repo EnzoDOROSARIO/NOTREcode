@@ -157,7 +157,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             const problems: Array<string> = []
 
             // The conversation is typed, sent and approved with keys: Enter posts the draft, and the demo tool's guard
-            // asks for the approval that Enter on the focused Approve answers.
+            // asks for the approval that Enter on the focused Allow once answers.
             // A phone shows one panel at a time: the walk starts its own thread from the switcher's Threads panel.
             if (phone(viewport)) {
               yield* openThreads(page, viewport)
@@ -172,7 +172,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
-            yield* focus(page, '#approval button:has-text("Approve")')
+            yield* focus(page, '#approval button:has-text("Allow once")')
             yield* pressKey(page, 'Enter')
             yield* seeText(page, '#messages', 'Saved.')
             // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
