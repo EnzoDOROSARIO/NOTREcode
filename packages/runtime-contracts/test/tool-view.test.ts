@@ -30,3 +30,59 @@ describe('ToolViews', () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(grep), grep)
   })
 })
+
+/** A tool whose view declares no approval reading: its title, its arguments, never a per-tool case in a shell. */
+describe('ToolViews.approval with no declared reading', () => {
+  it('a long working directory keeps its last two folders; a path inside it reads relative', () => {
+    const cwd = '/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/notrecode-multiplayer-composer-mhNLut/outside'
+    assert.strictEqual(ToolViews.shortPath({ path: cwd }), '…/notrecode-multiplayer-composer-mhNLut/outside')
+    assert.strictEqual(ToolViews.shortPath({ path: '/work/app' }), '/work/app')
+    assert.strictEqual(ToolViews.shortPath({ path: `${cwd}/src/a.ts`, cwd }), 'src/a.ts')
+    assert.strictEqual(ToolViews.shortPath({ path: 'notes.txt', cwd }), 'notes.txt')
+  })
+
+  it('another tool’s diff reads as its change and its command as the line it runs (Codex’s file_change and shell)', () => {
+    const diff = 'math.js\n@@ -1 +1,2 @@\n const add = (a, b) => a + b;\n+export const sub = (a, b) => a - b;\n'
+    const edit = ToolViews.approval({ view: undefined, label: 'Edit', input: { changes: [{ path: 'math.js', diff: '' }], diff }, cwd: null })
+    assert.deepStrictEqual(edit.lines, [
+      { sign: ' ', text: 'math.js' },
+      { sign: ' ', text: '@@ -1 +1,2 @@' },
+      { sign: ' ', text: ' const add = (a, b) => a + b;' },
+      { sign: '+', text: 'export const sub = (a, b) => a - b;' },
+    ])
+    const run = ToolViews.approval({ view: undefined, label: 'Run', input: { command: 'sleep 90 && echo SLEPT', description: 'wait' }, cwd: null })
+    assert.deepStrictEqual(run.lines, [
+      { sign: '$', text: 'sleep 90 && echo SLEPT' },
+      { sign: ' ', text: 'description: wait' },
+    ])
+  })
+
+  it('any other tool reads by its title with its arguments as lines, a url as Network; a redacted call previews nothing', () => {
+    const other = ToolViews.approval({ view: grep, label: 'Fixture journal', input: { note: 'one' }, cwd: null })
+    assert.deepInclude(other, { verb: 'Fixture journal', noun: '', target: '', risk: null })
+    assert.deepStrictEqual(other.lines, [{ sign: ' ', text: 'note: one' }])
+    assert.strictEqual(ToolViews.approval({ view: undefined, label: 'Open', input: { url: 'https://example.com' }, cwd: null }).risk, 'Network')
+    assert.deepStrictEqual(ToolViews.approval({ view: undefined, label: 'Fixture journal', input: '[redacted:arguments]', cwd: null }), {
+      verb: 'Fixture journal',
+      noun: '',
+      target: '',
+      risk: null,
+      lines: [],
+    })
+  })
+
+  it('a declared reading decodes as part of its ToolView', () => {
+    const declared: ToolView = {
+      ...grep,
+      approval: { verb: 'Grep', noun: 'files', target: [{ field: 'pattern', read: 'text' }], risk: [{ when: 'always', text: 'Reads files' }] },
+    }
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(declared), declared)
+    assert.deepInclude(ToolViews.approval({ view: declared, label: 'Grep', input: { pattern: 'TODO' }, cwd: null }), {
+      verb: 'Grep',
+      target: 'TODO',
+      risk: 'Reads files',
+      lines: [],
+    })
+    assert.throws(() => Schema.decodeUnknownSync(UiContribution)({ ...grep, approval: { verb: 'Grep', noun: '', lines: { field: 'a.b', read: 'added' } } }))
+  })
+})

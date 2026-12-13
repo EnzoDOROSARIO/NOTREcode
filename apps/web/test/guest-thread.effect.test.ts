@@ -13,6 +13,10 @@ import { threadCoreItems } from '../src/web/shell/thread/thread-regions.ts'
 import { ThreadAccess } from '../src/web/shell/thread/thread-rights.ts'
 import { RunControl } from '../src/web/views/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
+import { beforeAll } from 'vitest'
+import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+
+beforeAll(registerCoreToolViews)
 
 /**
  * Multiplayer M4, a guest's thread (research/multiplayer-web-2026-12-06.md): the page offers only what the person

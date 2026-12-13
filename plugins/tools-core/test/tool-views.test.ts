@@ -31,3 +31,56 @@ describe('tools-core tool views', () => {
     assert.strictEqual(ToolViews.result(viewOf('fs.grep'), { input: {}, output: { matches: [], total: 12, truncated: false } }), '12 found')
   })
 })
+
+/**
+ * What the approval card reads first (owner round 38, item 2; Claude Code's and Codex's prompts): the action and its
+ * target, how risky it is, and what will change — never the tool's internal name, a raw temp path or key-values.
+ */
+describe('the approval card’s reading of a parked core tool call', () => {
+  const cwd = '/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/notrecode-multiplayer-composer-mhNLut/outside'
+  const reading = (tool: string, input: Schema.Json) => ToolViews.approval({ view: viewOf(tool), label: 'Tool', input, cwd })
+
+  it('a write leads with Write and its file, previews its lines as additions, and is not risky inside the project', () => {
+    const read = reading('fs.write', { path: 'notes.txt', content: 'plan\nretry three times\n' })
+    assert.deepInclude(read, { verb: 'Write', noun: 'a file', target: 'notes.txt', risk: null })
+    assert.deepStrictEqual(read.lines, [
+      { sign: '+', text: 'plan' },
+      { sign: '+', text: 'retry three times' },
+    ])
+  })
+
+  it('an edit previews what goes and what comes; a path outside the project is flagged', () => {
+    const read = reading('fs.edit', { path: '/etc/hosts', edits: [{ old: 'a', new: 'b' }] })
+    assert.deepInclude(read, { verb: 'Edit', target: '/etc/hosts', risk: 'Outside the project' })
+    assert.deepStrictEqual(read.lines, [
+      { sign: '-', text: 'a' },
+      { sign: '+', text: 'b' },
+    ])
+  })
+
+  it('a command reads Run with the command line; a destructive one says so', () => {
+    const run = reading('shell.run', { command: 'pnpm test' })
+    assert.deepInclude(run, { verb: 'Run', target: 'pnpm test', risk: 'Runs a command' })
+    assert.deepStrictEqual(run.lines, [{ sign: '$', text: 'pnpm test' }])
+    assert.strictEqual(reading('shell.run', { command: 'rm -rf build' }).risk, 'Deletes files')
+  })
+
+  it('a patch names its files and keeps its diff lines; a deleted file is flagged', () => {
+    const patch = '*** Begin Patch\n*** Update File: src/a.ts\n-old\n+new\n*** Delete File: src/b.ts\n*** End Patch'
+    const read = reading('fs.applyPatch', { patch })
+    assert.deepInclude(read, { verb: 'Patch', target: 'src/a.ts, src/b.ts', risk: 'Deletes files' })
+    assert.deepStrictEqual(
+      read.lines.filter(line => line.sign !== ' '),
+      [
+        { sign: '-', text: 'old' },
+        { sign: '+', text: 'new' },
+      ],
+    )
+    assert.strictEqual(reading('fs.applyPatch', { patch: '*** Begin Patch\n*** Add File: ../x.ts\n+x\n*** End Patch' }).risk, 'Outside the project')
+  })
+
+  it('a stop names the job; a redacted call keeps the verb and previews nothing', () => {
+    assert.deepInclude(reading('shell.kill', { jobId: 'job-1' }), { verb: 'Stop', noun: 'a job', target: 'job-1', risk: null })
+    assert.deepStrictEqual(reading('fs.write', '[redacted:arguments]'), { verb: 'Write', noun: 'a file', target: '', risk: null, lines: [] })
+  })
+})

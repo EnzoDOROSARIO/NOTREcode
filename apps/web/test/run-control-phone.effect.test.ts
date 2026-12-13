@@ -11,6 +11,10 @@ import { createCssExtractionService } from 'yumcss/vite/css-extract'
 import { RunControl } from '../src/web/views/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
+import { beforeAll } from 'vitest'
+import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+
+beforeAll(registerCoreToolViews)
 
 /**
  * The approval card on a phone: the card mounted into `document.body`, and the stylesheet its own declarations compile

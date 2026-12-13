@@ -1,5 +1,5 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
-import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { ToolApproval, ToolView, UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 export const processesPanel = {
@@ -107,3 +107,46 @@ export const previewCommands = [
     palette: [{ label: 'Reload preview', keywords: 'browser refresh web page', input: {}, onQuery: true }],
   },
 ] satisfies ReadonlyArray<UiContribution>
+
+const processTarget: NonNullable<ToolApproval['target']> = [
+  { field: 'name', read: 'text' },
+  { field: 'command', read: 'first-line' },
+]
+const runsCommand: NonNullable<ToolApproval['risk']> = [
+  { when: 'destructive-command', field: 'command', text: 'Deletes files' },
+  { when: 'always', text: 'Runs a command' },
+]
+
+/**
+ * How the timeline and the approval card read a call that starts, restarts or stops a process: "Start a process
+ * dev-server" with the command it runs, as Claude Code's prompt leads with the command.
+ */
+export const processToolViews = [
+  {
+    _tag: 'ToolView',
+    plugin: 'processes',
+    id: 'processes.view.processes.start',
+    tool: 'processes.start',
+    label: 'Start process',
+    summary: ['{input.name}: {input.command}', '{input.name}'],
+    approval: { verb: 'Start', noun: 'a process', target: processTarget, lines: { field: 'command', read: 'command' }, risk: runsCommand },
+  },
+  {
+    _tag: 'ToolView',
+    plugin: 'processes',
+    id: 'processes.view.processes.restart',
+    tool: 'processes.restart',
+    label: 'Restart process',
+    summary: ['{input.name}'],
+    approval: { verb: 'Restart', noun: 'a process', target: processTarget, lines: { field: 'command', read: 'command' }, risk: runsCommand },
+  },
+  {
+    _tag: 'ToolView',
+    plugin: 'processes',
+    id: 'processes.view.processes.stop',
+    tool: 'processes.stop',
+    label: 'Stop process',
+    summary: ['{input.name}'],
+    approval: { verb: 'Stop', noun: 'a process', target: [{ field: 'name', read: 'text' }] },
+  },
+] satisfies ReadonlyArray<ToolView>

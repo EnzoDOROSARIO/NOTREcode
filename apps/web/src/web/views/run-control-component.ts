@@ -11,7 +11,9 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { compactAge } from '../ui/compact-age.ts'
 import { ApprovalQuestions, approvalButtons } from '@notrecode/runtime-contracts/approval-buttons'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
-import { describeApproval, type PreviewLine, shortPath } from './approval-preview.ts'
+import { type PreviewLine, ToolViews } from '@notrecode/runtime-contracts/tool-view'
+import { pageRegistry } from '../shell/page-registry.ts'
+import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { RunControlFacts, runControlChannels, type WaitingQuestion } from './run-control-facts.ts'
 import { composerAnswers } from './composer-facts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -53,6 +55,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ClickedSend: {},
   /** A second passed while a wait counts down: the line says the new time left. */
   Ticked: { now: Schema.Number },
+  /** A plugin registered UI: a `ToolView` loaded after the card drew rereads the waiting call. */
+  RegistryChanged: { version: Schema.Number },
 })
 
 /**
@@ -103,6 +107,8 @@ const RunControlModel = Schema.Struct({
   answerSent: Schema.Number,
   /** The composer's field holds words while it answers: a send answers with them, so the choices step back. */
   composerTyping: Schema.Boolean,
+  /** The page registry version the approval reading used (`ToolView.approval`). */
+  registry: Schema.Number,
 })
 
 /** Explained and counting down: the wait the card ticks once a second for (`RunWaits.line`). */
@@ -354,6 +360,9 @@ interface DeclaredLook {
 const declaredOrder = (declared: ReadonlyArray<DeclaredAnswer>) =>
   declared.map((answer, index) => ({ answer, index })).toSorted((left, right) => Number(right.answer.primary) - Number(left.answer.primary))
 
+/** Every registration on the page registry: a tool view that loads after the card drew redraws it. */
+const registryChanges = registryVersions.pipe(Stream.map(version => RunControlMessage.RegistryChanged({ version })))
+
 const RunControlDef = Html.component({
   name: 'RunControl',
   props: RunControlProps,
@@ -374,6 +383,7 @@ export const RunControl = RunControlDef.make({
       sent: '',
       answerSent: answer.sent,
       composerTyping: answer.typing,
+      registry: pageRegistry.version(),
     })
   },
   subscriptions: $ => [
@@ -384,6 +394,7 @@ export const RunControl = RunControlDef.make({
         .of($.props.panel)
         .changes.pipe(Stream.map(answer => RunControlMessage.ComposerAnswered({ custom: answer.custom, sent: answer.sent, typing: answer.typing }))),
     ),
+    ...($.model.pendingApproval === null ? [] : [Subscription.make('registry', registryChanges)]),
     ...(countingDown($.model) ? [Subscription.make('tick', ticks)] : []),
     // A question's record says its age ("now", "4m"): it moves once a minute, never per second.
     ...($.model.decided?.at === undefined ? [] : [Subscription.make('age', minuteTicks)]),
@@ -400,7 +411,9 @@ export const RunControl = RunControlDef.make({
         sent: facts.question?.id === $.model.question?.id && facts.error === '' ? $.model.sent : '',
         answerSent: $.model.answerSent,
         composerTyping: $.model.composerTyping,
+        registry: $.model.registry,
       }),
+    RegistryChanged: ($, { version }) => $.set({ ...$.model, registry: version }),
     Ticked: ($, { now }) => $.set({ ...$.model, now }),
     ClickedRetryNow: $ => ($.model.pendingWait?.reason?.retryNow === null || $.model.answering ? $ : $.emit(RunControlEvents.RetryNow())),
     ClickedStop: $ => ($.model.pendingWait === null || $.model.answering ? $ : $.emit(RunControlEvents.Stop())),
@@ -576,8 +589,8 @@ export const RunControl = RunControlDef.make({
     // A CLI's ask (`codex wants to run shell — $ ls · in /work`) names its command: a page that joined after the ask has
     // no call row, so the card previews the command from that sentence.
     const askedCommand = commandOfReason(pending.reason)
-    const reading = describeApproval({
-      operation,
+    const reading = ToolViews.approval({
+      view: pageRegistry.toolView(operation),
       label: facts.call?.tool ?? (askedCommand === null ? (pending.request?.tool ?? 'this tool') : 'Run'),
       input: facts.call?.input ?? (askedCommand === null ? {} : { command: askedCommand }),
       cwd,
@@ -637,7 +650,7 @@ export const RunControl = RunControlDef.make({
     // Who asks and where the call runs (multiplayer M6, §8.8), with the folder cut to its last two names: the full path
     // stays in the tooltip.
     const agent = pending.request?.agent ?? null
-    const whereText = [agent, cwd === null ? null : shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
+    const whereText = [agent, cwd === null ? null : ToolViews.shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
     const question = facts.asksQuestion ? facts.question : null
     const where =
       whereText === '' || facts.asksQuestion

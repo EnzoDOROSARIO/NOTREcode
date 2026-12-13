@@ -1,5 +1,5 @@
-import type { Schema } from 'effect'
-import type { ToolView } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
+import type { ToolApproval, ToolView } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Reads a `ToolView`'s templates over one call: `{input.path}`, `exit {output.exitCode}`, `{output.matches.length}
@@ -49,6 +49,171 @@ const genericLabel = (tool: string): string => {
   return sentence === '' ? tool : sentence[0]?.toUpperCase() + sentence.slice(1)
 }
 
+export interface PreviewLine {
+  readonly sign: '+' | '-' | '$' | ' '
+  readonly text: string
+}
+
+interface ApprovalReading {
+  /** The action ("Write", "Run"), or the tool's own title when its view declares no approval reading. */
+  readonly verb: string
+  readonly noun: string
+  /** What it acts on, short: the file relative to the project, the command line, the patched files. */
+  readonly target: string
+  /** One quiet phrase when the call is more than an edit inside the project; `null` otherwise. */
+  readonly risk: string | null
+  readonly lines: ReadonlyArray<PreviewLine>
+}
+
+const Fields = Schema.Record(Schema.String, Schema.Json)
+const decodeFields = Schema.decodeUnknownOption(Fields)
+const Edits = Schema.Array(Schema.Struct({ old: Schema.String, new: Schema.String }))
+const decodeEdits = Schema.decodeUnknownOption(Edits)
+
+/**
+ * A path a person can read at a glance: relative to the project when it is inside it, else its last two folders after
+ * an ellipsis when it is longer than that (a temp directory is ninety characters of noise).
+ */
+const shortPath = (options: { readonly path: string; readonly cwd?: string | null }): string => {
+  const { path, cwd } = options
+  if (cwd !== undefined && cwd !== null && cwd !== '' && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1)
+  if (!path.startsWith('/')) return path
+  const parts = path.split('/').filter(part => part !== '')
+  return parts.length <= 2 ? path : `…/${parts.slice(-2).join('/')}`
+}
+
+/** A file's last newline ends its last line; it is not one more empty line to approve. */
+const signed = (text: string, sign: PreviewLine['sign']): ReadonlyArray<PreviewLine> =>
+  (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n').map(line => ({ sign, text: line }))
+
+/** A path that leaves the project: absolute outside the working directory, or climbing out of it. */
+const outside = (path: string, cwd: string | null) =>
+  path.startsWith('../') || path.includes('/../') || (path.startsWith('/') && (cwd === null || !path.startsWith(`${cwd}/`)))
+
+/** Commands that lose work no undo brings back. */
+const destructive = /\brm\s+-[a-z]*[rf]|\bgit\s+(push\s+.*--force|reset\s+--hard|clean\s+-[a-z]*f)|\bsudo\b|\bmkfs\b|\bdd\s+if=/u
+
+const scalar = (value: Schema.Json): string => (typeof value === 'string' ? value : JSON.stringify(value))
+
+const commandLines = (command: string): ReadonlyArray<PreviewLine> => {
+  const [first = '', ...rest] = command.split('\n')
+  return first === '' ? [] : [{ sign: '$', text: first }, ...rest.map(line => ({ sign: ' ' as const, text: line }))]
+}
+
+/** A unified diff's lines, signed as they read: `+`/`-` for a change, the headers and context unsigned. */
+const diffLines = (diff: string): ReadonlyArray<PreviewLine> =>
+  (diff.endsWith('\n') ? diff.slice(0, -1) : diff).split('\n').map((line): PreviewLine => {
+    if (line.startsWith('+') && !line.startsWith('+++')) return { sign: '+', text: line.slice(1) }
+    if (line.startsWith('-') && !line.startsWith('---')) return { sign: '-', text: line.slice(1) }
+    return { sign: ' ', text: line }
+  })
+
+/** An `*** Begin Patch` body's lines: `+`/`-` as they read, the file headers unsigned without their stars. */
+const patchLines = (patch: string): ReadonlyArray<PreviewLine> =>
+  patch
+    .split('\n')
+    .filter(line => line !== '*** Begin Patch' && line !== '*** End Patch')
+    .map((line): PreviewLine => {
+      if (line.startsWith('+')) return { sign: '+', text: line.slice(1) }
+      if (line.startsWith('-')) return { sign: '-', text: line.slice(1) }
+      return { sign: ' ', text: line.replace(/^\*\*\* /u, '') }
+    })
+
+const patchFiles = (patch: string) =>
+  [...patch.matchAll(/^\*\*\* (Add|Update|Delete) File: (.+)$/gmu)].map(match => ({ kind: match[1], path: match[2]?.trim() ?? '' }))
+
+/**
+ * Any undescribed tool's arguments: a `diff` reads as the change it makes, a `command` as the line it runs, the rest as
+ * key-values. The names are the arguments' own, whatever tool or CLI sends them (Codex's `file_change` and `shell`).
+ */
+const genericLines = (fields: Readonly<Record<string, Schema.Json>>): ReadonlyArray<PreviewLine> => {
+  const diff = fields['diff']
+  if (typeof diff === 'string' && diff !== '') return diffLines(diff)
+  const command = fields['command']
+  const ran = typeof command === 'string' ? commandLines(command) : []
+  return [
+    ...ran,
+    ...Object.entries(fields)
+      .filter(([key]) => ran.length === 0 || key !== 'command')
+      .flatMap(([key, value]) => signed(`${key}: ${scalar(value)}`, ' ')),
+  ]
+}
+
+const stringField = (fields: Readonly<Record<string, Schema.Json>>, field: string | undefined): string | undefined => {
+  const value = field === undefined ? undefined : fields[field]
+  return typeof value === 'string' ? value : undefined
+}
+
+const targetOf = (declared: ToolApproval, fields: Readonly<Record<string, Schema.Json>>, cwd: string | null): string => {
+  for (const each of declared.target ?? []) {
+    const value = stringField(fields, each.field)
+    if (value === undefined) continue
+    if (each.read === 'path') return shortPath({ path: value, cwd })
+    if (each.read === 'first-line') return value.split('\n')[0] ?? ''
+    if (each.read === 'patch-files')
+      return patchFiles(value)
+        .map(file => shortPath({ path: file.path, cwd }))
+        .join(', ')
+    return value
+  }
+  return ''
+}
+
+const linesOf = (declared: ToolApproval, fields: Readonly<Record<string, Schema.Json>>): ReadonlyArray<PreviewLine> => {
+  const spec = declared.lines
+  if (spec === undefined) return []
+  if (spec.read === 'edits') {
+    const edits = decodeEdits(fields[spec.field])
+    return edits._tag === 'None' ? [] : edits.value.flatMap(edit => [...signed(edit.old, '-'), ...signed(edit.new, '+')])
+  }
+  const value = stringField(fields, spec.field)
+  if (value === undefined) return []
+  if (spec.read === 'added') return signed(value, '+')
+  if (spec.read === 'patch') return patchLines(value)
+  return commandLines(value)
+}
+
+const riskOf = (declared: ToolApproval, fields: Readonly<Record<string, Schema.Json>>, cwd: string | null): string | null => {
+  const holds = (risk: NonNullable<ToolApproval['risk']>[number]) => {
+    if (risk.when === 'always') return true
+    const value = stringField(fields, risk.field)
+    if (value === undefined) return false
+    if (risk.when === 'outside-project') return outside(value, cwd)
+    if (risk.when === 'destructive-command') return destructive.test(value)
+    if (risk.when === 'patch-deletes') return patchFiles(value).some(file => file.kind === 'Delete')
+    return patchFiles(value).some(file => outside(file.path, cwd))
+  }
+  return declared.risk?.find(holds)?.text ?? null
+}
+
+/**
+ * The approval card's reading of one call: the view's declared `approval` when there is one, else the generic one. A
+ * call a person may not approve arrives as the redaction marker (a string, D24); it previews nothing.
+ */
+const approval = (options: {
+  readonly view: ToolView | undefined
+  /** The tool's own title ("Fixture journal"), the verb of a call whose view declares no approval reading. */
+  readonly label: string
+  readonly input: Schema.Json
+  readonly cwd: string | null
+}): ApprovalReading => {
+  const declared = options.view?.approval
+  const decoded = typeof options.input === 'string' ? undefined : decodeFields(options.input)
+  const fields = decoded?._tag === 'Some' ? decoded.value : {}
+  if (declared === undefined) {
+    if (decoded === undefined) return { verb: options.label, noun: '', target: '', risk: null, lines: [] }
+    return { verb: options.label, noun: '', target: '', risk: fields['url'] === undefined ? null : 'Network', lines: genericLines(fields) }
+  }
+  if (decoded === undefined) return { verb: declared.verb, noun: declared.noun, target: '', risk: null, lines: [] }
+  return {
+    verb: declared.verb,
+    noun: declared.noun,
+    target: targetOf(declared, fields, options.cwd),
+    risk: riskOf(declared, fields, options.cwd),
+    lines: linesOf(declared, fields),
+  }
+}
+
 export const ToolViews = {
   /** The row's label: the declared one (`Run`), else the generic one from the tool's id. */
   label: (view: ToolView | undefined, tool: string) => view?.label ?? genericLabel(tool),
@@ -57,4 +222,6 @@ export const ToolViews = {
   /** The line beside the head about the call's answer; `''` before it answered. */
   result: (view: ToolView, call: { readonly input: Schema.Json; readonly output?: Schema.Json }) =>
     call.output === undefined ? '' : firstLine(view.result, call),
+  approval,
+  shortPath,
 }

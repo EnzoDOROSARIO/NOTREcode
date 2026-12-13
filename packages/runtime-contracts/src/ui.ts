@@ -638,6 +638,33 @@ export class ApprovalViews {
     entries.flatMap(entry => (entry._tag === 'ApprovalView' ? [entry] : []))
 }
 
+const InputField = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
+
+/**
+ * A `ToolView`'s approval reading, as data over the call's top-level input fields. `target` names the first field
+ * present (`path`: relative to the project or cut to its last two folders; `first-line`: a command's first line;
+ * `patch-files`: the files an `*** Add/Update/Delete File:` patch touches). `lines` reads one field as the change
+ * (`added`: every line `+`; `edits`: `{old,new}` pairs as `-`/`+`; `patch`: a patch's signed lines; `command`: `$` and
+ * its first line). `risk` is the first phrase whose condition holds.
+ */
+export const ToolApproval = Schema.Struct({
+  verb: Schema.NonEmptyString,
+  /** What the verb acts on in general ("a file", "a command"), for a reader who may not see the target. */
+  noun: Schema.String,
+  target: Schema.optionalKey(Schema.Array(Schema.Struct({ field: InputField, read: Schema.Literals(['text', 'path', 'first-line', 'patch-files']) }))),
+  lines: Schema.optionalKey(Schema.Struct({ field: InputField, read: Schema.Literals(['added', 'edits', 'patch', 'command']) })),
+  risk: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        when: Schema.Literals(['always', 'outside-project', 'destructive-command', 'patch-deletes', 'patch-outside']),
+        field: Schema.optionalKey(InputField),
+        text: Schema.NonEmptyString,
+      }),
+    ),
+  ),
+})
+export type ToolApproval = typeof ToolApproval.Type
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
@@ -851,6 +878,12 @@ export const UiContribution = Schema.Union([
      * `file`. Tools with the same three words count together; a tool without one counts as a tool called.
      */
     activity: Schema.optionalKey(Schema.Struct({ verb: Schema.NonEmptyString, one: Schema.NonEmptyString, many: Schema.NonEmptyString })),
+    /**
+     * What the approval card reads first for a call of this tool, as Claude Code's and Codex's prompts lead: the action
+     * and what it acts on ("Write notes.txt"), one quiet risk phrase, and the lines that will change. A tool with none
+     * gets the generic reading (its label, its arguments as key-values, `Network` when it names a `url`).
+     */
+    approval: Schema.optionalKey(ToolApproval),
   }),
   /**
    * A command the composer's `/` and `+` menus offer (DSH's slash commands): `/<slash>` with its title and a line on what

@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { onTestFinished } from 'vitest'
+import { beforeAll, onTestFinished } from 'vitest'
 import { assert } from '@effect/vitest'
 import type { RunState } from '@notrecode/runs/contracts'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
@@ -14,6 +14,9 @@ import { RunControl, RunControlEvents, RunControlMessage } from '../src/web/view
 import { type RunControlFacts, runControlChannels } from '../src/web/views/run-control-facts.ts'
 import { compactAge } from '../src/web/ui/compact-age.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+
+beforeAll(registerCoreToolViews)
 
 /**
  * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval the thread

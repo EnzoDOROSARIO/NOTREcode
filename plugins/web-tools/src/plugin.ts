@@ -1,5 +1,6 @@
 import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
 import { exposeTools } from '@notrecode/mcp/contracts'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Dns } from 'effect/net'
@@ -10,6 +11,7 @@ import { WebToolsConfig } from './config.ts'
 import { guardedLookup, type NodeLookup } from './pinned-lookup.ts'
 import { builtinProviderPlan, builtinProviders, type ResolveSecret } from './providers.ts'
 import { makeSearch, orderProviders } from './search.ts'
+import { webToolViews } from './ui-metadata.ts'
 
 export interface WebToolsOptions {
   readonly config?: WebToolsConfig
@@ -132,6 +134,7 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
         contribute(webProviders).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(webProviders).finalize({ name: 'order', band: 'outermost', map: providers => Effect.succeed(order(providers)) }),
         ...providers.contributions({ resolveSecret: options.resolveSecret, http }),
+        contributeUi({ plugin: 'web-tools', entries: webToolViews }),
       ]
       if (options.expose === false) return contributions
       return [
