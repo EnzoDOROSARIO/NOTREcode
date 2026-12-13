@@ -19,19 +19,22 @@ import { makeLandingStatus } from './landing-status.ts'
  */
 
 /** A command line this tool cannot read: the usage goes to stderr, exit 64 as the shell's. */
-class LedgerUsage extends Schema.TaggedError<LedgerUsage>()('LedgerUsage', { message: Schema.String }) {
+class LedgerUsage extends Schema.TaggedError<LedgerUsage>()('LedgerUsage', { message: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 64
 }
 /** The shell's exit 1: nothing to cancel, a running entry, or no such entry (the answer is already printed). */
-class LedgerRefused extends Schema.TaggedError<LedgerRefused>()('LedgerRefused', {}) {
+class LedgerRefused extends Schema.TaggedError<LedgerRefused>()('LedgerRefused', { hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 1
   override readonly [Runtime.errorReported] = false
 }
 /** The shell's exit 2: a wait that timed out (already printed). */
-class LedgerTimedOut extends Schema.TaggedError<LedgerTimedOut>()('LedgerTimedOut', {}) {
+class LedgerTimedOut extends Schema.TaggedError<LedgerTimedOut>()('LedgerTimedOut', { hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
   override readonly [Runtime.errorReported] = false
 }
+
+/** What to do after a command line this tool cannot read. */
+const usageHint = 'Run `landq.sh` with one of enqueue, cancel, wait, status or unlock and the arguments its usage line names.'
 
 const flag = (args: ReadonlyArray<string>, name: string) => {
   const index = args.indexOf(`--${name}`)
@@ -84,12 +87,12 @@ const program = Effect.gen(function* () {
   const directory = flag(args, 'dir')
   const [command, ...rest] = positional(args)
   if (directory === undefined || command === undefined) {
-    return yield* new LedgerUsage({ message: 'usage: landing-ledger-main.ts --dir <landq state dir> enqueue|cancel|wait …' })
+    return yield* new LedgerUsage({ message: 'usage: landing-ledger-main.ts --dir <landq state dir> enqueue|cancel|wait …', hint: usageHint })
   }
   const ledger = yield* makeLandingLedger({ directory })
   const by = flag(args, 'by') ?? (yield* Config.String('USER').pipe(Config.withDefault('unknown')))
   if (command === 'enqueue') {
-    if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]' })
+    if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]', hint: usageHint })
     for (const branch of rest) {
       const result = yield* ledger.enqueue(branch, by)
       yield* Console.log(
@@ -100,31 +103,31 @@ const program = Effect.gen(function* () {
   }
   if (command === 'cancel') {
     const key = rest[0]
-    if (key === undefined) return yield* new LedgerUsage({ message: 'usage: landq.sh cancel <seq|branch>' })
+    if (key === undefined) return yield* new LedgerUsage({ message: 'usage: landq.sh cancel <seq|branch>', hint: usageHint })
     const result = yield* ledger.cancel(key, by)
     if (result._tag === 'NotQueued') {
       yield* Console.log(`landq: nothing queued for ${key}`)
-      return yield* new LedgerRefused()
+      return yield* new LedgerRefused({ hint: 'Name a queued seq or branch: `landq.sh status` lists them.' })
     }
     if (result._tag === 'Running') {
       yield* Console.log(`landq: ${String(result.row.seq)} ${result.row.branch} is running its gate; it lands or is refused, then cancel what is left`)
-      return yield* new LedgerRefused()
+      return yield* new LedgerRefused({ hint: 'Let the gate finish, then cancel what is still queued.' })
     }
     yield* Console.log(`CANCELLED ${String(result.row.seq)} ${result.row.branch}`)
     return
   }
   if (command === 'wait') {
     const seq = Number(rest[0])
-    if (!Number.isInteger(seq)) return yield* new LedgerUsage({ message: 'usage: landq.sh wait <seq> [--timeout <s>]' })
+    if (!Number.isInteger(seq)) return yield* new LedgerUsage({ message: 'usage: landq.sh wait <seq> [--timeout <s>]', hint: usageHint })
     const timeout = Number(flag(args, 'timeout') ?? 14_400)
     const result = yield* ledger.wait(seq, { timeoutSeconds: timeout })
     if (result._tag === 'Unknown') {
       yield* Console.log(`landq: no entry ${String(seq)}`)
-      return yield* new LedgerRefused()
+      return yield* new LedgerRefused({ hint: 'Name a seq the ledger has: `landq.sh status --all` lists every entry.' })
     }
     if (result._tag === 'TimedOut') {
       yield* Console.log(`landq: ${String(seq)} still ${result.row.state} after ${String(result.seconds)}s`)
-      return yield* new LedgerTimedOut()
+      return yield* new LedgerTimedOut({ hint: 'Wait again with a longer --timeout, or read `landq.sh status` for what holds the entry.' })
     }
     yield* Console.log(row(result.row))
     return
@@ -155,7 +158,7 @@ const program = Effect.gen(function* () {
       const result = yield* status.unlock()
       if (result._tag === 'Alive') {
         yield* Console.log(`landq: consumer ${result.owner} is alive`)
-        return yield* new LedgerRefused()
+        return yield* new LedgerRefused({ hint: 'The consumer is still running: stop it first, or leave the lock alone.' })
       }
       yield* Console.log('landq: unlocked')
       return
@@ -165,7 +168,7 @@ const program = Effect.gen(function* () {
     return
   }
 
-  return yield* new LedgerUsage({ message: `landq: unknown command ${command} (enqueue, cancel, wait, status, unlock)` })
+  return yield* new LedgerUsage({ message: `landq: unknown command ${command} (enqueue, cancel, wait, status, unlock)`, hint: usageHint })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
