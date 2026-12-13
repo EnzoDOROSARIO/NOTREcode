@@ -151,6 +151,7 @@ const AgentPresetVisibility = Schema.Struct({
 export const agentPresetsList = defineOperation({
   id: 'agentPresets.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Every agent preset (role prompt, model, tool policy, approvals) with its source: home files, then trusted project files, then plugin config, then the built-ins. Read-only.',
   input: Schema.Struct({ tag: Schema.optionalKey(Schema.String) }),
@@ -230,6 +231,7 @@ export const agentPresetsEnable = defineOperation({
 export const agentPresetsSet = defineOperation({
   id: 'agentPresets.set',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Chooses the agent preset of a thread (with threadId) or the installation default (without); `inherit` drops a thread's own choice so it follows the default; `none` runs the thread with no preset even under a default. Applies from the thread's next turn, never the running one. An agent may only switch its own thread to a preset that is not looser (same approvals, no wider tools, no higher step cap); anything else asks a person. Run only when the user asked.",
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String), preset: PresetChoice }),

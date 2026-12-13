@@ -24,6 +24,7 @@ export type ModelProvider = typeof ModelProvider.Type
 export const modelsProviders = defineOperation({
   id: 'models.providers',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The built-in model providers this installation runs (DeepSeek, Anthropic, OpenAI, …): each one's name, how many models it lists and whether any can be called now. Reads models.list only.",
   input: Schema.Struct({}),

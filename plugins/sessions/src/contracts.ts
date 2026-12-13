@@ -123,6 +123,7 @@ export class SessionImportUnsupported extends Schema.TaggedError<SessionImportUn
 export const sessionsSources = defineOperation({
   id: 'sessions.sources',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The session archive sources (Claude Code, Codex, opencode, pi, DSH and notrecode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
   input: Schema.Struct({}),
@@ -140,6 +141,7 @@ export const sessionsSources = defineOperation({
 export const sessionsEnable = defineOperation({
   id: 'sessions.enable',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Enables (or with `enabled: false` disables and forgets) one archive source. Another tool's session directory is never read until its source is enabled. Runs only when the user asked.",
   input: Schema.Struct({ source: SessionSource, enabled: Schema.Boolean }),
@@ -171,6 +173,7 @@ export type SearchHit = typeof SearchHit.Type
 export const sessionsSearch = defineOperation({
   id: 'sessions.search',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Full-text search over archived sessions of Claude Code, Codex, opencode, pi, DSH and notrecode threads: sessions matching more query words first, then by relevance (BM25), then newest. Snippets are redacted. `indexing` says a bulk index is still running. A miss on an archive behind on NOTREcode threads reads what changed in those threads (never another tool’s files) and answers the same query again, so a thread made a minute ago is found; `sessions.index` is still the command for a full pass over every enabled source. Read-only.',
   input: Schema.Struct({
@@ -185,6 +188,7 @@ export const sessionsSearch = defineOperation({
 export const sessionsShow = defineOperation({
   id: 'sessions.show',
   kind: 'query',
+  exposure: ['admin'],
   description: 'One archived session read from its raw file (or thread): its summary and a page of redacted messages.',
   input: Schema.Struct({
     id: Schema.String,
@@ -198,6 +202,7 @@ export const sessionsShow = defineOperation({
 export const sessionsImport = defineOperation({
   id: 'sessions.import',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.',
   input: Schema.Struct({
@@ -211,6 +216,7 @@ export const sessionsImport = defineOperation({
 export const sessionsImportRecent = defineOperation({
   id: 'sessions.importRecent',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when the user asked.',
   input: Schema.Struct({
@@ -253,6 +259,7 @@ const DshListInput = Schema.Struct({
 export const sessionsDshList = defineOperation({
   id: 'sessions.dshList',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The DSH sessions on this machine, newest first: title, folder, whether DSH is working on one now, and its thread id (`dsh:<id>`, opened read-only with threads.get and messages.watch) and DSH link. Reads DSH’s files, never writes them. Needs `sessions.dshLive`.',
   input: DshListInput,
@@ -263,6 +270,7 @@ export const sessionsDshList = defineOperation({
 export const sessionsDshGet = defineOperation({
   id: 'sessions.dshGet',
   kind: 'query',
+  exposure: ['admin'],
   description: 'One DSH session by its thread id (`dsh:<id>`): title, folder, whether DSH is working on it, its DSH link. Needs `sessions.dshLive`.',
   input: Schema.Struct({ thread: Schema.String }),
   output: DshSession,
@@ -272,6 +280,7 @@ export const sessionsDshGet = defineOperation({
 export const sessionsDshWatch = defineOperation({
   id: 'sessions.dshWatch',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     'The DSH session list, then the list again each time DSH writes a session (file events, coalesced; nothing is polled); with `thread`, that one session only. Needs `sessions.dshLive`.',
   input: Schema.Struct({

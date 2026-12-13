@@ -94,6 +94,7 @@ export class InstructionsError extends Schema.TaggedError<InstructionsError>()('
 export const instructionsResolve = defineOperation({
   id: 'instructions.resolve',
   kind: 'query',
+  exposure: ['admin'],
   version: '1',
   description:
     'The instruction files (AGENTS.md, CLAUDE.md, rules) that apply to work in a directory and to the files touched so far, outermost first, with their content and why each loaded.',
@@ -105,6 +106,7 @@ export const instructionsResolve = defineOperation({
 export const instructionsList = defineOperation({
   id: 'instructions.list',
   kind: 'query',
+  exposure: ['admin'],
   version: '1',
   description:
     'Every instruction file considered for a directory and touched files, without content: loaded, filtered out by applyTo, or skipped with the reason and how to fix it.',

@@ -340,6 +340,7 @@ export const modelsListRender = defineOperation({
 export const modelsList = defineOperation({
   id: 'models.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Language models the installed providers offer, with prices and whether an account is configured for them.',
   input: Schema.Struct({
     provider: Schema.optionalKey(Schema.String),
@@ -419,6 +420,7 @@ export type ModelRecommendation = typeof ModelRecommendation.Type
 export const modelsRecommend = defineOperation({
   id: 'models.recommend',
   kind: 'query',
+  exposure: ['default'],
   description:
     'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, a test fallback when one is loaded, else null and how to add an account. `vision: true` considers only models that read images. Reads models.list only.',
   input: Schema.Struct({
@@ -430,6 +432,7 @@ export const modelsRecommend = defineOperation({
 export const modelsReadiness = defineOperation({
   id: 'models.readiness',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Whether a turn can answer here, in words: `model` names what a turn would reach (a model, the subscriptions that answer, or that nothing does), and `verdict` is the one command that changes it, or null when a turn answers. Reads models.recommend and onboarding.status. Read-only.',
   input: Schema.Struct({}),
@@ -451,6 +454,7 @@ export const modelsInvoke = defineOperation({
 export const modelsLimits = defineOperation({
   id: 'models.limits',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Context window and maximum output of a model from the model catalog (models.dev snapshot, or the last models.catalog.refresh). Null when the catalog does not know it.',
   input: Schema.Struct({ model: Schema.String }),
@@ -479,6 +483,7 @@ export type CatalogRefresh = typeof CatalogRefresh.Type
 export const modelsCatalogRefresh = defineOperation({
   id: 'models.catalog.refresh',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Read the model catalog (models.dev JSON) and remember every context window, maximum output and price it lists, over the bundled snapshot. Fetches over the network; runs only when the user asked.',
   input: Schema.Struct({}),

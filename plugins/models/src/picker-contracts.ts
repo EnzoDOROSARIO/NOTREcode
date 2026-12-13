@@ -34,6 +34,7 @@ export class ModelSettingFailed extends Schema.TaggedError<ModelSettingFailed>()
 export const modelsRouteGet = defineOperation({
   id: 'models.route.get',
   kind: 'query',
+  exposure: ['ui'],
   description: "The model route a thread runs on (its own pick, else the installation's), or what threads with no pick start on; null when none is set.",
   input: Schema.Struct({ target: RouteTarget }),
   output: Schema.NullOr(PickedRoute),
@@ -47,6 +48,7 @@ export type EffortChoice = typeof EffortChoice.Type
 export const modelsRouteSet = defineOperation({
   id: 'models.route.set',
   kind: 'mutation',
+  exposure: ['admin'],
   idempotent: true,
   description:
     'Sets the model, account and reasoning effort a thread runs on from its next turn, or what threads with no pick of their own start on; `route: null` takes the pick back out, `effort` alone keeps the model and account in effect and changes only how long it thinks. Answers the route now in effect. Run only when the user asked.',
@@ -61,6 +63,7 @@ export const modelsRouteSet = defineOperation({
 export const modelsFallbacksGet = defineOperation({
   id: 'models.fallbacks.get',
   kind: 'query',
+  exposure: ['ui'],
   description: 'The fallback chains: for each model, the models a retryable failure moves the call to, in order.',
   input: Schema.Struct({}),
   output: FallbackChains,
@@ -70,6 +73,7 @@ export const modelsFallbacksGet = defineOperation({
 export const modelsFallbacksSet = defineOperation({
   id: 'models.fallbacks.set',
   kind: 'mutation',
+  exposure: ['admin'],
   idempotent: true,
   description:
     "Replaces the installation's fallback chains (each chain: the model asked for, then the models tried after it); an empty list removes them. Answers the chains now kept. Run only when the user asked.",

@@ -64,14 +64,8 @@ const listedDefault: ReadonlyArray<string> = [
   // name, all inside the project a caller already reads threads of. Never a file's contents.
   'starters.list',
   'accounts.detect',
-  'models.recommend',
-  'models.readiness',
-  'models.limits',
   'plugins.isolation',
-  'sessions.sources',
   // Skills the Plugins page shows with each pack.
-  'skills.list',
-  'skills.get',
   'usage.report',
   // Observe › Usage › Requests: the model-call log (models, projects, thread ids, timing), the same rows usage.report totals.
   'usage.requests',
@@ -211,12 +205,6 @@ const listedDefault: ReadonlyArray<string> = [
   'spaces.watch',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
-  // Processes this installation runs: what is running. Its output is @admin (see below).
-  'processes.list',
-  'processes.count',
-  'processes.statusLines',
-  // Whether the preview panel may frame an address: one headers-only request from the server, answering a verdict.
-  'processes.probe',
   // Which resources peers shared with this participant.
   'capabilities.list',
   // The shared threads this installation already cached: resource id, title, owner and fetch time, read from the local
@@ -305,8 +293,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'tui.tools',
   'tui.call',
   // Recovering a warm session's unposted answers reads a spool file the caller names and posts as the agent: the owner's.
-  'agent.external.sessions.unposted',
-  'agent.external.sessions.wake',
   'plugins.revert',
   // Forgetting the versions that were rejected rewrites the plugin history the next boot reads.
   'plugins.forget',
@@ -390,9 +376,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',
-  // The model picker's writes: a thread's route, what threads with no pick start on, and the installation's fallbacks.
-  'models.route.set',
-  'models.fallbacks.set',
   // Settings › Profile's "Use": choosing the installation's active profile writes a config value, like `config.set`.
   'profiles.use',
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
@@ -450,27 +433,7 @@ const listedAdmin: ReadonlyArray<string> = [
   'compute.provision',
   'compute.release',
   'compute.fork',
-  'processes.start',
-  'processes.stop',
-  // Restarting a processes built-in process is the same decision as starting or stopping it.
-  'processes.restart',
-  // Process output can contain secrets (env dumps, tokens a command printed), and the permission panel says what every
-  // plugin may do; both are @admin, not a default client read. Following the log reads the same output.
-  'processes.logs',
-  'processes.follow',
-  // Stopping every process and the supervisor they run under is the widest form of the stop above: one call ends all the
-  // work this installation was doing, so it is the owner's.
-  'processes.shutdown',
-  // Typing into a process's terminal is running commands in it; its size only redraws it. Both are the owner's, like start.
-  'processes.input',
-  'processes.resize',
   // A terminal panel's shell is the whole machine: the plugin refuses anyone but the owner, and only an owner's page asks.
-  'terminal.open',
-  'terminal.list',
-  'terminal.input',
-  'terminal.resize',
-  'terminal.follow',
-  'terminal.close',
   'plugins.permissions',
   // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
   // starting a process, above. The Results card's "Run again" is the owner's action.
@@ -494,36 +457,6 @@ const listedAdmin: ReadonlyArray<string> = [
   // owner's view, not a thread client's. `events.publish` stays in no group.
   'events.recent',
   'events.watch',
-  // A note is memory this installation keeps; importing a document creates a thread.
-  'memory.note',
-  // Settings › Memory, Skills and Instructions read and change local content: the notes this installation keeps, the
-  // skill folders another harness keeps on this machine, the instruction files that apply to a directory (paths in all
-  // three), and `skills.remove` deletes. Memory never deletes from the panel: it archives and unarchives, and its Review
-  // tab applies or dismisses proposed changes (`memory.apply` refuses anyone but a person). Rule 11 keeps those reads on
-  // @admin; the panels run as the owner. `skills.list`/`skills.get` stay a @default read: they name the skills the
-  // installed pack ships.
-  'memory.list',
-  'memory.search',
-  'memory.archive',
-  'memory.unarchive',
-  'memory.proposals',
-  'memory.clean',
-  'memory.apply',
-  'memory.dismiss',
-  'skills.importable',
-  'skills.import',
-  'skills.remove',
-  'instructions.resolve',
-  'instructions.list',
-  // Settings › Past sessions searches, reads and imports the sessions other harnesses keep on this machine: their text
-  // and their raw file paths, so the same @admin read as Memory and Instructions. Importing one writes a thread.
-  'sessions.search',
-  'sessions.show',
-  'sessions.import',
-  // The DSH live view reads DSH's own sessions (titles, folders, transcripts through `dsh:` threads): the same @admin read.
-  'sessions.dshList',
-  'sessions.dshGet',
-  'sessions.dshWatch',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
   // Refreshing one reconnects it, which respawns a stdio server: the same decision as adding it. Removing one (Settings ›
   // MCP servers) unregisters its tools from the agent's registry.
@@ -555,10 +488,6 @@ const listedAdmin: ReadonlyArray<string> = [
   // Putting a parked entry back in line and reordering the line decide what lands next: owner decisions like a cancel.
   'integrations.retry',
   'integrations.move',
-  'sessions.enable',
-  'sessions.importRecent',
-  // It fetches over the network and writes installation-wide rows every client would then read: @admin only.
-  'models.catalog.refresh',
   // Who may reach this installation: pairing a device grants access, confirming its match code admits it, listing
   // reveals every device, revoking ends access. `devices.self` stays @default: a paired device sees itself.
   'devices.pair',
@@ -739,17 +668,10 @@ const listedUi: ReadonlyArray<string> = [
   // recover, and the built-in providers listed under the accounts.
   'accounts.modelSettings',
   'accounts.recovery',
-  'models.providers',
   // Settings › Profile: the profiles in effect here and one profile's detail (the theme and layout the page applies).
   // Switching is `profiles.use`, an installation write that stays @admin.
   'profiles.list',
   'profiles.get',
-  'models.list',
-  // The Agents panel's "Likely next": what an agent's routes try now and which accounts they skip (account state only).
-  'models.routes',
-  // The model picker's reads: the route a thread runs on (or what new threads start on) and the fallback chains.
-  'models.route.get',
-  'models.fallbacks.get',
   // What this installation is: a full client names it, a `@default`-only token does not.
   'federation.installation.info',
   // The status bar's `Update · N` and the Update NOTREcode panel: how far the checkout is behind, as last fetched (a read).
@@ -808,10 +730,6 @@ const listedUi: ReadonlyArray<string> = [
   'ui.module',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
-  // The thread header: the plan chip reads the thread's plan (`todos.get`; writing one stays an agent tool), the preset
-  // picker lists, resolves and sets a thread's preset, and the turn footer reads each turn's summary and tool timings.
-  'agentPresets.list',
-  'agentPresets.set',
   // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
   'checks.get',
   // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.

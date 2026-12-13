@@ -25,6 +25,7 @@ const spoolField = Schema.optionalKey(Schema.String).annotate({
 export const agentExternalSessionsUnposted = defineOperation({
   id: 'agent.external.sessions.unposted',
   kind: 'query',
+  exposure: ['admin'],
   description:
     "The answers each warm Claude Code session printed after the last line a server read: turns the CLI started on its own (a background task ended) that never reached the thread. Reads the keepers' spools, or the one `spool` file named; changes nothing. `agent.external.sessions.wake` posts them.",
   input: Schema.Struct({
@@ -37,6 +38,7 @@ export const agentExternalSessionsUnposted = defineOperation({
 export const agentExternalSessionsWake = defineOperation({
   id: 'agent.external.sessions.wake',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Posts a warm Claude Code session's unposted answers on its thread. A session whose keeper still runs gets a wake run from the last line a server read, which posts the next answer and follows the later ones; a keeper that is gone, an ended session or a `spool` file has each unposted answer posted as the agent's message, once, with no new model turn. Runs only when the user asked; without `confirm: true` it answers what it would do and changes nothing.",
   input: Schema.Struct({
