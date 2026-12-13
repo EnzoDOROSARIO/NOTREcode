@@ -31,6 +31,7 @@ export class StartersProjectNotFound extends Schema.TaggedError<StartersProjectN
 export const startersList = defineOperation({
   id: 'starters.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt that picking it writes to a composer; nothing is sent. Empty without a project. Read-only, and cheap: the files it reads are bounded and node_modules, .git, dist and the like are skipped.',
   input: Schema.Struct({}),

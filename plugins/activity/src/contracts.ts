@@ -132,6 +132,7 @@ export const activityScan = defineOperation({
 export const activityList = defineOperation({
   id: 'activity.list',
   kind: 'query',
+  exposure: ['default'],
   // Fans out over the seam implementations the loaded plugins register (the kinds it reports as unread otherwise).
   readsSeams: true,
   description:

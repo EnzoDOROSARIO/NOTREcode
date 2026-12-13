@@ -6,20 +6,6 @@ import { defaultExposure } from './config.ts'
  * plugin-to-plugin (`usage.record`) operations stay local; add them to `server.expose` to serve them anyway.
  */
 const listedDefault: ReadonlyArray<string> = [
-  // The floors `notre doctor` holds this host's tools to: one package.json read, nothing spawned.
-  'toolchain.requirements',
-  // Each tool's and package manager's `--version`, and the argv that would raise a tool below its floor: reads only.
-  'toolchain.plan',
-  // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
-  'artifacts.get',
-  'artifacts.list',
-  // The Media view: every picture, card and file of a thread or of all, read through `messages.list` as the caller.
-  'artifacts.media',
-  // The composer stores each attachment in its own request before `messages.send` references it (one 20 MiB frame each).
-  'artifacts.put',
-  // An empty thread's three starter tasks: the project's README title, its scripts, its TODO lines and the paths those
-  // name, all inside the project a caller already reads threads of. Never a file's contents.
-  'starters.list',
   // Observe › Usage › Requests: the model-call log (models, projects, thread ids, timing), the same rows usage.report totals.
   'usage.requests',
   // Observe › Usage › Overview: every chart of one window in one read.
@@ -32,60 +18,11 @@ const listedDefault: ReadonlyArray<string> = [
   'runs.inspect',
   'health.list',
   'health.dismiss',
-  // The Activity panel and `notre activity`: one merged read. Each kind is re-checked against the caller's grant
-  // (`activityKindReads`, rule 11), so a @default token never reaches `server.history` through it.
-  'activity.list',
-  // Settings › Budgets and the thread header's indicator; writes refuse a caller that is not a person.
-  'budgets.list',
-  'budgets.get',
-  'budgets.status',
-  'budgets.set',
-  'budgets.remove',
-  'budgets.override',
-  'budgets.resume',
-  // Wake-ups for a thread: the web header's "Wake me when…" menu lists, creates and cancels them.
-  'wake.me',
-  'triggers.list',
-  'triggers.history',
-  'triggers.enable',
-  'triggers.disable',
-  // The dock's goal row: read and follow the thread's goal, pause or resume it (resume refuses non-persons), edit its
-  // objective (`goals.update` refuses non-persons) and stop it (`goals.block`: a person's block is at once, resumable).
-  'goals.get',
-  'goals.list',
-  'goals.watch',
-  'goals.pause',
-  'goals.resume',
-  'goals.update',
-  'goals.block',
-  // Agent messages and task collaboration: the panels read them; a person sends, publishes, claims, contributes, verifies.
-  'agents.send',
-  'agents.read',
-  'agents.mail',
-  'agents.mail.watch',
-  'tasks.publish',
-  'tasks.list',
-  'tasks.get',
-  'tasks.claim',
-  'tasks.contribute',
-  'tasks.verify',
-  'tasks.receipts',
   // Public discovery (discovery built-in, off by default): signed opt-in entries and peer search; peers call discovery.peerSearch.
   'discovery.publish',
   'discovery.list',
   'discovery.search',
   'discovery.revoke',
-  // Whiteboards (whiteboard built-in, off by default): the panel lists, opens, draws and autosaves boards; moving one to
-  // Recently deleted stays @admin.
-  'whiteboard.list',
-  'whiteboard.read',
-  'whiteboard.create',
-  'whiteboard.update',
-  'whiteboard.draw',
-  'whiteboard.export',
-  'whiteboard.restore',
-  // The UI kit (ui-kit built-in, off by default): the panel reads the component kit and the design tokens.
-  'kit.catalog',
   // Spaces (spaces built-in, opt-in): the tree and its pages, edited live by people and agents. Deleting a space or a
   // page removes its draft and its media, so those two stay @admin; `spaces.scopeOf` is the members guard seam and is in
   // no group at all. A guest reaches none of them: a space is not part of a guest's invitation (v1).
@@ -184,20 +121,11 @@ const listedAdmin: ReadonlyArray<string> = [
   'tui.pair',
   'tui.tools',
   'tui.call',
-  // A backup holds the whole installation; a restore replaces it.
-  'installation.backup',
-  'installation.restorePreview',
-  'installation.restore',
-  // Raising git, jj, node or pnpm through this machine's package manager changes the tools every turn runs: owner only,
-  // off until `doctor.toolchainUpgrade` is set, and a person at the installation besides.
-  'toolchain.upgrade',
   // Exporting the whole configuration hands out every setting, secret references and share strings included: it is the
   // same decision as importing one. Signing a capability lets a peer act as this installation on a resource, and accepting
   // one lets it act here; neither was in a group, so a server that serves `@default` refused them while a local run worked.
   'capabilities.grant',
   'capabilities.accept',
-  // Opens the server's file manager: only the installation's own user, and only when the page asks for it.
-  'artifacts.reveal',
   // Provisioning starts a machine that bills by the hour with the owner's provider credentials, and releasing it destroys
   // that machine and everything on it. Forking copies a ready machine into up to 16 more billed ones. All are money and
   // machine time: owner only, like the local process controls below.
@@ -239,16 +167,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'mcp.servers.login',
   'mcp.servers.loginComplete',
   'mcp.servers.logout',
-  // Settings › Improve: running a review may spend on the review model, applying writes a patch into the working copy,
-  // dismissing resolves a proposal. Owner decisions on the installation's own behavior.
-  'improve.review',
-  'improve.apply',
-  'improve.dismiss',
-  'triggers.remove',
-  // Creating, changing or test-firing a trigger starts work with the installation's authority, and queueing or cancelling a landing writes the repository: owner decisions like triggers.remove and workspaces.integrate.
-  'triggers.create',
-  'triggers.update',
-  'triggers.fire',
   // Who may reach this installation: pairing a device grants access, confirming its match code admits it, listing
   // reveals every device, revoking ends access. `devices.self` stays @default: a paired device sees itself.
   'devices.pair',
@@ -313,8 +231,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'orgs.joinPolicy.set',
   // Turning hiring approval on or off decides who may add agents without an owner: an owner decision, @admin.
   'orgs.hiring.set',
-  // It stops processes and deletes workspace folders: only an admin token may run it.
-  'leftovers.remove',
   // Secret sharing: which machine may read which key, approving and revoking that, the audit of every read, and running
   // a program with a shared key are the owner's decisions. `secrets.share.*` is in no group: only the federation
   // allowlist reaches it.
@@ -325,13 +241,10 @@ const listedAdmin: ReadonlyArray<string> = [
   'secrets.audit',
   'secrets.machines',
   'secrets.run',
-  'leftovers.list',
   // Deleting a space or a page removes every body under it (owned drafts) and the media they hold. An owner decision,
   // like every destructive family; the page and space reads and edits stay @default.
   'spaces.remove',
   'spaces.page.remove',
-  // A whiteboard moved to Recently deleted (its scene is kept; `whiteboard.restore` is @default).
-  'whiteboard.remove',
   // Who joined an invitation, from where and with what client: other people's addresses, so @admin (rule 11). Creating,
   // listing and revoking invitations is the thread header's job and stays in `uiOperations`.
   'invites.audit',
@@ -428,9 +341,6 @@ const listedUi: ReadonlyArray<string> = [
   'portals.link',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
-  // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.
-  'triggers.get',
-  'triggers.sources',
   // Settings › Session: this browser's own session, extended by the person sitting in front of it (`web.extend` names
   // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
   // listing and revoking sessions stay `@admin`.
@@ -438,7 +348,6 @@ const listedUi: ReadonlyArray<string> = [
   // Settings › MCP servers and Settings › Improve: the configured servers with their state, and the open proposals.
   // Adding, refreshing, reviewing, applying and dismissing stay @admin.
   'mcp.servers.list',
-  'improve.proposals',
   // The thread's meter line: turns, steps, tokens, cache hit and cost in one read, and its Token usage popover's split.
   'usage.thread',
   // The meter line's Thread statistics popover: model time, tool time, time to first token, output speed.
@@ -460,8 +369,6 @@ const listedGuest: ReadonlyArray<string> = [
   // The one thread it was invited to, with its members and its message history. `threads.create` is deliberately absent:
   // a guest acts on the thread its invitation names, never on a new one.
   'threads.access',
-  // The live watching chip (owner round 40): who joins, leaves or moves in the invited thread, as it happens.
-  'artifacts.get',
   // A thread's portals: the panel lists them, and a ticket opens one in the guest's browser through the gateway (the
   // portal's own read check decides). Opening, closing, extending, auditing and link minting stay with a full client.
   'portals.list',

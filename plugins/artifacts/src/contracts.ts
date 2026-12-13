@@ -118,6 +118,7 @@ export type ArtifactPutInput = typeof ArtifactPutInput.Type
 export const artifactsPut = defineOperation({
   id: 'artifacts.put',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
@@ -128,6 +129,7 @@ export const artifactsPut = defineOperation({
 export const artifactsGet = defineOperation({
   id: 'artifacts.get',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'Metadata of one artifact and a short-lived read handle. The bytes are included only when asked: `include: "text"` (UTF-8, `maxChars` characters from `offset`), `include: "base64"`, or `include: "thumbnail"` (an image at most 256 px a side as WebP, base64; `thumbnail` says what was sent).',
   input: Schema.Struct({
@@ -164,6 +166,7 @@ export const artifactsGet = defineOperation({
 export const artifactsList = defineOperation({
   id: 'artifacts.list',
   kind: 'query',
+  exposure: ['default'],
   description: "One page of stored artifacts, newest first; `thread` narrows to one thread. `cursor` is the previous page's `next`.",
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String),
@@ -217,6 +220,7 @@ export const artifactsRelease = defineOperation({
 export const artifactsReveal = defineOperation({
   id: 'artifacts.reveal',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Show one artifact's file in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows). Only the installation's own user may run it, and only with the filesystem store; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
   input: Schema.Struct({ id: ArtifactAddress }),
@@ -287,6 +291,7 @@ export type MediaInput = typeof MediaInput.Type
 export const artifactsMedia = defineOperation({
   id: 'artifacts.media',
   kind: 'query',
+  exposure: ['default'],
   description:
     "Every picture, page card and file one thread's messages carry or name, or every thread's with no `thread`, newest first: attachments, files a tool stored (an `artifacts.put` result), and images the text only names (a Markdown link, a code span, a path or URL). Each says who sent it, the turn and the time, and carries a read handle path for stored files. Messages are read through `messages.list`, so the caller sees only threads it may read, with its redaction applied.",
   input: MediaInput,

@@ -167,6 +167,7 @@ const ResumeFailure = Schema.Struct({ runId: Schema.String, error: Schema.String
 export const budgetsList = defineOperation({
   id: 'budgets.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Every budget definition (config and stored), with its scope, metric, window, limit and thresholds.',
   input: Schema.Struct({}),
   output: Schema.Array(BudgetEntry),
@@ -176,6 +177,7 @@ export const budgetsList = defineOperation({
 export const budgetsGet = defineOperation({
   id: 'budgets.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'One budget with its current status per subject: spent, remaining, forecast, held runs and unused overrides.',
   input: Schema.Struct({ id: BudgetId }),
   output: Schema.Struct({ entry: BudgetEntry, statuses: Schema.Array(BudgetStatus) }),
@@ -185,6 +187,7 @@ export const budgetsGet = defineOperation({
 export const budgetsStatus = defineOperation({
   id: 'budgets.status',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Spent, remaining and forecast for every enabled budget and subject, fullest first. `thread` keeps the budgets a call on that thread counts against (installation, its project, the thread, its runs).',
   input: Schema.Struct({ id: Schema.optionalKey(BudgetId), thread: Schema.optionalKey(Schema.String) }),
@@ -195,6 +198,7 @@ export const budgetsStatus = defineOperation({
 export const budgetsSet = defineOperation({
   id: 'budgets.set',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget. Runs only when the user asked.',
   input: Schema.Struct({ budget: Budget, resume: Schema.optionalKey(Schema.Boolean), wait }),
@@ -210,6 +214,7 @@ export const budgetsSet = defineOperation({
 export const budgetsRemove = defineOperation({
   id: 'budgets.remove',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Deletes a stored budget (config budgets are removed from config). Its spend history stays. The runs it held resume, unless `resume: false` (then `budgets.resume` still resumes them). Needs `confirm: true`. Only a person can remove a budget. Runs only when the user asked.',
   input: Schema.Struct({ id: BudgetId, confirm: Schema.Literal(true), resume: Schema.optionalKey(Schema.Boolean), wait }),
@@ -220,6 +225,7 @@ export const budgetsRemove = defineOperation({
 export const budgetsOverride = defineOperation({
   id: 'budgets.override',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. An approval, not a limit change. Only a person can grant it. Runs only when the user asked.",
   input: Schema.Struct({
@@ -245,6 +251,7 @@ export const budgetsOverride = defineOperation({
 export const budgetsResume = defineOperation({
   id: 'budgets.resume',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Resumes the runs a budget held: paused ones with runs.resume, refused (failed) ones with runs.retry. Their next call is checked again, so raise the limit or override first. Only a person can resume. Runs only when the user asked.',
   input: Schema.Struct({ id: BudgetId, subject: Schema.optionalKey(Schema.String), wait }),
