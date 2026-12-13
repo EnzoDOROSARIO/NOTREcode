@@ -25,6 +25,9 @@ import {
 } from './shards.ts'
 import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
 
+/** The workspace's file list as the snapshot's own file: NUL-separated paths, untracked (`.gitignore`). */
+const remoteTreeFile = '.notrecode/test-remote-files'
+
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
 
 const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root: string) {
@@ -250,6 +253,10 @@ const program = Effect.gen(function* () {
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
   const inventory = yield* gitIgnoredInventory(root)
+  // The snapshot carries no `.jj` or `.git`, so a test that reads the tree (`no-old-product-name`) cannot ask the VCS on
+  // the worker: the inventory travels with it as one untracked file, the same `jj file list` that test runs here.
+  yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
+  yield* fs.writeFileString(path.join(root, remoteTreeFile), inventory.join('\0'))
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-remote-' })
   const bundle = path.join(temp, 'worker.mjs')
   yield* Effect.tryPromise({
@@ -264,7 +271,7 @@ const program = Effect.gen(function* () {
     heartbeatMs: 1_000,
     minFreeDiskBytes: configured.minFreeDiskMb * 1024 * 1024,
   })
-  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: inventory })])
+  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: [...inventory, remoteTreeFile] })])
 
   // Every worker enrolls and joins before any shard is planned, so a machine that cannot be reached costs a message
   // instead of a shard: the plan covers the workers that answered, and no file is skipped.

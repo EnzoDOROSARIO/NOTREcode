@@ -19,6 +19,7 @@ docs/reference/config.md
 docs/reference/operations.md
 # The machines `pnpm run test:remote` fans out to belong to whoever runs it, not to the repository.
 .notrecode/test-workers.json
+.notrecode/test-remote-files
 # Burst precheck receipts prove one executor's commit and are read by the integrator, never landed.
 .notrecode/burst/
 # The payload bench builds its fixture once and caches it: 9 MB of a generated thread, never checked in.

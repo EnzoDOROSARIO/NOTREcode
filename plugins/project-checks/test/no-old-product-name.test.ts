@@ -33,12 +33,16 @@ const scanned = /\.(?:ts|tsx|mts|js|jsx|mjs|cjs|json|jsonc|ndjson|md|mdx|txt|ya?
 /**
  * The tree is what the VCS tracks: ignored build output (the docs site's generated pages, `dist`, `node_modules`) is
  * rebuilt from it and would only repeat the hits of its sources. A jj workspace has no `.git`, a lander's git checkout
- * has no `.jj`, so the command follows the checkout.
+ * has no `.jj`, so the command follows the checkout. A `test:remote` snapshot has neither: it carries the `jj file list`
+ * its coordinator took, as `.notrecode/test-remote-files` (`tooling/test-remote/main.ts`), and that is the list read.
  */
 const trackedFiles = (root: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const shipped = path.join(root, '.notrecode/test-remote-files')
+    if (!(yield* fs.exists(path.join(root, '.jj'))) && !(yield* fs.exists(path.join(root, '.git'))) && (yield* fs.exists(shipped)))
+      return (yield* fs.readFileString(shipped)).split('\0').filter(file => file !== '' && scanned.test(file))
     const [command, args] = (yield* fs.exists(path.join(root, '.jj')))
       ? (['jj', ['--no-pager', '--color=never', 'file', 'list']] as const)
       : (['git', ['ls-files', '--cached', '--others', '--exclude-standard']] as const)
