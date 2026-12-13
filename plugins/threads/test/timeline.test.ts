@@ -507,6 +507,18 @@ describe('timeline model changes', () => {
     assert.notInclude(tags(seq(4)), 'Since', 'read to the end, nothing is new')
   })
 
+  // Owner 2026-12-14: while only a background subagent ran, the thread drew "Since you left" above nothing but the live
+  // "Working" row: the new messages were step stamps with nothing to read.
+  it('draws no "Since you left" when nothing readable follows it', () => {
+    const messages = [
+      message(1_000, me, [{ _tag: 'Text', text: 'Do it' }]),
+      stamped(2_000, 'r1', 1, 'First answer.'),
+      message(3_000, agent, [{ _tag: 'Extension', kind: 'agent.step', data: { runId: 'r2', step: 1 } }]),
+    ]
+    const tags = rows(input({ messages, seenThrough: messages[1]?.seq ?? -1, busy: true })).map(item => item._tag)
+    assert.notInclude(tags, 'Since')
+  })
+
   it('keeps multiline answers around SendMessage calls and every reply after the final call', () => {
     const send = (seq: number, callId: string) => {
       const stamp = { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: seq, promptThrough: 1 } } as const

@@ -2,7 +2,7 @@
 import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Recap } from '@notrecode/catch-up/contracts'
-import { BarMessage, CatchUpBarNoDeps, ReadRecap, recapFacts, RememberDismissed, stillRunning } from '@notrecode/catch-up/ui/bar'
+import { BarMessage, CatchUpBarNoDeps, ReadRecap, Recaps, recapFacts, RememberDismissed, stillRunning } from '@notrecode/catch-up/ui/bar'
 import { Effect } from 'effect'
 
 /**
@@ -55,6 +55,15 @@ describe('the catch-up row', () => {
       again.send(landed(9))
       again.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap({ after: 9 }), dismissed: false }))
       assert.isFalse(again.model.dismissed, 'a newer place shows the row again')
+    }),
+  )
+
+  // Owner 2026-12-14: "Since you left · 1 turn" over nothing while only a background subagent ran.
+  it.effect('a recap with nothing to read draws no row', () =>
+    Effect.sync(() => {
+      assert.isFalse(Recaps.hasNews(recap({ messages: 3, turns: 1, toolCalls: 0, changedFiles: [], lastAnswer: '' })), 'step stamps only')
+      assert.isTrue(Recaps.hasNews(recap()), 'an answer is news')
+      assert.isTrue(Recaps.hasNews(recap({ turns: 0, messages: 1, toolCalls: 0, changedFiles: [], lastAnswer: '' })), "a person's message is news")
     }),
   )
 

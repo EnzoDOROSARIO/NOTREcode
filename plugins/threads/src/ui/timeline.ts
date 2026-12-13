@@ -558,9 +558,17 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     expanded,
     pinned,
   })
-  const last = grouped.at(-1)
-  return last?._tag === 'TurnEnd' && !input.busy ? [...grouped.slice(0, -1), { ...last, latest: true }] : grouped
+  // A "Since you left" line above nothing to read (owner 2026-12-14: a subagent's step stamps under it, then only the
+  // live "Working" row) marks no news: it goes, so the reader is not sent to an empty place.
+  const sinceAt = grouped.findIndex(item => item._tag === 'Since')
+  const readable = sinceAt < 0 || grouped.slice(sinceAt + 1).some(item => !quietTags.has(item._tag))
+  const kept = readable ? grouped : grouped.filter((_, index) => index !== sinceAt)
+  const last = kept.at(-1)
+  return last?._tag === 'TurnEnd' && !input.busy ? [...kept.slice(0, -1), { ...last, latest: true }] : kept
 }
+
+/** Rows that carry nothing new to read: the live clock, a turn's end, a day divider. */
+const quietTags: ReadonlySet<Item['_tag']> = new Set(['Working', 'TurnEnd', 'Divider', 'Since'])
 
 type ThoughtItem = Extract<Item, { readonly _tag: 'Thought' }>
 

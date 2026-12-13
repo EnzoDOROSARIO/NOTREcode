@@ -89,6 +89,18 @@ const statusWord = { done: 'done', failed: 'failed', 'needs-you': 'needs you', r
 export const stillRunning = (recap: Recap): string =>
   recap.status === 'done' && recap.subagentsRunning > 0 ? `${plural(recap.subagentsRunning, 'subagent')} still running` : ''
 
+/**
+ * Whether the recap has something to read: an answer, tool calls, edited files, or people's messages. A turn that only
+ * stamped steps while a background subagent ran is no news (owner 2026-12-14: "Since you left · 1 turn" over nothing).
+ */
+const hasNews = (recap: Recap): boolean =>
+  recap.lastAnswer !== '' || recap.toolCalls > 0 || recap.changedFiles.length > 0 || (recap.turns === 0 && recap.messages > 0)
+
+/** Reading a recap: whether it has anything to show. */
+export class Recaps {
+  static readonly hasNews = hasNews
+}
+
 /** The row's facts, `·`-joined, only the ones that hold something. */
 export const recapFacts = (recap: Recap) =>
   [
@@ -174,7 +186,7 @@ export const CatchUpBarNoDeps = BarDef.make({
   },
   view: (h, model) => {
     const recap = model.recap
-    const shown = model.phase === 'landed' && recap !== null && recap.messages > 0 && !model.dismissed
+    const shown = model.phase === 'landed' && recap !== null && hasNews(recap) && !model.dismissed
     const status = recap === null ? '' : statusWord[recap.status]
     const running = recap === null ? '' : stillRunning(recap)
     const bar =
