@@ -121,11 +121,7 @@ describe("a rail item's menu offers Collapse and Hide from rail", () => {
     sectionsOf(facts({ threadId: '', pluginEntries: [], editable: false, ...over }), false).map(section => section.map(entry => entry.value))
 
   it('the open rail icon offers Collapse in its own group, over Hide from rail and Organize rail…', () => {
-    assert.deepStrictEqual(rows({ place: 'left', shown: true }), [
-      ['layout:toMain', 'layout:toRight'],
-      ['rail:collapse'],
-      ['rail:hide', 'rail:organize'],
-    ])
+    assert.deepStrictEqual(rows({ place: 'left', shown: true }), [['layout:toMain', 'layout:toRight'], ['rail:collapse'], ['rail:hide', 'rail:organize']])
   })
 
   // Council round 4: each rail row draws its own glyph (no three rows on the sidebar one), and Collapse names what folds.
@@ -137,6 +133,9 @@ describe("a rail item's menu offers Collapse and Hide from rail", () => {
   })
 
   it('a rail icon whose panel is not open has no Collapse, and its moves name the other side', () => {
-    assert.deepStrictEqual(rows({ place: 'right', shown: false }), [['layout:toMain', 'layout:toLeft'], ['rail:hide', 'rail:organize']])
+    assert.deepStrictEqual(rows({ place: 'right', shown: false }), [
+      ['layout:toMain', 'layout:toLeft'],
+      ['rail:hide', 'rail:organize'],
+    ])
   })
 })
