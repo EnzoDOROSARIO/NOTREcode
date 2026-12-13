@@ -24,8 +24,9 @@ const makeOutput = (write: (text: string) => Effect.Effect<void>, diagnostic: (t
   diagnostic,
 })
 
-const isBrokenPipe = (error: PlatformError.PlatformError) =>
-  error.reason._tag === 'Unknown' && Schema.is(Schema.Struct({ code: Schema.Literal('EPIPE') }))(error.reason.cause)
+const isEpipeCause = Schema.is(Schema.Struct({ code: Schema.Literal('EPIPE') }))
+
+const isBrokenPipe = (error: PlatformError.PlatformError) => error.reason._tag === 'Unknown' && isEpipeCause(error.reason.cause)
 
 /**
  * The real stdout sink. One sink for the process: `endOnDone` stays false, so a write never closes stdout. A reader that

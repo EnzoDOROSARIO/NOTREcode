@@ -148,10 +148,12 @@ export const peersAccountsProvisionCopy = defineOperation({
   error: ProvisionFailure,
 })
 
+const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
+
 /** This installation's own did, read from federation: the owner half of every resource it answers for. */
 const installationDid = (kernel: KernelShape): Effect.Effect<string, ProvisionFailure> =>
   kernel.invokeEncoded('installation.info', {}).pipe(
-    Effect.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))),
+    Effect.map(decodeInstallationInfo),
     Effect.mapError(() =>
       failure(
         'transport',

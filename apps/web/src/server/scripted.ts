@@ -10,6 +10,8 @@ class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()(
   hint: Schema.String,
 }) {}
 
+const isTurnList = Schema.is(Schema.Array(SerializedTurn))
+
 /**
  * Loads the scripted model turns when `NOTRECODE_SCRIPTED_MODEL` is set. The provider is a real provider
  * (same decoding, usage and spans), so the dev server exercises the production model path without a key. The turns play
@@ -41,7 +43,7 @@ export const loadScriptedTurns = Effect.gen(function* () {
         }),
     ),
   )
-  const turns = Schema.is(Schema.Array(SerializedTurn))(decoded) ? decoded : decoded.turns
+  const turns = isTurnList(decoded) ? decoded : decoded.turns
   const bad = ScriptedScript.badMatch(turns)
   if (bad !== undefined)
     return yield* new ScriptedScriptInvalid({

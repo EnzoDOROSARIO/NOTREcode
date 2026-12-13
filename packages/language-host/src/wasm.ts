@@ -39,6 +39,8 @@ const asyncCallback: CallbackReply = {
 
 const defaultRuntime: CallRuntime = { promise: Effect.runPromise, syncExit: Effect.runSyncExit }
 
+const decodeKernelCall = Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.Json }))
+
 /**
  * Loads an Extism module for the lifetime of the current scope. No WASI: the module sees no files, clock, environment or
  * network; its only way out is `extism:host/user` `notrecode_invoke` (JSON `{ operation, input }` in, `{ ok } | { error }`
@@ -59,7 +61,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
     const runtimeOf = (): CallRuntime => current?.runtime ?? defaultRuntime
     const reply = (request: Schema.Json) =>
       Effect.gen(function* () {
-        const decoded = yield* Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.Json }))(request)
+        const decoded = yield* decodeKernelCall(request)
         if (current === undefined) return { error: { _tag: 'Defect', message: 'a kernel call outside a contribution call' } } satisfies CallbackReply
         return yield* current.callbacks(decoded)
       }).pipe(Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'notrecode_invoke takes {"operation","input"}' } })))

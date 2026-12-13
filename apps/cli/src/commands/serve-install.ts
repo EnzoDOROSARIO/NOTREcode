@@ -340,14 +340,16 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     )
 })
 
+const decodeServerTokens = Schema.decodeUnknownOption(
+  Schema.Struct({ server: Schema.optionalKey(Schema.Struct({ tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)) })) }),
+)
+
 const installationTokens = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
   const store = yield* ConfigStores.file({ home: paths.home })
   const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
 
-  const tokens = Schema.decodeUnknownOption(
-    Schema.Struct({ server: Schema.optionalKey(Schema.Struct({ tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)) })) }),
-  )(document)
+  const tokens = decodeServerTokens(document)
   return Option.match(tokens, { onNone: () => 0, onSome: value => value.server?.tokens?.length ?? 0 })
 })
 

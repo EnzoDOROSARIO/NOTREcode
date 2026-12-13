@@ -7,7 +7,8 @@ import { cliErrors } from './errors.ts'
 import { flagOf } from './exposed/commands.ts'
 
 /** effect/cli hands over its parsed flag values; this names them as JSON at the boundary, so a command never sees `unknown`. */
-const jsonValue = <T>(value: T): Schema.Json | undefined => Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Json))(value)
+const decodeOptionalJson = Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Json))
+const jsonValue = <T>(value: T): Schema.Json | undefined => decodeOptionalJson(value)
 
 const scalarArgument = (field: FieldSpec): Argument.Argument<unknown> => {
   switch (field.type) {

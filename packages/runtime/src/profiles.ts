@@ -230,9 +230,10 @@ const serverModule = Effect.promise(() => import('./server.ts'))
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
+const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
 /** A profile's resolved settings as the JSON document `config.resolve` reads a path from. */
-const profileJson = (config: ProfileConfig): JsonObject =>
-  Option.getOrElse(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(config), () => ({}))
+const profileJson = (config: ProfileConfig): JsonObject => Option.getOrElse(decodeJsonRecord(config), () => ({}))
 
 /**
  * Gives a plugin's setup the configuration of the generation it is built for, so a rebuilt built-in reads the new

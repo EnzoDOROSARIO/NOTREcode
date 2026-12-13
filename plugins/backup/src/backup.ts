@@ -56,6 +56,7 @@ const walk = Effect.fn('backup walk')(function* (root: string) {
 })
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(BackupManifest))
+const decodeMigrations = Schema.decodeUnknownEffect(Schema.Array(Migration))
 
 const readError = (what: string) => (reason: ArchiveInvalid | PlatformError.PlatformError) =>
   reason._tag === 'ArchiveInvalid'
@@ -85,7 +86,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
   const snapshot = path.join(scratch, 'database.sqlite')
   yield* sql.unsafe(`VACUUM INTO '${snapshot.replaceAll("'", "''")}'`).pipe(Effect.mapError(io('the database snapshot failed')))
   const migrationRows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`.pipe(Effect.orElseSucceed(() => []))
-  const migrations = yield* Schema.decodeUnknownEffect(Schema.Array(Migration))(migrationRows).pipe(Effect.orElseSucceed(() => []))
+  const migrations = yield* decodeMigrations(migrationRows).pipe(Effect.orElseSucceed(() => []))
   const databaseBytes = Number((yield* fs.stat(snapshot).pipe(Effect.mapError(io('could not read the snapshot')))).size)
 
   const collected: Array<{ path: string; file: string; size: number }> = []

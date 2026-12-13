@@ -21,6 +21,8 @@ const invalid = (file: string, message: string, hint: string) =>
 
 const shapeHint = `Write a JSON array of turns (or {"turns": [...]}) with text/reasoning/toolCalls fields, or unset ${scriptedModelVariable}.`
 
+const isTurnList = Schema.is(Schema.Array(SerializedTurn))
+
 /**
  * The scripted model turns `NOTRECODE_SCRIPTED_MODEL` names, or `undefined` when it is unset. The scripted provider is a
  * real provider (same decoding, usage, cost and spans), so demos and tests exercise the production model path without an
@@ -51,7 +53,7 @@ export const loadScriptedModel: Effect.Effect<ScriptedModel | undefined, Scripte
   const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ScriptFile))(text).pipe(
     Effect.mapError(error => invalid(file, error.message, shapeHint)),
   )
-  const bare = Schema.is(Schema.Array(SerializedTurn))(decoded)
+  const bare = isTurnList(decoded)
   const turns = bare ? decoded : decoded.turns
   const bad = ScriptedScript.badMatch(turns)
   if (bad !== undefined)

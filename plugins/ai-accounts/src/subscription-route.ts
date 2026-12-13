@@ -22,6 +22,8 @@ export const answersVia = (agent: string) => ` (${agent}) answers via the `
 
 const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
+const decodeModelAvailability = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ provider: Schema.String, available: Schema.Boolean })))
+
 /** The configured `agent-loop.defaultAgent`; `default` (the native loop) when the config plugin is not loaded. */
 const defaultAgent = Effect.gen(function* () {
   const kernel = yield* Kernel
@@ -41,9 +43,7 @@ const isLoaded = (agent: string) => Effect.flatMap(Effect.service(Kernel), kerne
  */
 const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
   Effect.map(Effect.option(kernel.invokeEncoded('models.list', {})), read => {
-    const models = Option.flatMap(read, Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ provider: Schema.String, available: Schema.Boolean })))).pipe(
-      Option.getOrElse(() => []),
-    )
+    const models = Option.flatMap(read, decodeModelAvailability).pipe(Option.getOrElse(() => []))
     const providers = new Set(models.filter(model => model.available).map(model => model.provider))
     return providers.has('scripted') && ![...providers].some(provider => provider !== 'scripted' && provider !== 'offline')
   }),

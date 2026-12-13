@@ -140,11 +140,12 @@ const EnrolledPeer = Schema.Struct({
   endpoint: Schema.NullOr(Schema.Struct({ url: Schema.String, tokenRef: Schema.String })),
 })
 type EnrolledPeer = typeof EnrolledPeer.Type
+const decodeEnrolledPeers = Schema.decodeUnknownEffect(Schema.Array(EnrolledPeer))
 
 /** The machines this installation enrolled (`harness.peers`): an admin read, so a restricted caller reads none of them. */
 const enrolledMachines = (kernel: KernelShape): Effect.Effect<ReadonlyArray<EnrolledPeer>> =>
   kernel.invokeEncoded('harness.peers', {}).pipe(
-    Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Array(EnrolledPeer))(output)),
+    Effect.flatMap(output => decodeEnrolledPeers(output)),
     Effect.orElseSucceed((): ReadonlyArray<EnrolledPeer> => []),
   )
 

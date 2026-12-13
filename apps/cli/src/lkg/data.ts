@@ -10,6 +10,7 @@ const withDatabase = <A, E>(options: { readonly filename: string; readonly use: 
 const noMigrations: ReadonlyArray<MigrationRef> = []
 
 const Row = Schema.Struct({ plugin: Schema.String, id: Schema.String })
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
 /** The `_migrations` rows of a database, opened read-only. A missing file or table is an empty list. */
 const readMigrations = Effect.fn('migrations read')(function* (filename: string) {
@@ -22,7 +23,7 @@ const readMigrations = Effect.fn('migrations read')(function* (filename: string)
         const tables = yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_migrations'`
         if (tables.length === 0) return noMigrations
         const rows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`
-        return yield* Schema.decodeUnknownEffect(Schema.Array(Row))(rows)
+        return yield* decodeRows(rows)
       }),
   })
 })

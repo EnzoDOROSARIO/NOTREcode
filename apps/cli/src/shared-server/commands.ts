@@ -397,6 +397,8 @@ const namedProject = Effect.fn('named project')(function* (given: string | undef
   return resolved.value
 })
 
+const hasHint = Schema.is(Schema.Struct({ hint: Schema.String }))
+
 const actOnProject = Effect.fn('act on project')(function* (options: {
   readonly operation: 'server.reload' | 'server.unload'
   readonly project: string
@@ -421,7 +423,7 @@ const actOnProject = Effect.fn('act on project')(function* (options: {
         const answer = yield* sharedServerSlots.daemonCall({ target: daemon.target, operation: options.operation, input })
         if (answer.status === 200) return
         const hint =
-          Schema.is(Schema.Struct({ hint: Schema.String }))(answer.body) && typeof answer.body.hint === 'string'
+          hasHint(answer.body) && typeof answer.body.hint === 'string'
             ? answer.body.hint
             : `Read ${daemon.log} for why, or run \`notre server status\`.`
         return yield* cliErrors.failure(

@@ -52,6 +52,7 @@ type Account = typeof Account.Type
 const AccountsListed = Schema.Array(Schema.Struct({ account: Account }))
 
 const SecretEntry = Schema.Struct({ alias: Schema.String, state: Schema.Literals(['set', 'missing']) })
+const decodeSecretsListed = Schema.decodeUnknownEffect(Schema.Struct({ secrets: Schema.Array(SecretEntry) }))
 
 /** A row as DSH writes it: the fields this run reads, and nothing else. */
 const StoredRow = Schema.Struct({
@@ -314,7 +315,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
   )
   // Never a value: `secrets.list` answers aliases, whether each resolves, and where it lives.
   const knownSecrets = yield* kernel.invokeEncoded('secrets.list', {}).pipe(
-    Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Struct({ secrets: Schema.Array(SecretEntry) }))(output)),
+    Effect.flatMap(output => decodeSecretsListed(output)),
     Effect.map(report => new Set(report.secrets.filter(entry => entry.state === 'set').map(entry => entry.alias))),
     Effect.orElseSucceed(() => new Set<string>()),
   )

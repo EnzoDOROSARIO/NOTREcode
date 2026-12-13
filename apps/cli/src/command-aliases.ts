@@ -280,13 +280,15 @@ const keyLetter = (key: string) => key.slice(key.lastIndexOf('.') + 1)
 /** Where an alias answers: the level its command's own words sit under (`threads list` → `threads`, `status` → ''). */
 const levelOf = (alias: CommandAlias) => parentOf(alias.path)
 
+const decodeAliasConflict = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('CommandAliasConflict'), message: Schema.String }))
+
 /** The conflict one table would throw on, in the words of the fix; `undefined` when it is sound. */
 const conflictIn = (options: { readonly paths: ReadonlyArray<ReadonlyArray<string>>; readonly declared: ReadonlyArray<CommandAlias> }): string | undefined => {
   try {
     aliasTableOf({ levels: declaredLevels, paths: options.paths, declared: options.declared, derived: [] })
     return undefined
   } catch (error) {
-    const named = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('CommandAliasConflict'), message: Schema.String }))(error)
+    const named = decodeAliasConflict(error)
     return Option.isSome(named) ? named.value.message : undefined
   }
 }

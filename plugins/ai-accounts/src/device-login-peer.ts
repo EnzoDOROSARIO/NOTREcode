@@ -127,10 +127,12 @@ export class DeviceLoginRefused extends Schema.TaggedError<DeviceLoginRefused>()
 
 const refused = (reason: DeviceLoginRefused['reason'], message: string, hint: string) => new DeviceLoginRefused({ reason, message, hint })
 
+const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
+
 /** This installation's own did, read from federation: the owner half of every resource it answers for. */
 const installationDid = (kernel: KernelShape): Effect.Effect<string, DeviceLoginRefused> =>
   kernel.invokeEncoded('installation.info', {}).pipe(
-    Effect.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))),
+    Effect.map(decodeInstallationInfo),
     Effect.flatMap(decoded =>
       Option.isSome(decoded)
         ? Effect.succeed(decoded.value.did)

@@ -3,13 +3,15 @@ import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 import { BudgetsConfig } from './settings.ts'
 
+const hasBudgets = Schema.is(Schema.Struct({ budgets: Schema.NonEmptyArray(Schema.Json) }))
+
 /** The `budgets` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). */
 export const budgetsBuiltin = {
   id: 'budgets',
   description: 'Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).',
   enabledByDefault: false,
   // Defining a budget is the opt-in: no separate `plugins enable budgets` step.
-  enabledWhen: (config: Schema.Json) => Schema.is(Schema.Struct({ budgets: Schema.NonEmptyArray(Schema.Json) }))(config),
+  enabledWhen: (config: Schema.Json) => hasBudgets(config),
   config: BudgetsConfig,
   manifest: { tags: ['agents', 'observability'] as const, area: 'advanced' as const, requires: { plugins: ['usage'] } },
   // Imported lazily: a boot with budgets off never evaluates the plugin.

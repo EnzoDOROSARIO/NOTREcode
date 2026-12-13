@@ -51,6 +51,8 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
 
 const StatsRow = Schema.Struct({ entries: Schema.Number, characters: Schema.Number })
 const SummaryRow = Schema.Struct({ key: Schema.NullOr(Schema.String) })
+const decodeStatsRows = Schema.decodeUnknownEffect(Schema.Array(StatsRow))
+const decodeSummaryRows = Schema.decodeUnknownEffect(Schema.Array(SummaryRow))
 
 const failure = (cause: { readonly message: string }, hint: string) =>
   new CacheStorageFailure({ message: `the shared cache could not be read or written: ${cause.message}`, hint })
@@ -106,13 +108,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.gen(function* () {
         const [totals = { entries: 0, characters: 0 }] =
           yield* sql`SELECT COUNT(*) AS entries, COALESCE(SUM(LENGTH(body)), 0) AS characters FROM cache_entries`.pipe(
-            Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(StatsRow))(rows)),
+            Effect.flatMap(rows => decodeStatsRows(rows)),
           )
         const [oldest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at ASC, seq ASC LIMIT 1`.pipe(
-          Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SummaryRow))(rows)),
+          Effect.flatMap(rows => decodeSummaryRows(rows)),
         )
         const [newest] = yield* sql`SELECT key FROM cache_entries ORDER BY stored_at DESC, seq DESC LIMIT 1`.pipe(
-          Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SummaryRow))(rows)),
+          Effect.flatMap(rows => decodeSummaryRows(rows)),
         )
 
         return {

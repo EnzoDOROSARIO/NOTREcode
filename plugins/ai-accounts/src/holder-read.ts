@@ -165,6 +165,7 @@ const Words = Schema.Struct({
   hint: Schema.optionalKey(Schema.String),
 })
 const wrapped = Schema.Struct({ error: Schema.optionalKey(Schema.Unknown) })
+const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
 
 const said = (value: string | undefined) => (value === undefined || value.length === 0 ? undefined : value)
 
@@ -187,7 +188,7 @@ const localDid = Effect.gen(function* () {
   const answered = yield* Effect.option(kernel.invokeEncoded('installation.info', {}))
 
   if (Option.isNone(answered)) return Option.none<string>()
-  return Option.map(Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))(answered.value), decoded => decoded.did)
+  return Option.map(decodeInstallationInfo(answered.value), decoded => decoded.did)
 })
 
 /**

@@ -8,7 +8,8 @@ const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
 type JsonObject = typeof JsonObject.Type
 const asObject = (value: unknown): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
 const JsonText = Schema.fromJsonString(Schema.Json)
-const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))(value), () => [])
+const decodeList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+const asList = (value: unknown): ReadonlyArray<unknown> => Option.getOrElse(decodeList(value), () => [])
 
 /** The document `notre ops describe` and `tools.list` publish: JSON Schema 2020-12 with shared definitions under `$defs`. */
 const jsonSchemaOf = (codec: Schema.Top): JsonObject => {

@@ -38,6 +38,7 @@ const accountsListId = 'accounts.list'
 const runtimeInfoId = 'runtime.info'
 const HomeView = Schema.Struct({ home: Schema.String })
 const decodeHome = Schema.decodeUnknownOption(HomeView)
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
 
 /** The platform services the lease needs, read once in the plugin's setup. */
 interface Platform {
@@ -51,7 +52,7 @@ const commandcodeProvider = 'commandcode'
 /** The tag of a wire-shaped error, for a message that names what failed without echoing the store's internals. */
 const tagOf = (error: unknown) =>
   Option.getOrElse(
-    Option.map(Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))(error), decoded => decoded._tag),
+    Option.map(decodeTagged(error), decoded => decoded._tag),
     () => 'an unexpected error',
   )
 

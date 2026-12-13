@@ -65,13 +65,15 @@ const listFrom = (handle: KernelHandleShape, operation: 'plugins.list' | 'packs.
 
 const installedFrom = (handle: KernelHandleShape) => listFrom(handle, 'plugins.list', 'the export carries no installed plugin list')
 
+const decodeGrants = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, granted: Schema.Array(Schema.String) })))
+
 const grantsFrom = (handle: KernelHandleShape) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
     const operations = yield* kernel.operations
     if (!operations.some(each => each.id === 'plugins.permissions')) return null
     const listed = yield* kernel.invokeEncoded('plugins.permissions', {})
-    return yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String, granted: Schema.Array(Schema.String) })))(listed)
+    return yield* decodeGrants(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
 
 // One `config.changes` hub per store. The runtime's store outlives its generations while each live write builds the next

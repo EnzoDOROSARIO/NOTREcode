@@ -8,7 +8,7 @@ import {
   SettingSource,
   settingSourceKey,
 } from '@notrecode/runtime-contracts/settings'
-import { Option, Schema } from 'effect'
+import { Option, Record, Schema } from 'effect'
 
 /**
  * What a setting's JSON Schema (as `config.schema` sends it, from `Schema.toJsonSchemaDocument`) asks the form to draw:
@@ -114,7 +114,8 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 type JsonObject = typeof JsonObject.Type
 
 const asObject = (value: unknown): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonObject)(value))
-const asArray = (value: unknown): ReadonlyArray<Schema.Json> => Option.getOrElse(Schema.decodeUnknownOption(Schema.Array(Schema.Json))(value), () => [])
+const decodeJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Json))
+const asArray = (value: unknown): ReadonlyArray<Schema.Json> => Option.getOrElse(decodeJsonArray(value), () => [])
 const asNumber = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 
 /** Effect encodes `Schema.Number` as a number or one of these strings; the form only offers finite numbers. */
@@ -413,7 +414,7 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
 const recordRegionsKey = 'x-regions'
 
 /** A record's `x-regions` read from its schema: each entry a region's own name and the slot its items live in. */
-const shapePageRegions = (object: Record<string, Schema.Json>): ReadonlyMap<string, { readonly title: string; readonly slot: string }> => {
+const shapePageRegions = (object: JsonObject): ReadonlyMap<string, { readonly title: string; readonly slot: string }> => {
   const regions = asObject(object[recordRegionsKey])
   if (regions === undefined) return new Map()
   return new Map(
@@ -660,7 +661,7 @@ const omitIn = (value: Schema.Json, path: ReadonlyArray<string>): Schema.Json =>
       : value.map((entry, position) => (position === index ? omitIn(entry, rest) : entry))
   }
   const object = asObject(value) ?? {}
-  if (rest.length === 0) return Object.fromEntries(Object.entries(object).filter(([key]) => key !== head))
+  if (rest.length === 0) return Record.remove(object, head)
   return { ...object, [head]: omitIn(object[head] ?? null, rest) }
 }
 
