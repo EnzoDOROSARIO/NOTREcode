@@ -262,6 +262,7 @@ export const secretsUsed = defineOperation({
 export const secretsList = defineOperation({
   id: 'secrets.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Every secret:ALIAS the configuration and plugins reference, where, which config layer names it (global, project, local), and whether its variable is set on the server, plus every place that could not be read with how to fix it. Never returns a value, its length or a hash. Read-only.',
   input: SecretsProjectInput,

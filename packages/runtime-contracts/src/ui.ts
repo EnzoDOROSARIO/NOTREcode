@@ -1110,6 +1110,7 @@ export type MentionChip = typeof MentionChip.Type
 export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
@@ -1119,6 +1120,7 @@ export const uiContributions = defineOperation({
 export const uiStatusItems = defineOperation({
   id: 'ui.statusItems',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. `includeHidden` also reads the items a bar offers off (`hiddenByDefault`): `notre status` lists them, a status line does not, and a hidden item costs no read by default. `timeoutMillis` (default 2000) is how long one item may take before it draws as unknown (`<title> ?`). Read-only.",
   input: Schema.Struct({
@@ -1133,6 +1135,7 @@ export const uiStatusItems = defineOperation({
 export const uiContextCards = defineOperation({
   id: 'ui.contextCards',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. Read-only.",
   input: Schema.Struct({
@@ -1170,6 +1173,7 @@ export class UiModuleUnavailable extends Schema.TaggedError<UiModuleUnavailable>
 export const uiModule = defineOperation({
   id: 'ui.module',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "Read one prebuilt UI file (ES module, CSS or a sandboxed frame's HTML) from a plugin's own folder, with its SHA-256, so a client loads plugin UI over the same channel as every other call (also through the relay). Only files under the plugin's `ui/` directory are served. Read-only.",
   input: Schema.Struct({ plugin: Schema.NonEmptyString, path: Schema.NonEmptyString }),

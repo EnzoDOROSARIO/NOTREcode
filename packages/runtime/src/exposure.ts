@@ -6,15 +6,6 @@ import { defaultExposure } from './config.ts'
  * plugin-to-plugin (`usage.record`) operations stay local; add them to `server.expose` to serve them anyway.
  */
 const listedDefault: ReadonlyArray<string> = [
-  'runtime.info',
-  'operations.explain',
-  'operations.list',
-  // JSON Schema contracts with fingerprints: what a client or plugin in another language checks compatibility against.
-  'operations.contracts',
-  'trust.status',
-  // Effective settings for a thread (references and variable names only, never a secret value).
-  'config.resolve',
-  'installation.doctor',
   // The floors `notre doctor` holds this host's tools to: one package.json read, nothing spawned.
   'toolchain.requirements',
   // Each tool's and package manager's `--version`, and the argv that would raise a tool below its floor: reads only.
@@ -26,16 +17,9 @@ const listedDefault: ReadonlyArray<string> = [
   'artifacts.media',
   // The composer stores each attachment in its own request before `messages.send` references it (one 20 MiB frame each).
   'artifacts.put',
-  // The rows notre status prints for what runs here and elsewhere: names, states and commands, never a payload.
-  'plugins.history',
-  'plugins.outcomes',
-  // The plugin manager's reads: what the Plugins page and the first-run screen show.
-  'plugins.list',
   // An empty thread's three starter tasks: the project's README title, its scripts, its TODO lines and the paths those
   // name, all inside the project a caller already reads threads of. Never a file's contents.
   'starters.list',
-  // Skills the Plugins page shows with each pack.
-  'usage.report',
   // Observe › Usage › Requests: the model-call log (models, projects, thread ids, timing), the same rows usage.report totals.
   'usage.requests',
   // Observe › Usage › Overview: every chart of one window in one read.
@@ -59,19 +43,6 @@ const listedDefault: ReadonlyArray<string> = [
   'budgets.remove',
   'budgets.override',
   'budgets.resume',
-  // Per caller: a participant only ever lists, watches or marks its own rows.
-  'inbox.list',
-  'inbox.watch',
-  'inbox.counts',
-  'inbox.markRead',
-  'inbox.markAllRead',
-  'inbox.get',
-  'inbox.act',
-  'inbox.markSeen',
-  'inbox.markUnread',
-  'inbox.archive',
-  'inbox.unarchive',
-  'inbox.snooze',
   // Wake-ups for a thread: the web header's "Wake me when…" menu lists, creates and cancels them.
   'wake.me',
   'triggers.list',
@@ -261,21 +232,13 @@ const listedAdmin: ReadonlyArray<string> = [
   'tui.pair',
   'tui.tools',
   'tui.call',
-  // Recovering a warm session's unposted answers reads a spool file the caller names and posts as the agent: the owner's.
-  'plugins.revert',
-  // Forgetting the versions that were rejected rewrites the plugin history the next boot reads.
-  'plugins.forget',
   // A backup holds the whole installation; a restore replaces it.
   'installation.backup',
   'installation.restorePreview',
   'installation.restore',
-  'plugins.enable',
-  'plugins.disable',
   // Raising git, jj, node or pnpm through this machine's package manager changes the tools every turn runs: owner only,
   // off until `doctor.toolchainUpgrade` is set, and a person at the installation besides.
   'toolchain.upgrade',
-  // Reconciling the accounts an active profile declares creates or adopts accounts: an owner write like add.
-  'trust.grant',
   // Exporting the whole configuration hands out every setting, secret references and share strings included: it is the
   // same decision as importing one. Signing a capability lets a peer act as this installation on a resource, and accepting
   // one lets it act here; neither was in a group, so a server that serves `@default` refused them while a local run worked.
@@ -426,8 +389,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'clients.revoke',
   // Naming the caller's own session: @admin with the reads that show the name.
   'clients.rename',
-  // It writes an installation credential and its config entry: an owner decision, @admin like minting a browser login.
-  'server.ownerToken',
   // Portal audit names other viewers' connections and refusals: @admin, like every read of other people's sessions.
   'portals.audit',
   // A public URL puts this server on the internet: starting and stopping it is the owner's decision, and the status
@@ -446,15 +407,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'orgs.hiring.set',
   // It stops processes and deletes workspace folders: only an admin token may run it.
   'leftovers.remove',
-  // Reads that name what a client token must not learn: every secret alias, the variable behind it and where it is
-  // used (secrets.list), and stale workspace roots with the changes they hold (leftovers.list). Storing a pasted key,
-  // deleting one and the backends report (every store, its state and where it keeps values, so the paths) are the same
-  // decision: @admin, never a client or UI token. `secrets.lookup` and `secrets.backend.*` stay in no group: they carry
-  // values to the runtime's own chain.
-  'secrets.list',
-  'secrets.set',
-  'secrets.remove',
-  'secrets.backends',
   // Secret sharing: which machine may read which key, approving and revoking that, the audit of every read, and running
   // a program with a shared key are the owner's decisions. `secrets.share.*` is in no group: only the federation
   // allowlist reaches it.
@@ -493,8 +445,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'chatBridge.thread',
   'chatBridge.catchUp',
   'chatBridge.takeover',
-  // Restarting the installation's `notre serve` on the installed build (it interrupts nothing, but it is the owner's call).
-  'serve.restart',
   // Which channels the bot listens in, and what the bot can see in its servers: channel and server names of other people's spaces.
   'chatBridge.channels.list',
   'chatBridge.channels.available',
@@ -582,16 +532,6 @@ const listedUi: ReadonlyArray<string> = [
   'portals.extend',
   'portals.ticket',
   'portals.link',
-  // Layout: this device's panel arrangement, named presets, and the UI plugins contribute (panel kinds, slot items, their files).
-  'docklayout.get',
-  'docklayout.set',
-  'docklayout.presets.list',
-  'docklayout.presets.get',
-  'docklayout.presets.save',
-  'ui.contributions',
-  'ui.statusItems',
-  'ui.contextCards',
-  'ui.module',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
   // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
@@ -603,11 +543,6 @@ const listedUi: ReadonlyArray<string> = [
   'integrations.watch',
   'checks.list',
   'checks.runs',
-  // Settings › Notifications: this browser's own push subscription (no endpoint or key ever leaves the server).
-  'push.publicKey',
-  'push.list',
-  'push.subscribe',
-  'push.unsubscribe',
   // Settings › Session: this browser's own session, extended by the person sitting in front of it (`web.extend` names
   // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
   // listing and revoking sessions stay `@admin`.
@@ -634,8 +569,6 @@ export const uiExposure = '@ui'
  * `guest-exposure.test.ts` in its own commit.
  */
 const listedGuest: ReadonlyArray<string> = [
-  'runtime.info',
-  'operations.contracts',
   // The one thread it was invited to, with its members and its message history. `threads.create` is deliberately absent:
   // a guest acts on the thread its invitation names, never on a new one.
   'threads.access',
@@ -652,10 +585,6 @@ const listedGuest: ReadonlyArray<string> = [
   'drop.open',
   'drop.keys.register',
   'drop.keys.get',
-  // The page itself: the thread view's contributions, its plugin modules and the layout it renders.
-  'ui.contributions',
-  'ui.module',
-  'docklayout.get',
 ]
 
 export const guestExposure = '@guest'

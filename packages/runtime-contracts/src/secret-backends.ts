@@ -81,6 +81,7 @@ export type BlockedBackend = typeof BlockedBackend.Type
 export const secretBackends = defineOperation({
   id: 'secrets.backends',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Where a pasted key can be stored on this machine: every backend with whether it is ready, where it keeps values and the one command that makes it usable, the order a key is looked up in, and the backend secrets.set writes to. Reveals file paths, so it is @admin. Reads only.',
   input: Schema.Struct({}),
@@ -90,6 +91,7 @@ export const secretBackends = defineOperation({
 export const secretsSet = defineOperation({
   id: 'secrets.set',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Stores a pasted credential in the first ready backend (or the one secret-stores.writeTo names) and answers the secret:ALIAS reference to configure in its place. The value never comes back: not to the caller, a log or a span. Runs only when the user asked.',
   input: Schema.Struct({
@@ -107,6 +109,7 @@ export const secretsSet = defineOperation({
 export const secretsRemove = defineOperation({
   id: 'secrets.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Deletes a stored credential from the first backend that holds it, and says which. Fails closed: an unreadable backend aborts the removal rather than guess that nothing holds the alias. Destructive: requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({

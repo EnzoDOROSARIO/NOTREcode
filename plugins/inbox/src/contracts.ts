@@ -268,6 +268,7 @@ const InboxError = Schema.Union([InboxStorageFailure, InboxItemNotFound])
 export const inboxAct = defineOperation({
   id: 'inbox.act',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Run an offered action on your current inbox item. Runs only when the user asked; refresh the item to get its eventId.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)), ...NotificationClick.fields }),
   output: Schema.Void,
@@ -290,6 +291,7 @@ const stateMutation = <const Id extends string>(id: Id, description: string) =>
   defineOperation({
     id,
     kind: 'mutation',
+    exposure: ['default'],
     description,
     input: Schema.Struct({ ids: SeenIds }),
     output: Schema.Struct({ marked: Schema.Int }),
@@ -299,6 +301,7 @@ const stateMutation = <const Id extends string>(id: Id, description: string) =>
 export const inboxGet = defineOperation({
   id: 'inbox.get',
   kind: 'query',
+  exposure: ['default'],
   description: 'Get one item owned by the calling participant.',
   input: Schema.Struct({ id: Schema.String }),
   output: InboxItem,
@@ -311,6 +314,7 @@ export const inboxUnarchive = stateMutation('inbox.unarchive', 'Unarchive select
 export const inboxSnooze = defineOperation({
   id: 'inbox.snooze',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Snooze or unsnooze selected items in your inbox. Runs only when the user asked.',
   input: Schema.Struct({ ids: SeenIds, snooze: Schema.NullOr(InboxSnooze) }),
   output: Schema.Struct({ marked: Schema.Int }),
@@ -320,6 +324,7 @@ export const inboxSnooze = defineOperation({
 export const inboxList = defineOperation({
   id: 'inbox.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The calling participant’s inbox, "needs you" items first (approvals, failures, mentions) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions and notices, `needs-action`: approvals you may decide, `agents`: finished and failed runs), `needs-you`, `unread`, `snoozed` or `archived`. Narrow to one thread with `thread`.',
   input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
@@ -334,6 +339,7 @@ export const inboxList = defineOperation({
 export const inboxWatch = defineOperation({
   id: 'inbox.watch',
   kind: 'subscription',
+  exposure: ['default'],
   description:
     'Live view of the calling participant’s inbox: a snapshot of the current rows, then one event per change. Reconnect with the last `cursor` you saw to resume without gaps or duplicates.',
   input: Schema.Struct({ after: Schema.optionalKey(Millis), ...filters }),
@@ -347,6 +353,7 @@ export const inboxWatch = defineOperation({
 export const inboxMarkRead = defineOperation({
   id: 'inbox.markRead',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Mark inbox rows read. Unknown ids, or ids of another participant, fail with `InboxItemNotFound` and nothing changes. Runs only when the user asked.',
   // A non-empty array, spelled so the JSON Schema keeps `items` and no `prefixItems`: the CLI reads that as
@@ -360,6 +367,7 @@ export const inboxMarkRead = defineOperation({
 export const inboxMarkAllRead = defineOperation({
   id: 'inbox.markAllRead',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Mark every unread inbox row read, or only the rows of one `thread`. Runs only when the user asked.',
   input: Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ marked: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
@@ -369,6 +377,7 @@ export const inboxMarkAllRead = defineOperation({
 export const inboxCounts = defineOperation({
   id: 'inbox.counts',
   kind: 'query',
+  exposure: ['default'],
   description: 'Badge counts for the calling participant’s inbox: unread rows, how many need the participant, and unread rows per kind.',
   input: Schema.Struct({}),
   output: InboxCounts,

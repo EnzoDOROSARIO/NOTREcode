@@ -60,6 +60,7 @@ export class RevertUnavailable extends Schema.TaggedError<RevertUnavailable>()('
 export const pluginsHistory = defineOperation({
   id: 'plugins.history',
   kind: 'query',
+  exposure: ['default'],
   description: 'List every plugin version this installation tried to load, with its status (active, good, rejected, reverted) and reason.',
   input: Schema.Struct({}),
   output: Schema.Array(HistoryEntry),
@@ -72,6 +73,7 @@ export type ForgottenVersions = typeof ForgottenVersions.Type
 export const pluginsForget = defineOperation({
   id: 'plugins.forget',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Forget the plugin versions that were rejected: content that never served, so nothing can revert to it. Runs only when the user asked. The versions that served stay, and so does any content a revert refuses.',
   input: Schema.Struct({}),
@@ -81,6 +83,7 @@ export const pluginsForget = defineOperation({
 export const pluginsRevert = defineOperation({
   id: 'plugins.revert',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Serve a previous plugin version again. Runs only when the user asked. restoreFiles: true overwrites the plugin files on disk with that version (needed after a restart); if the restored files fail to load, the previous files are written back.',
   input: Schema.Struct({ to: Schema.Number, restoreFiles: Schema.Boolean }),
@@ -91,6 +94,7 @@ export const pluginsRevert = defineOperation({
 export const pluginsOutcomes = defineOperation({
   id: 'plugins.outcomes',
   kind: 'subscription',
+  exposure: ['default'],
   description: 'Follow plugin reload outcomes (Reloaded, Unchanged, Kept, Reverted). Starts with the recent ones; deduplicate by seq.',
   input: Schema.Struct({}),
   output: PluginEvent,

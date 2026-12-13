@@ -34,6 +34,7 @@ export type ServeRestarted = typeof ServeRestarted.Type
 export const serveRestart = defineOperation({
   id: 'serve.restart',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Runs only when the user asked.",
   input: Schema.Struct({}),

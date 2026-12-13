@@ -44,6 +44,7 @@ export const TrustRevokeInput = Schema.Struct({
 export const trustStatus = defineOperation({
   id: 'trust.status',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Reports whether a project directory is trusted, untrusted or changed since it was trusted, and what would load from its .notrecode/ (config keys, plugin files, plugin directories). Read-only.',
   input: TrustStatusInput,
@@ -54,6 +55,7 @@ export const trustStatus = defineOperation({
 export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Trusts a project directory so its .notrecode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
   input: TrustGrantInput,

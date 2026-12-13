@@ -34,6 +34,7 @@ const StoredLayout = Schema.Struct({ document: Schema.NullOr(LayoutDocument), up
 export const layoutGet = defineOperation({
   id: 'docklayout.get',
   kind: 'query',
+  exposure: ['ui', 'guest'],
   description:
     "This device's saved panel layout (split tree, tabs, floating groups, each panel's state), migrated to the current version; `document: null` when the device has none yet and the client shows its default. Read-only.",
   input: Schema.Struct({ device: DeviceId }),
@@ -44,6 +45,7 @@ export const layoutGet = defineOperation({
 export const layoutSet = defineOperation({
   id: 'docklayout.set',
   kind: 'mutation',
+  exposure: ['ui'],
   // The whole document each time: a save a dropped connection cut is sent again once it is back, not a "not saved" notice.
   idempotent: true,
   description:
@@ -68,6 +70,7 @@ export const PresetSummary = Schema.Struct({ name: PresetName, panels: Schema.In
 export const layoutPresetsList = defineOperation({
   id: 'docklayout.presets.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'The named panel layout presets the user saved (shared by every device), newest first, with their panel counts. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ presets: Schema.Array(PresetSummary) }),
@@ -77,6 +80,7 @@ export const layoutPresetsList = defineOperation({
 export const layoutPresetsGet = defineOperation({
   id: 'docklayout.presets.get',
   kind: 'query',
+  exposure: ['ui'],
   description: 'One saved panel layout preset by name, migrated to the current version. Read-only.',
   input: Schema.Struct({ name: PresetName }),
   output: Schema.Struct({ name: PresetName, document: LayoutDocument, updatedAt: Schema.Int }),
@@ -86,6 +90,7 @@ export const layoutPresetsGet = defineOperation({
 export const layoutPresetsSave = defineOperation({
   id: 'docklayout.presets.save',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Save a panel layout under a name, replacing a preset of the same name. With no `document`, saves the arrangement `device` last saved, or the one any device saved last (the layout the person arranged most recently). Runs only when the user asked.',
   input: Schema.Struct({

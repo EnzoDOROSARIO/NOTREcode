@@ -32,6 +32,7 @@ export type DoctorReport = typeof DoctorReport.Type
 export const installationDoctor = defineOperation({
   id: 'installation.doctor',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Checks the health of this installation and says how to fix each problem: home writable, database, config layers, plugins that failed or were reverted, project trust, the last-known-good build, AI accounts, the agent CLIs against the versions notrecode recorded their output on, background failures, database size, and each developer tool it drives (node, pnpm, git, jj) against the oldest version this build works with. Plugins add their own findings. Reads only.',
   input: Schema.Struct({

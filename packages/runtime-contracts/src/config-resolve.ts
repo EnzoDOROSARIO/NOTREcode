@@ -31,6 +31,7 @@ export class ConfigResolveFailed extends Schema.TaggedError<ConfigResolveFailed>
 export const configResolve = defineOperation({
   id: 'config.resolve',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The effective value of one setting as the running runtime applies it: the thread layer first when threadId is given and the key is thread-scoped, then the project, the selected user profile, the installation and the default. Read-only.',
   input: Schema.Struct({ key: Schema.String, threadId: Schema.optionalKey(Schema.String) }),

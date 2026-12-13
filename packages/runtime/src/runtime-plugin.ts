@@ -46,6 +46,7 @@ export type RuntimeInfo = typeof RuntimeInfo.Type
 export const runtimeInfo = defineOperation({
   id: 'runtime.info',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address and settings waiting for a restart.',
   input: Schema.Struct({}),
@@ -79,6 +80,7 @@ export const PlanExplanationSchema = Schema.Struct({
 export const operationsExplain = defineOperation({
   id: 'operations.explain',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Explains the plan an operation resolves to for the caller in the current generation: the winning implementation, what it shadowed, every guard, decorator and observer in order and why it sits there, and contributions skipped for this caller. Pass `input` to resolve match keys the way that input would.',
   input: Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Unknown) }),
@@ -103,6 +105,7 @@ const OperationRow = Schema.Struct({
 export const operationsList = defineOperation({
   id: 'operations.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The live operation registry of the current generation: each operation with the contribution that implements it for the caller, how many contributions its plan has, whether it compiles to its implementation directly, and why it cannot resolve. Filter by id prefix or kind. operations.explain shows one plan in detail.',
   input: Schema.Struct({
@@ -115,6 +118,7 @@ export const operationsList = defineOperation({
 export const operationsContracts = defineOperation({
   id: 'operations.contracts',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     'The language-neutral contract of operations in the current generation: JSON Schema (draft 2020-12) for each input, output and error, with a fingerprint that changes exactly when a caller or a plugin in another language must re-check compatibility. Pass `ids` to describe only those operations; omit it for all.',
   input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String)) }),
