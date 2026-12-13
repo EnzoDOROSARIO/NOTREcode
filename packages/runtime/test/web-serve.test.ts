@@ -394,6 +394,8 @@ const created = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString
 const refusal = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(RefusalBody))(body)
 const approved = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(ApprovedStatus))(body)
 const tagOnly = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(TagOnlyStatus))(body)._tag
+const StatusTag = Schema.Struct({ _tag: Schema.Literals(['Pending', 'Approved', 'Expired', 'Denied', 'Used']) })
+const statusTag = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(StatusTag))(body)._tag
 const pendingList = (body: string) => Schema.decodeUnknownSync(Schema.fromJsonString(RequestList))(body)
 const ExpiredList = Schema.Struct({
   requests: Schema.Array(Schema.Struct({ id: Schema.String })),
@@ -514,7 +516,7 @@ describe('sign-in requests approved by the owner', () => {
             const request = created((yield* requestAccess(running.url)).body)
             const pending = pendingList((yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})).body)
             const status = yield* requestStatus(running.url, request.requestId).pipe(
-              Effect.map(answer => tagOnly(answer.body)),
+              Effect.map(answer => statusTag(answer.body)),
               Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: tag => tag === 'Expired', times: 30 }),
             )
             assert.deepStrictEqual(status, 'Expired')
