@@ -108,6 +108,7 @@ export const MicrovmComputeOptions = Schema.Struct({
   /** Run Firecracker under its `jailer` (chroot, own uid, cgroups) when the host has it. Default true. */
   jailer: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Run Firecracker under its jailer (chroot, own uid, cgroups) when the host has it. Default true.',
+    default: true,
   }),
   /** The KVM device the probe checks. Default `/dev/kvm`. */
   kvmDevice: Schema.optionalKey(HostPath),
