@@ -129,6 +129,7 @@ export type ToolsListInput = typeof ToolsListInput.Type
 export const toolsList = defineOperation({
   id: 'tools.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it.',
   input: ToolsListInput,

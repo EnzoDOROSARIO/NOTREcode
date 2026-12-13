@@ -29,6 +29,7 @@ export class TraceNotFound extends Schema.TaggedError<TraceNotFound>()('TraceNot
 export const tracesList = defineOperation({
   id: 'traces.list',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Traces the local trace store kept (one per top-level operation call), newest first, filtered by run, thread, operation or errors. Needs the tracing plugin.',
   input: Schema.Struct({
@@ -49,6 +50,7 @@ export const tracesList = defineOperation({
 export const tracesGet = defineOperation({
   id: 'traces.get',
   kind: 'query',
+  exposure: ['admin'],
   description: 'One stored trace as a span tree: names, timing, status and identity attributes.',
   input: Schema.Struct({ traceId: Schema.NonEmptyString }),
   output: TraceDetail,
@@ -58,6 +60,7 @@ export const tracesGet = defineOperation({
 export const runsInspect = defineOperation({
   id: 'runs.inspect',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Everything known about one run in one place: its journal timeline, the span trees of the calls that drove it, the guard verdicts they met and the usage they recorded, and the model it answered on with why (first answer, pick, effort, failover with its reason). Needs the tracing plugin.',
   input: Schema.Struct({ runId: Schema.NonEmptyString }),

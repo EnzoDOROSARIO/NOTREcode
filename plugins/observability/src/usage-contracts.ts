@@ -30,6 +30,7 @@ const ThreadInput = Schema.Struct({ threadId: Schema.String.annotate({ descripti
 export const usageThread = defineOperation({
   id: 'usage.thread',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost, and the tokens split into uncached input, cached input, cache writes and output. The figures the thread meter line and its Token usage popover show. Read-only.',
   input: ThreadInput,
@@ -53,6 +54,7 @@ export type ThreadTiming = typeof ThreadTiming.Type
 export const usageThreadTiming = defineOperation({
   id: 'usage.threadTiming',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Where one thread’s time went: the model calls’ wall time, the tool calls’ wall time (from the run journal), the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
   input: ThreadInput,
@@ -87,6 +89,7 @@ export type ThreadRoute = typeof ThreadRoute.Type
 export const usageThreadRoutes = defineOperation({
   id: 'usage.threadRoutes',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Every account, model and reasoning effort one thread ran on, the one in use now first: each with its first and last call, its model calls and its agent turns. What the thread header lists under its model chip. Read-only.',
   input: ThreadInput,
@@ -122,6 +125,7 @@ export type UsageRequests = typeof UsageRequests.Type
 export const usageRequests = defineOperation({
   id: 'usage.requests',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The model-call log, newest first: model, account, project, thread, purpose, tokens, cache reads and writes, cost, duration, time to first token and how each call ended, with the count per outcome. Filter by time range, outcome, purpose, thread or text. Read-only.',
   input: UsageRequestsQuery,
@@ -225,6 +229,7 @@ export type UsageDashboard = typeof UsageDashboard.Type
 export const usageDashboard = defineOperation({
   id: 'usage.dashboard',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
   input: UsageDashboardQuery,

@@ -43,7 +43,7 @@ const teamIngredients = Effect.gen(function* () {
 /**
  * Rule 11 collection, own commit: a roster names every teammate's installation key and url and the threads they see,
  * and `team.policy` decides whether whoever asks may join. So they are owner decisions like `team.remove`.
- * `grantOf` (packages/runtime/src/server.ts) hands every exposed tool that is not in `adminOperations` to a `@tools`
+ * `grantOf` (packages/runtime/src/server.ts) hands every exposed tool outside the admin audience to a `@tools`
  * client, which is what a paired phone and a relay device carry.
  *
  * Reading the ids from the plugin's `Tool` entries means the next `team.*` tool fails here instead of landing ungrouped.

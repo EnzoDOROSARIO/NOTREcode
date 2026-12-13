@@ -1097,7 +1097,7 @@ $ notre threads digest <thread>
    `{ "id": "local", "kind": "human" }`), scoped to the project, via the runtime's `withLocalParticipant`: provenance,
    memory `project`, and approval-mode defaults all follow it. Server calls keep their token-derived participant.
 7. **`serve` is always the runtime's server profile.** `--port` passes `ProfileOptions.server`, so the runtime owns the
-   transport, its token resolution and the exposure list (`clientOperations` / `exposureOf`); the CLI keeps no copy.
+   transport, its token resolution and the exposure groups (`exposureOf` over the audiences each operation declares); the CLI keeps no copy.
 8. **Bun gets its own SQLite driver.** Detected at runtime, imported dynamically, bundled external so a Node artifact
    never evaluates `bun:sqlite`.
 9. **`--workspace` configures the workspace built-in, it does not bypass it.** The flag reaches `cliRuntimeLayer` and

@@ -48,7 +48,7 @@ Agents control the NOTREcode web UI through [WebMCP](https://webmachinelearning.
 
 **Origins.** A page pairs when its origin is loopback, one this installation serves (`server.host:server.port`, a wildcard bind's LAN addresses, `federation.publicUrl`) or listed in `webmcp.origins` (which replaces the defaults). `webmcp.page` answers with the patterns in effect and why an origin is refused.
 
-**Exposure.** `webmcp.tab`, `webmcp.pairings`, `page.tools` and `page.call` are `@admin` (`packages/runtime/src/exposure.ts`): a default, `@ui` or guest credential cannot pair, read or drive a tab.
+**Exposure.** `webmcp.tab`, `webmcp.pairings`, `page.tools` and `page.call` declare the `admin` audience on their contracts (`exposure`): a default, `@ui` or guest credential cannot pair, read or drive a tab.
 
 ## Driving a paired tab from the CLI and agents
 

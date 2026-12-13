@@ -26,6 +26,7 @@ export type DecisionEntry = typeof DecisionEntry.Type
 export const decisionsRecent = defineOperation({
   id: 'decisions.recent',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The most recent guard verdicts (deny, ask, defer, and asks admitted by an approval with `approvedBy`), newest last, with the contribution that gave them.',
   input: Schema.Struct({ limit: Schema.optionalKey(Count) }),

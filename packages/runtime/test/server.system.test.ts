@@ -206,7 +206,7 @@ describe('server profile over loopback', () => {
              * `@tools` serves what `tools.list` offers minus the @admin family (`grantOf` drops it), the documented
              * carve-out: an @admin operation is still a `notre` command on this machine (rule 3), while a transport caller
              * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
-             * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time. An
+             * is a review event, not something the sweep may absorb by reading the admin audience back at run time. An
              * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue) is refused the same way to every
              * token but the owner's, so it sits in the carve-out too.
              */

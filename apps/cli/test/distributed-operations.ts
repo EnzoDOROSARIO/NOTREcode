@@ -1,7 +1,8 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { pushOperations } from '@notrecode/inbox/web-push'
 import { pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert } from '@notrecode/plugin-host/contracts'
-import { exposureOf, runtimeOperations } from '@notrecode/runtime'
+import { distributionBuiltins, exposureOf, runtimeOperations } from '@notrecode/runtime'
 import { Effect } from 'effect'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 
@@ -11,11 +12,12 @@ import { capabilities, cliBuiltins } from '../src/profile.ts'
  * and the web-push half the inbox adds once configured. The exposure groups expand over these, as the server expands
  * them over a generation's operations.
  */
-export const distributedOperations: ReadonlyArray<AnyOperation> = await Effect.runPromise(
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+const catalog = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins)
+
+const distributedOperations: ReadonlyArray<AnyOperation> = await Effect.runPromise(
   Effect.map(
-    Effect.forEach(cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false }), entry => entry.resolve({}), {
-      concurrency: 'unbounded',
-    }),
+    Effect.forEach(catalog, entry => entry.resolve({}), { concurrency: 'unbounded' }),
     resolved => [
       ...resolved.flat().flatMap(plugin => plugin.operations ?? []),
       ...runtimeOperations,

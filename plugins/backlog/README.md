@@ -226,8 +226,7 @@ backlog`, `notre config set backlog.enabled true`, the board's "Turn on" button,
 ## Channels
 
 One `exposeTools` declaration makes `backlog.list/get/ready/split/create/update/move/comment/claim/release/start/reconcile/sync/sources`
-agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them to
-clients ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)); `backlog.tracker.*` and
+agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them toclients (each declares its audience, `exposure`, in [src/contracts.ts](src/contracts.ts)); `backlog.tracker.*` and
 `backlog.done` stay internal (the done rule's attributed branch is called by a plugin, never by an agent directly).
 The web board is this plugin's `backlog.board` panel, an Effect UI island at [src/ui/board.ts](src/ui/board.ts) (declared
 in [src/ui-metadata.ts](src/ui-metadata.ts) and opened by the rail foot's Board launcher or the palette; its filter is

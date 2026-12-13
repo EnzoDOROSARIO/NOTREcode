@@ -1,6 +1,6 @@
 /**
  * VISION 7.18 channel parity for what runs elsewhere: `runs.elsewhere` is a default client read
- * (`packages/runtime/src/exposure.ts`), the Elsewhere panel and the TUI `/elsewhere` screen call it, and it had no
+ * (its contract declares the `default` audience), the Elsewhere panel and the TUI `/elsewhere` screen call it, and it had no
  * exposure entry, so an MCP caller could not reach it at all. One `Tool` row is the whole fix, and this test holds what
  * that row may not change: the tool is the operation's own read (same input schema, same description, no new `probe`
  * default), both MCP transports register from the one catalog and so choose the same operation, and a caller the

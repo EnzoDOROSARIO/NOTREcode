@@ -71,6 +71,7 @@ export const healthReport = defineOperation({
 export const healthList = defineOperation({
   id: 'health.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Background failures that would otherwise only be logged (failed usage records, inbox observers and deliveries, trace exports), newest first, each with a recovery hint.',
   input: Schema.Struct({
@@ -86,6 +87,7 @@ export const healthList = defineOperation({
 export const healthDismiss = defineOperation({
   id: 'health.dismiss',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Remove a health entry (by `key` from health.list) once its cause is fixed; it comes back if the failure repeats. Runs only when the user asked.',
   input: Schema.Struct({ key: Schema.NonEmptyString }),

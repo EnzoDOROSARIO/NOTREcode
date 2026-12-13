@@ -41,6 +41,7 @@ type AnalyticsQuery = typeof AnalyticsQuery.Type
 export const analyticsOperations = defineOperation({
   id: 'analytics.operations',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Latency and failure rate per operation for the calls the local trace store kept, busiest first: calls, failures, failure rate, p50 and p95 duration, and the plugin that serves each one today. Bounded to the 200 busiest operations and never reads a payload. Needs the tracing plugin with its store.',
   input: AnalyticsQuery,

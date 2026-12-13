@@ -14,7 +14,7 @@ import { mintOwnerLink, platform, servedBundle, startServe } from '@notrecode/we
  *
  * Red first: the palette row for `workspaces.snapshot` answered "this browser session may not run it" because the
  * operation was in no exposure group at all, so the owner's own session was refused the write its CLI performs. The fix
- * is one line of exposure (`packages/runtime/src/exposure.ts`): the snapshot joins the owner's workspace-write group
+ * is one audience on its contract (`exposure`): the snapshot joins the owner's workspace-write group
  * beside create, integrate and remove.
  *
  * What is asserted, in order: the Workspaces empty state names the palette rows a person can run (with the CLI as the

@@ -111,6 +111,6 @@ describe('@guest exposure', () => {
     assert.includeMembers([...expand(['@ui'])], ['invites.create', 'invites.list', 'invites.revoke'])
     assert.includeMembers([...expand(['@admin'])], ['invites.audit'])
     for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.audit']) assert.notInclude(guest, operation)
-    assert.includeMembers(expand(['@default']), ['drafts.open', 'drafts.cursor'])
+    assert.includeMembers([...expand(['@default'])], ['drafts.open', 'drafts.cursor'])
   })
 })

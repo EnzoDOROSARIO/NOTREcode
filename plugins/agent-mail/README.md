@@ -17,7 +17,7 @@ Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendat
 Exposed once with `exposeTools`: agent tools `agents_send` / `agents_read` (the "send_message / read_messages" pair, in
 the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP tools, `notre agents send <to> --body …`,
 `notre agents read`, `notre agents mail <id>`, web palette actions, and `@default` client exposure
-([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)). The web panel "Agent messages" is a
+(the `default` audience each contract declares, `exposure`). The web panel "Agent messages" is a
 `contributeUi` `PanelKind` ([src/ui-metadata.ts](src/ui-metadata.ts)) drawn by the Effect UI island
 [src/ui/messages.ts](src/ui/messages.ts): it reads `agents.read` only, and each panel keeps its box (All, To me, From me)
 in its own URL state. Its scenes are in [ui/scenes.ts](ui/scenes.ts).

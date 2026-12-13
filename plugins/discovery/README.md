@@ -22,8 +22,8 @@ channel; publishing and listing work without federation loaded, search needs it.
 | `discovery.peerSearch` | query    | Served to peers: this installation's own unexpired, unrevoked entries plus its signed revocations. Internal; peers reach it through `discovery.search`.                                                           |
 
 One `exposeTools` declaration in [src/plugin.ts](src/plugin.ts): every published operation is an agent tool, an MCP tool,
-a generated `notre discovery publish|list|search|revoke` command and a web palette action (the four are in the runtime's
-`@default` client exposure, [packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)).
+a generated `notre discovery publish|list|search|revoke` command and a web palette action (the four declare the
+`default` audience on their contracts, `exposure`).
 
 Recorded CLI session: [apps/cli/artifacts/discovery-session.txt](../../apps/cli/artifacts/discovery-session.txt) (enable,
 the opt-in refusal with its recovery hint, opt in, publish, list, search, revoke, list revoked, search again).

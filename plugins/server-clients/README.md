@@ -19,7 +19,7 @@ against a real `notre serve --port 0` on a temp home: [artifacts/server-clients-
 
 ## Authorization: `@admin` only
 
-All three operations are in the runtime's `adminOperations` (chunk B1), so only a token whose `server.expose` lists
+All three operations declare the `admin` audience (chunk B1), so only a token whose `server.expose` lists
 `@admin` may call them through the transport; `@default` and `@ui` tokens are refused with `OperationDenied`, not served
 a shortened list. The reason is rule 11: the answer names every connected participant, the address and host each one
 came from, and the id of the thread each in-flight call touches — including the owner's own Mac seen from a phone. The

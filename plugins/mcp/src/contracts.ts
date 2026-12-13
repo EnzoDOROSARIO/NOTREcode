@@ -31,6 +31,7 @@ export type ToolsSearchInput = typeof ToolsSearchInput.Type
 export const toolsSearch = defineOperation({
   id: 'tools.search',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent that searches gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
   input: ToolsSearchInput,
@@ -149,6 +150,7 @@ export type ToolsSurfaceOutput = typeof ToolsSurfaceOutput.Type
 export const toolsSurface = defineOperation({
   id: 'tools.surface',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What one channel (`mcp`, `webmcp`) lists as tools now: the flat exposed list, or past the configured size a small core plus tools.search, tools.describe and tools.call, with token estimates for both. Read-only.',
   input: ToolsSurfaceInput,
@@ -286,6 +288,7 @@ export const LoginError = Schema.Union([McpServerNotFound, McpStorageFailure, Mc
 export const mcpServersLogin = defineOperation({
   id: 'mcp.servers.login',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers notrecode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `notre mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
   input: Schema.Struct({
@@ -302,6 +305,7 @@ export const mcpServersLogin = defineOperation({
 export const mcpServersLoginComplete = defineOperation({
   id: 'mcp.servers.loginComplete',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Finish an OAuth sign-in mcp.servers.login started: exchanges the browser's code for tokens, stores them as secret references (never answered, logged or traced), points the server's Authorization header at them and reconnects. The access token is refreshed on its own when the server refuses it. Person-only; runs only when the user asked.",
   input: Schema.Struct({
@@ -315,6 +319,7 @@ export const mcpServersLoginComplete = defineOperation({
 export const mcpServersLogout = defineOperation({
   id: 'mcp.servers.logout',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sign out of a remote MCP server: deletes the tokens mcp.servers.loginComplete stored and drops the Authorization header that used them; mcp.servers.login signs in again. Needs an explicit `confirm: true`. Person-only; runs only when the user asked.',
   input: Schema.Struct({
@@ -328,6 +333,7 @@ export const mcpServersLogout = defineOperation({
 export const mcpServersAdd = defineOperation({
   id: 'mcp.servers.add',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Register an MCP server (stdio command or HTTP URL) and expose its tools as `mcp.<name>.<tool>` operations. Header and environment values may be `secret:ALIAS`. Runs only when the user asked; `mcp.servers.remove` reverses it.',
   input: Schema.Struct({ server: ServerConfig, replace: Schema.optionalKey(Schema.Boolean) }),
@@ -338,6 +344,7 @@ export const mcpServersAdd = defineOperation({
 export const mcpServersList = defineOperation({
   id: 'mcp.servers.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Configured MCP servers: connection state, the operations their tools registered, and the last connection error.',
   input: Schema.Struct({}),
   output: Schema.Array(ServerStatus),
@@ -347,6 +354,7 @@ export const mcpServersList = defineOperation({
 export const mcpServersRemove = defineOperation({
   id: 'mcp.servers.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Remove an MCP server: disconnects it and unregisters its tools' operations. Runs only when the user asked: needs an explicit `confirm: true`; add it again to undo.",
   input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
@@ -359,6 +367,7 @@ const SwitchInput = Schema.Struct({ name: Schema.String.annotate({ description: 
 export const mcpServersDisable = defineOperation({
   id: 'mcp.servers.disable',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Switch an MCP server off: it disconnects and its tools leave every agent, but its configuration stays, and saving it again keeps it off. Runs only when the user asked; `mcp.servers.enable` switches it back on.',
   input: SwitchInput,
@@ -369,6 +378,7 @@ export const mcpServersDisable = defineOperation({
 export const mcpServersEnable = defineOperation({
   id: 'mcp.servers.enable',
   kind: 'mutation',
+  exposure: ['admin'],
   description: 'Switch an MCP server back on: it connects and registers its tools again. Runs only when the user asked; `mcp.servers.disable` reverses it.',
   input: SwitchInput,
   output: ServerStatus,
@@ -386,6 +396,7 @@ export type ServerConfigReport = typeof ServerConfigReport.Type
 export const mcpServersConfig = defineOperation({
   id: 'mcp.servers.config',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The stored configuration of MCP servers (all, or `name`): transport, command or URL, arguments, tool filter. A header or environment value that looks like a credential (its name, or a token shape) is only ever shown as a `secret:ALIAS` reference: a literal one becomes `secret:<KEY>` and is listed in `redacted`, so the result is safe to export or share.',
   input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
@@ -396,6 +407,7 @@ export const mcpServersConfig = defineOperation({
 export const mcpServersRefresh = defineOperation({
   id: 'mcp.servers.refresh',
   kind: 'mutation',
+  exposure: ['admin'],
   description: "Reconnect failed MCP servers and list every server's tools again, re-registering their operations. Runs only when the user asked.",
   input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(ServerStatus),
@@ -471,6 +483,7 @@ export type EventFilter = typeof EventFilter.Type
 export const eventsWatch = defineOperation({
   id: 'events.watch',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     'Live events (MCP server notifications and anything plugins publish), filtered by source and type. Automations bind triggers to it; pass the last `seq` as `after` to resume.',
   input: EventFilter,
@@ -482,6 +495,7 @@ export const eventsWatch = defineOperation({
 export const eventsRecent = defineOperation({
   id: 'events.recent',
   kind: 'query',
+  exposure: ['admin'],
   description: 'The most recent retained events, oldest first, filtered like `events.watch`.',
   input: Schema.Struct({ ...EventFilter.fields, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))) }),
   output: Schema.Array(HarnessEvent),

@@ -22,7 +22,7 @@ describe('the exposure audiences', () => {
 
   it('serves plugin installs to @admin only', () => {
     assert.notInclude(expand(['@default', '@ui']), 'plugins.install')
-    assert.includeMembers(expand(['@default', '@admin']), ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
+    assert.includeMembers([...expand(['@default', '@admin'])], ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
   })
 
   it('serves the Profile tab reads to a full client and keeps switching profiles on @admin', () => {

@@ -191,7 +191,10 @@ describe('exposure groups', () => {
 
   it('@ui adds what a full client needs; @tools is resolved by the server, never an operation id', () => {
     const ui = expand(['@default', '@ui', '@tools'])
-    assert.includeMembers(ui, ['agent.run', 'agent.steer', 'agent.interrupt', 'agent.events', 'agents.list', 'models.list', 'tools.list', 'threads.search'])
+    assert.includeMembers(
+      [...ui],
+      ['agent.run', 'agent.steer', 'agent.interrupt', 'agent.events', 'agents.list', 'models.list', 'tools.list', 'threads.search'],
+    )
     assert.notInclude(ui, '@ui')
     assert.notInclude(ui, '@tools')
     assert.notInclude(expand(['@default']), 'agent.run')

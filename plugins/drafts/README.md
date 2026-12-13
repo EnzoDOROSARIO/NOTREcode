@@ -78,7 +78,7 @@ MCP tools, generated `notre drafts …` commands (flags from their Schema, the d
 `drafts.list`) and web
 palette actions. `drafts.watch` is a subscription, so like every other watch in the harness it is an `Internal` exposure
 (`tools are unary calls`) and gets the hand-written `notre drafts watch` command plus the client exposure
-(`packages/runtime/src/exposure.ts`), so a remote view follows it too.
+(its `exposure` audience on the contract), so a remote view follows it too.
 
 `drafts.snapshot` and `drafts.remove` stay out of the default client exposure: compaction is a storage detail and removal
 is destructive, both for the caller that asked.
