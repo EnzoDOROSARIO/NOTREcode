@@ -145,8 +145,9 @@ describe('web: Discover with the public catalog', () => {
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
             yield* Effect.promise(() => page.locator('[data-filter-option="available"]:visible').first().click())
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
+            // linear-sync was already listed before the click, so only the URL tells the filter has been applied.
+            yield* Effect.promise(() => page.waitForURL(url => url.href.includes('states=available'), { timeout: 10_000 }))
             yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"]')
-            assert.include(page.url(), 'states=available', 'the filter box rides the panel’s URL')
             yield* shoot('01-available')
 
             yield* Effect.promise(() => page.locator('#discover-open-linear-sync').click())
