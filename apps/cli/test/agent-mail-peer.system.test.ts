@@ -175,7 +175,7 @@ describe('notre agents send --via peer between two served installations', () => 
           })
 
         // A is the person sending; B hosts the shared agent and answers as it (`participant:agent:default` is the key
-        // `agents.share` names, so B's CLI speaks as that agent — a scripted model cannot echo a mail id into `replyTo`).
+        // `federation.agents.share` names, so B's CLI speaks as that agent — a scripted model cannot echo a mail id into `replyTo`).
         const a = yield* installationOf('a', yield* freePort, { id: 'local', kind: 'human' })
         const b = yield* installationOf('b', yield* freePort, { id: 'agent:default', kind: 'agent' })
         const script = path.join(root, 'turns.json')

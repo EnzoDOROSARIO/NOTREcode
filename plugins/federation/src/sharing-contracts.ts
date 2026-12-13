@@ -44,7 +44,7 @@ const ShareInvitation = Schema.Struct({
 })
 
 export const agentsShare = defineOperation({
-  id: 'agents.share',
+  id: 'federation.agents.share',
   kind: 'mutation',
   description:
     'Shares one configured agent with a participant of another installation: signs a capability over `notre://<this installation>/agent/<agent>`. `invoke` lets the peer run it (the loop, budgets and approvals stay here) and watch its events; `observe` only describe and watch. Revoke with shares.revoke. Runs only when the user asked.',
@@ -132,7 +132,7 @@ export const RemoteAgent = Schema.Struct({
 })
 
 export const agentsRemoteDescribe = defineOperation({
-  id: 'agents.remote.describe',
+  id: 'federation.agents.remote.describe',
   kind: 'query',
   description: 'Describes a shared agent of another installation (or of this one, by resource id): its description, model and participant did.',
   input: Schema.Struct({ agent: ResourceId }),
@@ -151,7 +151,7 @@ export const RemoteRun = Schema.Struct({
 export type RemoteRun = typeof RemoteRun.Type
 
 export const agentsRemoteRun = defineOperation({
-  id: 'agents.remote.run',
+  id: 'federation.agents.remote.run',
   kind: 'mutation',
   description:
     "Runs a shared agent on the installation that owns it. With `text` only, the owner opens a thread for it; with `thread` (one of the caller's own `notre://` threads), the agent loop runs on the owner's machine with its tools in the owner's workspace while the thread and its messages stay with the caller, which grants the agent the thread for this turn. Budgets and approvals apply on the owner. Spends the owner's model tokens: runs only when the user asked.",
@@ -159,7 +159,7 @@ export const agentsRemoteRun = defineOperation({
     agent: ResourceId,
     text: Schema.optionalKey(Schema.NonEmptyString),
     thread: Schema.optionalKey(ResourceId),
-    /** Wait for the turn to finish (default true); false returns the run id at once, follow it with agents.remote.events. */
+    /** Wait for the turn to finish (default true); false returns the run id at once, follow it with federation.agents.remote.events. */
     wait: Schema.optionalKey(Schema.Boolean),
     /** Set by the caller's installation for a remote loop: the thread grant for the agent's key. */
     invitation: Schema.optionalKey(Schema.Json),
@@ -169,7 +169,7 @@ export const agentsRemoteRun = defineOperation({
 })
 
 export const agentsRemoteEvents = defineOperation({
-  id: 'agents.remote.events',
+  id: 'federation.agents.remote.events',
   kind: 'subscription',
   description:
     'Live progress of a run of a shared agent, streamed from its owner, redacted: first `Subscribed { state }`, then the agent events (text deltas, tool calls, approvals), and `RunEnded { state }` from the run journal when the run completes, fails or is cancelled.',

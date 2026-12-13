@@ -292,7 +292,7 @@ const peersEventsWatch = defineOperation({
  * answered from the sources here, never routed back out.
  */
 export const eventsSharedWatch = defineOperation({
-  id: 'events.sharedWatch',
+  id: 'federation.events.watch',
   kind: 'subscription',
   description:
     'Live invalidations for the topics of one shared resource: `Snapshot` on subscribe, `Changed` per change, `Resync` when a reader must re-read. Domain-neutral: each topic names a source registered at setup, and nothing but the resource id, the topic id and an optional cursor travels, so every value is re-read through the read operation that already authorizes it. Local calls watch this installation; a resource hosted elsewhere is watched through the peer holding the same grant.',

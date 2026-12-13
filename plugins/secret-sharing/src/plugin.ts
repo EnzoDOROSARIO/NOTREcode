@@ -35,8 +35,8 @@ const InstallationDid = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.S
 /** This installation's key, when federation is loaded to say it; none otherwise (then no machine can be itself by key). */
 const ownDid = Effect.gen(function* () {
   const kernel = yield* Kernel
-  if (Option.isNone(yield* Effect.option(kernel.operation('installation.info')))) return Option.none<string>()
-  const info = yield* kernel.invokeEncoded('installation.info', {}).pipe(Effect.option)
+  if (Option.isNone(yield* Effect.option(kernel.operation('federation.installation.info')))) return Option.none<string>()
+  const info = yield* kernel.invokeEncoded('federation.installation.info', {}).pipe(Effect.option)
 
   return Option.flatMap(info, answer => Option.map(InstallationDid(answer), decoded => decoded.did))
 })

@@ -445,7 +445,7 @@ Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, t
 
 ## We have; full counterpart not confirmed in watched projects
 
-1. **Federation between independent installations** — did:key federation: signed peers over the relay (VT8), thread handoff, `agents.remote.run` on another machine (VT1) (partial elsewhere: Paseo, Orca, Rat King) (not verified in: Goose, Paperclip, Gas City, Symphony, Multica, Vibe Kanban +21)
+1. **Federation between independent installations** — did:key federation: signed peers over the relay (VT8), thread handoff, `federation.agents.remote.run` on another machine (VT1) (partial elsewhere: Paseo, Orca, Rat King) (not verified in: Goose, Paperclip, Gas City, Symphony, Multica, Vibe Kanban +21)
 
 27 cell(s) above are not verified: a project nobody checked is unknown, never absent.
 

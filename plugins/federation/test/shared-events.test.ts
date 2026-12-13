@@ -40,7 +40,7 @@ interface SharedWatch {
 }
 
 /**
- * Subscribes to the shared topics of one resource the way a caller's view does, through `events.sharedWatch`: on this
+ * Subscribes to the shared topics of one resource the way a caller's view does, through `federation.events.watch`: on this
  * installation that routes to the peer hosting the resource, and the elements are the typed invalidations.
  */
 const watchShared = (

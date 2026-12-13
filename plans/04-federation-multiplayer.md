@@ -3,7 +3,7 @@
 ## Requirements
 
 1. **No centralized logical authority as a long-term default** (`MUST`, T:2473). No mandatory global server, identity authority, database, coordinator or cluster.
-2. **Share individual agents, threads and workers across independent installations** (`MUST`, T:2477: "definitely yes, that's also part of the multiplayer story"). **Status:** threads, agents and fleet workers are shareable (2026-11-25: `agents.share`, `workers.share`, `peers.discover`, redaction, [`plugins/federation`](../plugins/federation/README.md#sharing-an-agent-or-a-worker); F4/F5 in [14-gap-audit.md](14-gap-audit.md#5-multiplayer-p05-and-federation-p03)); a public directory and TLS/NAT transport remain.
+2. **Share individual agents, threads and workers across independent installations** (`MUST`, T:2477: "definitely yes, that's also part of the multiplayer story"). **Status:** threads, agents and fleet workers are shareable (2026-11-25: `federation.agents.share`, `workers.share`, `peers.discover`, redaction, [`plugins/federation`](../plugins/federation/README.md#sharing-an-agent-or-a-worker); F4/F5 in [14-gap-audit.md](14-gap-audit.md#5-multiplayer-p05-and-federation-p03)); a public directory and TLS/NAT transport remain.
 3. **Multiplayer from day 1**: multiple people on one or several threads/projects (`MUST`, T:1113).
 4. **Players are humans or agents** (`MUST`, T:2920): agents from other threads, API webhooks, MCP events, external bots (OpenClaw, Grok bot, OpenAI Dots …).
 5. An installation works alone and connects to peers later.

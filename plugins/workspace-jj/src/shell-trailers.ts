@@ -72,9 +72,9 @@ const configFile = (options: { readonly link: string; readonly user: string }): 
   return `[templates]\ncommit_trailers = ${tomlString(trailers)}\n`
 }
 
-/** What `installation.info` answers, as far as the link needs it. */
+/** What `federation.installation.info` answers, as far as the link needs it. */
 const InstallationInfo = Schema.Struct({ did: Schema.String })
-const installationInfoId = 'installation.info'
+const installationInfoId = 'federation.installation.info'
 
 export interface ShellTrailerOptions {
   readonly store: WorkspaceStore

@@ -245,7 +245,7 @@ export const hostingImport = defineOperation({
 })
 
 export const installationInfo = defineOperation({
-  id: 'installation.info',
+  id: 'federation.installation.info',
   kind: 'query',
   description:
     "This installation's Ed25519 identity (a did:key peers can verify) and the URL it publishes in host records. Show it with `notre federation id`.",

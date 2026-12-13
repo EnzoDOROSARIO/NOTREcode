@@ -257,7 +257,15 @@ describe.concurrent('fleet and federation commands', () => {
         const dirs = yield* scratch
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', '--json'] })
         assert.isTrue(listed.success)
-        for (const id of ['fleet.enroll', 'fleet.workers', 'tests.plan', 'tests.run', 'installation.info', 'capabilities.grant', 'capabilities.list']) {
+        for (const id of [
+          'fleet.enroll',
+          'fleet.workers',
+          'tests.plan',
+          'tests.run',
+          'federation.installation.info',
+          'capabilities.grant',
+          'capabilities.list',
+        ]) {
           assert.include(listed.output, `"id": "${id}"`, `ops should list ${id}`)
         }
 

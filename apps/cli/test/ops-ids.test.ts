@@ -163,6 +163,7 @@ envelopes.revoke
 events.publish
 events.recent
 events.watch
+federation.installation.info
 fleet.drain
 fleet.enroll
 fleet.run
@@ -200,7 +201,6 @@ inbox.snooze
 inbox.unarchive
 inbox.watch
 installation.fetchUpdates
-installation.info
 installation.update
 installation.updates
 installation.version

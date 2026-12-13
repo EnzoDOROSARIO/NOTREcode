@@ -67,7 +67,7 @@ describe.concurrent('federation: independent installations share one thread thro
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 
-  it.live('installation.info names this installation; capabilities.list shows exactly what another one shared', () =>
+  it.live('federation.installation.info names this installation; capabilities.list shows exactly what another one shared', () =>
     Effect.gen(function* () {
       const { a, b } = yield* startPair
       const bob = yield* b.participant('bob')

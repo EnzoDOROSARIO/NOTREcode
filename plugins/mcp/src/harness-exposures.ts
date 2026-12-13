@@ -2375,7 +2375,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
 
   // Federation, fleet and tests.
-  { _tag: 'Tool', operation: 'installation.info' },
+  { _tag: 'Tool', operation: 'federation.installation.info', cli: { path: ['installation', 'info'] } },
   { _tag: 'Tool', operation: 'capabilities.list' },
   { _tag: 'Tool', operation: 'capabilities.grant' },
   { _tag: 'Tool', operation: 'capabilities.accept' },

@@ -159,7 +159,12 @@ describe('federation sharing: agents and workers across installations, discovery
       const secretAgent = ResourceIds.of({ owner: a.did, kind: 'agent', id: plantedKey })
       yield* leaky.kernel.invoke(
         capabilitiesAccept,
-        yield* a.kernel.invoke(capabilitiesGrant, { resource: secretAgent, grantee: carol.id, operations: ['agents.remote.describe'], ttlMs: 60_000 }),
+        yield* a.kernel.invoke(capabilitiesGrant, {
+          resource: secretAgent,
+          grantee: carol.id,
+          operations: ['federation.agents.remote.describe'],
+          ttlMs: 60_000,
+        }),
       )
       const failed = yield* Effect.flip(leaky.kernel.invoke(agentsRemoteDescribe, { agent: secretAgent }).pipe(as(carol)))
       assert.notInclude(JSON.stringify(failed), plantedKey)

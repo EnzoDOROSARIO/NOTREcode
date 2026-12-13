@@ -60,7 +60,7 @@
         "export": "identityCommand",
         "operations": [
           "runtime.info",
-          "installation.info"
+          "federation.installation.info"
         ],
         "capabilities": [],
         "json": "{participant: {id, kind}, federation: {enabled, did, url}, project, trust: TrustInfo|null}",
@@ -77,7 +77,7 @@
         "module": "./cli/federation",
         "export": "federationIdCommand",
         "operations": [
-          "installation.info"
+          "federation.installation.info"
         ],
         "capabilities": [
           "config"
@@ -92,7 +92,7 @@
         "module": "./cli/federation",
         "export": "federationShareCommand",
         "operations": [
-          "installation.info",
+          "federation.installation.info",
           "capabilities.grant"
         ],
         "capabilities": [

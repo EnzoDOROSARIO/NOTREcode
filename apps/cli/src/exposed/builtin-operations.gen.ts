@@ -668,7 +668,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"compute-docker","enabled":false,"conditional":false,"operations":[]},
   {"id":"compute-hetzner","enabled":false,"conditional":false,"operations":[]},
   {"id":"compute-microvm","enabled":false,"conditional":false,"operations":["compute.microvm.*"]},
-  {"id":"federation","enabled":false,"conditional":false,"operations":["identities.*","installation.*","capabilities.*","revocations.*","resources.*","hosting.*","federation.*","peers.*","agents.*","workers.*","shares.*","redaction.*","events.*"]},
+  {"id":"federation","enabled":false,"conditional":false,"operations":["identities.*","capabilities.*","revocations.*","resources.*","hosting.*","federation.*","peers.*","workers.*","shares.*","redaction.*"]},
   {"id":"task-collab","enabled":false,"conditional":false,"operations":["tasks.*"]},
   {"id":"skills","enabled":true,"conditional":false,"operations":["skills.*"]},
   {"id":"prompt-stash","enabled":false,"conditional":false,"operations":["prompts.*"]},

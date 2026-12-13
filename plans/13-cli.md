@@ -243,7 +243,7 @@ Status per command: `DECIDED` already ships, `PREFERRED` closes a named gap chea
 | `notre models list [--provider --json]`, `notre models use <id>`                               | `models.list`; session default comes from agent/thread config | `PREFERRED` (`list` done, `use` open) |
 | `notre accounts list`, `notre accounts add <provider> --api-key secret:ALIAS`, `remove`, `use` | `accounts.*` (new)                                            | `CANDIDATE`                           |
 | `notre auth status\|login\|logout`                                                             | `auth.*` (new) or `accounts.*`                                | `CANDIDATE`                           |
-| `notre identity` / `notre whoami`                                                              | `installation.info`, `runtime.info`                           | `DECIDED` (`identity`; no `whoami`)   |
+| `notre identity` / `notre whoami`                                                              | `federation.installation.info`, `runtime.info`                | `DECIDED` (`identity`; no `whoami`)   |
 
 Secrets rule (`MUST`, [AGENTS.md](../AGENTS.md) "Writing plugins" 6): `accounts add` stores `secret:ALIAS`, resolves server-side, prints the alias and the env-var name, never the value. `auth login` for API keys prints the export line and the config key; OAuth/device flow is `CANDIDATE` per provider.
 
@@ -340,7 +340,7 @@ Every generated command takes `--remote` / `--remote-url` (the exposure gives it
 
 | Command                                                        | Operation(s)                               | Status      |
 | -------------------------------------------------------------- | ------------------------------------------ | ----------- |
-| `notre federation id`                                          | `installation.info`                        | `DECIDED`   |
+| `notre federation id`                                          | `federation.installation.info`             | `DECIDED`   |
 | `notre share <thread> --with <did> [--ops …] [--ttl] [--json]` | `capabilities.grant`                       | `DECIDED`   |
 | `notre accept <invitation>`                                    | `capabilities.accept`                      | `DECIDED`   |
 | `notre threads remote list`                                    | `capabilities.list`                        | `DECIDED`   |

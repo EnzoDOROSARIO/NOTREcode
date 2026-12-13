@@ -21,7 +21,7 @@ import { asThread, initGitRepo, initRepo, services } from './harness.ts'
 
 /** The installation identity `plugins/federation` serves. workspace-jj reads it by operation id, so a stand-in is enough. */
 const installationInfo = defineOperation({
-  id: 'installation.info',
+  id: 'federation.installation.info',
   kind: 'query',
   description: 'Stand-in for the federation operation of the same id: the installation key a trailer names.',
   input: Schema.Struct({}),

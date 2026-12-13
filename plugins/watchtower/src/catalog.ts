@@ -674,7 +674,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bfederat/i, /\bdid:key\b/i],
     operations: ['identities.', 'capabilities.'],
     curated: {
-      notrecode: yes('did:key federation: signed peers over the relay (VT8), thread handoff, `agents.remote.run` on another machine (VT1)'),
+      notrecode: yes('did:key federation: signed peers over the relay (VT8), thread handoff, `federation.agents.remote.run` on another machine (VT1)'),
       t3code: no('not in docs'),
       opencode: no('not in docs'),
       dsh: no('not in packages'),

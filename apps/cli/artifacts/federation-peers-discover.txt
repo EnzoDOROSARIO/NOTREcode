@@ -1,5 +1,5 @@
 $ notre peers discover <A url>
 worker	notre://<A key>/worker/a-worker	workers.remote.describe,workers.remote.run	until <time>
-agent	notre://<A key>/agent/default	agents.remote.describe,agents.remote.run,agents.remote.events	until <time>
+agent	notre://<A key>/agent/default	federation.agents.remote.describe,federation.agents.remote.run,federation.agents.remote.events	until <time>
 thread	notre://<A key>/thread/<thread>	messages.send,messages.list,messages.watch	until <time>
 did:key:<A key> offers 3 resource(s)

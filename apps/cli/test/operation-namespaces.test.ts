@@ -22,19 +22,13 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   },
   {
     namespace: 'agents',
-    entries: ['agent-loop', 'agent-mail', 'agents', 'federation'],
-    reason:
-      'agent definitions (loop and catalog), the mailbox verbs agent mail adds and the agents federation shares with peers (`agents.share`, `agents.remote.*`)',
+    entries: ['agent-loop', 'agent-mail', 'agents'],
+    reason: 'agent definitions (loop and catalog) and the mailbox verbs agent mail adds',
   },
   {
     namespace: 'compute',
     entries: ['compute', 'compute-microvm'],
     reason: 'compute owns the pool; the microVM backend adds its image and probe verbs (`compute.microvm.*`)',
-  },
-  {
-    namespace: 'events',
-    entries: ['federation', 'mcp'],
-    reason: 'mcp serves the event bus (`events.watch`, `events.recent`, `events.publish`); federation adds the peer-shared watch (`events.sharedWatch`)',
   },
   {
     namespace: 'harness',
@@ -44,9 +38,8 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   { namespace: 'host', entries: ['host-monitor', 'host-open'], reason: 'this machine: what it runs (`host.metrics`) and what it opens (`host.open`)' },
   {
     namespace: 'installation',
-    entries: ['backup', 'doctor', 'federation', 'plugin-manager'],
-    reason:
-      'the installation as a whole: backup and restore, the health report, versions and updates, and the identity federation shows peers (`installation.info`)',
+    entries: ['backup', 'doctor', 'plugin-manager'],
+    reason: 'the installation as a whole: backup and restore, the health report, versions and updates',
   },
   { namespace: 'notifications', entries: ['inbox', 'notification-routing'], reason: 'one notification center: the inbox delivers, routing decides where' },
   { namespace: 'notify', entries: ['inbox', 'notification-routing'], reason: 'the publish seam the inbox owns and routing extends with `notify.route`' },

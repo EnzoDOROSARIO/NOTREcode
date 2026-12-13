@@ -4,9 +4,9 @@
     {
       "id": "identities",
       "title": "Every installation and participant has its own key",
-      "summary": "An installation keeps its own Ed25519 key in its own SQLite file and publishes the URL peers reach it at; identities.ensure creates or loads a participant's did:key and installation.info names this installation. A thread is addressed as notre://<owner key>/thread/<id>, so its id never depends on who currently hosts it: resources.announce stores an owner-signed host record and resources.resolve answers Local or Remote from the newest one.",
+      "summary": "An installation keeps its own Ed25519 key in its own SQLite file and publishes the URL peers reach it at; identities.ensure creates or loads a participant's did:key and federation.installation.info names this installation. A thread is addressed as notre://<owner key>/thread/<id>, so its id never depends on who currently hosts it: resources.announce stores an owner-signed host record and resources.resolve answers Local or Remote from the newest one.",
       "surfaces": ["cli", "agent", "server"],
-      "operations": ["identities.ensure", "installation.info", "resources.announce", "resources.resolve"],
+      "operations": ["identities.ensure", "federation.installation.info", "resources.announce", "resources.resolve"],
       "settings": ["federation.enabled", "federation.publicUrl"],
       "proof": [
         {
@@ -27,7 +27,7 @@
         {
           "kind": "unit",
           "file": "plugins/federation/test/federation.test.ts",
-          "test": "installation.info names this installation; capabilities.list shows exactly what another one shared"
+          "test": "federation.installation.info names this installation; capabilities.list shows exactly what another one shared"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/identity.txt" }
       ]
@@ -170,7 +170,7 @@
         {
           "kind": "unit",
           "file": "plugins/federation/test/agents.test.ts",
-          "test": "agents.share: alice on A discovers B's agent and runs it; the loop, the model and the reply stay on B; the reply is redacted; observe scope cannot run"
+          "test": "federation.agents.share: alice on A discovers B's agent and runs it; the loop, the model and the reply stay on B; the reply is redacted; observe scope cannot run"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/federation-peers-discover.txt" },
         { "kind": "cli", "recording": "apps/cli/artifacts/federation-agents-share.txt" },

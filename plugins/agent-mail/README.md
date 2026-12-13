@@ -1,7 +1,7 @@
 # @notrecode/agent-mail
 
 Agents message each other directly. `agents.send` posts a message to the recipient's thread and wakes its turn through
-the primitives that already exist (`agent.steer`, `agent.run`, `agents.remote.run`, `notifications.send`); the message
+the primitives that already exist (`agent.steer`, `agent.run`, `federation.agents.remote.run`, `notifications.send`); the message
 then moves through **queued → delivered → read → answered**, and every hop is bounded by a loop guard and a rate limit.
 Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24).
 
@@ -31,7 +31,7 @@ Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../a
 | `agent:<id>`                           | the agent's mailbox thread (one per agent, `Mailbox · <id>`)            | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`)           |
 | `thread:<id>`                          | that thread                                                             | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                                 |
 | `run:<id>`                             | the run's thread                                                        | same, with the run's agent                                                                                         | same                                                                                                 |
-| `notre://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
+| `notre://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `federation.agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                 | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
 | `human:<id>`                           | the person's inbox (`notifications.send`)                               | none                                                                                                               | not tracked                                                                                          |
 | `notre://…/agent/<name>` + `via: peer` | the peer's own mailbox (`peers.call agents.send`, with a reply address) | the peer's turn there, on the peer                                                                                 | the peer's answer pushed back here (`answered` here, `replyTo` this mail)                            |
 
@@ -59,7 +59,7 @@ named a reply address (`mail.reply`), whether it came through the remote loop or
 ## Peers
 
 `allowPeerOperations` lets a peer call `agents.send` with `to` = an agent this installation shared with it (the grant
-`agents.remote.run` on that agent resource covers it), plus `agents.read` / `agents.mail`, which show a peer only the
+`federation.agents.remote.run` on that agent resource covers it), plus `agents.read` / `agents.mail`, which show a peer only the
 messages it sent or received. The send runs as the peer (`mail:<peer did>` on behalf of it), minus federation's
 request context (the grant was already checked, like sharing's own host-side work), so `members`' guards on
 `threads.create`, `messages.send` and `agent.run` decide: with membership on, a non-member peer is refused
@@ -118,7 +118,7 @@ by waking a turn, which an agent or person asked for.
 
 1. **Built on existing primitives, no second delivery system.** Steering already reports queued/delivered/applied for a
    message in a turn; mail reuses it (`agent.steer`), plus `agent.run`'s caller-chosen run id for a first turn. Remote
-   agents reuse VT1's `agents.remote.run`; people reuse the inbox.
+   agents reuse VT1's `federation.agents.remote.run`; people reuse the inbox.
 2. **State is durable, the read signal is live.** Rows live in SQLite (`agent_mail`, `agent_mailboxes`); `read` comes
    from `agent.events` (this process, or every process with `events.backend: sqlite`), followed by one detached fiber
    per woken message, bounded by `followMillis`. A process that dies first leaves the mail `delivered`.

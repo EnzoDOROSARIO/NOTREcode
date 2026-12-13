@@ -30,7 +30,7 @@ const defaultReads = [
 ] as const
 
 /** Reads only a full client (`@ui`) gets: the UI names this installation; a `@default` token does not. */
-const uiReads = ['installation.info'] as const
+const uiReads = ['federation.installation.info'] as const
 
 /**
  * Moved out of `@default` on 2026-11-26 (a refactor had widened it): process output can contain secrets, and the

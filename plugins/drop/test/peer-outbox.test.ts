@@ -69,7 +69,7 @@ const pair = (options: { readonly a: Installation; readonly b: Installation }) =
     const invitation = yield* options.b.kernel.invoke(capabilitiesGrant, {
       resource: resourceOf(options.b, 'drop-peer'),
       grantee: options.a.did,
-      operations: ['agents.remote.describe'],
+      operations: ['federation.agents.remote.describe'],
       ttlMs: 3_600_000,
     })
     const wire = Schema.decodeUnknownSync(Invitation)(Schema.encodeSync(Invitation)(invitation))

@@ -899,7 +899,7 @@ export const uiOperations: ReadonlyArray<string> = [
   'models.route.get',
   'models.fallbacks.get',
   // What this installation is: a full client names it, a `@default`-only token does not.
-  'installation.info',
+  'federation.installation.info',
   // The status bar's `Update · N` and the Update NOTREcode panel: how far the checkout is behind, as last fetched (a read).
   'installation.updates',
   // Which notrecode this is (Settings › General's About): the version and the commit a bug report names.

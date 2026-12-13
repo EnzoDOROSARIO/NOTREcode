@@ -166,7 +166,8 @@ describe('notre agents send --via peer against a second installation', () => {
         const participantOfA = /"did":\s*"([^"]+)"/u.exec(ensured)?.[1] ?? assert.fail(`identities.ensure printed no did: ${ensured}`)
 
         const shared = yield* run(b, ['agents', 'share', 'default', '--with', participantOfA, '--scope', 'invoke'])
-        const agentResource = /notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/agent\/default/u.exec(shared)?.[0] ?? assert.fail(`agents.share printed no resource: ${shared}`)
+        const agentResource =
+          /notre:\/\/[1-9A-HJ-NP-Za-km-z]+\/agent\/default/u.exec(shared)?.[0] ?? assert.fail(`federation.agents.share printed no resource: ${shared}`)
         yield* run(a, ['peers', 'discover', urlB, '--accept'])
 
         // `wake: false` keeps the peer from starting a turn: this proof is the delivery, not the answer (the answer over

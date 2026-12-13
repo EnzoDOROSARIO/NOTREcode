@@ -37,9 +37,9 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
 
-  it('serves installation.info to a full client (@ui), not to a @default token', () => {
-    assert.notInclude(exposureOf(['@default']), 'installation.info', 'installation.info is a full client read')
-    assert.include(exposureOf(['@default', '@ui']), 'installation.info', 'the UI names this installation')
+  it('serves federation.installation.info to a full client (@ui), not to a @default token', () => {
+    assert.notInclude(exposureOf(['@default']), 'federation.installation.info', 'federation.installation.info is a full client read')
+    assert.include(exposureOf(['@default', '@ui']), 'federation.installation.info', 'the UI names this installation')
   })
 
   it('keeps the device family on @admin, with devices.self the one read a paired device has', () => {

@@ -18,18 +18,15 @@ export const federationBuiltin = {
     capabilities: {
       operations: [
         'identities.*',
-        'installation.*',
         'capabilities.*',
         'revocations.*',
         'resources.*',
         'hosting.*',
         'federation.*',
         'peers.*',
-        'agents.*',
         'workers.*',
         'shares.*',
         'redaction.*',
-        'events.*',
       ],
       permissions: ['net'] as const,
     },

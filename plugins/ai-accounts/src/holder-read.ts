@@ -185,7 +185,7 @@ const wordsOf = (error: unknown) => {
 
 const localDid = Effect.gen(function* () {
   const kernel = yield* Kernel
-  const answered = yield* Effect.option(kernel.invokeEncoded('installation.info', {}))
+  const answered = yield* Effect.option(kernel.invokeEncoded('federation.installation.info', {}))
 
   if (Option.isNone(answered)) return Option.none<string>()
   return Option.map(decodeInstallationInfo(answered.value), decoded => decoded.did)

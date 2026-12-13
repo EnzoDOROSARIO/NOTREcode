@@ -9,12 +9,12 @@ http://127.0.0.1:<A port>
 }
 
 [B] $ notre agents share default --with <A participant> --scope invoke
-{"capability":{"capability":{"id":"<id-1>","resource":"notre://<B installation>/agent/default","issuer":"<B installation>","grantee":"<A participant>","operations":["agents.remote.describe","agents.remote.run","agents.remote.events"],"expiresAt":<ms>},"signature":"<signature>"},"host":{"record":{"resource":"notre://<B installation>/agent/default","installation":"<B installation>","url":"http://127.0.0.1:<B port>","version":1,"issuedAt":<ms>},"signature":"<signature>"}}
-shared notre://<B installation>/agent/default (agents.remote.describe, agents.remote.run, agents.remote.events) until <time>; the agent acts as <B agent>
+{"capability":{"capability":{"id":"<id-1>","resource":"notre://<B installation>/agent/default","issuer":"<B installation>","grantee":"<A participant>","operations":["federation.agents.remote.describe","federation.agents.remote.run","federation.agents.remote.events"],"expiresAt":<ms>},"signature":"<signature>"},"host":{"record":{"resource":"notre://<B installation>/agent/default","installation":"<B installation>","url":"http://127.0.0.1:<B port>","version":1,"issuedAt":<ms>},"signature":"<signature>"}}
+shared notre://<B installation>/agent/default (federation.agents.remote.describe, federation.agents.remote.run, federation.agents.remote.events) until <time>; the agent acts as <B agent>
 on the peer: `notre peers discover <this installation url> --accept`, or `notre accept` the JSON above
 
 [A] $ notre peers discover http://127.0.0.1:<B port> --accept
-agent	notre://<B installation>/agent/default	agents.remote.describe,agents.remote.run,agents.remote.events	until <time>
+agent	notre://<B installation>/agent/default	federation.agents.remote.describe,federation.agents.remote.run,federation.agents.remote.events	until <time>
 
 [A] $ notre agents send notre://<B installation>/agent/default --body 'What is 2+2?' --via peer
 message <id-2> to notre://<B installation>/agent/default: delivered

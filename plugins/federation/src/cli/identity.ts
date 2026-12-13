@@ -37,7 +37,7 @@ const sourceOf = (source: string): string => {
 
 /**
  * The federation side of the answer, or `null` when federation is off here. With the switch off this installation hosts
- * no federation plugin, so `installation.info` is not registered: an absence, not a failure — the identity line says
+ * no federation plugin, so `federation.installation.info` is not registered: an absence, not a failure — the identity line says
  * federation is off and names the command that turns it on. A wiring mistake raises anything else, and that surfaces.
  */
 const installationOf = (caller: CallerShape) =>
@@ -50,7 +50,7 @@ const installationOf = (caller: CallerShape) =>
 
 /**
  * Who local calls run as: the configured participant, this installation's federation did:key when federation is on,
- * and whether the project is trusted. Read-only apart from `installation.info` creating the installation key on first
+ * and whether the project is trusted. Read-only apart from `federation.installation.info` creating the installation key on first
  * use (the same as `notre federation id`).
  */
 const show = Effect.fn('federation show')(function* () {

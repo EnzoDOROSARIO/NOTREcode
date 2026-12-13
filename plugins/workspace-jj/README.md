@@ -101,7 +101,7 @@ with a jj workspace.
   wins over a user who sets that key); every other setting of theirs, including the author, is untouched.
 - `team.commitTrailers` decides, read through `config.resolve` for the calling thread, and `NOTRECODE_NO_TRAILERS=1` in the
   shell's environment turns it off for that shell whatever the setting says. Same rule, same two switches as a snapshot.
-- The installation key comes from `installation.info` by operation id, so this plugin needs no dependency on
+- The installation key comes from `federation.installation.info` by operation id, so this plugin needs no dependency on
   `plugins/federation`; without that operation (federation not loaded) the trailer stays off.
 - The files live in one temporary directory per plugin generation, outside every workspace so no commit snapshots them,
   and are removed with the generation.
@@ -458,7 +458,7 @@ program.pipe(
   next slot; `allowSecrets: true` carries them and `withheld` records what stayed behind; a failing setup command
   discards folder, JJ workspace and record; preview before create, a broken recipe failing before JJ runs,
   `.worktreeinclude` patterns copied, and removal freeing the slot for reuse.
-- `test/shell-trailers.system.test.ts` (real `jj` through `shell.run`, a stand-in for `installation.info` and
+- `test/shell-trailers.system.test.ts` (real `jj` through `shell.run`, a stand-in for `federation.installation.info` and
   `config.resolve`): a `jj commit` run in a thread workspace's shell carries the `Notrecode-Thread` trailer and the user's
   own `JJ_CONFIG` settings stay loaded beside the plugin's file; `NOTRECODE_NO_TRAILERS=1` and `team.commitTrailers` off for
   the thread each leave it untagged; a git workspace's shell environment is untouched.

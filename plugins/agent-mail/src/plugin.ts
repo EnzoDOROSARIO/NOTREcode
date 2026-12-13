@@ -129,7 +129,7 @@ const isRead = (wake: Wake, event: AgentEvent) => {
  * Agents message each other directly. `agents.send` posts the message to the recipient's thread (a mailbox thread per
  * agent, the thread itself, a run's thread, a person's inbox, or the sender's mailbox thread for a peer's shared agent,
  * whose loop then runs on the peer) and wakes it through the existing primitives: `agent.steer` when the thread has had a
- * turn (its queued → delivered events say when the prompt held the message), `agent.run` when not, `agents.remote.run`
+ * turn (its queued → delivered events say when the prompt held the message), `agent.run` when not, `federation.agents.remote.run`
  * for a peer's agent, `mail.received` for a person. Replies (`replyTo`) go back to the thread the mail came from.
  */
 export const agentMailPlugin = (options: AgentMailOptions = {}) =>
@@ -283,14 +283,14 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const kernel = yield* Kernel
           const self = yield* kernel
             .invoke(installationInfo, {})
-            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
+            .pipe(Effect.mapError(failure('federation.installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const threadId = yield* mailboxFor(input.mail.to, `Mailbox · ${input.mail.to}`.slice(0, 200))
           const message = yield* kernel
             .invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: textOf(input.mail) }] })
             .pipe(asMailer(input.from, input.invocation), Effect.mapError(failure('messages.send', 'Check the threads plugin, then send again.')))
           const described = yield* kernel
             .invoke(agentsRemoteDescribe, { agent: input.mail.to })
-            .pipe(Effect.mapError(failure('agents.remote.describe', 'Check that the peer still shares that agent, then send again.')))
+            .pipe(Effect.mapError(failure('federation.agents.remote.describe', 'Check that the peer still shares that agent, then send again.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // One hour, like the remote loop's thread grant: long enough for the peer's turn to answer.
           const granted = yield* kernel
@@ -448,7 +448,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (!input.wake) return delivered
           const self = yield* kernel
             .invoke(installationInfo, {})
-            .pipe(Effect.mapError(failure('installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
+            .pipe(Effect.mapError(failure('federation.installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // The remote loop answers in the mailbox thread; its reply is forwarded to the sender as an answer.
           yield* Effect.forkDetach(
@@ -923,13 +923,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             map: (output, input) => Effect.forEach(input.receipts, settleReceipt, { discard: true }).pipe(Effect.as(output)),
           }),
         ),
-        // Peers may message an agent shared with them (the agents.remote.run grant covers it) and read their own messages.
+        // Peers may message an agent shared with them (the federation.agents.remote.run grant covers it) and read their own messages.
         // Delivery then runs as the peer: members' guards on messages.send / agent.run decide like for any caller.
         whenLoaded(
           allowPeerOperations({
             name: 'agent-mail',
             entries: [
-              { operation: agentsSend.id, resourceKind: 'agent', resourceField: 'to', requires: 'agents.remote.run' },
+              { operation: agentsSend.id, resourceKind: 'agent', resourceField: 'to', requires: 'federation.agents.remote.run' },
               // A peer a thread was granted to answers a message in it: `agents.send { to: thread:<resource>, replyTo }`.
               { operation: agentsSend.id, resourceKind: 'thread', resourceField: 'to', requires: 'messages.send' },
               { operation: agentsRead.id },

@@ -152,7 +152,7 @@ const decodeInstallationInfo = Schema.decodeUnknownOption(Schema.Struct({ did: S
 
 /** This installation's own did, read from federation: the owner half of every resource it answers for. */
 const installationDid = (kernel: KernelShape): Effect.Effect<string, ProvisionFailure> =>
-  kernel.invokeEncoded('installation.info', {}).pipe(
+  kernel.invokeEncoded('federation.installation.info', {}).pipe(
     Effect.map(decodeInstallationInfo),
     Effect.mapError(() =>
       failure(

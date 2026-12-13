@@ -64,8 +64,8 @@ import { RunStates } from '@notrecode/runs/contracts'
 const day = 24 * 60 * 60 * 1_000
 const threadGrantTtlMs = 60 * 60 * 1_000
 
-const agentInvoke = ['agents.remote.describe', 'agents.remote.run', 'agents.remote.events'] as const
-const agentObserve = ['agents.remote.describe', 'agents.remote.events'] as const
+const agentInvoke = ['federation.agents.remote.describe', 'federation.agents.remote.run', 'federation.agents.remote.events'] as const
+const agentObserve = ['federation.agents.remote.describe', 'federation.agents.remote.events'] as const
 const workerInvoke = ['workers.remote.describe', 'workers.remote.run'] as const
 const workerObserve = ['workers.remote.describe'] as const
 
@@ -325,7 +325,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
             if (invitation.capability.capability.grantee !== described.did || invitation.capability.capability.resource !== input.thread) {
               return yield* new InvalidRecord({
                 reason: 'the thread invitation is not for this agent and thread',
-                hint: `grant ${input.thread} to ${described.did} (agents.remote.describe), then run again`,
+                hint: `grant ${input.thread} to ${described.did} (federation.agents.remote.describe), then run again`,
               })
             }
             yield* kernel.invoke(capabilitiesAccept, invitation)
@@ -819,7 +819,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               return yield* new ShareTargetMissing({
                 target: input.runId,
                 reason: 'this run was not started through this shared agent',
-                hint: 'watch a run id agents.remote.run returned for this agent',
+                hint: 'watch a run id federation.agents.remote.run returned for this agent',
               })
             }
             const kernel = yield* Kernel

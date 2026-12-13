@@ -7,8 +7,8 @@ const offerLine = '{kind}\t{resource}\t{operations|join:,}\tuntil {expiresAt|tim
 export const federationExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
-    operation: 'agents.share',
-    cli: { positional: ['agent'], flags: { ttlMs: 'ttl-ms' } },
+    operation: 'federation.agents.share',
+    cli: { path: ['agents', 'share'], positional: ['agent'], flags: { ttlMs: 'ttl-ms' } },
     render: {
       _tag: 'Text',
       lines: [
@@ -107,17 +107,17 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
-    operation: 'agents.remote.describe',
-    cli: { positional: ['agent'] },
+    operation: 'federation.agents.remote.describe',
+    cli: { path: ['agents', 'remote', 'describe'], positional: ['agent'] },
     render: { _tag: 'Text', lines: ['{agent}\t{model|default:-}\t{did}', '{description}'] },
   },
   {
     _tag: 'Tool',
-    operation: 'agents.remote.run',
-    cli: { positional: ['agent'] },
+    operation: 'federation.agents.remote.run',
+    cli: { path: ['agents', 'remote', 'run'], positional: ['agent'] },
     render: { _tag: 'Text', lines: [{ status: 'run {runId} {state} on {thread}' }, '[[{reply}]]'] },
   },
-  { _tag: 'Tool', operation: 'agents.remote.events', cli: { positional: ['agent', 'runId'] } },
+  { _tag: 'Tool', operation: 'federation.agents.remote.events', cli: { path: ['agents', 'remote', 'events'], positional: ['agent', 'runId'] } },
   {
     _tag: 'Tool',
     operation: 'workers.remote.describe',
