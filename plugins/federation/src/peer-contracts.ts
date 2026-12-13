@@ -112,6 +112,7 @@ const CachedRemoteThread = Schema.Struct({
 export const remoteThreadsCached = defineOperation({
   id: 'federation.remoteThreads.cached',
   kind: 'query',
+  exposure: ['default'],
   description:
     "The threads other installations shared with the calling participant and the rows a team feed already listed, read from this installation's own cache: resource id, title, owner, when the owner last answered, the run a teammate reported and the team whose feed listed it. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages. With `probeTargets` it answers instead the threads the calling participant holds an unexpired, unrevoked grant on — one row per thread, the ones no cache names included — which is what a check may dial; a feed row nobody granted is never one of them.",
   input: Schema.Struct({

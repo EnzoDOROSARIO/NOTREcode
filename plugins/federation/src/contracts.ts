@@ -131,6 +131,7 @@ export const identitiesEnsure = defineOperation({
 export const capabilitiesGrant = defineOperation({
   id: 'capabilities.grant',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sign a capability letting one participant of another installation use peer operations (`peers.operations`) on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
   input: Schema.Struct({
@@ -156,6 +157,7 @@ export const capabilitiesRevoke = defineOperation({
 export const capabilitiesAccept = defineOperation({
   id: 'capabilities.accept',
   kind: 'mutation',
+  exposure: ['admin'],
   approval: true,
   description:
     'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it. Runs only when the user asked.',
@@ -247,6 +249,7 @@ export const hostingImport = defineOperation({
 export const installationInfo = defineOperation({
   id: 'federation.installation.info',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "This installation's Ed25519 identity (a did:key peers can verify) and the URL it publishes in host records. Show it with `notre federation id`.",
   input: Schema.Struct({}),
@@ -266,6 +269,7 @@ export type HeldCapability = typeof HeldCapability.Type
 export const capabilitiesList = defineOperation({
   id: 'capabilities.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Resources another installation shared with a participant whose key lives here: the capability, its operations, its expiry and the current host url.',
   input: Schema.Struct({}),

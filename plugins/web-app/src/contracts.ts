@@ -28,6 +28,7 @@ export type LinkStatus = typeof LinkStatus.Type
 export const webServers = defineOperation({
   id: 'web.servers',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The servers this installation can sign into, by name: their URLs, never their tokens, and how the link to each stands (unknown until something asked it, online, connecting, offline) with when it last answered. Read-only.',
   input: Schema.Struct({}),
@@ -40,6 +41,7 @@ export const webServers = defineOperation({
 export const webOpen = defineOperation({
   id: 'web.open',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Ask a configured server to mint a login link and return it, so the browser can navigate there. The stored token never leaves the server. Runs only when the user asked.',
   input: Schema.Struct({ server: Bounded(80) }),
@@ -72,6 +74,7 @@ const serverInvokeOperations = [
 export const webServerInvoke = defineOperation({
   id: 'web.serverInvoke',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Call one operation on a paired server (\`web.servers\`) with the token this installation keeps for it, for the new-thread page's start bar, Settings › Secrets and a fleet thread's model picker: ${serverInvokeOperations.join(', ')}. The token never leaves this server. Runs only when the user asked.`,
   input: Schema.Struct({
     server: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
@@ -85,6 +88,7 @@ export const webServerInvoke = defineOperation({
 export const webServerTurns = defineOperation({
   id: 'web.serverTurns',
   kind: 'subscription',
+  exposure: ['admin'],
   description:
     "The turn steps of every paired server (`web.servers`), as its `agent.events` says them without the text deltas, each thread and run id read as `server:<name>/<id>`: what moves a fleet thread's row in this server's thread list. The owner's only; a server that is off adds nothing until it answers again. Read-only.",
   input: Schema.Struct({}),
@@ -95,6 +99,7 @@ export const webServerTurns = defineOperation({
 export const webServerStart = defineOperation({
   id: 'web.serverStart',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Start a thread on a paired server: create it there (in its own new workspace when `workspace` is given), post the first message, run its default agent, and return the link that opens the thread there, signed in. The token never leaves this server. Runs only when the user asked.',
   input: Schema.Struct({
@@ -122,6 +127,7 @@ const ServerAddress = Bounded(4096).annotate({
 export const serversCheck = defineOperation({
   id: 'servers.check',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Test whether a `notre serve` answers at an address before pairing it: asks its `/health`, and says whether the pasted link carries its one-time code and which name the pairing would get. Sends no code and stores nothing. Read-only.',
   input: Schema.Struct({ url: ServerAddress }),
@@ -139,6 +145,7 @@ export const serversCheck = defineOperation({
 export const serversAdd = defineOperation({
   id: 'servers.add',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Pair a remote `notre serve`: redeem the one-time code its `notre web login` printed for a token, store the token through the secret store and record the server in `web-app.servers`, which `web.servers`, `--server <name>` and the Runs on menu read. The token is never returned. `notre servers remove` reverses it. Runs only when the user asked.',
   input: Schema.Struct({
@@ -165,6 +172,7 @@ const SuggestedMachine = Schema.Struct({
 export const serversSuggest = defineOperation({
   id: 'servers.suggest',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Machines worth pairing that a plugin knows about (a tailnet’s peers, for one), with the address to test, and one note per source that could not answer, carrying its next step. Answers nothing until a plugin contributes. Probes nothing and stores nothing. Read-only.',
   input: Schema.Struct({}),

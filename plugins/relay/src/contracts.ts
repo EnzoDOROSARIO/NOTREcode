@@ -84,6 +84,7 @@ export type Pairing = typeof Pairing.Type
 export const devicesPair = defineOperation({
   id: 'devices.pair',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
   input: Schema.Struct({
@@ -108,6 +109,7 @@ export const devicesPair = defineOperation({
 export const devicesList = defineOperation({
   id: 'devices.list',
   kind: 'query',
+  exposure: ['admin'],
   description: 'List the devices paired through the relay, newest first, with their exposure, expiry, approval capability, last use and revocation. Read-only.',
   input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ devices: Schema.Array(Device) }),
@@ -117,6 +119,7 @@ export const devicesList = defineOperation({
 export const devicesRevoke = defineOperation({
   id: 'devices.revoke',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when the user asked; `confirm: true` is required. Pair again to restore access.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
@@ -138,6 +141,7 @@ export const devicesTrust = defineOperation({
 export const devicesConfirm = defineOperation({
   id: 'devices.confirm',
   kind: 'mutation',
+  exposure: ['admin'],
   approval: true,
   description:
     "Confirm the match code the phone and this installation both showed when it paired, so the device it belongs to starts reaching this installation. Runs only when the user asked, after comparing the two screens: a device paired with `confirm: true` is refused until then. The code is derived from the session handshake and never stored, so the installation re-reads it from the device's next attempt; `notre devices list` prints it. `code` is Crockford base32, 8 characters (`XXXX-XXXX`); its dash, spaces and case do not matter.",
@@ -174,6 +178,7 @@ export type RelayStatus = typeof RelayStatus.Type
 export const devicesSelf = defineOperation({
   id: 'devices.self',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'The paired device making this call: its name, exposure and last use. With `revoke: true` the device revokes itself (its token and key stop working and its sessions close); that part runs only when the user asked. Fails for a caller that is not a paired device.',
   input: Schema.Struct({ revoke: Schema.optionalKey(Schema.Literal(true)) }),
@@ -184,6 +189,7 @@ export const devicesSelf = defineOperation({
 export const relayStatus = defineOperation({
   id: 'relay.status',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The relay this installation is reachable through: URL, rendezvous id, the installation did, whether this process holds the connection, open sessions and paired devices. Read-only.',
   input: Schema.Struct({}),
@@ -203,6 +209,7 @@ export type RelayPeer = typeof RelayPeer.Type
 export const relayPair = defineOperation({
   id: 'relay.pair',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. Runs only when the user asked. This installation proves its own did:key (no new key), so the other installation lists it as a device and can revoke it; federation calls to that installation then travel end-to-end encrypted through the relay, with no public URL on either side.',
   input: Schema.Struct({ link: Schema.NonEmptyString, name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))) }),

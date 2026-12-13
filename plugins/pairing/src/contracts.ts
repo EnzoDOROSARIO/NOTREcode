@@ -201,6 +201,7 @@ export const pairingMethods = defineOperation({
 export const pairingOffer = defineOperation({
   id: 'pairing.offer',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Mints a pairing offer on this installation with the named method: what to show, how long it lives, which carriers a joiner may race, and what the device will be granted. Runs only when the user asked: the offer lets someone else in.',
   input: Schema.Struct({
@@ -221,6 +222,7 @@ export const pairingOffer = defineOperation({
 export const pairingAccept = defineOperation({
   id: 'pairing.accept',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Joins an offer minted elsewhere: hands the method its value (a link, a code, a blob), presents the caller name, runs the handshake and returns the installation, the device, the code both sides compare and the chosen path. Runs only when the user asked: it makes this installation a device of another.',
   input: Schema.Struct({
@@ -238,6 +240,7 @@ export const pairingAccept = defineOperation({
 export const pairingRequests = defineOperation({
   id: 'pairing.requests',
   kind: 'query',
+  exposure: ['admin'],
   description: 'Joiners waiting for the owner to compare their code and decide, oldest first, for every method that asks one.',
   input: Schema.Struct({
     /** Only this method's requests. */
@@ -251,6 +254,7 @@ export const pairingRequests = defineOperation({
 export const pairingDecide = defineOperation({
   id: 'pairing.decide',
   kind: 'mutation',
+  exposure: ['admin'],
   approval: true,
   description:
     'Answers one pending pairing request: allows it (the device is let in and the method runs its side) or refuses it. Runs only when the user asked: the person who compares the code is the one who decides, so it needs `confirm: true`.',

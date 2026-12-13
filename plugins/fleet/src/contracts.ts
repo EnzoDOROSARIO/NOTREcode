@@ -191,6 +191,7 @@ export const fleetWorkers = defineOperation({
 export const fleetEnroll = defineOperation({
   id: 'fleet.enroll',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Issues a short-lived enrollment token for this coordinator, plus the URL workers dial out to. The worker opens the connection, so no port forwarding, VPN or SSH is needed. ${enrollHint} Runs only when the user asked.`,
   input: Schema.Struct({
     ttlMs: Schema.optional(
@@ -241,6 +242,7 @@ export type FleetHost = typeof FleetHost.Type
 export const fleetHosts = defineOperation({
   id: 'fleet.hosts',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Every machine this coordinator knows: the connected workers and every host that joined before or was named by fleet.hostSet, with its status (online, busy, paused, draining, offline), last seen time, cpus, slots, free disk and memory, the threads whose work it holds, its placement weight, pause and note.',
   input: Schema.Struct({}),
@@ -263,6 +265,7 @@ const FleetCandidate = Schema.Struct({
 export const fleetCandidates = defineOperation({
   id: 'fleet.candidates',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Machines that could join this fleet, as plugins find them (the tailscale plugin adds the computers of this tailnet), with the machines the fleet already knows left out, plus one note per source that could not answer and how to fix it. Empty when no plugin contributes. Read-only.',
   input: Schema.Struct({}),
@@ -280,6 +283,7 @@ export const fleetCandidates = defineOperation({
 export const fleetHostSet = defineOperation({
   id: 'fleet.hostSet',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, or a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
   input: Schema.Struct({
@@ -308,6 +312,7 @@ export const fleetHostSet = defineOperation({
 export const fleetHostForget = defineOperation({
   id: 'fleet.hostForget',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `notre fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
   input: Schema.Struct({
@@ -373,6 +378,7 @@ export type TestsRunOutput = typeof TestsRunOutput.Type
 export const testsRun = defineOperation({
   id: 'tests.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Runs each test file as its own process, locally or sharded across workers, whichever tests.plan estimates is faster. A lost worker's lease expires and its shard is rescheduled; leftovers run here. Runs only when the user asked.",
   input: TestsInput,
@@ -470,6 +476,7 @@ export const fleetAcquire = defineOperation({
 export const fleetRun = defineOperation({
   id: 'fleet.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Runs one shell command on a chosen or auto-picked worker: the workspace is snapshotted, only the bytes the worker lacks are sent, and the command runs inside the materialized snapshot. Falls back to this machine when no worker is eligible and placement is auto. Runs only when the user asked.',
   input: FleetRunInput,

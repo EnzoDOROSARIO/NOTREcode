@@ -37,6 +37,7 @@ export class TunnelFailed extends Schema.TaggedError<TunnelFailed>()('TunnelFail
 export const tunnelStatus = defineOperation({
   id: 'tunnel.status',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Whether this server is reachable from the internet: the public https URL a Tailscale Funnel or cloudflared quick tunnel answers on, who started it and when, and for each of the two whether it can start on this machine and why (Tailscale installed and Funnel allowed on the tailnet; cloudflared installed). Read-only.',
   input: Schema.Struct({}),
@@ -46,6 +47,7 @@ export const tunnelStatus = defineOperation({
 export const tunnelStart = defineOperation({
   id: 'tunnel.start',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Make this `notre serve` reachable from the internet at a public https URL, until tunnel.stop or until `notre serve` stops: Tailscale Funnel when this machine is on a tailnet, else a cloudflared quick tunnel. Everyone arriving through it must sign in or hold an invitation; it never grants the owner’s access. Already running answers the same URL. Must run inside `notre serve` (`--remote` from the CLI). Runs only when the user asked.',
   input: Schema.Struct({
@@ -60,6 +62,7 @@ export const tunnelStart = defineOperation({
 export const tunnelStop = defineOperation({
   id: 'tunnel.stop',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Stop the public URL tunnel.start opened: the tunnel program exits and the URL stops answering at once. Not running is not an error. Runs only when the user asked.',
   input: Schema.Struct({}),

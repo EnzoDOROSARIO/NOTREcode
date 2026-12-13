@@ -62,6 +62,7 @@ export type TuiAnswer = typeof Answer.Type
 export const tuiPairOp = defineOperation({
   id: 'tui.pair',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, poll, claim, finish or revoke its pairing, and only a person’s own terminal pairs. Runs only when the user pairs a terminal.',
   input: Schema.Union([
@@ -84,6 +85,7 @@ export const tuiPairOp = defineOperation({
 export const tuiToolsOp = defineOperation({
   id: 'tui.tools',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The actions a running terminal offers a paired agent: open a screen, select a thread, read the visible frame, type into the composer, run a palette row. Requires the exact id shown in the paired terminal’s status line, on a session with the same principal and grant. Read-only.',
   input: Schema.Struct({ pairing: PairingId }),
@@ -94,6 +96,7 @@ export const tuiToolsOp = defineOperation({
 export const tuiCallOp = defineOperation({
   id: 'tui.call',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Runs one action of a paired terminal — a screen, a thread row’s commands (`tui.thread.select`, `tui.thread.rename`, `tui.thread.archive`, `tui.thread.restore`), the composer, a palette row or the panes (`tui.tools` lists them all with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, the interrupt, quitting — is refused: a person answers those. Runs only when the user asked.',
   input: Schema.Struct({

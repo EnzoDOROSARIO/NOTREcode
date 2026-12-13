@@ -121,6 +121,7 @@ const WriteError = Schema.Union([DiscoveryRefused, DiscoveryFailure, DiscoveryEn
 export const discoveryPublish = defineOperation({
   id: 'discovery.publish',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Publish one signed entry about what this installation offers (kind agent, skill, pack or compute) with a TTL. Nothing is published by default: the kind must be listed in discovery.publish first, and every entry is signed with this installation’s Ed25519 key so peers can verify it and this installation can revoke it. Runs only when the user asked.',
   input: Schema.Struct({
@@ -142,6 +143,7 @@ export const discoveryPublish = defineOperation({
 export const discoveryList = defineOperation({
   id: 'discovery.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The entries this installation published, with whether each signature still verifies, its revocation and its expiry. Reads only this installation’s index.',
   input: Schema.Struct({
@@ -156,6 +158,7 @@ export const discoveryList = defineOperation({
 export const discoverySearch = defineOperation({
   id: 'discovery.search',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Search this installation’s published entries and those of the peer installations named in discovery.peers (or `peers`), over the signed federation channel. Every answer is verified here: an entry whose publisher signature, TTL or revocation fails is dropped, never shown. Runs only when the user asked (it makes network calls).',
   input: Schema.Struct({
@@ -173,6 +176,7 @@ export const discoverySearch = defineOperation({
 export const discoveryRevoke = defineOperation({
   id: 'discovery.revoke',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Sign and record a revocation for one entry this installation published, so peers drop it wherever they saw it. Destructive: takes `confirm: true` (CLI --yes). Runs only when the user asked.',
   input: Schema.Struct({
