@@ -351,6 +351,11 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
     && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$LANDER_TEST_MAP/results.json")
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--file-overhead'" tooling/test-select/main.ts 2>/dev/null && budget+=(--file-overhead "$FILE_OVERHEAD")
+  # 2026-12-13 (owner: a gate takes 5-10 min; nothing ever selects the whole project): the whole run is bounded to
+  # LAND_TEST_WALL seconds (600) over the shard hosts, split by recorded duration, and a change the record cannot carry
+  # answers a bounded selection (touched files and tree guards first) instead of `Full`; the rest is deferred, named.
+  [ ${#budget[@]} -gt 0 ] && grep -q -- "'--hosts'" tooling/test-select/main.ts 2>/dev/null && [ -f "${LANDER_SHARD_HOSTS:-}" ] \
+    && budget+=(--hosts "$LANDER_SHARD_HOSTS" --wall "${LAND_TEST_WALL:-600}")
   sel=$(node tooling/test-select/main.ts --base "$BASE" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"
@@ -360,7 +365,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     node -e 'process.exit((JSON.parse(process.argv[1]).added??[]).includes("tree-guards")?0:1)' "$sel" \
       || files="$files $(while read -r f; do [ -f "$f" ] && echo "$f"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null | tr '\n' ' ')"
     files=$(echo $files | tr ' ' '\n' | sort -u | tr '\n' ' ')
-    SELECTNOTE="selected $(echo $files | wc -w | tr -d ' ') ($(node -e 'const s=JSON.parse(process.argv[1]);console.log((s.added??[]).join("+")||"record")' "$sel"))"
+    SELECTNOTE="selected $(echo $files | wc -w | tr -d ' ') ($(node -e 'const s=JSON.parse(process.argv[1]);console.log((s.bounded?[`bounded ${s.bounded.reason} ${s.bounded.paths.slice(0,2).join(",")}`]:[]).concat(s.added??[]).join("+")||"record")' "$sel"))"
     local deferred; deferred=$(node -e '
       const d = JSON.parse(process.argv[1]).deferred; if (!d) process.exit(0)
       const slow = d.slow.length ? `; slow over ${process.argv[2]}s, main-check only: ${d.slow.slice(0, 3).join(",")}` : ""
@@ -934,6 +939,10 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # Before the verdict: whatever a step left running under this tree is ended here, never carried into the next landing.
   sweep_gate_children >/dev/null 2>&1
   [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"
+  # 2026-12-13: a unit file the map lacks ran on every gate until main-check refreshed the map (201 on a Dec 8 map). The
+  # rows this gate's run recorded for such files are folded into the map; rows it already has stay main-check's.
+  [ -f tooling/test-select/merge-record.ts ] && [ -d "$MAPDIR" ] \
+    && { timeout 60 node tooling/test-select/merge-record.ts --into "$LANDER_TEST_MAP" --from "$MAPDIR" >"$G/merge-record.log" 2>&1 || true; }
   # Triage first: a flake the rerun excuses rewrites that step's rc to 0, and only then can the derived repair tell a
   # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
   # fmt repair and refused the line at fmt).

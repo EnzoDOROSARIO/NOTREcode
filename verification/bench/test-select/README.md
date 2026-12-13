@@ -407,3 +407,35 @@ gates run beside them in 35-70 s.
 
 Tracing costs main-check about 1.5 % of CPU: on a 339-file subset on emi (6 workers) user + sys was 509 s and 565 s plain,
 487 s and 603 s traced; wall time moved with emi's load (10-20) more than with tracing.
+
+## Exact selection (2026-12-13)
+
+Owner: a gate takes 5-10 min and never the whole suite. The research fold (be1640d3db84 against b6dfd3824341) selected
+637 unit files on the lander's map from Dec 8. Broken down by `--why`: reader marks 385 (341 by marks alone), unrecorded
+201, tree guards 55, traced 33, package fallback 24, record imports 23. Three sources carried almost all the marks:
+`plugins/plugin-manager/src/templates/provider/index.ts` (299 loaders; it spells `README.md` in code), `apps/cli/src/commands/serve.ts`
+(129, `DESIGN.md`) and `apps/cli/src/shared-server/attach.ts` (158; `plans/03-harness.md` in a comment only).
+
+Fixes: marks read code with comments stripped, and with a trace only a source the trace cannot see (child process, worker
+thread, native bundler) keeps its loaders; a data path no trace names selects the files that name it and the traced readers
+of its folder, never its package; with a trace an added module selects its own folder's loaders only; quarantine readers run
+on a quarantine edit only; the lander folds each gate's record rows into its map (`merge-record.ts`) and bounds the
+selection by wall time over its shard hosts (`--hosts --wall`), a refusal included.
+
+Replay, one map per column, modelled wall = LPT over the shard hosts (m1 4 × 4.8, emi 8 × 1.2, cachyos 10 × 1.0, 2/3
+efficiency, 40 s start) / the lander alone:
+
+| Case         | Dec 8 map, old rules | Fresh map, old rules | Exact              |
+| ------------ | -------------------- | -------------------- | ------------------ |
+| research     | 637, 195 s / 353 s   | 469, 169 s / 300 s   | 117, 69 s / 98 s   |
+| 661748e1fd6e | 647, 169 s / 301 s   | 300                  | 254, 91 s / 142 s  |
+| 0b5e9f3f2650 | 330                  | 133                  | 94, 58 s / 77 s    |
+| d6d454dbe9c2 | 853, 240 s / 444 s   | 732                  | 707, 211 s / 385 s |
+| 578f9fca230d | 307                  | 112                  | 98                 |
+| 3568ec9d386c | 283                  | 86                   | 85                 |
+
+d6d454dbe9c2 stays large: 591 files import `packages/agent-runtime-contracts/src/contracts.ts`, a real record dependency.
+Planted on the research fold (SKILL.md name, plan and README links, old name in a comment, allowlist entry, research index
+path, evidence text): every plant-caused failure fell inside the 117 (agents-md, regen, no-old-product-name); the other
+failures among the 520 dropped files were baseline or worker-environment failures (no git, missing package on m1). The
+landing stub `tooling/land-queue/test/budget-full-stub.sh` is run by hand, so no unit file covers it.

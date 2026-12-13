@@ -3,9 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { Array, Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { budgeted } from '../../plugins/project-checks/src/test-budget.ts'
+import { budgeted, TestShards } from '../../plugins/project-checks/src/test-budget.ts'
 import { advise, formatAdvise } from '../../plugins/project-checks/src/test-advise.ts'
-import { type Selection, select, TestSelectFailed, traceOf, whyLines } from '../../plugins/project-checks/src/test-select.ts'
+import { type Selection, select, TestSelectCore, TestSelectFailed, traceOf, whyLines } from '../../plugins/project-checks/src/test-select.ts'
 
 /**
  * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from
@@ -16,7 +16,7 @@ import { type Selection, select, TestSelectFailed, traceOf, whyLines } from '../
  */
 
 const usage = [
-  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds> [--max-file <seconds>] [--file-overhead <seconds>] [--durations <results.json>]]',
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--durations <results.json>]',
   'node tooling/test-select/main.ts --advise [--json] [--durations <results.json>]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
@@ -33,6 +33,11 @@ const usage = [
   '              selected a full run); no file selected starts no Vitest at all, and `0` exits mean that',
   '--budget <s>  run the files closest to the change until <s> recorded seconds are spent (touched tests and tree guards',
   '              always), and list the rest as `deferred` for the full run after the push',
+  '--wall <s>    bound the whole run to <s> seconds of wall time over the --hosts, split by duration (default 600 when',
+  '              --hosts is given); what does not fit is deferred and --why says why each file was selected',
+  '--hosts <tsv> the shard hosts file (`<name> <target> <port> <cores> <max-workers> <speed>` per line)',
+  '              With --budget or --wall, a change the record cannot carry is never the whole project: its touched',
+  '              files and the tree guards run first, then the nearest files until the bound, the rest deferred.',
   '--max-file <s> never run a file whose recorded time is over <s> (default 90); it is deferred and named in `slow`',
   '--file-overhead <s>  what each file costs the budget beyond its recorded time: import, transform, setup (default 0)',
   '--durations <results.json>  the recorded times (Vitest results.json of a full run); a file it lacks counts 3 s',
@@ -66,6 +71,8 @@ interface Options {
   maxFile: number
   fileOverhead: number
   durations?: string | undefined
+  wall?: number | undefined
+  hosts?: string | undefined
   advise: boolean
 }
 
@@ -78,11 +85,17 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
   }
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? ''
-    if (arg === '--budget' || arg === '--max-file' || arg === '--file-overhead') {
+    if (arg === '--budget' || arg === '--max-file' || arg === '--file-overhead' || arg === '--wall') {
       const value = yield* seconds(arg, args[index + 1])
       if (arg === '--budget') parsed.budget = value
       else if (arg === '--max-file') parsed.maxFile = value
+      else if (arg === '--wall') parsed.wall = value
       else parsed.fileOverhead = value
+      index += 1
+    } else if (arg === '--hosts') {
+      const value = args[index + 1]
+      if (value === undefined) return yield* unknown('--hosts needs a shard hosts file')
+      parsed.hosts = value
       index += 1
     } else if (arg === '--durations') {
       const value = args[index + 1]
@@ -109,7 +122,7 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
 const unknown = (arg: string) =>
   new UsageError({
     message: `test-select: unknown argument \`${arg}\``,
-    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --max-file, --file-overhead and --durations.',
+    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead and --durations.',
   })
 /** Why the whole project runs, in the user's words, and what to do about it. */
 const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
@@ -152,6 +165,14 @@ const summary = (selection: Selection) =>
         ].join('\n')
       : [
           `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)${added(selection)}`,
+          ...(selection.bounded === undefined
+            ? []
+            : [`test-select: bounded, not the whole project — ${reason({ _tag: 'Full', reason: selection.bounded.reason, paths: selection.bounded.paths })}`]),
+          ...(selection.estimate === undefined
+            ? []
+            : [
+                `test-select: about ${String(selection.estimate.wallSeconds)} s of wall over ${selection.estimate.hosts.map(host => `${host.name} ${String(host.files)} files ${String(host.seconds)} s`).join(', ')}`,
+              ]),
           ...(selection.deferred === undefined
             ? []
             : [
@@ -200,7 +221,8 @@ const program = Effect.gen(function* () {
   // `@-` in a jj workspace, `HEAD` in a git checkout: `select` picks that default itself when `--base` names nothing.
   const base = flags.base ?? ((yield* Config.String('NOTRECODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined)
   const answer = yield* select({ base, directory: root })
-  const selection = flags.budget === undefined || answer.selection._tag === 'Full' ? answer.selection : yield* budget({ answer, flags, budget: flags.budget })
+  const bound = flags.budget !== undefined || flags.hosts !== undefined
+  const selection = bound ? yield* budget({ answer, flags }) : answer.selection
   yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
   if (flags.why && !flags.json)
     yield* Console.log(
@@ -239,18 +261,32 @@ const adviseRows = Effect.fn('test-select advise')(function* (input: { readonly 
 })
 
 /**
- * The selection cut to `--budget`, timed by `--durations`. A results file that is missing or does not decode times every
- * file at 3 s: a budget without times still runs the nearest files first, never the whole selection.
+ * The selection cut to `--budget` and `--wall`, timed by `--durations`. A results file that is missing or does not decode
+ * times every file at 3 s: a budget without times still runs the nearest files first, never the whole selection. A
+ * refusal (`Full`) is cut the same way from every unit file and says so in `bounded` (owner, 2026-12-13: nothing ever
+ * selects the whole project; main-check runs it after the push).
  */
-const budget = Effect.fn('test-select budget')(function* (input: {
-  readonly answer: Effect.Success<ReturnType<typeof select>>
-  readonly flags: Options
-  readonly budget: number
-}) {
+const budget = Effect.fn('test-select budget')(function* (input: { readonly answer: Effect.Success<ReturnType<typeof select>>; readonly flags: Options }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const selection = input.answer.selection
-  if (selection._tag === 'Full') return selection
+  const refused = input.answer.selection
+  const selection: Extract<Selection, { _tag: 'Selected' }> =
+    refused._tag === 'Selected'
+      ? refused
+      : yield* Effect.map(
+          TestSelectCore.unitFiles(input.answer.root).pipe(
+            Effect.catchTag('PlatformError', error =>
+              Effect.fail(
+                new TestSelectFailed({
+                  message: `test-select could not list the unit files: ${error.message}`,
+                  hint: 'Run node node_modules/vitest/vitest.mjs list --project unit --filesOnly in this checkout to see why.',
+                }),
+              ),
+            ),
+          ),
+          universe => TestShards.boundedFrom({ refused, universe }),
+        )
+  const hosts = input.flags.hosts === undefined ? [] : TestShards.parseHosts(yield* fs.readFileString(input.flags.hosts).pipe(Effect.orElseSucceed(() => '')))
   const results =
     input.flags.durations === undefined
       ? Option.none()
@@ -265,7 +301,8 @@ const budget = Effect.fn('test-select budget')(function* (input: {
     selection,
     changed: input.answer.changed,
     durations: { seconds, unknownSeconds: 3 },
-    budgetSeconds: input.budget,
+    budgetSeconds: input.flags.budget ?? Infinity,
+    wall: Array.isReadonlyArrayEmpty(hosts) ? undefined : { seconds: input.flags.wall ?? 600, hosts },
     maxFileSeconds: input.flags.maxFile,
     fileOverheadSeconds: input.flags.fileOverhead,
     text: file => fs.readFileString(path.join(input.answer.root, file)).pipe(Effect.orElseSucceed(() => '')),

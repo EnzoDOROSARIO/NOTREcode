@@ -84,9 +84,10 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
    folder that surely existed at the base (one holding a recorded module, a unit file or a modified path): every one of
    those listings changes. A traced call does not prove its folder existed, since a failed probe is traced too.
 3. **Deleted** selects its readers, probers and the listers of its folder, plus every file whose record loaded it.
-4. **A data path nobody traced** selects the unit files of the workspace package that owns it, and the answer names it in
-   `fallbacks` (`added: package-fallback`), which the land gate prints. A path the root package owns falls back to the
-   files that spell its name and find the tree, never to the whole root.
+4. **A data path nobody traced** selects the unit files whose source (or a repository module they loaded) spells its
+   name and finds the tree, and the files that read a sibling or listed its folder on the traced run; the answer names it
+   in `fallbacks` (`added: package-fallback`), which the land gate prints. Never its whole workspace package (2026-12-13:
+   one allowlist JSON put the 24 unit files of `plugins/project-checks` behind a docs fold).
 5. **A workspace package's `package.json`** moving more than inert fields selects that package's unit files and every
    unit file that loaded one of its modules (`added: package-consumers`); the root manifest selects the root package's
    consumers unless it moves the toolchain.
@@ -94,6 +95,15 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
    the lockfile carries it, and the lockfile rule answers that edit.
 
 A traced child process is invisible to the trace, which is why a data path's own name stays a reader mark beside it.
+With a trace, a reader mark counts only in a source that reads out of the trace's sight (it spawns a process, starts a
+worker, or bundles with Vite, Rolldown or esbuild), and only in its code: comments are stripped before any mark is
+matched. Without that, on the 2026-12-13 research fold, a plugin scaffold spelling `README.md` (299 loaders) and a module
+citing `plans/03-harness.md` in a doc comment (158 loaders) put 365 unit files behind a docs move. An added module's
+folder loaders are, with a trace, the loaders of its own folder only.
+
+Every selected file carries `why`: the rule and the changed path that put it there (`changed`, `imports`, `unrecorded`,
+`tree-guard`, `traced`, `marks`, `fallback`, `folder-loader`, `table-reader`, …). `--why` prints how many files each
+rule reached, and for a budgeted answer each deferred file with why it was selected and why it was left out.
 
 ## What the shape of the change adds: the table readers
 
@@ -160,6 +170,7 @@ node --run test:select -- --json            # the `Selection` as JSON
 node --run test:select -- --run             # run them, and record the map again
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
+node --run test:select -- --why --hosts shard-hosts.tsv --wall 600 --durations results.json   # bounded by wall time
 node --run test:select -- --help
 notre checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
 ```
@@ -169,7 +180,19 @@ files, unrecorded files and tree guards always, then the files of a package the 
 source imports a changed module, then the rest, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
 Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
 transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
-whole unit project main-check runs after the push covers. A whole-project answer is not cut.
+whole unit project main-check runs after the push covers.
+
+`--hosts <shard-hosts.tsv> --wall <s>` (600 by default, owner 2026-12-13: a gate takes 5–10 minutes) bounds the whole run
+by wall time: the hosts' `max-workers × speed`, at the two thirds of it a gate measured (the sharded whole project ran at
+25.6 recorded s per second on 38.8 nominal), times the wall left after 40 s of startup, is what every tier may spend
+together. `Selected.estimate` is the split over the hosts by duration (longest file first onto the host that finishes it
+soonest) and the wall time it predicts. With `--budget` or `--hosts`, a refusal is never the whole project: every unit
+file is cut the same way, the touched files and the tree guards first, and `Selected.bounded` keeps the reason `Full`
+would have named. The lander passes both (`LAND_TEST_WALL`, `LANDER_SHARD_HOSTS`).
+
+After each gate the lander folds the rows its run recorded for unit files the map lacks into the map
+(`node tooling/test-select/merge-record.ts --into <map> --from <record dir>`): a test file added since main-check's last
+full run stops running as unrecorded after its first gate. Rows the map has stay main-check's.
 
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
 checkout, and `NOTRECODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be
@@ -184,7 +207,8 @@ The answer is a Schema (`plugins/project-checks/src/test-select.ts`):
 
 ```ts
 Selection =
-  | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: Addition[]; fallbacks?: string[] }
+  | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: Addition[]; fallbacks?: string[]
+      why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths } }
   | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[] }
 ```
 
@@ -224,7 +248,7 @@ Both are what the bench measured on a git worktree, restated for a jj workspace;
 - **A `system` file is never selected.** The `system` project spawns processes, and no in-process record sees what a
   child loaded. `select` only ever reads `projects.unit`, so a `system` file runs when CI's own system job runs it.
 - **A read in a child process.** The trace sees the reads of the test worker only; a test that spawns a process that
-  reads a file is answered by the file's name as a reader mark, or by the owning package's fallback. Without a trace
+  reads a file is answered by the file's name as a reader mark in a source that spawns it. Without a trace
   (a checkout that never ran a recording run) a data file is answered with `unrecorded-input` and the whole project runs.
   CI keeps running the whole suite on main after each push.
 

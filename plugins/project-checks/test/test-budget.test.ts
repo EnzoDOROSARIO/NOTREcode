@@ -1,7 +1,10 @@
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { expect } from 'vitest'
-import { budgeted } from '../src/test-budget.ts'
+import { budgeted, TestShards } from '../src/test-budget.ts'
+
+const { boundedFrom, parseHosts, planShards, startupSeconds } = TestShards
+import { whyLines } from '../src/test-select.ts'
 
 /**
  * A landing's unit run under a budget: the files closest to the change run, the rest is deferred to main's full run, and
@@ -30,9 +33,15 @@ const selection = {
   added: ['tree-guards' as const],
 }
 
-const cut = (input: { readonly budgetSeconds: number; readonly changed?: ReadonlyArray<string>; readonly fileOverheadSeconds?: number }) =>
+const cut = (input: {
+  readonly budgetSeconds: number
+  readonly changed?: ReadonlyArray<string>
+  readonly fileOverheadSeconds?: number
+  readonly wall?: Parameters<typeof budgeted>[0]['wall']
+}) =>
   budgeted({
     selection,
+    wall: input.wall,
     changed: input.changed ?? ['plugins/a/src/thing.ts', 'plugins/a/test/a.test.ts'],
     durations: { seconds, unknownSeconds: 3 },
     budgetSeconds: input.budgetSeconds,
@@ -76,6 +85,68 @@ describe('a budgeted landing run', () => {
       expect(answer.files).toEqual(['apps/cli/test/contract.test.ts', 'apps/web/test/imports-thing.test.ts', 'plugins/a/test/a.test.ts'])
       expect(answer.deferred?.files).toEqual(['apps/web/test/far.test.ts', 'docs/test/catalog-projection.test.ts', 'plugins/a/test/b.test.ts'])
       expect(answer.deferred?.seconds).toBe(307)
+    }),
+  )
+
+  it.effect('bounds the whole run by wall time over the hosts, touched files and guards included, and estimates the split', () =>
+    Effect.gen(function* () {
+      // One host at 1 worker × 1.5 speed delivers 1 recorded s per wall s: 10 s of wall after startup holds 10 recorded s.
+      const hosts = [{ name: 'solo', workers: 1, speed: 1.5 }]
+      const answer = yield* cut({ budgetSeconds: 10_000, wall: { seconds: startupSeconds + 10, hosts } })
+      // The touched test (2 s) fits, the 11 s guard does not; then the package's other test (5 s), and nothing after it.
+      expect(answer.files).toEqual(['plugins/a/test/a.test.ts', 'plugins/a/test/b.test.ts'])
+      expect(answer.deferred?.files).toContain('apps/cli/test/contract.test.ts')
+      expect(answer.estimate).toEqual({ wallSeconds: startupSeconds + 7, hosts: [{ name: 'solo', workers: 1, files: 2, seconds: 7 }] })
+    }),
+  )
+
+  it('splits files over hosts by duration so the slowest host sets the wall', () => {
+    const hosts = parseHosts('# name target port cores max-workers speed\nfast local 22 10 3 1\nslow ssh 22 4 3 0.5\nbroken x\n')
+    expect(hosts).toEqual([
+      { name: 'fast', workers: 3, speed: 1 },
+      { name: 'slow', workers: 3, speed: 0.5 },
+    ])
+    const costs = new Map([
+      ['a', 8],
+      ['b', 4],
+      ['c', 2],
+      ['d', 2],
+    ])
+    const plan = planShards({ files: [...costs.keys()], costOf: file => costs.get(file) ?? 0, hosts })
+    expect(plan.hosts.map(host => host.seconds)).toEqual([12, 4])
+    expect(plan.wallSeconds).toBe(startupSeconds + 6)
+  })
+
+  it.effect('says why each deferred file was selected and why it was deferred', () =>
+    Effect.gen(function* () {
+      const answer = yield* budgeted({
+        selection: { ...selection, why: { 'apps/web/test/far.test.ts': ['imports plugins/a/src/thing.ts'] } },
+        changed: ['plugins/a/src/thing.ts'],
+        durations: { seconds, unknownSeconds: 3 },
+        budgetSeconds: 0,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(whyLines(answer)).toContain('deferred apps/web/test/far.test.ts: over the bound (selected by imports plugins/a/src/thing.ts)')
+      expect(whyLines(answer)).toContain('deferred docs/test/catalog-projection.test.ts: over the per-file cap (selected by ?)')
+    }),
+  )
+
+  it.effect('a refusal is never the whole project: the touched test and the guards run, the rest is deferred with the reason', () =>
+    Effect.gen(function* () {
+      const answer = yield* budgeted({
+        selection: boundedFrom({ refused: { _tag: 'Full', reason: 'toolchain', paths: ['vitest.config.ts'] }, universe: [...seconds.keys()] }),
+        changed: ['vitest.config.ts', 'plugins/a/test/a.test.ts'],
+        durations: { seconds, unknownSeconds: 3 },
+        budgetSeconds: 0,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual(['apps/cli/test/contract.test.ts', 'plugins/a/test/a.test.ts'])
+      expect(answer.bounded).toEqual({ reason: 'toolchain', paths: ['vitest.config.ts'] })
+      expect(whyLines(answer)).toContain('deferred apps/web/test/far.test.ts: over the bound (selected by bounded toolchain vitest.config.ts)')
     }),
   )
 
