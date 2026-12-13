@@ -33,7 +33,7 @@ const argsOf = (command: { readonly name: string } | undefined): string => (comm
 const pickRole = (model: ShellModel, role: string) => update.update(model, ShellMessage.PickerAgent({ agent: role }))
 /** The models picker kept Claude Code's Opus for the thread (`page.picker.applied`). */
 const pickOpus = (model: ShellModel) =>
-  update.update(model, ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '', close: true }))
+  update.update(model, ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' }))
 
 describe("the composer's agent select beside the model picker", () => {
   it('a model pick keeps the role, and a role pick keeps the model', () => {

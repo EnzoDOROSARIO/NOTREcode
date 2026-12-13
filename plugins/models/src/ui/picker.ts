@@ -1,10 +1,11 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { type ComposerRoute, composerSeat } from '@notrecode/web-plugin/composer-route'
+import { settingsFix } from '@notrecode/web-plugin/settings-fix'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -12,14 +13,16 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { css } from '@notrecode/design/css'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { ModelInfo, modelsList, ReasoningEffort } from '../contracts.ts'
 import { FallbackChains, modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet, PickedRoute } from '../picker-contracts.ts'
+import { modelShortName } from './model-short-name.ts'
 import { AccountView, emptyCatalog, Picker, type PickerAccount, PickerAgent, PickerCatalog, type PickerRow } from './picker-rows.ts'
 
 /**
- * The thread the picker acts on, as the composer popover slot hands it over (`IslandParams`): its id, the composer card
- * it hangs from, and the agent, model, effort and account the thread runs with now (`''` when unknown).
+ * The thread the seat acts on: its id and the composer card it sits on, as the `thread.composer.end` slot hands them over
+ * (`IslandParams`), and the agent, model, effort, account and the account's name the composer runs with now, as the page
+ * shows them (`composerSeat.shown`, `''` when unknown).
  */
 const PickerFacts = Schema.Struct({
   threadId: Schema.String,
@@ -28,10 +31,23 @@ const PickerFacts = Schema.Struct({
   model: Schema.String,
   effort: Schema.String,
   account: Schema.String,
+  accountName: Schema.String,
 })
 type PickerFacts = typeof PickerFacts.Type
 
-const noFacts: PickerFacts = { threadId: '', anchor: '', agent: '', model: '', effort: '', account: '' }
+const noRoute: ComposerRoute = { agent: '', model: '', effort: '', account: '', accountName: '' }
+
+const noFacts: PickerFacts = { threadId: '', anchor: '', ...noRoute }
+
+/** What the page shows on the card `anchor` names now. */
+const shownOn = (anchor: string): ComposerRoute => composerSeat.shown.current()[anchor] ?? noRoute
+
+const sameRoute = (left: ComposerRoute, right: ComposerRoute) =>
+  left.agent === right.agent &&
+  left.model === right.model &&
+  left.effort === right.effort &&
+  left.account === right.account &&
+  left.accountName === right.accountName
 
 /** A Settings section that fixes something, as `page.settings.section` opens it and its button names it. */
 const SettingsFixTarget = Schema.Struct({ section: Schema.String, title: Schema.String })
@@ -44,12 +60,15 @@ const Applied = Schema.Struct({
   account: Schema.String,
   accountName: Schema.String,
   effort: Schema.String,
-  close: Schema.Boolean,
 })
 type Applied = typeof Applied.Type
 
 export const PickerMessage = UiSchema.TaggedEnum({
   GotFacts: { facts: PickerFacts },
+  /** The chip: the picker opens above the card, or closes. */
+  Toggled: {},
+  /** The page asked the seat to open or close its picker (`page.picker.open`, `page.overlays.dismiss`). */
+  Asked: { open: Schema.Boolean },
   LoadedCatalog: { catalog: PickerCatalog, read: Schema.Boolean },
   CatalogFailed: { message: Schema.String, read: Schema.Boolean },
   Typed: { value: Schema.String },
@@ -64,8 +83,8 @@ export const PickerMessage = UiSchema.TaggedEnum({
   Dismissed: {},
   Focused: {},
   LoadedDetails: { chains: FallbackChains, startRoute: Schema.NullOr(PickedRoute) },
-  /** The thread's route was written (or refused, `error`): a kept pick reaches the page. */
-  SavedThreadRoute: { applied: Applied, error: Schema.String },
+  /** The thread's route was written (or refused, `error`): a kept pick reaches the page; `close` closes the picker. */
+  SavedThreadRoute: { applied: Applied, close: Schema.Boolean, error: Schema.String },
   /** Use for new threads: the shown model, account and effort become what threads with no pick start on. */
   PressedUseForNew: {},
   SavedStartRoute: { startRoute: Schema.NullOr(PickedRoute), error: Schema.String },
@@ -80,6 +99,8 @@ export const PickerMessage = UiSchema.TaggedEnum({
 
 const PickerModel = Schema.Struct({
   facts: PickerFacts,
+  /** Whether the picker is open above the card. */
+  open: Schema.Boolean,
   catalog: PickerCatalog,
   /** The CLIs whose model list a person asked to read (`List models…`): the catalog read starts them once. */
   readModels: Schema.Boolean,
@@ -119,31 +140,48 @@ const hostOf = (threadId: string): string => {
   return slash === -1 ? '' : threadId.slice('server:'.length, slash)
 }
 
-/** The thread the slot names and what it runs with now; Settings or a test mounting it bare gets no thread. */
+/** The thread the slot names, its card, and what the page shows it runs with now; a test mounting it bare gets no thread. */
 export class ReadFacts extends Command.Service<ReadFacts>()('models-picker/ReadFacts', { args: {}, success: PickerMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* Effect.serviceOption(IslandParams)
 
       return () =>
-        Effect.succeed(
+        Effect.sync(() =>
           PickerMessage.GotFacts({
             facts: Option.match(params, {
               onNone: () => noFacts,
-              onSome: value => ({
-                threadId: value.threadId ?? '',
-                anchor: value.anchor ?? '',
-                agent: value.agent ?? '',
-                model: value.model ?? '',
-                effort: value.effort ?? '',
-                account: value.account ?? '',
-              }),
+              onSome: value => ({ threadId: value.threadId ?? '', anchor: value.anchor ?? '', ...shownOn(value.anchor ?? '') }),
             }),
           }),
         )
     }),
   )
 }
+
+/** What the page shows on this card, each time it changes: a pick shown, the thread's route read again. */
+const watchShown = (input: { readonly threadId: string; readonly anchor: string }) =>
+  composerSeat.shown.changes.pipe(
+    Stream.map(shown => shown[input.anchor] ?? noRoute),
+    Stream.changesWith(sameRoute),
+    Stream.map(route => PickerMessage.GotFacts({ facts: { ...input, ...route } })),
+  )
+
+/** The page's requests to this thread's seat, from the one after it mounted on. */
+const watchRequests = (threadId: string) =>
+  composerSeat.requests.changes.pipe(
+    Stream.drop(1),
+    Stream.filter(request => request.threadId === threadId),
+    Stream.map(request => PickerMessage.Asked({ open: request.open })),
+  )
+
+/** Says which card's picker is open (`''`: none), so the page's state reports it as an overlay. */
+const PublishOpen = Command.make('models-picker/PublishOpen', { args: { anchor: Schema.String } }, ({ anchor }) =>
+  Effect.sync(() => {
+    composerSeat.open.publish(anchor)
+    return PickerMessage.Focused()
+  }),
+)
 
 /**
  * The catalog: the agents with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps
@@ -202,20 +240,21 @@ export class LoadDetails extends Command.Service<LoadDetails>()('models-picker/L
 
 /** The thread's own route, written before the page shows it: what the chip says is what the next turn runs on. */
 export class SaveThreadRoute extends Command.Service<SaveThreadRoute>()('models-picker/SaveThreadRoute', {
-  args: { thread: Schema.String, route: PickedRoute, applied: Applied },
+  args: { thread: Schema.String, route: PickedRoute, applied: Applied, close: Schema.Boolean },
   success: PickerMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ thread, route, applied }) =>
+      return ({ thread, route, applied, close }) =>
         client.invoke(modelsRouteSet, { target: { _tag: 'Thread', thread }, route }).pipe(
-          Effect.as(PickerMessage.SavedThreadRoute({ applied, error: '' })),
+          Effect.as(PickerMessage.SavedThreadRoute({ applied, close, error: '' })),
           Effect.catch(error =>
             Effect.succeed(
               PickerMessage.SavedThreadRoute({
                 applied,
+                close,
                 error: `Model selection could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.`,
               }),
             ),
@@ -277,23 +316,11 @@ export class SaveChains extends Command.Service<SaveChains>()('models-picker/Sav
 /** The tag an empty picker carries, as the turn that finds no model fails with it. */
 const nothingToRun = 'AgentModelMissing'
 
-/** The Settings section a plugin declares fixes an empty picker (`SettingsSection.fixes`); none when no plugin does. */
-export class LoadFix extends Command.Service<LoadFix>()('models-picker/LoadFix', { args: {}, success: PickerMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return () =>
-        client.invoke(uiContributions, {}).pipe(
-          Effect.map(entries => {
-            const found = entries.flatMap(entry => (entry._tag === 'SettingsSection' && entry.fixes?.includes(nothingToRun) === true ? [entry] : []))[0]
-            return PickerMessage.GotFix({ fix: found === undefined ? null : { section: `plugin:${found.id}`, title: found.title } })
-          }),
-          Effect.orElseSucceed(() => PickerMessage.GotFix({ fix: null })),
-        )
-    }),
-  )
-}
+/**
+ * The Settings section a plugin declares fixes an empty picker (`SettingsSection.fixes`), as the page registers its
+ * sections: a plugin turned on while the picker is open offers its fix at once.
+ */
+const watchFix = settingsFix(nothingToRun).pipe(Stream.map(fix => PickerMessage.GotFix({ fix })))
 
 /** `model`'s chain with `fallback` added (once), or removed when `remove`: an emptied chain leaves the setting. */
 const withFallback = (input: {
@@ -310,6 +337,58 @@ const withFallback = (input: {
 }
 
 const styles = {
+  /** The seat in the composer row: the picker it opens is positioned on the card, not on this. */
+  seat: css.class({ display: 'contents' }),
+  // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
+  seatChip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    maxWidth: '320px',
+    height: '32px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    phone: { height: '44px', maxWidth: '148px' },
+    paneNarrow: { maxWidth: '148px' },
+  }),
+  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
+  chipAccount: css.class({
+    // The account gives way before the model's name.
+    flex: '0 10 auto',
+    minWidth: '2ch',
+    maxWidth: '16ch',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg-muted',
+    // A 148 px chip read `Claude… hai…` (QA 2026-12-12): narrow, the model keeps the room and the tip names the account.
+    phone: { display: 'none' },
+    paneNarrow: { display: 'none' },
+  }),
+  // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
+  chipShort: css.class({
+    display: 'none',
+    // The start group's chips give way first (they scroll); inside the chip's 112 px it shrinks to six letters, never one.
+    flex: '0 1 auto',
+    minWidth: '6ch',
+    maxWidth: '12ch',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg',
+    paneTight: { display: 'block' },
+  }),
+  // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
+  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', phone: { display: 'none' }, paneNarrow: { display: 'none' }, paneTight: { display: 'none' } }),
   // A phone dims the page behind the sheet, and a tap on the dimmed page closes it (the popover's outside press). A desktop
   // draws no layer to press: a press on the model chip reaches the chip and closes the picker (owner round 17, r17-img5),
   // and one anywhere else is the kit's outside press.
@@ -708,12 +787,26 @@ const emptyText = (input: { readonly loading: boolean; readonly query: string; r
   return input.fixable ? 'No model can run yet.' : 'No model can run yet: add an AI account with notre accounts add on the host.'
 }
 
-/** The card the slot hangs it from is `composer-card<scope>`; the model chip that opens it is `model-chip<scope>`. */
+/** The card the seat sits on is `composer-card<scope>`; its chip is `model-chip<scope>`. */
 const scopeOf = (anchor: string) => (anchor.startsWith('composer-card') ? anchor.slice('composer-card'.length) : '')
 
-const closed = IslandEvents.RunCommand({ command: 'composer.popover', input: { item: '' } })
+/**
+ * The model the chip names: a CLI's id without its runtime, and, when the chip already names the account, without the
+ * provider that account implies.
+ */
+const chipModelLabel = (facts: PickerFacts): string => {
+  if (facts.model === '') return 'Choose model'
+  if (facts.model.startsWith(`${facts.agent}/`)) return facts.model.slice(facts.agent.length + 1)
+  const [provider = '', ...rest] = facts.model.split('/')
+  return facts.accountName === '' || rest.length === 0 || provider === '' ? facts.model : rest.join('/')
+}
 
-/** The page shows the pick on the thread's chip (`page.picker.applied`); `close: false` keeps the picker open. */
+/** An effort as the chip says it: `medium` → `Medium`. */
+const effortLabel = (effort: string) => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
+
+const SeatChip = Html.ref('SeatChip', 'button')
+
+/** The page runs the thread with the pick (`page.picker.applied`). */
 const appliedEvent = (applied: Applied) => IslandEvents.RunCommand({ command: 'picker.applied', input: { ...applied } })
 
 /**
@@ -754,9 +847,9 @@ const ran = (input: { readonly model: PickerModel; readonly key: string; readonl
     account: picked.account,
     accountName: picked.accountName,
     effort: effort ?? '',
-    close: input.effort === null,
   }
-  return { _tag: 'Route' as const, route, applied }
+  // An effort keeps the picker open: the model is the next thing a person often changes.
+  return { _tag: 'Route' as const, route, applied, close: input.effort === null }
 }
 
 /** What the thread runs with once a pick is shown: the details mark it In use while the picker stays open (an effort). */
@@ -765,6 +858,7 @@ const shownFacts = (facts: PickerFacts, applied: Applied): PickerFacts => ({
   agent: applied.agent,
   model: applied.model,
   account: applied.account,
+  accountName: applied.accountName,
   effort: applied.effort,
 })
 
@@ -777,10 +871,43 @@ const RanPick = Command.make(
 
 const PickerDef = Html.component({ name: 'ModelPicker', model: PickerModel, message: PickerMessage, events: IslandEvents })
 
+type PickerStep<R, L> = Component.Step<PickerModel, typeof PickerMessage.Type, typeof IslandEvents.Type, R, L>
+
+/**
+ * Opens the picker above the card: a fresh search, the catalog and the details read as it opens, the page told, and the
+ * caret in the search (a touch screen keeps its keyboard down).
+ */
+const opened = <R, L>($: PickerStep<R, L>) => {
+  const next = $.evolve({
+    open: true,
+    loading: true,
+    catalogError: '',
+    query: '',
+    active: '',
+    reveal: '',
+    addingFallbackTo: '',
+    error: '',
+    confirmSpent: '',
+  }).run(
+    LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: false, readModels: $.model.readModels }),
+    LoadDetails.make(),
+    PublishOpen.make({ anchor: $.model.facts.anchor }),
+  )
+  return touchScreen() ? next : next.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
+}
+
+/** Closes the picker: the page told, the caret back on the chip. */
+const closedPicker = <R, L>($: PickerStep<R, L>) =>
+  $.evolve({ open: false, addingFallbackTo: '', confirmSpent: '' }).run(
+    PublishOpen.make({ anchor: '' }),
+    HtmlCommand.focus(SeatChip, () => PickerMessage.Focused()),
+  )
+
 export const PickerNoDeps = PickerDef.make({
-  init: $ => {
-    const opened = $.set({
+  init: $ =>
+    $.set({
       facts: noFacts,
+      open: false,
       catalog: emptyCatalog,
       readModels: false,
       loading: true,
@@ -796,11 +923,21 @@ export const PickerNoDeps = PickerDef.make({
       error: '',
       fix: null,
       confirmSpent: '',
-    }).run(ReadFacts.make(), LoadDetails.make(), LoadFix.make())
-    return touchScreen() ? opened : opened.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
-  },
+    }).run(ReadFacts.make()),
+  subscriptions: $ => [
+    $.model.facts.anchor === ''
+      ? false
+      : Subscription.make('shown', [$.model.facts.threadId, $.model.facts.anchor], ([threadId, anchor]) => watchShown({ threadId, anchor })),
+    Subscription.make('requests', $.model.facts.threadId, watchRequests),
+    $.model.open ? Subscription.make('fix', watchFix) : false,
+  ],
   update: {
-    GotFacts: ($, { facts }) => $.evolve({ facts }).run(LoadCatalog.make({ host: hostOf(facts.threadId), read: false, readModels: $.model.readModels })),
+    GotFacts: ($, { facts }) => $.evolve({ facts }),
+    Toggled: $ => ($.model.open ? closedPicker($) : opened($)),
+    Asked: ($, { open }) => {
+      if (open === $.model.open) return $
+      return open ? opened($) : closedPicker($)
+    },
     LoadedCatalog: ($, { catalog, read }) => {
       const next = $.evolve({ catalog, loading: false, catalogError: '' })
       // The catalog landed: the picked route may sit below the fold, so it scrolls into view once.
@@ -812,7 +949,7 @@ export const PickerNoDeps = PickerDef.make({
     CatalogFailed: ($, { message, read }) => (read ? $ : $.evolve({ loading: false, catalogError: message })),
     Typed: ($, { value }) => $.evolve({ query: value, active: '', reveal: '' }),
     PressedKey: ($, { key }) => {
-      if (key === 'Escape') return $.model.addingFallbackTo === '' ? $.emit(closed) : $.evolve({ addingFallbackTo: '' })
+      if (key === 'Escape') return $.model.addingFallbackTo === '' ? closedPicker($) : $.evolve({ addingFallbackTo: '' })
       const { rows, active } = listed($.model)
       if (key === 'Enter') {
         if (active === '') return $
@@ -864,16 +1001,22 @@ export const PickerNoDeps = PickerDef.make({
       const thread = $.model.facts.threadId
       if (outcome._tag === 'ReadModels')
         return $.evolve({ readModels: true, loading: true }).run(LoadCatalog.make({ host: hostOf(thread), read: false, readModels: true }))
-      if (thread === '') return $.evolve({ facts: shownFacts($.model.facts, outcome.applied) }).emit(appliedEvent(outcome.applied))
-      return $.evolve({ savingRoute: true, error: '' }).run(SaveThreadRoute.make({ thread, route: outcome.route, applied: outcome.applied }))
+      if (thread === '') {
+        const shown = $.evolve({ facts: shownFacts($.model.facts, outcome.applied) }).emit(appliedEvent(outcome.applied))
+        return outcome.close ? closedPicker(shown) : shown
+      }
+      return $.evolve({ savingRoute: true, error: '' }).run(
+        SaveThreadRoute.make({ thread, route: outcome.route, applied: outcome.applied, close: outcome.close }),
+      )
     },
-    Dismissed: $ => $.emit(closed),
+    Dismissed: $ => closedPicker($),
     Focused: $ => $,
     LoadedDetails: ($, { chains, startRoute }) => $.evolve({ chains, startRoute }),
-    SavedThreadRoute: ($, { applied, error }) => {
+    SavedThreadRoute: ($, { applied, close, error }) => {
       const next = $.evolve({ savingRoute: false, error })
       if (error !== '') return next
-      return next.evolve({ facts: shownFacts($.model.facts, applied) }).emit(appliedEvent(applied))
+      const shown = next.evolve({ facts: shownFacts($.model.facts, applied) }).emit(appliedEvent(applied))
+      return close ? closedPicker(shown) : shown
     },
     PressedUseForNew: $ => {
       const { rows, active } = listed($.model)
@@ -906,6 +1049,30 @@ export const PickerNoDeps = PickerDef.make({
   },
   view: (h, model) => {
     const scope = scopeOf(model.facts.anchor)
+    const label = chipModelLabel(model.facts)
+    const effort = model.facts.effort
+    // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from this chip.
+    const chip = h.button
+      .attr('id', `model-chip${scope}`)
+      .attr('type', 'button')
+      .class(styles.seatChip)
+      .attr('data-tip', [model.facts.accountName, label, effort === '' ? '' : effortLabel(effort)].filter(Boolean).join(' · '))
+      .attr('aria-expanded', String(model.open))
+      .attr('aria-haspopup', 'dialog')
+      .attr('aria-controls', 'model-picker')
+      .on('click', PickerMessage.Toggled())
+      .ref(SeatChip)
+      .children(
+        // DSH's chip: the maker's mark before the model's name.
+        providerIcon(h, { agent: model.facts.agent, provider: '', model: model.facts.model }),
+        ...(model.facts.accountName === '' ? [] : [h.span.class(styles.chipAccount).children(model.facts.accountName)]),
+        h.span.class(styles.chipLabel).attr('data-part', 'chip-label').children(label),
+        // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
+        h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label)),
+        ...(effort === '' ? [] : [h.span.class(styles.chipEffort).children(`· ${effortLabel(effort)}`)]),
+        h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+      )
+    if (!model.open) return h.span.class(styles.seat).children(chip)
     const { rows, active, groups } = listed(model)
     const fix = !rows.some(row => row.available) && !model.loading && model.query.trim() === '' ? model.fix : null
     const compact = phoneScreen()
@@ -1227,7 +1394,7 @@ export const PickerNoDeps = PickerDef.make({
     ]
     // ui-kit's Popover places it against the composer card in the top layer, so no pane clips it, and asks to close on
     // a press outside or Escape (which first cancels a fallback being picked, as the picker's own Escape always did).
-    return Popover(h, {
+    const popover = Popover(h, {
       key: 'model-picker-popover',
       props: {
         open: true,
@@ -1262,12 +1429,16 @@ export const PickerNoDeps = PickerDef.make({
           ),
         ),
     })
+    return h.span.class(styles.seat).children(chip, popover)
   },
 })
 
-/** The picker on Effect UI: it reads the catalog and writes the thread's route, the start route and the fallbacks. */
+/**
+ * The model seat on Effect UI: the chip, and the picker it opens, which reads the catalog and writes the thread's route,
+ * the start route and the fallbacks.
+ */
 export const ModelPicker = PickerNoDeps.pipe(
-  Component.provide([ReadFacts.layer, LoadCatalog.layer, LoadDetails.layer, LoadFix.layer, SaveThreadRoute.layer, SaveStartRoute.layer, SaveChains.layer], {
+  Component.provide([ReadFacts.layer, LoadCatalog.layer, LoadDetails.layer, SaveThreadRoute.layer, SaveStartRoute.layer, SaveChains.layer], {
     local: true,
   }),
 )

@@ -11,6 +11,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
@@ -71,10 +72,12 @@ describe('the shell as an Effect UI root', () => {
       assert.isTrue(page.model().settingsShown)
       assert.isNotNull(page.element.querySelector('[data-settings-dialog]'), 'the frame unmounted on close, taking the focus with it')
 
-      // The picker is the models plugin's composer popover (`models.picker`): the command names it, the slot draws it.
+      // The picker is the models plugin's model seat's own: the command asks the focused thread's seat to open it.
+      const asked = composerSeat.requests.current().count
       for (const message of commandMessages('picker.open')) page.root.send(message)
-      assert.strictEqual(page.model().composerPopover, 'models.picker')
-      page.root.send(ShellMessage.OpenedComposerPopover({ item: '' }))
+      yield* until(page.element, () => composerSeat.requests.current().count === asked + 1)
+      assert.isTrue(composerSeat.requests.current().open)
+      assert.strictEqual(page.model().composerPopover, '')
 
       page.root.send(ShellMessage.RequestedThreadPanel({ request: { threadId: 'tA', title: 'Fix login', newTab: false, panel: '' } }))
       yield* appeared(page.element, '[data-thread-panel="tA"]')

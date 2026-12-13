@@ -51,7 +51,6 @@ const hostWith = (name: string, seed: (model: ThreadPanelModel) => ThreadPanelMo
             .attr('id', 'show-other')
             .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
             .children('Other'),
-        model: () => h.span.attr('id', 'model-chip').children('scripted'),
         popover: () => null,
         headerSlot: () => null,
         headerLead: () => null,
@@ -148,8 +147,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(element, '[data-thread-panel="t1"][data-thread-empty="false"]')
       yield* appeared(element, '[data-timeline-island] #messages[role="log"]')
       yield* appeared(element, '[data-part="composer-card"] [data-composer-island] [data-part="composer"]')
-      // DSH's control row inside the card: attach and plan at the start; the model, the context ring and Send at the end.
-      for (const control of ['[data-context-island="plus"]', '[data-context-island="plan"]', '#model-chip', '[data-context-island="meter"]', '#send']) {
+      // DSH's control row inside the card: attach and plan at the start; the context ring and Send at the end (the model
+      // seat is the models plugin's item).
+      for (const control of ['[data-context-island="plus"]', '[data-context-island="plan"]', '[data-context-island="meter"]', '#send']) {
         yield* appeared(element, `[data-part="composer-bar"] ${control}`)
       }
       yield* appeared(element, '[data-part="composer-dock"]')

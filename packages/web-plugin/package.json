@@ -41,6 +41,8 @@
     "./icons": "./src/icons.ts",
     "./scroll-to-turn": "./src/scroll-to-turn.ts",
     "./shell-channel": "./src/shell-channel.ts",
+    "./composer-route": "./src/composer-route.ts",
+    "./settings-fix": "./src/settings-fix.ts",
     "./switch": "./src/switch.ts",
     "./turn-list": "./src/turn-list.ts",
     "./toast": "./src/toast.ts",

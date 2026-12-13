@@ -800,9 +800,13 @@ const inputSchemaOf = (document: JsonObject) =>
 
 const inputField = /^\{input\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
 
-/** One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), or itself. */
+/**
+ * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), an object whose values
+ * are filled the same way (`target: { thread: '{threadId}' }`), or itself.
+ */
 const filledValue = (value: Schema.Json, values: { readonly threadId: string; readonly input: JsonObject }): Option.Option<Schema.Json> => {
   if (value === '{threadId}') return Option.some(values.threadId)
+  if (isJsonObject(value)) return Option.some(filled(value, values))
   const field = typeof value === 'string' ? inputField.exec(value)?.[1] : undefined
   if (field === undefined) return Option.some(value)
   const given = values.input[field]
@@ -1041,24 +1045,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     title: 'Run the thread as another agent',
     description:
       "Makes the focused thread's next turns run as the agent profile `agent` names (`notre agents list`), with its instructions and policy, on the model route the thread's model picker chose; the thread keeps it. Run only when the user asked.",
-    input: Schema.Struct({ agent: Schema.String.annotate({ description: 'The agent profile’s handle, without the @.' }) }),
+    input: Schema.Struct({ agent: Schema.String.annotate({ description: "The agent profile’s handle, without the @; `''` runs the default profile." }) }),
     run: call => [call.m.PickerAgent({ agent: call.input.agent })],
   }),
   action({
     name: 'picker.applied',
-    affects: [WebPaths.overlays, WebPaths.items(WebItems.effort)],
+    affects: [WebPaths.items(WebItems.effort)],
     when: WebWhen.focused,
     paletteless: 'the models picker runs it once it kept a pick: a row, an account chip or an effort in the picker',
     title: "Show the models picker's pick",
     description:
-      "Shows on the focused thread's model chip the agent, model, account and effort the models picker kept (it writes the thread's route itself with `models.route.set`; a new thread takes it with its first message). `close: false` keeps the picker open.",
+      "Makes the focused thread's composer run with the agent, model, account and effort the models picker kept (it writes the thread's route itself with `models.route.set`; a new thread takes it with its first message).",
     input: Schema.Struct({
       agent: Schema.String,
       model: Schema.String,
       account: Schema.String,
       accountName: Schema.String,
       effort: Schema.String,
-      close: Schema.Boolean,
     }),
     run: call => [call.m.PickerApplied(call.input)],
   }),
@@ -1071,25 +1074,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'The models picker saved what threads with no pick of their own start on: the model this browser kept for new threads gives way to it, and the page reads it again.',
     input: noInput,
     run: call => [call.m.InstallationRouteSaved()],
-  }),
-  action({
-    name: 'picker.effort',
-    affects: [WebPaths.items(WebItems.effort)],
-    when: WebWhen.focused,
-    title: 'Set the reasoning effort',
-    description:
-      "Sets how long the focused thread's model may think on its next turns: low, medium, high, or default (the provider decides). Run only when the user asked.",
-    input: Schema.Struct({ effort: Schema.Literals(['default', 'low', 'medium', 'high']) }),
-    run: call => [call.m.PickerEffort({ effort: call.input.effort === 'default' ? '' : call.input.effort })],
-    palette: () =>
-      (['low', 'medium', 'high', 'default'] as const).map(effort => ({
-        key: effort,
-        page: 'Change reasoning effort…',
-        label: `Effort: ${effort}`,
-        keywords: 'reasoning thinking effort model',
-        input: { effort },
-        onQuery: true,
-      })),
   }),
   action({
     name: 'settings.open',
@@ -2859,11 +2843,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'overlays.dismiss',
     affects: [WebPaths.overlays],
     when: snapshot => snapshot.overlays.length > 0,
-    // ⌘K closes the palette while it is the open overlay (it comes before the ⌘K that opens it), Escape the palette or
-    // the picker.
+    // ⌘K closes the palette while it is the open overlay (it comes before the ⌘K that opens it), Escape the palette (the
+    // model seat's picker answers its own Escape).
     keys: [
       { keys: 'Mod+K', when: WebWhen.open(WebOverlays.palette) },
-      { keys: 'Escape', when: WebWhen.open(WebOverlays.palette, WebOverlays.picker) },
+      { keys: 'Escape', when: WebWhen.open(WebOverlays.palette) },
     ],
     paletteless: 'Escape closes the palette',
     webmcpLocal: true,

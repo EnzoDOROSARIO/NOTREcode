@@ -1,6 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ReasoningEffort } from '@notrecode/models/contracts'
 import { describeError } from '../errors.ts'
@@ -31,7 +32,6 @@ import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { modelPickerItem } from './model-picker-item.ts'
 import { type AgentChoice, ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
@@ -51,8 +51,8 @@ import { ThreadReplayEvent } from '../replay/thread-replay.ts'
 
 const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 
-/** The model picker's reports of what it kept: the page shows them and the picker stays unless the pick closes it. */
-const keepsPicker = (command: string) => command === 'picker.applied' || command === 'picker.newthreads'
+/** The model seat's reports of what it kept: the page shows them and leaves an open composer popover as it is. */
+const seatReport = (command: string) => command === 'picker.applied' || command === 'picker.newthreads'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -88,32 +88,6 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
       const client = yield* KernelClient
 
       return () => Effect.as(client.retryNow, ShellMessage.ReceivedNextAttempt({ next: null }))
-    }),
-  )
-}
-
-/** What every shell Command needs, provided once by the root: the page's connection and the layout's store. */
-class KeepPickerRoute extends Command.Service<KeepPickerRoute>()('KeepPickerRoute', {
-  args: { thread: Schema.String, route: Schema.NullOr(ThreadModelRoute) },
-  success: ShellMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ thread, route }) => {
-        const target = { key: 'agent-loop.modelRoute', scope: 'thread' as const, thread }
-        return configContracts.pipe(
-          Effect.flatMap(config => (route === null ? client.invoke(config.configUnset, target) : client.invoke(config.configSet, { ...target, value: route }))),
-          Effect.as(ShellMessage.PickerSaved()),
-          Effect.catch(error =>
-            Effect.sync(() => {
-              toasts.show({ message: `Model selection could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.` })
-              return ShellMessage.PickerSaved()
-            }),
-          ),
-        )
-      }
     }),
   )
 }
@@ -172,7 +146,6 @@ export const shellCommands = Layer.mergeAll(
   layoutCommands,
   RetryConnection.layer,
   ReadInstallationRoute.layer,
-  KeepPickerRoute.layer,
   KeepThreadAgent.layer,
 )
 
@@ -366,6 +339,14 @@ const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } 
   }),
 )
 
+/** `page.picker.open` / `page.overlays.dismiss`: the focused thread's model seat (a plugin's composer item) opens or closes its picker. */
+const AskSeat = Command.make('AskSeat', { args: { threadId: Schema.String, open: Schema.Boolean } }, ({ threadId, open }) =>
+  Effect.sync(() => {
+    composerSeat.requests.publish({ threadId, open, count: composerSeat.requests.current().count + 1 })
+    return ShellMessage.MovedFocus()
+  }),
+)
+
 /**
  * Gives the focus back where the palette took it from: the control that opened it while it is still mounted (the person
  * changed their mind, nothing ran), else the current thread's composer. Both are selectors the shell already draws, so a
@@ -436,12 +417,8 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string): She
  */
 const composerFallback = (model: ShellModel) => (model.panels.phone ? '' : ShellRead.inCurrent(model, '#message-draft'))
 const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.panels.phone ? [] : [MoveFocus.make({ selector: composerFallback(model) })])
-const focusChip = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#model-chip') })
-/** Where the caret goes as the composer popover closes: the picker gives it to its chip, any other to the draft. */
-const closedPopoverFocus = (model: ShellModel): ReadonlyArray<ShellCommand> => {
-  if (model.composerPopover === '') return []
-  return model.composerPopover === modelPickerItem ? [focusChip(model)] : focusComposer(model)
-}
+/** Where the caret goes as the composer popover closes: back to the draft. */
+const closedPopoverFocus = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.composerPopover === '' ? [] : focusComposer(model))
 
 /** Opens the palette over the page, remembering what had the focus: `from` is that control's id (`''` for a command). */
 const openPalette = (model: ShellModel, from: string): ShellModel => ({
@@ -713,13 +690,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     if (Option.isNone(decoded)) return undefined
     return Match.value(decoded.value).pipe(
       // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well; the model
-      // picker's own reports (`picker.applied`, `picker.newthreads`) leave it to say whether it closes.
+      // seat's own reports (`picker.applied`, `picker.newthreads`) leave it open.
       Match.tag('RunCommand', (asked): ShellStep =>
         runCommand(
           {
             ...model,
             settings: { ...model.settings, isOpen: false },
-            composerPopover: asked.command === 'composer.popover' || keepsPicker(asked.command) ? model.composerPopover : '',
+            composerPopover: asked.command === 'composer.popover' || seatReport(asked.command) ? model.composerPopover : '',
           },
           { id: pageCommandId(asked.command), input: asked.input },
         ),
@@ -969,13 +946,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       AnsweredDialog: (message): ShellStep =>
         model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model),
       DialogAnswered: (): ShellStep => step(model),
-      // The models plugin's picker hangs above the card as a composer popover; closing it hands the focus back to the chip.
-      ToggledPicker: (): ShellStep =>
-        model.composerPopover === modelPickerItem
-          ? step({ ...model, composerPopover: '' }, [focusChip(model)])
-          : step({ ...model, composerPopover: modelPickerItem, palette: paletteInitial }),
-      // One popover at a time over the card, the picker included; closing it gives the caret back to the draft (the
-      // picker's, to its chip). Only the close that found it open moves the caret.
+      // The model seat's picker opened or closed (the seat publishes it): the page's state reports it as an overlay.
+      ChangedSeatPopover: (message): ShellStep => step(model.seatPopover === message.anchor ? model : { ...model, seatPopover: message.anchor }),
+      // One popover at a time over the card; closing it gives the caret back to the draft. Only the close that found it
+      // open moves the caret.
       OpenedComposerPopover: (message): ShellStep =>
         message.item === ''
           ? step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
@@ -1014,12 +988,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(
           {
             ...model,
-            composerPopover: message.close ? '' : model.composerPopover,
             threads,
             agentChoices: { ...model.agentChoices, [choiceKey]: choice },
             newThreadModel: forNew.newThreadModel,
           },
-          [forNew.command, ...(message.close ? [focusChip(model)] : [])],
+          [forNew.command],
         )
       },
       // The composer's agent select (owner, d22 message 1099): the role sits beside the model route and never replaces it, nor the
@@ -1030,7 +1003,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const view = item.threadView
         const threadId = view.threadId
         const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
-        const role = message.agent === view.defaultAgent.id ? '' : message.agent
+        // The agent select names the default profile `''` (agent-presets): the page keeps what it was given.
+        const role = message.agent
         const { [roleSetting]: _replaced, ...others } = view.drafted
         const drafted = threadId !== '' ? view.drafted : role === '' ? others : { ...others, [roleSetting]: role }
         const choice = { id: view.agent.id, model: view.agent.model, effort: view.effort, route: view.route, accountName: view.accountName, role }
@@ -1048,31 +1022,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       InstallationRouteSaved: (): ShellStep =>
         step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })]),
       ReceivedInstallationRoute: (message): ShellStep => step({ ...model, installationRoute: message.route }),
-      // The effort row keeps the picker open: the model is the next thing a person often changes.
-      PickerEffort: (message): ShellStep => {
-        const item = ShellRead.currentThread(model)
-        if (item === undefined) return step(model)
-        const threadId = item.threadView.threadId
-        const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
-        const view = item.threadView
-        const effort = Option.getOrNull(pickedEffort(message.effort))
-        const decoded = Schema.decodeUnknownOption(ThreadModelRoute)({ model: view.agent.model, account: view.route?.account ?? null, effort })
-        const route = Option.getOrNull(decoded)
-        const choice = { id: view.agent.id, model: view.agent.model, effort: effort ?? '', accountName: view.accountName, route, ...roleKept(view.role) }
-        const forNew = route === null ? undefined : keptForNewThreads(choice)
-        return step(
-          {
-            ...model,
-            threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...view, route, effort: choice.effort } } },
-            agentChoices: { ...model.agentChoices, [choiceKey]: choice },
-            newThreadModel: forNew?.newThreadModel ?? model.newThreadModel,
-          },
-          [
-            ...(threadId === '' || route === null ? [] : [KeepPickerRoute.make({ thread: threadId, route })]),
-            ...(forNew === undefined ? [] : [forNew.command]),
-          ],
-        )
-      },
       OpenedPalette: (message): ShellStep => step(model.palette.open ? model : openPalette(model, message.from)),
       OpenedObjectPalette: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { object: message.object, objectOnly: true }) }),
       SteppedHistory: (message): ShellStep => step(model, [StepHistory.make({ delta: message.delta })]),
@@ -1091,6 +1040,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       DismissedOverlays: (): ShellStep => {
         if (model.palette.open) return closePalette(model)
         if (model.composerPopover !== '') return step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
+        if (model.seatPopover !== '') return step(model, [AskSeat.make({ threadId: ShellRead.currentThreadId(model), open: false })])
         return step(model)
       },
       // The palette's highlight moved onto a row that previews what it would run, or off it (the theme quick pick).
@@ -1343,7 +1293,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           openThreadFrom(model, action.threadId, action.title),
           action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
         ),
-      ChangeModel: (): ShellStep => step({ ...model, palette: paletteInitial, composerPopover: modelPickerItem }),
+      ChangeModel: (): ShellStep =>
+        step({ ...model, palette: paletteInitial, composerPopover: '' }, [AskSeat.make({ threadId: ShellRead.currentThreadId(model), open: true })]),
     })
   }
 
@@ -1382,6 +1333,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pageRun: null,
       installationRoute: null,
       composerPopover: '',
+      seatPopover: '',
       threadPanelRequest: null,
       closedThreads: [],
       threadSync: {},

@@ -89,7 +89,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "Inside the composer's form, after its field: an item that binds the field (a shared draft) and reports through the field's events.",
   },
   { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
-  { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },
+  {
+    name: 'thread.composer.end',
+    params: ['threadId', 'anchor'],
+    what: "The composer card's control row, the model chip, the context ring and Send; `anchor` is the card's id.",
+  },
   {
     name: 'thread.composer.dock',
     params: ['threadId', 'context'],
@@ -103,8 +107,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer.popover',
-    params: ['threadId', 'popover', 'anchor', 'agent', 'model', 'effort', 'account'],
-    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names. `anchor` is the card it hangs from; `agent`, `model`, `effort` and `account` are what the thread runs with now.',
+    params: ['threadId', 'popover', 'anchor'],
+    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names. `anchor` is the card it hangs from.',
   },
   { name: 'thread.start', params: ['threadId'], what: "A new thread's start bar under the composer: folder, workspace, machine." },
   { name: 'thread.rail', params: ['threadId'], what: "The turn rail on the thread panel's right edge." },

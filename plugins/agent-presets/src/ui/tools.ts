@@ -276,10 +276,16 @@ export const ThreadToolsNoDeps = ToolsDef.make({
         ? $.evolve({ busy: true, error: null }).run(Load.make())
         : $.evolve({ open, highlighted: null }),
     Highlighted: ($, { value }) => $.evolve({ highlighted: value }),
+    // The default profile is no role of its own: the thread runs it with nothing stored (`agent: ''`).
     Picked: ($, { value }) =>
       value === $.model.current
         ? $.evolve({ open: false })
-        : $.evolve({ current: value, open: false, error: null }).emit(IslandEvents.RunCommand({ command: 'picker.agent', input: { agent: value } })),
+        : $.evolve({ current: value, open: false, error: null }).emit(
+            IslandEvents.RunCommand({
+              command: 'picker.agent',
+              input: { agent: $.model.agents.some(agent => agent.id === value && agent.isDefault) ? '' : value },
+            }),
+          ),
   },
   view: (h, model) => {
     // Two tabs draw two of these: each popup is named by its thread, so a trigger opens its own.

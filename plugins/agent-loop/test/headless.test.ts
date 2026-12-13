@@ -110,6 +110,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'models',
         // Its model seat on the composer (the picker popover), the thread header's model chip and the verdict line.
         'models.picker',
+        // The models plugin's effort command the chip's popover runs (4c-seams).
+        'page.models.effort',
         'model',
         'verdict',
         // The turn's summary line and each tool call's timing (`turnSummary.footer` / `.toolTiming`).

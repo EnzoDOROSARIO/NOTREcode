@@ -75,6 +75,10 @@ describe('the composer agent menu', () => {
         IslandEvents.RunCommand({ command: 'picker.agent', input: { agent: 'reviewer' } }),
       )
       s.expect(trigger).toHaveText('Reviewer')
+      // Back to the default profile: no role of its own, so the thread stores none.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'default' })).emitted(
+        IslandEvents.RunCommand({ command: 'picker.agent', input: { agent: '' } }),
+      )
     }),
   )
 

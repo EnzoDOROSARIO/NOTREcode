@@ -63,7 +63,6 @@ describe('command palette rows', () => {
         ['Recent threads', 'scope:threads.threads:t2'],
         ['Actions', 'action:thread.new'],
         ['Actions', 'action:picker.open'],
-        ['Actions', 'action:picker.effort:page'],
         ['Actions', 'action:settings.open'],
         ['Actions', 'action:thread.replay'],
         ['Actions', 'action:thread.find'],

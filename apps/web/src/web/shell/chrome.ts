@@ -220,60 +220,8 @@ export const shellStyles = {
   }),
   drawerEmpty: css.class({ paddingInline: 1.5, paddingBlock: 1 }),
   landing: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, marginBottom: 2 }),
-  // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    minWidth: 0,
-    maxWidth: '320px',
-    height: '32px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '44px', maxWidth: '148px' },
-    paneNarrow: { maxWidth: '148px' },
-  }),
-  /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
-  chipHost: css.class({ display: 'contents' }),
-  /** The open picker's island: out of the row's flow, so opening it adds no gap and moves no chip (owner round 17). */
+  /** The open composer popover's island: out of the row's flow, so opening it adds no gap and moves nothing (owner round 17). */
   pickerIsland: css.class({ position: 'absolute', width: 0, height: 0 }),
-  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
-  chipAccount: css.class({
-    // The account gives way before the model's name.
-    flex: '0 10 auto',
-    minWidth: '2ch',
-    maxWidth: '16ch',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    color: 'fg-muted',
-    // A 148 px chip read `Claude… hai…` (QA 2026-12-12): narrow, the model keeps the room and the tip names the account.
-    phone: { display: 'none' },
-    paneNarrow: { display: 'none' },
-  }),
-  // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
-  chipShort: css.class({
-    display: 'none',
-    // The start group's chips give way first (they scroll); inside the chip's 112 px it shrinks to six letters, never one.
-    flex: '0 1 auto',
-    minWidth: '6ch',
-    maxWidth: '12ch',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    color: 'fg',
-    paneTight: { display: 'block' },
-  }),
-  // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
-  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', phone: { display: 'none' }, paneNarrow: { display: 'none' }, paneTight: { display: 'none' } }),
   /** A view drawn on the shared panel page (`@notrecode/web-plugin/panel`) owns its inset, so the host adds none. */
   panelPadding: css.class({
     boxSizing: 'border-box',

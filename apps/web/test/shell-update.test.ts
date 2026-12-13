@@ -425,7 +425,7 @@ describe('a reload keeps the thread you used last', () => {
 })
 
 describe('a new thread starts on the model picked last (owner, 2026-12-13)', () => {
-  const pickOpus = ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '', close: true })
+  const pickOpus = ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' })
   const newThreadView = (model: ShellModel) => {
     const panel = shownPanel(model)
     assert.strictEqual(panel === undefined ? undefined : ShellLayout.threadOf(panel), '', 'the shown tab is the new-thread page')
@@ -481,13 +481,31 @@ describe('a view shown again reads what the address bar gets back', () => {
   )
 })
 
-describe('the picker hands the caret back to its chip once', () => {
+describe('the model seat’s picker is the seat’s own', () => {
+  it.effect('the page reports it open, and dismissing the overlays asks the seat to close it', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const thread = yield* page.withThreadA
+      const opened = shell.update(thread, ShellMessage.ChangedSeatPopover({ anchor: 'composer-card' }))
+      assert.strictEqual(opened.model.seatPopover, 'composer-card')
+      assert.deepStrictEqual(
+        shell.update(opened.model, ShellMessage.DismissedOverlays()).commands.map(command => command.name),
+        ['AskSeat'],
+      )
+      const closed = shell.update(opened.model, ShellMessage.ChangedSeatPopover({ anchor: '' }))
+      assert.deepStrictEqual(shell.update(closed.model, ShellMessage.DismissedOverlays()).commands, [])
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('a composer popover hands the caret back once', () => {
   it.effect('one Escape closes it twice (the popover’s close command, then the shell’s DismissedOverlays) and moves the focus once', () =>
     Effect.gen(function* () {
       fresh()
       const page = yield* harness
-      const opened = yield* page.step(yield* page.withThreadA, ShellMessage.ToggledPicker())
-      assert.strictEqual(opened.composerPopover, 'models.picker', 'the chip opens the models plugin’s picker above the card')
+      const opened = yield* page.step(yield* page.withThreadA, ShellMessage.OpenedComposerPopover({ item: 'mcp.servers' }))
+      assert.strictEqual(opened.composerPopover, 'mcp.servers')
 
       const close = ShellMessage.OpenedComposerPopover({ item: '' })
       const closed = shell.update(opened, close)
@@ -495,11 +513,11 @@ describe('the picker hands the caret back to its chip once', () => {
       assert.deepStrictEqual(
         closed.commands.map(command => command.name),
         ['MoveFocus'],
-        'the close that found it open gives the focus back to the chip',
+        'the close that found it open gives the focus back to the draft',
       )
 
       // The second close finds nothing to close, so it moves nothing: its command lands a task later, after the person
-      // has typed in the composer, and pulls the caret back to the chip (the redesign walk lost its second message so).
+      // has typed in the composer, and pulls the caret back (the redesign walk lost its second message so).
       assert.deepStrictEqual(shell.update(closed.model, close).commands, [])
       assert.deepStrictEqual(shell.update(closed.model, ShellMessage.DismissedOverlays()).commands, [])
     }).pipe(Effect.scoped),

@@ -1,7 +1,6 @@
 import type { PageAgentHost, PageController } from '@notrecode/webmcp/web/page-agent'
 import { Effect, type Schema } from 'effect'
 import type { ShellRegistry } from './shell/shell-layout.ts'
-import { modelPickerItem } from './shell/model-picker-item.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { shellPageActions } from './page-actions.ts'
 import { pageActions } from './shell-actions.ts'
@@ -20,7 +19,7 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
     renderRevision,
     connection: model.status,
     thread: { panel: model.currentPanel, threadId: current?.threadView.threadId ?? '' },
-    overlays: { palette: model.palette.open, picker: model.composerPopover === modelPickerItem, settings: model.settings.isOpen, sidebar: model.sidebarOpen },
+    overlays: { palette: model.palette.open, picker: model.seatPopover !== '', settings: model.settings.isOpen, sidebar: model.sidebarOpen },
     layout: {
       focusedGroup: layout.active,
       // Which menu is open (`menu:<group>`, `tabs:<group>`, `tabs:phone`) and whether the phone layout is the one showing.

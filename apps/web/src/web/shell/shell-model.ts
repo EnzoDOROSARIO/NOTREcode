@@ -157,6 +157,8 @@ export const ShellModel = Schema.Struct({
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,
+  /** The composer card whose model seat has its picker open (`composerSeat.open`); `''`: none. */
+  seatPopover: Schema.String,
   /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
@@ -328,13 +330,13 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledSettingsSize: {},
   /** Close the tab showing the thread a subscription names (the archived one). */
   ClosedThreadTabs: { threads: Schema.Array(Schema.String) },
-  /** The model chip: the models plugin's picker (`modelPickerItem`) opens above the card, or closes. */
-  ToggledPicker: {},
+  /** The composer card whose model seat (a plugin's `thread.composer.end` item) has its picker open; `''`: none. */
+  ChangedSeatPopover: { anchor: Schema.String },
   /** `page.composer.popover`: the composer popover item to hang above the focused card; `''` closes it. */
   OpenedComposerPopover: { item: Schema.String },
   /**
    * `page.picker.applied`: the models picker kept a pick (it wrote the thread's route first, a new thread takes it with
-   * its first message); the thread's chip shows it. `close: false` keeps the picker open (an effort).
+   * its first message); the thread's composer runs with it.
    */
   PickerApplied: {
     agent: Schema.String,
@@ -342,13 +344,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
     account: Schema.String,
     accountName: Schema.String,
     effort: Schema.String,
-    close: Schema.Boolean,
   },
   PickerSaved: {},
   InstallationRouteSaved: {},
   ReceivedInstallationRoute: { route: Schema.NullOr(ThreadModelRoute) },
-  /** The effort row: `''` follows the provider's default, else `low`, `medium` or `high`. */
-  PickerEffort: { effort: Schema.String },
   /** `page.picker.agent`: the agent profile the focused thread runs from its next turn; its model route stays as picked. */
   PickerAgent: { agent: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */

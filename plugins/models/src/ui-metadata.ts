@@ -16,18 +16,43 @@ export const modelsSettingsSection = {
 } satisfies UiContribution
 
 /**
- * The agent and model picker (DSH's model seat beside Send): hung above the focused composer card
- * (`thread.composer.popover`), drawn only while `page.composer.popover` names it; the model chip opens it. Its writes are
+ * DSH's model seat beside Send ("model · effort ⌄", its order: more, the model, the running tool, the context ring, Send):
+ * the chip in the composer's control row, which opens the agent and model picker above the card itself. Its writes are
  * `models.route.set` (the thread's route, or what new threads start on) and `models.fallbacks.set`.
  */
 export const modelPicker = {
   _tag: 'SlotItem',
   plugin: 'models',
-  slot: 'thread.composer.popover',
+  slot: 'thread.composer.end',
   id: 'models.picker',
+  rank: 200,
   title: 'Model',
-  when: [{ param: 'popover', equals: 'models.picker' }],
   source: { _tag: 'Island', module: '@notrecode/models/ui/picker' },
+} satisfies UiContribution
+
+const efforts = ['low', 'medium', 'high', 'default'] as const
+
+/**
+ * How long the focused thread's model thinks, from the palette, MCP or an agent: the model and account in effect stay
+ * (`models.route.set` with `effort` alone).
+ */
+export const modelsEffortCommand = {
+  _tag: 'PageCommand',
+  plugin: 'models',
+  id: 'page.models.effort',
+  title: 'Set the reasoning effort',
+  description:
+    "Sets how long the focused thread's model may think on its next turns: low, medium, high, or default (the provider decides). Run only when the user asked.",
+  input: {
+    type: 'object',
+    properties: { effort: { type: 'string', enum: [...efforts] } },
+    required: ['effort'],
+    additionalProperties: false,
+  },
+  authority: 'any',
+  needsThread: true,
+  run: { _tag: 'Operation', operation: 'models.route.set', input: { target: { _tag: 'Thread', thread: '{threadId}' }, effort: '{input.effort}' } },
+  palette: efforts.map(effort => ({ label: `Effort: ${effort}`, keywords: 'reasoning thinking effort model', input: { effort }, onQuery: true })),
 } satisfies UiContribution
 
 /**

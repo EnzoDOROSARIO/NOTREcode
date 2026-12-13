@@ -6,16 +6,18 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
+import { Subscription } from '@effect/ui'
 import { Effect } from 'effect'
 import type { ModelInfo } from '../src/contracts.ts'
-import { LoadCatalog, LoadDetails, LoadFix, PickerMessage, PickerNoDeps, ReadFacts, SaveChains, SaveStartRoute, SaveThreadRoute } from '../src/ui/picker.ts'
+import { LoadCatalog, LoadDetails, PickerMessage, PickerNoDeps, ReadFacts, SaveChains, SaveStartRoute, SaveThreadRoute } from '../src/ui/picker.ts'
 import type { PickerAccount, PickerAgent, PickerCatalog } from '../src/ui/picker-rows.ts'
-import { modelPicker } from '../src/ui-metadata.ts'
+import { modelPicker, modelsEffortCommand } from '../src/ui-metadata.ts'
 
 /**
- * The model picker as the models plugin's composer popover (`thread.composer.popover`, Wave 4c): it reads its catalog,
- * draws the models by who pays with the thread's route marked, and writes the thread's route, what new threads start on
- * and the fallback chains through `models.route.set` / `models.fallbacks.set`, telling the page what it kept.
+ * The models plugin's model seat (`thread.composer.end`, 4c-seams): the chip shows what the page says the composer runs
+ * with and opens the picker above the card itself; the picker reads its catalog, draws the models by who pays with the
+ * thread's route marked, and writes the thread's route, what new threads start on and the fallback chains through
+ * `models.route.set` / `models.fallbacks.set`, telling the page what it kept.
  */
 
 const agent = (id: string, modelChoices: PickerAgent['modelChoices'] = []): PickerAgent => ({ id, isDefault: id === 'default', modelChoices })
@@ -28,7 +30,7 @@ const baseCatalog: PickerCatalog = {
   accounts: [],
 }
 
-const thread = { threadId: 't1', anchor: 'composer-card', agent: 'default', model: 'scripted/default', effort: '', account: '' }
+const thread = { threadId: 't1', anchor: 'composer-card', agent: 'default', model: 'scripted/default', effort: '', account: '', accountName: '' }
 
 const claude: PickerAgent = { ...agent('claude', [{ id: 'claude-opus-5-5', accounts: ['claude-work'], available: true }]), external: true }
 const claudeWork: PickerAccount = { id: 'claude-work', name: 'Claude Work', kind: 'claude', provider: null, left: 73, unavailable: '', reset: null }
@@ -36,17 +38,28 @@ const reserve: PickerAccount = { ...claudeWork, id: 'claude-reserve', name: 'Cla
 const both: PickerAgent = { ...claude, modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work', 'claude-reserve'], available: true }] }
 const accountsFix = { section: 'plugin:ai-accounts.accounts', title: 'Accounts' }
 
-/** The picker opened on `facts` with `catalog`: its reads answered in the order it asks them. */
+const chip = Locator.attr('id', 'model-chip')
+
+/** The seat on its card, showing `facts`. */
+const placed = (facts: typeof thread) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(PickerNoDeps, {})
+    s.resolve(ReadFacts, PickerMessage.GotFacts({ facts }))
+
+    return s
+  })
+
+/** The picker the chip opened on `facts` with `catalog`: its reads answered in the order it asks them. */
 const opened = (input: { readonly catalog?: PickerCatalog; readonly facts?: Partial<typeof thread>; readonly fix?: typeof accountsFix | null } = {}) =>
   Effect.gen(function* () {
     const catalog = input.catalog ?? baseCatalog
-    const s = yield* HtmlScene.make(PickerNoDeps, {})
+    const s = yield* placed({ ...thread, ...input.facts })
+    s.click(chip)
     s.resolve(HtmlCommand.Focus, { found: true })
-      .resolve(ReadFacts, PickerMessage.GotFacts({ facts: { ...thread, ...input.facts } }))
       .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
-      .resolve(LoadFix, PickerMessage.GotFix({ fix: input.fix ?? null }))
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: false }))
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: true }))
+    if (input.fix !== undefined && input.fix !== null) s.subscription('fix', PickerMessage.GotFix({ fix: input.fix }))
 
     return s
   })
@@ -57,7 +70,6 @@ const applied = (input: {
   readonly account?: string
   readonly accountName?: string
   readonly effort?: string
-  readonly close?: boolean
 }) =>
   IslandEvents.RunCommand({
     command: 'picker.applied',
@@ -67,17 +79,48 @@ const applied = (input: {
       account: input.account ?? '',
       accountName: input.accountName ?? '',
       effort: input.effort ?? '',
-      close: input.close ?? true,
     },
   })
 
 describe('the models picker', () => {
-  it('is declared as the composer popover the model chip opens', () => {
+  it('is declared as the seat in the composer row, after more and before the running tool', () => {
+    assert.deepStrictEqual([modelPicker.slot, modelPicker.id, modelPicker.rank], ['thread.composer.end', 'models.picker', 200])
+  })
+
+  it('declares the effort as a page command over models.route.set, on the focused thread', () => {
     assert.deepStrictEqual(
-      [modelPicker.slot, modelPicker.id, modelPicker.when],
-      ['thread.composer.popover', 'models.picker', [{ param: 'popover', equals: 'models.picker' }]],
+      [modelsEffortCommand.id, modelsEffortCommand.needsThread, modelsEffortCommand.run],
+      [
+        'page.models.effort',
+        true,
+        { _tag: 'Operation', operation: 'models.route.set', input: { target: { _tag: 'Thread', thread: '{threadId}' }, effort: '{input.effort}' } },
+      ],
     )
   })
+
+  it.effect('the chip names what the page shows, and follows it without mounting again', () =>
+    Effect.gen(function* () {
+      const s = yield* placed({ ...thread, agent: 'claude', model: 'claude/claude-opus-5-5', accountName: 'Claude Work', effort: 'high' })
+      s.expect(Locator.attr('data-part', 'chip-label')).toHaveText('claude-opus-5-5')
+      s.expect(chip).toHaveAttribute('data-tip', 'Claude Work · claude-opus-5-5 · High')
+      s.expect(chip).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('id', 'model-picker')).toBeAbsent()
+      s.subscription(Subscription.keyOf('shown', ['t1', 'composer-card']), PickerMessage.GotFacts({ facts: { ...thread, effort: 'low' } }))
+      s.expect(chip).toHaveAttribute('data-tip', 'scripted/default · Low')
+    }),
+  )
+
+  it.effect('the page opens and closes the picker of this thread’s seat (page.picker.open, page.overlays.dismiss)', () =>
+    Effect.gen(function* () {
+      const s = yield* placed(thread)
+      s.subscription(Subscription.keyOf('requests', 't1'), PickerMessage.Asked({ open: true }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(chip).toHaveAttribute('aria-expanded', 'true')
+      s.subscription(Subscription.keyOf('requests', 't1'), PickerMessage.Asked({ open: false }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(chip).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
 
   it.effect('models by who pays, the thread’s route marked, no agent rows, and an unserved model left out', () =>
     Effect.gen(function* () {
@@ -91,9 +134,9 @@ describe('the models picker', () => {
       // A pick writes the thread's route first, then the page shows it.
       s.click(Locator.attr('data-value', 'model:scripted/alt'))
       const route = { model: 'scripted/alt', account: null, effort: null }
-      const kept = { agent: 'default', model: 'scripted/alt', account: '', accountName: '', effort: '', close: true }
-      s.expectExact(SaveThreadRoute.make({ thread: 't1', route, applied: kept }))
-        .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: kept, error: '' }))
+      const kept = { agent: 'default', model: 'scripted/alt', account: '', accountName: '', effort: '' }
+      s.expectExact(SaveThreadRoute.make({ thread: 't1', route, applied: kept, close: true }))
+        .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: kept, close: true, error: '' }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt' }))
     }),
   )
@@ -109,10 +152,14 @@ describe('the models picker', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-value', 'model:scripted/alt'))
-      const kept = { agent: 'default', model: 'scripted/alt', account: '', accountName: '', effort: '', close: true }
+      const kept = { agent: 'default', model: 'scripted/alt', account: '', accountName: '', effort: '' }
       s.resolve(
         SaveThreadRoute,
-        PickerMessage.SavedThreadRoute({ applied: kept, error: 'Model selection could not be saved: denied. Pick it again to keep it for this thread.' }),
+        PickerMessage.SavedThreadRoute({
+          applied: kept,
+          close: true,
+          error: 'Model selection could not be saved: denied. Pick it again to keep it for this thread.',
+        }),
       )
       s.expectNone()
       s.expect(Locator.attr('role', 'alert')).toHaveText('Model selection could not be saved: denied. Pick it again to keep it for this thread.')
@@ -125,10 +172,16 @@ describe('the models picker', () => {
       s.keydown(Locator.attr('id', 'picker-search'), 'ArrowDown')
       s.expect(Locator.attr('data-value', 'model:scripted/alt')).toHaveAttribute('data-active', 'true')
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(applied({ agent: 'default', model: 'scripted/alt' }))
-      // Escape is the popover's to notice: it asks to close with that reason, which closes the composer popover.
-      s.childEmit(Popover, 'model-picker-popover', PopoverEvents.RequestedClose({ reason: 'escape-key' })).emitted(
-        IslandEvents.RunCommand({ command: 'composer.popover', input: { item: '' } }),
-      )
+      // Escape is the popover's to notice: it asks to close with that reason, and the caret goes back to the chip.
+      s.resolve(HtmlCommand.Focus, { found: true }).click(chip)
+      s.resolve(HtmlCommand.Focus, { found: true })
+        .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [], startRoute: null }))
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
+      s.childEmit(Popover, 'model-picker-popover', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'model-picker')).toBeAbsent()
+      s.expect(chip).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 
@@ -190,7 +243,8 @@ describe('the models picker', () => {
       const chains = [['scripted/default', 'scripted/alt']]
       s.expectExact(SaveChains.make({ chains })).resolve(SaveChains, PickerMessage.SavedChains({ chains, error: '' }))
       s.expect(Locator.attr('data-fallback', 'scripted/alt')).toExist()
-      s.click(Locator.attr('data-effort', 'high')).emitted(applied({ agent: 'default', model: 'scripted/default', effort: 'high', close: false }))
+      s.click(Locator.attr('data-effort', 'high')).emitted(applied({ agent: 'default', model: 'scripted/default', effort: 'high' }))
+      s.expect(Locator.attr('id', 'model-picker')).toExist()
     }),
   )
 
@@ -253,9 +307,9 @@ describe('the models picker', () => {
 
   it.effect('the list scrolls the thread’s route into view once the catalog lands', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(PickerNoDeps, {})
-      s.resolve(HtmlCommand.Focus, { found: true }).resolve(ReadFacts, PickerMessage.GotFacts({ facts: thread }))
-      s.resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
+      const s = yield* placed(thread)
+      s.click(chip)
+      s.resolve(HtmlCommand.Focus, { found: true }).resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
       s.expectMount(RevealActiveListRow({ id: 'model-option-model%3Ascripted%2Fdefault' }))
     }),
   )

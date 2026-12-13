@@ -1036,8 +1036,6 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly trail: () => View.Content<M, RS>
   /** This thread's panel icons before the trail (`thread-launchers.ts`): each view a plugin declares `threadLauncher`. */
   readonly launchers: () => View.Content<M, RS> | null
-  /** The model and effort chip in the composer's control row: it opens the shell's picker. */
-  readonly model: () => View.Content<M, RS>
   /** The `thread.composer.popover` item open above this card (`page.composer.popover`), or null: none, or not the focused tab. */
   readonly popover: () => View.Content<M, RS | KernelClient> | null
   readonly headerSlot: () => View.Content<M, RS> | null
@@ -1389,7 +1387,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                       folderId: scopedId('thread-folder'),
                                                     },
                                                   }),
-                                                'core:model': () => inputs.model(),
                                                 'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
                                                 'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
                                               },

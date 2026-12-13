@@ -25,6 +25,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
@@ -75,6 +76,9 @@ import { followWebSettings } from '../../web-settings.ts'
 import { PageUrl } from '../../url-state.ts'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '../../replay/thread-replay.ts'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
+
+/** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
+const routeSetting = 'agent-loop.modelRoute'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
@@ -527,7 +531,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
    */
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean, agent: Schema.String, model: Schema.String },
-  ReceivedModelRoute: { thread: Schema.String, route: ThreadModelRoute, accountName: Schema.String, runtime: Schema.String },
+  /** `changed`: read again because the route was written (`page.models.effort`, the CLI), so it wins over a pick here. */
+  ReceivedModelRoute: { thread: Schema.String, route: ThreadModelRoute, accountName: Schema.String, runtime: Schema.String, changed: Schema.Boolean },
   /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
   ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
   /** `web.servers` answered for the machine the open fleet thread lives on. */
@@ -1170,7 +1175,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
           if (route !== null && keepRoute)
             yield* configContracts.pipe(
               Effect.flatMap(config =>
-                client.invoke(config.configSet, { key: 'agent-loop.modelRoute', scope: 'thread', thread: threadId, value: route }, correlated(correlationId)),
+                client.invoke(config.configSet, { key: routeSetting, scope: 'thread', thread: threadId, value: route }, correlated(correlationId)),
               ),
             )
           if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
@@ -2255,7 +2260,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
       }),
     ReceivedModelRoute: (message): ThreadViewStep =>
-      message.thread !== model.threadId || model.agentPicked
+      message.thread !== model.threadId || (model.agentPicked && !message.changed)
         ? only(model)
         : only({
             ...model,
@@ -2445,14 +2450,14 @@ const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, 
 
 const routeNamesWithin = '10 seconds'
 
-const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+const readModelRoute = (thread: string, changed: boolean): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   thread === ''
     ? Stream.empty
     : Stream.unwrap(
         KernelClient.use(client =>
           Effect.gen(function* () {
             const config = yield* configContracts
-            const found = yield* client.invoke(config.configGet, { thread, key: 'agent-loop.modelRoute' })
+            const found = yield* client.invoke(config.configGet, { thread, key: routeSetting })
             const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found.settings[0]?.value)
             if (Option.isNone(decoded)) return Stream.empty
             const route = decoded.value
@@ -2486,9 +2491,18 @@ const readModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never,
               agents.find(agent => agent.external === true && (agent.modelChoices ?? []).some(choice => choice.id === route.model))?.id ??
               ''
             const accountName = accounts.find(view => view.account.id === route.account)?.account.displayName ?? route.account ?? ''
-            return Stream.make(ThreadViewMessage.ReceivedModelRoute({ thread, route, accountName, runtime }))
+            return Stream.make(ThreadViewMessage.ReceivedModelRoute({ thread, route, accountName, runtime, changed }))
           }),
         ).pipe(Effect.orElseSucceed(() => Stream.empty)),
+      )
+
+/** The thread's route, then again each time a route is written anywhere (`page.models.effort`, the CLI, another tab). */
+const followModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  thread === ''
+    ? Stream.empty
+    : Stream.concat(
+        readModelRoute(thread, false),
+        changeSignals({ settings: key => key === routeSetting }).pipe(Stream.switchMap(() => readModelRoute(thread, true))),
       )
 
 /**
@@ -2652,7 +2666,7 @@ const subscriptions = <M>(
             watchAgent(threadId, replay, prefix).pipe(Stream.map(wrap)),
           ),
           Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
-          Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => readModelRoute(threadId).pipe(Stream.map(wrap))),
+          Subscription.make(`${prefix}modelRoute`, model.threadId, threadId => followModelRoute(threadId).pipe(Stream.map(wrap))),
           ...(model.replay
             ? []
             : [
@@ -2913,7 +2927,7 @@ export const Recording = {
     { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
     { operation: agentEvents.id, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
-    { operation: 'config.get', stream: readModelRoute(model.threadId) },
+    { operation: 'config.get', stream: readModelRoute(model.threadId, false) },
   ],
   /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
   timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model),

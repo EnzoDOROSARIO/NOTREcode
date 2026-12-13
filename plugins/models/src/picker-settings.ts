@@ -3,6 +3,7 @@ import type { WireError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import {
+  type EffortChoice,
   FallbackChains,
   ModelSettingFailed,
   modelsFallbacksGet,
@@ -72,6 +73,23 @@ const readRoute = (target: RouteTarget) =>
     Option.getOrNull(decodeRoute(value)),
   )
 
+/**
+ * The route with only its effort changed: the model and account in effect stay. A target with no route yet has nothing to
+ * think longer with, and the hint names the picker that sets one.
+ */
+const withEffort = (input: { readonly target: RouteTarget; readonly effort: EffortChoice }) =>
+  Effect.flatMap(readRoute(input.target), route =>
+    route === null
+      ? Effect.fail(
+          new ModelSettingFailed({
+            setting: routeKey,
+            message: 'No model is picked yet, so there is no effort to change.',
+            hint: 'Pick a model first: open the model picker beside Send (page.picker.open).',
+          }),
+        )
+      : Effect.succeed<PickedRoute>({ ...route, effort: input.effort === 'default' ? null : input.effort }),
+  )
+
 const readChains = Effect.map(readValue({ key: fallbacksKey, thread: undefined, hint: fallbacksHint }), value =>
   Option.getOrElse(decodeChains(value ?? []), (): FallbackChains => []),
 )
@@ -86,12 +104,17 @@ export const pickerSettingsContributions = () => [
     name: 'config',
     strength: 'default',
     run: input =>
-      writeValue({
-        key: routeKey,
-        value: input.route === null ? null : encodeRoute(input.route),
-        where: where(input.target),
-        hint: routeHint(input.target),
-      }).pipe(Effect.andThen(readRoute(input.target)), Effect.withSpan('models route set', { attributes: { target: input.target._tag } })),
+      Effect.flatMap('effort' in input ? withEffort(input) : Effect.succeed(input.route), route =>
+        writeValue({
+          key: routeKey,
+          value: route === null ? null : encodeRoute(route),
+          where: where(input.target),
+          hint: routeHint(input.target),
+        }),
+      ).pipe(
+        Effect.andThen(readRoute(input.target)),
+        Effect.withSpan('models route set', { attributes: { target: input.target._tag, effortOnly: 'effort' in input } }),
+      ),
   }),
   contribute(modelsFallbacksGet).impl({
     name: 'config',

@@ -40,13 +40,20 @@ export const modelsRouteGet = defineOperation({
   error: ModelSettingFailed,
 })
 
+/** An effort as a person picks it: `default` lets the provider decide. */
+export const EffortChoice = Schema.Literals(['default', 'low', 'medium', 'high'])
+export type EffortChoice = typeof EffortChoice.Type
+
 export const modelsRouteSet = defineOperation({
   id: 'models.route.set',
   kind: 'mutation',
   idempotent: true,
   description:
-    'Sets the model, account and reasoning effort a thread runs on from its next turn, or what threads with no pick of their own start on; `route: null` takes the pick back out. Answers the route now in effect. Run only when the user asked.',
-  input: Schema.Struct({ target: RouteTarget, route: Schema.NullOr(PickedRoute) }),
+    'Sets the model, account and reasoning effort a thread runs on from its next turn, or what threads with no pick of their own start on; `route: null` takes the pick back out, `effort` alone keeps the model and account in effect and changes only how long it thinks. Answers the route now in effect. Run only when the user asked.',
+  input: Schema.Union([
+    Schema.Struct({ target: RouteTarget, route: Schema.NullOr(PickedRoute) }),
+    Schema.Struct({ target: RouteTarget, effort: EffortChoice }),
+  ]),
   output: Schema.NullOr(PickedRoute),
   error: ModelSettingFailed,
 })

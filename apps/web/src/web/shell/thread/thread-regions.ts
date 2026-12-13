@@ -125,9 +125,9 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerStart, 'core:plan', 200),
   // t3code's folder chip, quiet: where an open thread runs (a new thread picks it in the start bar).
   coreItem(ThreadRegions.composerStart, 'core:folder', 300),
-  // DSH's order (owner round 5): more actions, the model, the tool running now, the context ring, the send seat.
+  // DSH's order (owner round 5): more actions, the model (the models plugin's seat, rank 200), the tool running now, the
+  // context ring, the send seat.
   coreItem(ThreadRegions.composerEnd, 'core:more', 100),
-  coreItem(ThreadRegions.composerEnd, 'core:model', 200),
   coreItem(ThreadRegions.composerEnd, 'core:context', 400),
   coreItem(ThreadRegions.composerEnd, 'core:send', 500),
   coreItem(ThreadRegions.composerDock, 'core:live', 100),

@@ -26,7 +26,7 @@ const regions = {
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
-  'thread.composer.end': ['core:more', 'core:model', 'core:context', 'core:send'],
+  'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
   'thread.composer.working': [],
@@ -131,7 +131,6 @@ describe('the thread panel’s regions as slots', () => {
       // The card's control row: two regions inside the card, DSH's start and end groups.
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '[data-context-island="plus"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:plan', '[data-context-island="plan"]'))
-      assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:model', '#model-chip'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:send', '#send'))
 

@@ -6,6 +6,7 @@ import { pagePanels } from '@notrecode/web-plugin/page-panels'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
+import { pageSettingsFixes } from '@notrecode/web-plugin/settings-fix'
 import { pageOperations, pageSlots, pageThemeDecorations, pageTurns, type SlotSource } from '@notrecode/web-plugin/page-sources'
 import { Effect, Stream, Struct } from 'effect'
 import { registerSettingPickers } from './setting-pickers.ts'
@@ -77,6 +78,9 @@ pageCodeBlockActions.provide(pageRegistry.codeBlockActions)
 
 // The answers a run waiting on a tool offers in place of Approve and Reject, by the tool it waits on.
 pageApprovalViews.provide({ views: pageRegistry.approvalViews, subscribe: pageRegistry.subscribe })
+
+// The Settings sections a plugin's view offers as the fix for a failure (`SettingsSection.fixes`), live.
+pageSettingsFixes.provide({ sections: pageRegistry.settingsSections, subscribe: pageRegistry.subscribe })
 
 // The turns a plugin's thread list follows, read from `agent.events` only once a view subscribes.
 pageTurns.provide(() => Stream.unwrap(Effect.promise(() => import('./turn-steps.ts')).pipe(Effect.map(module => module.turnSteps))))

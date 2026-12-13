@@ -1,6 +1,6 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { readinessImpl } from './readiness.ts'
-import { modelPicker, modelsSettingsSection, modelsStatusItems } from './ui-metadata.ts'
+import { modelPicker, modelsEffortCommand, modelsSettingsSection, modelsStatusItems } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
@@ -530,7 +530,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       })
 
       return [
-        contributeUi({ plugin: 'models', entries: [modelsSettingsSection, modelPicker, ...modelsStatusItems] }),
+        contributeUi({ plugin: 'models', entries: [modelsSettingsSection, modelPicker, modelsEffortCommand, ...modelsStatusItems] }),
         ...pickerSettingsContributions(),
         readinessImpl,
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),

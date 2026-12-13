@@ -1,0 +1,48 @@
+import { makePageChannel } from './shell-channel.ts'
+
+/**
+ * What a composer runs with, as the page shows it: the runtime (`agent`), the model, the effort (`''`: the provider
+ * decides), the account id that pays and its name (`''` when none is named). The page knows it before any setting does
+ * (a pick kept for this browser's next new thread, the model a thread last answered on).
+ */
+export interface ComposerRoute {
+  readonly agent: string
+  readonly model: string
+  readonly effort: string
+  readonly account: string
+  readonly accountName: string
+}
+
+/**
+ * A request to the focused composer's model seat: open its picker (`page.picker.open`) or close it (`page.overlays.dismiss`),
+ * for the thread it names; `count` moves with each request, so the same request twice is heard twice.
+ */
+export interface ComposerSeatRequest {
+  readonly threadId: string
+  readonly open: boolean
+  readonly count: number
+}
+
+const sameRoute = (left: ComposerRoute | undefined, right: ComposerRoute | undefined) =>
+  left?.agent === right?.agent &&
+  left?.model === right?.model &&
+  left?.effort === right?.effort &&
+  left?.account === right?.account &&
+  left?.accountName === right?.accountName
+
+const sameRoutes = (left: Readonly<Record<string, ComposerRoute>>, right: Readonly<Record<string, ComposerRoute>>) => {
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key => sameRoute(left[key], right[key]))
+}
+
+/**
+ * The composer's model seat as the page and a plugin's seat item share it. The shell publishes `shown` from its view,
+ * keyed by each composer card's id (the item's `anchor` param), and `requests` when `page.picker.open` runs; the item
+ * publishes `open` (the card whose seat has its popover open, `''` for none), which the page's state reports as an
+ * overlay. A channel, not params: a pick changes what the seat shows without mounting the item again.
+ */
+export const composerSeat = {
+  shown: makePageChannel<Readonly<Record<string, ComposerRoute>>>({}, sameRoutes),
+  requests: makePageChannel<ComposerSeatRequest>({ threadId: '', open: false, count: 0 }, (left, right) => left.count === right.count),
+  open: makePageChannel<string>('', (left, right) => left === right),
+}

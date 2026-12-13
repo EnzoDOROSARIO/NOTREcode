@@ -25,7 +25,7 @@ import type { ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
-import { modelPickerItem } from './model-picker-item.ts'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
@@ -162,10 +162,7 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
  * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
  * to live (`WebCommands.keys(actions)` decides which, from the frame).
  */
-const keys = (
-  open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
-  registry: ShellRegistry,
-) =>
+const keys = (open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean }, registry: ShellRegistry) =>
   Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
     Stream.flatMap((event): Stream.Stream<ShellMessage> => {
       const plainMod = isMod(event) && !event.altKey && !event.shiftKey
@@ -180,7 +177,8 @@ const keys = (
       }
       // The palette's body answers its own Escape (back one level from a row's actions or their form, then closed): it
       // has already redrawn by now, so the press it answered is known by its cancelled default, not by where it landed.
-      if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.picker || open.sidebar)) {
+      // The model seat's picker answers its own Escape (its popover's close).
+      if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.sidebar)) {
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
       }
@@ -441,12 +439,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     }),
   )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
-  const overlays = { palette: false, picker: false, sidebar: false, replay: false, following: false }
+  const overlays = { palette: false, sidebar: false, replay: false, following: false }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
     overlays.palette = model.palette.open
-    overlays.picker = model.composerPopover === modelPickerItem
     overlays.sidebar = model.sidebarOpen
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     overlays.following = model.follow !== null
@@ -532,6 +529,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ([on]) => (on ? settingsIndex : Stream.empty),
       ),
       Subscription.make('keys', keys(overlays, options.registry)),
+      // The model seat says when its picker opens or closes, so the page's state reports it as an overlay.
+      Subscription.make('seat-popover', composerSeat.open.changes.pipe(Stream.map(anchor => ShellMessage.ChangedSeatPopover({ anchor })))),
       // The kinds' counts restart with the kinds declaring one: a plugin turned on adds its pill, one turned off drops it.
       Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>
         PanelBadgeCounts.counts(badgeSources).pipe(Stream.map(count => ShellMessage.ReceivedBadge(count))),

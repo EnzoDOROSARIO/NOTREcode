@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { modelShortName } from '../src/web/shell/model-short-name.ts'
+import { modelShortName } from '../src/ui/model-short-name.ts'
 
 describe('the model chip’s short name in a tight pane', () => {
   it('drops the provider path, the maker’s prefix and the release date, and keeps what tells models apart', () => {

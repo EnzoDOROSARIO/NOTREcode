@@ -70,7 +70,7 @@ Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `ap
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| 1     | ◐     | `web-ux-1-composer` | Card, regions `thread.composer.start`/`.end`, picker above the card with the effort row (`page.picker.effort`), ring + popover, header stripped, preset in the row, Share as draft / Branches / Wake removed. Phone: the start group scrolls under the end group (a thread sheet like DSH's is open). |
+| 1     | ◐     | `web-ux-1-composer` | Card, regions `thread.composer.start`/`.end`, picker above the card with the effort row (`page.models.effort`), ring + popover, header stripped, preset in the row, Share as draft / Branches / Wake removed. Phone: the start group scrolls under the end group (a thread sheet like DSH's is open). |
 
 Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effect,system}`, `wake-menu{,-fire}.system`,
 `wake-menu.effect`, `palette-budget-wake.system`, `thread-context.{effect,system}` (the old header meter and sheet).

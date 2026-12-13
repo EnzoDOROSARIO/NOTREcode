@@ -13,11 +13,11 @@ import { classes, phoneTargets, settingsNote, settingsPanel } from '@notrecode/w
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { css } from '@notrecode/design/css'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { islands } from '../effect-ui/islands.ts'
 import { EmptyActions } from '../empty-actions.ts'
 import { scopedId, withIdScope } from '../id-scope.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import type { KernelClient } from '../kernel-client.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { maxPending } from '../views/attachments.ts'
@@ -37,10 +37,8 @@ import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { HistoryMenu } from './history-menu.ts'
-import { modelPickerItem } from './model-picker-item.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
-import { modelShortName } from './model-short-name.ts'
 import { threadLaunchers } from './thread/thread-launchers.ts'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
@@ -113,17 +111,6 @@ const styles = {
     // The connection card floats in the corner: it keeps its own width, and the work area keeps its place.
     '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: 'none', width: 'auto' },
   }),
-}
-
-/**
- * The model the composer chip names: a CLI's id without its runtime, and, when the chip already names the account, without
- * the provider that account implies.
- */
-const chipModelLabel = (input: { readonly model: string; readonly runtime: string; readonly account: string }): string => {
-  if (input.model === '') return 'Choose model'
-  if (input.model.startsWith(`${input.runtime}/`)) return input.model.slice(input.runtime.length + 1)
-  const [provider = '', ...rest] = input.model.split('/')
-  return input.account === '' || rest.length === 0 || provider === '' ? input.model : rest.join('/')
 }
 
 export interface ShellViewOptions {
@@ -273,9 +260,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
   }
 
-  /** An effort as the chip says it: `medium` → `Medium`. */
-  const effortLabel = (effort: string) => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
-
   /** What the shell draws into one thread panel: its chrome and the plugin slots; the rest is the panel's own. */
   const threadInputs = (h: H, model: ShellModel, item: ThreadPanelModel, panel: string) => {
     const threadView = item.threadView
@@ -287,8 +271,14 @@ export const makeShellView = (options: ShellViewOptions) => {
     const shownModel = installationRoute?.model ?? (threadView.agent.model !== '' ? threadView.agent.model : runningLabel)
     const shownRuntime = installationRoute === null ? threadView.agent.id : (installationRoute.model.split('/')[0] ?? '')
     const accountLabel = installationRoute?.account ?? threadView.accountName
-    const effort = installationRoute?.effort ?? threadView.effort
-    const chipLabel = chipModelLabel({ model: shownModel, runtime: shownRuntime, account: accountLabel })
+    // What the composer runs with, for the model seat a plugin draws in `thread.composer.end` (`composerSeat.shown`).
+    const seatRoute = {
+      agent: shownRuntime,
+      model: shownModel,
+      effort: installationRoute?.effort ?? threadView.effort,
+      account: installationRoute?.account ?? threadView.route?.account ?? '',
+      accountName: accountLabel,
+    }
     const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
     // Where the context column stands (one home per fact): the header and the dock draw what it shows only where it does not.
     const context = contextPlace({ shown: item.contextShown, open: model.contextColumn.open })
@@ -346,28 +336,6 @@ export const makeShellView = (options: ShellViewOptions) => {
               )
       },
       lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
-      // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from the focused tab's chip.
-      model: (): Content =>
-        h.span.class(shellStyles.chipHost).children(
-          h.button
-            .attr('id', scopedId('model-chip'))
-            .class(shellStyles.chip)
-            .attr('data-tip', [accountLabel, chipLabel, effort === '' ? '' : effortLabel(effort)].filter(Boolean).join(' · '))
-            .attr('aria-expanded', String(model.composerPopover === modelPickerItem && isCurrent))
-            .attr('aria-haspopup', 'dialog')
-            .attr('aria-controls', 'model-picker')
-            .on('click', ShellMessage.ToggledPicker())
-            .children(
-              // DSH's chip: the maker's mark before the model's name.
-              providerIcon(h, { agent: shownRuntime, provider: '', model: shownModel }),
-              ...(accountLabel === '' ? [] : [h.span.class(shellStyles.chipAccount).children(accountLabel)]),
-              h.span.class(shellStyles.chipLabel).attr('data-part', 'chip-label').children(chipLabel),
-              // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
-              h.span.class(shellStyles.chipShort).attr('data-part', 'chip-short').children(modelShortName(chipLabel)),
-              ...(effort === '' ? [] : [h.span.class(shellStyles.chipEffort).children(`· ${effortLabel(effort)}`)]),
-              h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
-            ),
-        ),
       // DSH's `conversation.input.overlay`: the one plugin item `page.composer.popover` named, on the focused tab's card.
       // The item places itself against the card (`anchor`, the kit's Popover in the top layer), so its host takes no room.
       popover: (): Content | null =>
@@ -380,15 +348,7 @@ export const makeShellView = (options: ShellViewOptions) => {
               .children(
                 region(h, model, {
                   name: composerPopoverSlot,
-                  input: {
-                    threadId,
-                    popover: model.composerPopover,
-                    anchor: scopedId('composer-card'),
-                    agent: threadView.agent.id,
-                    model: threadView.agent.model,
-                    effort: threadView.effort,
-                    account: threadView.route?.account ?? '',
-                  },
+                  input: { threadId, popover: model.composerPopover, anchor: scopedId('composer-card') },
                   key: `${panel}:${threadId}:popover`,
                   core: {},
                 }),
@@ -445,8 +405,13 @@ export const makeShellView = (options: ShellViewOptions) => {
         name: ThreadRegionName,
         core: Readonly<Record<string, () => Content | null>>,
         onItemEvent?: (item: string, event: Schema.Json) => ShellMessage | undefined,
-      ): Content =>
-        region(h, model, {
+      ): Content => {
+        // The model seat finds its card (`anchor`, the same for the panel's life) and what it shows on it through the
+        // channel, so a pick never mounts it again.
+        const anchor = name === ThreadRegions.composerEnd ? scopedId('composer-card') : ''
+        if (anchor !== '') composerSeat.shown.publish({ ...composerSeat.shown.current(), [anchor]: seatRoute })
+        const seat = anchor === '' ? {} : { anchor }
+        return region(h, model, {
           name,
           // `agent`: the agent profile (role) the thread runs, apart from its model route (`roleOf`; `''` lets an item read
           // the thread's own), so an item names who answers next. `reader`: who sits in the composer's place, so a
@@ -454,11 +419,12 @@ export const makeShellView = (options: ShellViewOptions) => {
           // count from `runId`, which `threadRegionExtra` hands only that region.
           input:
             threadId === ''
-              ? { threadId, agent: ThreadViewPart.roleOf(threadView) }
+              ? { threadId, agent: ThreadViewPart.roleOf(threadView), ...seat }
               : {
                   threadId,
                   agent: ThreadViewPart.roleOf(threadView),
                   reader: ThreadAccess.readerOf(threadView.rights),
+                  ...seat,
                   ...threadRegionExtra({ name, runId: threadView.runId }),
                 },
           // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
@@ -468,7 +434,8 @@ export const makeShellView = (options: ShellViewOptions) => {
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,
-        }),
+        })
+      },
     }
   }
 
