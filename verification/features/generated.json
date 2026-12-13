@@ -2097,20 +2097,6 @@
         ]
       }
     },
-    "presence/who-is-watching": {
-      "cli": {
-        "files": [
-          "apps/cli/artifacts/generated/presence.watch.txt",
-          "apps/cli/artifacts/generated/presence.list.txt",
-          "apps/cli/artifacts/generated/presence.leave.txt"
-        ],
-        "from": [
-          "op:presence.watch",
-          "op:presence.list",
-          "op:presence.leave"
-        ]
-      }
-    },
     "processes/logs": {
       "web": {
         "files": [

@@ -47,8 +47,23 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/presence-desktop-02-watching.png",
           "phone": "apps/web/artifacts/presence-phone-02-watching.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/presence/evidence/notre-presence-list.txt"
         }
-      ]
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": [
+            "plugins/presence/evidence/notre-presence-watch.txt",
+            "plugins/presence/evidence/notre-presence-list.txt",
+            "plugins/presence/evidence/notre-presence-leave.txt"
+          ]
+        }
+      }
     },
     {
       "id": "header-chip",
