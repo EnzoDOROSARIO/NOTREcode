@@ -1,7 +1,7 @@
 import { ForkSyncOptions } from './settings.ts'
 
 /**
- * The `fork-sync` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`).
+ * The `fork-sync` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * On, but inert where notrecode runs from no checkout: nothing polls, its reads run when a page or a person asks, and only
  * a person's request fetches or syncs.
  */

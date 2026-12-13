@@ -1,7 +1,7 @@
 import { PrStewardSettings } from './settings.ts'
 
 /**
- * The `pr-steward` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `pr-steward` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: it wakes agents (model tokens) and runs `gh` on its own. Enable it with
  * `notre plugins enable pr-steward`; it needs the triggers plugin to watch, and threads plus the agent loop to wake.
  */

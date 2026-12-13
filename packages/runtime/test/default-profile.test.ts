@@ -1,6 +1,11 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect } from 'effect'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '../src/builtins.ts'
+import { distributionBuiltins } from '../src/builtins.ts'
 import { distributionProfile } from '../src/config.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * The profile a release ships is the out-of-box experience: the base layer under every installation, every user

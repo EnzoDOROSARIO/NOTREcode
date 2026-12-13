@@ -4,7 +4,7 @@ import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
-import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
+import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
 /**
@@ -130,15 +130,26 @@ const hotPackages = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const found: Array<HotPackage> = []
-  const loaders = Object.keys(pluginLoaders)
-    .filter((key): key is PluginPackageName => key in pluginLoaders)
-    .map(name => ({ name, specifier: name, kind: { kind: 'loader' as const, loader: name } }))
-  const entries = Object.keys(pluginBuiltinEntries).map(name => ({ name, specifier: `${name}/builtin`, kind: { kind: 'entry' as const } }))
+  const resolveLoader = (specifier: string) =>
+    Effect.try(() => import.meta.resolve(specifier)).pipe(
+      Effect.option,
+      Effect.flatMap(resolved =>
+        Option.isNone(resolved) || !resolved.value.startsWith('file:')
+          ? Effect.succeed(Option.none<string>())
+          : path.fromFileUrl(new URL(resolved.value)).pipe(Effect.option),
+      ),
+    )
+  const loaders = yield* Effect.forEach(
+    Object.keys(pluginLoaders).filter((key): key is PluginPackageName => key in pluginLoaders),
+    name => Effect.map(resolveLoader(name), file => ({ name, file, kind: { kind: 'loader' as const, loader: name } })),
+  )
+  // A built-in package's entry file comes from the plugin index; a bundle has no checkout to index and watches nothing.
+  const indexed = yield* distributionEntryFiles({ home: undefined, ids: distributedBuiltinIds }).pipe(
+    Effect.orElseSucceed((): ReadonlyArray<{ readonly package: string; readonly entryPath: string }> => []),
+  )
+  const entries = indexed.map(row => ({ name: row.package, file: Option.some(row.entryPath), kind: { kind: 'entry' as const } }))
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- once per boot, ~100 cheap stats; order is the tables'
-  for (const { name, specifier, kind } of [...loaders, ...entries]) {
-    const resolved = yield* Effect.try(() => import.meta.resolve(specifier)).pipe(Effect.option)
-    if (Option.isNone(resolved) || !resolved.value.startsWith('file:')) continue
-    const entry = yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.option)
+  for (const { name, file: entry, kind } of [...loaders, ...entries]) {
     if (Option.isNone(entry) || !entry.value.endsWith('.ts')) continue
     let root = path.dirname(entry.value)
     while (!(yield* fs.exists(path.join(root, 'package.json'))) && path.dirname(root) !== root) root = path.dirname(root)

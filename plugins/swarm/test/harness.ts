@@ -3,7 +3,7 @@ import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { swarmPlugin } from '@notrecode/swarm'
 import type { SwarmOptions } from '@notrecode/swarm/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -54,8 +54,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(each => each.id !== 'swarm' && each.id !== 'project-checks' && each.id !== 'workspace-jj'),
+    builtins: distribution => [
+      ...distribution.filter(each => each.id !== 'swarm' && each.id !== 'project-checks' && each.id !== 'workspace-jj'),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('tools', () => [tools]),
       entry('workspace-jj', () => [workspaces]),

@@ -2,17 +2,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import {
-  Runtime,
-  Secrets,
-  builtinPlugins,
-  type BuiltinPlugin,
-  local,
-  serverEntries,
-  withLocalParticipant,
-  type RuntimeServices,
-  type ServerHandoff,
-} from '@notrecode/runtime'
+import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
 import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
@@ -207,9 +197,10 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   const keep = options.secrets === true ? keptForSecrets : []
   const coreOptions = {
     project,
-    builtins: [...builtinPlugins.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...capabilityPlaceholders].filter(
-      entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
-    ),
+    builtins: (distribution: ReadonlyArray<BuiltinPlugin>) =>
+      [...distribution.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...capabilityPlaceholders].filter(
+        entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
+      ),
     pluginLoad,
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
   }

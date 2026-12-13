@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 const ThemesOptions = Schema.Struct({})
 
 /**
- * The `themes` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). On by
+ * The `themes` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`). On by
  * default: it adds no operation, table or fiber, only the dshfiles themes Settings › Appearance offers; a theme's
  * decoration loads in the page only while that theme shows, and never moves until the person turns motion on.
  */

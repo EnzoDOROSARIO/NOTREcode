@@ -1,13 +1,17 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigStores, makeConfigService, SettingsCatalog, withConfigBuiltin } from '@notrecode/config'
 import type { EffectiveSetting, PluginSettings } from '@notrecode/config/contracts'
-import { builtinPlugins } from '@notrecode/runtime'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { Effect } from 'effect'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { ConfigMessage, ConfigNoDeps, LoadConfig, LoadSource, SetConfigValue } from '../src/ui/settings-form.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Settings › General read the way a person reads it: a group heading says what the plugin is, and a value the runtime

@@ -126,7 +126,7 @@ const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof 
 const builtinPluginState = Effect.fn('builtin plugin state')(function* (options: {
   readonly id: string
   readonly settings: typeof PluginEntry.Type
-}): Effect.fn.Return<'absent' | 'enabled' | 'builtin-off'> {
+}): Effect.fn.Return<'absent' | 'enabled' | 'builtin-off', never, FileSystem.FileSystem | Path.Path> {
   // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
   // turned off, which no reinstall fixes.
   if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)

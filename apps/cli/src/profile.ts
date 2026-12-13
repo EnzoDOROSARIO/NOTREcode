@@ -6,7 +6,7 @@ import type { StorageDriver } from '@notrecode/storage'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import {
-  builtinPlugins,
+  distributionBuiltins,
   forSurface,
   local,
   server,
@@ -63,13 +63,20 @@ const entryConfigs = (options: CliBuiltinsOptions): EntryConfigs => {
  * on, so a config that enables one is honoured (and unknown built-in ids still fail); the command's capabilities decide
  * what is on by default, which is what keeps `notre ops` from loading model providers, the tools and the agent loop.
  */
-export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinPlugin> => {
-  const enabled = Object.fromEntries(capabilities.flatMap(capability => entriesOf(capability).map(id => [id, options.enabled.has(capability)])))
-  const entries = forSurface([...builtinPlugins, pluginManagerBuiltin], { enabled, config: entryConfigs(options) })
-  // `config` comes last: its settings registry covers every entry before it, so a pinned set narrows the registry too.
-  const only = options.builtins
-  return withConfigBuiltin(only === undefined ? entries : entries.filter(entry => only.includes(entry.id)), { enabledByDefault: options.enabled.has('config') })
-}
+export const cliBuiltins =
+  (options: CliBuiltinsOptions) =>
+  (distribution: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
+    const enabled = Object.fromEntries(capabilities.flatMap(capability => entriesOf(capability).map(id => [id, options.enabled.has(capability)])))
+    const entries = forSurface([...distribution, pluginManagerBuiltin], { enabled, config: entryConfigs(options) })
+    // `config` comes last: its settings registry covers every entry before it, so a pinned set narrows the registry too.
+    const only = options.builtins
+    return withConfigBuiltin(only === undefined ? entries : entries.filter(entry => only.includes(entry.id)), {
+      enabledByDefault: options.enabled.has('config'),
+    })
+  }
+
+/** The CLI's built-in list over this build's distribution: the entries `notre config` reads its settings from. */
+export const cliCatalog = (options: CliBuiltinsOptions) => Effect.map(distributionBuiltins(), cliBuiltins(options))
 
 export interface CliRuntimeOptions {
   readonly project: string

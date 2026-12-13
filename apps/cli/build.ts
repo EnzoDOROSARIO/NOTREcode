@@ -15,6 +15,7 @@ import { distributionFile, readDistribution } from '../../tooling/composition/di
 import { CompositionForge } from '../../tooling/composition/forge.ts'
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
+import { distributionEntriesPlugin, readDistributionEntries } from './distribution-entries.ts'
 import { publishDist } from './dist-swap.ts'
 import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
@@ -119,6 +120,11 @@ const buildCli = Effect.fn('cli build')(function* () {
     'globalThis.NOTRE_SOURCE_TIME': Option.isSome(sourceTime) && sourceTime.value !== '' ? JSON.stringify(sourceTime.value) : 'undefined',
   }
 
+  // The default profile's built-in entries, from the plugin index: each package's `./builtin` becomes a lazy chunk the
+  // bundled runtime imports by package name instead of by a path a bundle does not have.
+  const distributionEntries = yield* readDistributionEntries()
+  yield* Console.log(`plugin index\t${distributionEntries.length} built-in entry packages`)
+
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
   const commandResolutions = CompositionForge.resolutions()
   const output = yield* Effect.promise(() =>
@@ -131,6 +137,7 @@ const buildCli = Effect.fn('cli build')(function* () {
       // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
       plugins: [
         commandResolutions.plugin,
+        distributionEntriesPlugin(distributionEntries),
         ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
         ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
       ],

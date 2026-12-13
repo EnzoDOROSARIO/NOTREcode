@@ -5,7 +5,7 @@ import { Effect } from 'effect'
 import { TunnelOptions } from './options.ts'
 
 /**
- * The `tunnel` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). On by
+ * The `tunnel` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`). On by
  * default because it does nothing until a person asks: no program runs, nothing is published, until tunnel.start.
  */
 export const tunnelBuiltin = {

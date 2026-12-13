@@ -57,7 +57,7 @@ The web composer sends `next-step` on Enter and `now` on ⌘/Ctrl+Enter or its l
 ## Use
 
 ```ts
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { agentLoopPlugin, AgentLoopSettings, agentRun } from '@notrecode/agent-loop'
 
 const agentLoop = builtin({
@@ -67,7 +67,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: config => [agentLoopPlugin(config)],
 })
-const runtime = local({ builtins: [...builtinPlugins, models, tools, instructions, agentLoop] })
+const runtime = local({ builtins: distribution => [...distribution, models, tools, instructions, agentLoop] })
 
 // With the Kernel: post a message, then run a turn and follow it.
 const { runId } = yield * kernel.invoke(agentRun, { threadId, model: 'anthropic/claude-sonnet-4-5' })

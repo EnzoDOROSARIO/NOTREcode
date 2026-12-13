@@ -2,8 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { backupOperations } from '@notrecode/backup/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { builtinPlugins, local, type ProfileOptions, runtimeInfo, type Runtime } from '@notrecode/runtime'
+import { local, type ProfileOptions, runtimeInfo, type Runtime, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** A fresh installation home. */
 const scratch = Effect.gen(function* () {
@@ -22,7 +25,8 @@ const session = <A, E>(options: {
   readonly use: Effect.Effect<A, E, Kernel | Runtime>
 }) => {
   const base: ProfileOptions = { project: null, pluginLoad: 'off' }
-  const withBuiltins = options.builtins === undefined ? base : { ...base, builtins: options.builtins }
+  const listed = options.builtins
+  const withBuiltins = listed === undefined ? base : { ...base, builtins: () => listed }
   const profile = options.onlyBuiltins === undefined ? withBuiltins : { ...withBuiltins, onlyBuiltins: options.onlyBuiltins }
   return options.use.pipe(
     Effect.provide(

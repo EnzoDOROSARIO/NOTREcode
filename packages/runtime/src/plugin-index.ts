@@ -150,6 +150,18 @@ const operationIdsOf = (manifest: PluginManifest): ReadonlyArray<string> =>
     ]),
   ].sort()
 
+/** The subpath a package's built-in entry lives at when its manifest names none (`entries.builtin`). */
+const builtinSubpath = './builtin'
+
+/**
+ * A package that exports `./builtin` and declares no manifest is still a plugin: its id is its short name
+ * (`@notrecode/drop` → `drop`), the convention its entry module is named by.
+ */
+const conventionalManifest = (packageJson: PackageJson): Option.Option<PluginManifest> =>
+  packageJson.name === undefined || exportTarget(packageJson.exports, builtinSubpath) === undefined
+    ? Option.none()
+    : Option.some({ id: packageJson.name.replace(/^.*\//u, '') })
+
 const reinstallHint = (directory: string) =>
   `Reinstall the plugin in ${directory} (notre plugins add <its source>) or remove it (notre plugins remove <its id>), then run notre doctor.`
 
@@ -167,10 +179,15 @@ const readPackage = Effect.fn('plugin index read package')(function* (options: {
   if (Option.isNone(packageJson)) return invalid('its package.json is not a valid plugin package (the notrecode field does not match the manifest Schema)')
   const own = Option.isNone(ownText) ? Option.none<PluginManifest>() : yield* decodeManifest(ownText.value).pipe(Effect.option)
   if (Option.isSome(ownText) && Option.isNone(own)) return invalid('its notrecode.plugin.json does not match the manifest Schema')
-  const manifest = Option.orElse(own, () => Option.fromNullishOr(packageJson.value.notrecode))
+  const conventional = conventionalManifest(packageJson.value)
+  const manifest = Option.orElse(
+    Option.orElse(own, () => Option.fromNullishOr(packageJson.value.notrecode)),
+    () => conventional,
+  )
   if (Option.isNone(manifest)) return Option.none<Found | PluginIndexInvalid>()
 
-  const builtinExport = manifest.value.entries?.['builtin']
+  const builtinExport =
+    manifest.value.entries?.['builtin'] ?? (exportTarget(packageJson.value.exports, builtinSubpath) === undefined ? undefined : builtinSubpath)
   const builtinTarget = builtinExport === undefined ? undefined : exportTarget(packageJson.value.exports, builtinExport)
   if (builtinExport !== undefined && builtinTarget === undefined)
     return invalid(`its manifest names the builtin entry ${builtinExport}, which its package.json exports do not list`)
@@ -213,7 +230,7 @@ const readSource = Effect.fn('plugin index read source')(function* (source: Plug
   return read.filter(each => isInvalid(each) || wanted === undefined || (each.package !== undefined && wanted.has(each.package)))
 })
 
-/** The builtin entry's export, by the convention `tooling/composition/builtins.ts` generates from: `@notrecode/drop` → `dropBuiltin`. */
+/** The builtin entry's export, by the package-name convention: `@notrecode/drop` → `dropBuiltin`. */
 const entryExportOf = (row: Found) =>
   `${(row.package ?? row.id).replace(/^.*\//u, '').replace(/-([a-z0-9])/gu, (_match, letter: string) => letter.toUpperCase())}Builtin`
 

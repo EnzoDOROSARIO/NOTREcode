@@ -127,9 +127,9 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven in 
 ## Use
 
 ```ts
-import { builtinPlugins } from '@notrecode/runtime'
+import { distributionBuiltins } from '@notrecode/runtime'
 
-const entry = builtinPlugins.find(candidate => candidate.id === 'agent-presets') // on by default
+const entry = (yield * distributionBuiltins()).find(candidate => candidate.id === 'agent-presets') // on by default
 ```
 
 Config (all optional): `{ preset?: '<id>', presets?: AgentPreset[], picker?: boolean }`.

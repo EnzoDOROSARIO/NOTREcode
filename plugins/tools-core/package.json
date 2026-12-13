@@ -31,5 +31,8 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "tools"
   }
 }

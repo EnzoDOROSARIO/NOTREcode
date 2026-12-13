@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
@@ -141,7 +141,7 @@ const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runt
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins, agentLoop],
+    builtins: distribution => [...distribution, agentLoop],
     plugins: [
       fixtureWorkspace({ root: options.dirs.workspace, withoutThread: options.dirs.home }),
       options.runtime,

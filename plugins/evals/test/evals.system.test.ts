@@ -7,8 +7,11 @@ import { evalsPlugin } from '@notrecode/evals'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime } from '@notrecode/runtime'
+import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** The repository's own `notre`, so a run starts the code under test rather than an installed release. */
 const notre = new URL('../../../apps/cli/src/main.ts', import.meta.url).pathname
@@ -48,7 +51,7 @@ const session = <A, E>(
       models,
       builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
     ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: withConfigBuiltin(entries), plugins: [] })
+    const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin(entries), plugins: [] })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })

@@ -253,7 +253,7 @@ export default definePlugin({
         })
         yield* session({
           home: dirs.home,
-          profile: { builtins: [...managerBuiltins, broken] },
+          profile: { builtins: () => [...managerBuiltins, broken] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const failed = (yield* kernel.invoke(pluginsList, {})).find(plugin => plugin.id === 'broken')

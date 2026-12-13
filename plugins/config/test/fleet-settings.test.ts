@@ -1,8 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@notrecode/runtime'
 import { Effect, Option } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) })
 

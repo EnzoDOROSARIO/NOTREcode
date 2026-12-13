@@ -14,7 +14,7 @@ import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -61,8 +61,8 @@ const program = Effect.gen(function* () {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(entry => entry.id !== 'agent-loop'),
+    builtins: distribution => [
+      ...distribution.filter(entry => entry.id !== 'agent-loop'),
       // The thread's run kind is the agent loop's: the external turn is started as `agent.run`, and the handoff's
       // `around` on that operation is what assigns the thread's new owner.
       builtin({

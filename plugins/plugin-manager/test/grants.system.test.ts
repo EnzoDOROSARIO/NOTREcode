@@ -52,7 +52,7 @@ export default definePlugin({
 const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | FileSystem.FileSystem | Path.Path>) =>
   use.pipe(
     Effect.provide(
-      local({ project: null, pluginLoad: 'once', builtins: managerBuiltins }).pipe(
+      local({ project: null, pluginLoad: 'once', builtins: () => managerBuiltins }).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             NodeServices.layer,

@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
 import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
@@ -105,7 +105,7 @@ const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runt
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins, agentLoop],
+    builtins: distribution => [...distribution, agentLoop],
     plugins: [fixtureWorkspace({ root: options.dirs.workspace, withoutThread: options.dirs.home }), options.runtime, ...options.plugins],
   })
   // `false` is not strict: it says so explicitly, so a case never inherits the mode of another.

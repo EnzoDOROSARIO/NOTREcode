@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, isBuiltinEnabled } from '@notrecode/runtime'
+import { isBuiltinEnabled, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Path, type Schema } from 'effect'
 import { builtinPlacements } from '../src/exposed/builtin-operations.gen.ts'
 import { pluginState } from '../src/exposed/plugin-state.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * The pre-boot guard answers "is this word a built-in that is off?" from the generated placements, not from the runtime's

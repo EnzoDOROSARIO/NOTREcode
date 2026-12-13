@@ -31,7 +31,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 /** A pack document over plugins this runtime serves, the shape `presets.install` writes (its plugins, no source). */
 const documentOf = (name: string, plugins: ReadonlyArray<string>): PackDocument => ({

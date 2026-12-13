@@ -4,7 +4,7 @@ import { ConfigStore } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { RunsConfig, runsOptionsOf } from './settings.ts'
 
-/** The `runs` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). */
+/** The `runs` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). */
 export const runsBuiltin = {
   id: 'runs',
   description: 'Durable runs: journal, approvals, pins, recovery at boot.',

@@ -42,7 +42,7 @@ describe('a built-in whose package is not installed', () => {
         fixture({ id: 'fixture-gone', load: () => Promise.reject(notInstalled('@notrecode/fixture-gone')) }),
         fixture({ id: 'fixture-dependent', requires: ['fixture-gone'] }),
       ]
-      const ids = yield* boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins } })
+      const ids = yield* boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: () => builtins } })
       assert.deepStrictEqual(ids, ['fixture-present'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
@@ -51,7 +51,7 @@ describe('a built-in whose package is not installed', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const builtins = [fixture({ id: 'fixture-broken', load: () => Promise.reject(new Error('fixture-broken threw while loading')) })]
-      const exit = yield* Effect.exit(boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins } }))
+      const exit = yield* Effect.exit(boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: () => builtins } }))
       assert.isTrue(exit._tag === 'Failure')
       assert.include(String(exit), 'fixture-broken threw while loading')
     }).pipe(Effect.scoped, Effect.provide(platform)),

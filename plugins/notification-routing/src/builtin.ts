@@ -5,7 +5,7 @@ import { NotificationRoutingConfig } from './settings.ts'
 
 /**
  * The `notification-routing` built-in entry, as data (the runtime builds the registry entry from it,
- * `builtin-entries.gen.ts`). The kinds it lists and the channels it decides come from the host that composed the
+ * `distribution-entries.ts`). The kinds it lists and the channels it decides come from the host that composed the
  * producers (`NotificationInstallation`); a host that provides none routes the in-app record only and lists no kind.
  */
 export const notificationRoutingBuiltin = {

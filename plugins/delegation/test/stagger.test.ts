@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -121,7 +121,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...(options.plugins ?? [])],
   })
   const base = Layer.mergeAll(TestClock.layer(), NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))

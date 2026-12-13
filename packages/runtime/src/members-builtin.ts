@@ -23,6 +23,8 @@ export const membersBuiltin = (): BuiltinPlugin =>
       area: 'general',
       name: 'Members',
       requires: { plugins: ['threads'] },
+      // Its guards read a page's scope from `spaces.scopeOf` when spaces is on.
+      after: ['spaces'],
       capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },
     },
     load: async config => {

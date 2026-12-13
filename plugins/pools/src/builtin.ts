@@ -1,7 +1,7 @@
 import { PoolsSettings } from './settings.ts'
 
 /**
- * The `pools` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). Off by
+ * The `pools` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). Off by
  * default: nothing is shared until someone asks for it (axiom 4). Enable it with `notre plugins enable pools`; sharing
  * with peers also needs federation (`notre plugins enable federation`).
  */

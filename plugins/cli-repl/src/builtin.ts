@@ -1,7 +1,7 @@
 import { CliReplOptions } from './contracts.ts'
 
 /**
- * The `cli-repl` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). On by
+ * The `cli-repl` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: `notre`, `notre repl`, `-c` and `--resume` open it, and it adds no operation and no table. It drives turns
  * (agent-loop), threads and runs, lists models and reads `@` mentions and `!` commands through tools-core.
  */

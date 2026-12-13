@@ -19,7 +19,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { runsList, runsRetry, runsStart } from '@notrecode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -123,8 +123,8 @@ const session = <A, E>(input: {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id)),
+    builtins: distribution => [
+      ...distribution.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id)),
       builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
       // The loop defines `agent.run` and registers `agent.turn`, the kind a round's turn runs as. It loads lazily, as the
       // real profile loads it, so this file never imports the loop's module graph itself.

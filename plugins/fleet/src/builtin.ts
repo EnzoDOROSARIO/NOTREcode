@@ -1,7 +1,7 @@
 import { FleetSettings } from './settings.ts'
 
 /**
- * The `fleet` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). Off by
+ * The `fleet` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). Off by
  * default and hosted by the server profile only: its coordinator binds a port workers dial, which a one-shot command
  * must not. `compute` and its adapters require it.
  */

@@ -1,7 +1,7 @@
 import { ReplayOptions } from './contracts.ts'
 
 /**
- * The `replay` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). On by
+ * The `replay` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: it contributes the `notre replay` commands only, and costs nothing until someone records or plays a session.
  */
 export const replayBuiltin = {

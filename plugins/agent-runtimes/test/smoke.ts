@@ -12,7 +12,7 @@ import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate, threadsList, type Message } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ChildProcess } from 'effect/process'
@@ -102,8 +102,8 @@ const smokeRuntime = (options: { readonly home: string; readonly workspace: stri
   return local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins,
+    builtins: distribution => [
+      ...distribution,
       builtin({ id: 'agent-loop', description: 'Native agent loop.', enabledByDefault: true, config: NoConfig, plugins: () => [agentLoopPlugin()] }),
       builtin({ id: 'tools', description: 'File and shell tools.', enabledByDefault: true, config: NoConfig, plugins: () => [tools] }),
     ],

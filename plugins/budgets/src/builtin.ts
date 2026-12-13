@@ -5,7 +5,7 @@ import { BudgetsConfig } from './settings.ts'
 
 const hasBudgets = Schema.is(Schema.Struct({ budgets: Schema.NonEmptyArray(Schema.Json) }))
 
-/** The `budgets` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). */
+/** The `budgets` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). */
 export const budgetsBuiltin = {
   id: 'budgets',
   description: 'Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).',

@@ -6,7 +6,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import type { ProjectChecksOptions } from '@notrecode/project-checks/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceJjPlugin } from '@notrecode/workspace-jj'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
@@ -57,8 +57,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(each => each.id !== 'best-of' && each.id !== 'project-checks' && each.id !== 'workspace-jj'),
+    builtins: distribution => [
+      ...distribution.filter(each => each.id !== 'best-of' && each.id !== 'project-checks' && each.id !== 'workspace-jj'),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('tools', () => [tools]),
       entry('workspace-jj', () => [workspaces]),

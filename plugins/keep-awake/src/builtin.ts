@@ -1,7 +1,7 @@
 import { KeepAwakeSettings } from './settings.ts'
 
 /**
- * The `keep-awake` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `keep-awake` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Keeps a machine awake while notrecode works there: one OS assertion (caffeinate, systemd-inhibit, PowerShell), held
  * while a run, a fleet command or a test run is in flight and released with the last one. On by default: setup does no
  * I/O and starts no child until work begins, and a platform without the tool holds nothing and lets the work carry on,

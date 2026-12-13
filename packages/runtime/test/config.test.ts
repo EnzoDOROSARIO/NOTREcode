@@ -1,8 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Layer, Option } from 'effect'
-import { builtinPlugins, exposureOf, InvalidConfig, loadConfig, local, mergeConfig, runtimeInfo } from '../src/index.ts'
+import { exposureOf, InvalidConfig, loadConfig, local, mergeConfig, runtimeInfo, distributionBuiltins } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const join = (...segments: ReadonlyArray<string>) => segments.join('/')
 const resolve = (base: string, target: string) => (target.startsWith('/') ? target : `${base}/${target}`)

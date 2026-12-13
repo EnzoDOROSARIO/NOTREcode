@@ -78,11 +78,12 @@ const render = (operations: ReadonlyArray<ExposedOperation>, placements: Readonl
 
 /** The runtime's built-in catalogue, projected to what the guard reads: no boot, only the catalogue module. */
 const placementsOf = Effect.promise(() => import('../../packages/runtime/src/index.ts')).pipe(
-  Effect.map(runtime => {
+  Effect.flatMap(runtime => Effect.map(runtime.distributionBuiltins(), entries => ({ runtime, entries }))),
+  Effect.map(({ runtime, entries }) => {
     // The shipped default profile's own switches are part of an entry's default: a release turns `members` off, and the
     // pre-boot guard must read that as off instead of as a boot that lost the plugin's commands.
     const shipped = runtime.distributionProfile.document.config?.plugins?.builtin ?? {}
-    return runtime.builtinPlugins.map((entry): BuiltinPlacement => ({
+    return entries.map((entry): BuiltinPlacement => ({
       id: entry.id,
       enabled: runtime.isBuiltinEnabled(entry, { plugins: { builtin: shipped } }),
       conditional: entry.enabledWhen !== undefined,

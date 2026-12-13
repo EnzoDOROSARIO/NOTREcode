@@ -1,11 +1,14 @@
+import { distributionBuiltins } from '@notrecode/runtime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@notrecode/runtime'
 import { Base64Url } from 'effect/encoding'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { makeIrohCarrier } from '../../carrier-iroh/src/carrier.ts'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigShare, ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Every rejected promise a plugin wraps must land in its typed channel, never in the defect one: a corrupt share string

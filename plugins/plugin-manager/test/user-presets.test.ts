@@ -16,7 +16,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 /** One preset of a person's own, as the profile files hold it. */
 const preset = (options: { readonly id: string; readonly sentence: string; readonly plugins: Readonly<Record<string, boolean>> }) => ({

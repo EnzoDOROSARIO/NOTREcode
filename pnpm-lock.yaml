@@ -1566,42 +1566,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
-      '@notrecode/activity':
-        specifier: workspace:*
-        version: link:../../plugins/activity
-      '@notrecode/advisor':
-        specifier: workspace:*
-        version: link:../../plugins/advisor
-      '@notrecode/agent-browser':
-        specifier: workspace:*
-        version: link:../../plugins/agent-browser
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
       '@notrecode/agent-mail':
         specifier: workspace:*
         version: link:../../plugins/agent-mail
-      '@notrecode/agent-plan':
-        specifier: workspace:*
-        version: link:../../plugins/agent-plan
-      '@notrecode/agent-presets':
-        specifier: workspace:*
-        version: link:../../plugins/agent-presets
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:../../plugins/agent-runtimes
-      '@notrecode/agent-toolkit':
-        specifier: workspace:*
-        version: link:../../plugins/agent-toolkit
-      '@notrecode/agents':
-        specifier: workspace:*
-        version: link:../../plugins/agents
       '@notrecode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
-      '@notrecode/annotations':
-        specifier: workspace:*
-        version: link:../../plugins/annotations
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
@@ -1611,96 +1587,36 @@ importers:
       '@notrecode/backup':
         specifier: workspace:*
         version: link:../../plugins/backup
-      '@notrecode/best-of':
-        specifier: workspace:*
-        version: link:../../plugins/best-of
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
       '@notrecode/cache':
         specifier: workspace:*
         version: link:../../plugins/cache
-      '@notrecode/carrier-iroh':
-        specifier: workspace:*
-        version: link:../../plugins/carrier-iroh
-      '@notrecode/carrier-lan':
-        specifier: workspace:*
-        version: link:../../plugins/carrier-lan
-      '@notrecode/catch-up':
-        specifier: workspace:*
-        version: link:../../plugins/catch-up
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../plugins/chat-bridge
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../plugins/chat-discord
-      '@notrecode/checkpoints':
-        specifier: workspace:*
-        version: link:../../plugins/checkpoints
-      '@notrecode/cli-repl':
-        specifier: workspace:*
-        version: link:../../plugins/cli-repl
-      '@notrecode/code-intel':
-        specifier: workspace:*
-        version: link:../../plugins/code-intel
-      '@notrecode/codemode':
-        specifier: workspace:*
-        version: link:../../plugins/codemode
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../plugins/comments
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../../plugins/compositions
-      '@notrecode/compute':
-        specifier: workspace:*
-        version: link:../../plugins/compute
-      '@notrecode/compute-docker':
-        specifier: workspace:*
-        version: link:../../plugins/compute-docker
-      '@notrecode/compute-hetzner':
-        specifier: workspace:*
-        version: link:../../plugins/compute-hetzner
-      '@notrecode/compute-local':
-        specifier: workspace:*
-        version: link:../../plugins/compute-local
-      '@notrecode/compute-microvm':
-        specifier: workspace:*
-        version: link:../../plugins/compute-microvm
-      '@notrecode/compute-ssh':
-        specifier: workspace:*
-        version: link:../../plugins/compute-ssh
-      '@notrecode/decide':
-        specifier: workspace:*
-        version: link:../../plugins/decide
-      '@notrecode/delegation':
-        specifier: workspace:*
-        version: link:../../plugins/delegation
-      '@notrecode/diagrams':
-        specifier: workspace:*
-        version: link:../../plugins/diagrams
       '@notrecode/discovery':
         specifier: workspace:*
         version: link:../../plugins/discovery
-      '@notrecode/disk':
-        specifier: workspace:*
-        version: link:../../plugins/disk
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../plugins/docklayout
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
-      '@notrecode/drop':
-        specifier: workspace:*
-        version: link:../../plugins/drop
       '@notrecode/dsh-compat':
         specifier: workspace:*
         version: link:../../plugins/dsh-compat
-      '@notrecode/evals':
-        specifier: workspace:*
-        version: link:../../plugins/evals
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../plugins/events-bus
@@ -1713,51 +1629,21 @@ importers:
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet
-      '@notrecode/fork-sync':
-        specifier: workspace:*
-        version: link:../../plugins/fork-sync
       '@notrecode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
-      '@notrecode/handoff':
-        specifier: workspace:*
-        version: link:../../plugins/handoff
       '@notrecode/host':
         specifier: workspace:*
         version: link:../host
-      '@notrecode/host-monitor':
-        specifier: workspace:*
-        version: link:../../plugins/host-monitor
-      '@notrecode/host-open':
-        specifier: workspace:*
-        version: link:../../plugins/host-open
-      '@notrecode/inbox':
-        specifier: workspace:*
-        version: link:../../plugins/inbox
-      '@notrecode/inspect':
-        specifier: workspace:*
-        version: link:../../plugins/inspect
-      '@notrecode/instructions':
-        specifier: workspace:*
-        version: link:../../plugins/instructions
       '@notrecode/integration-queue':
         specifier: workspace:*
         version: link:../../plugins/integration-queue
-      '@notrecode/invites':
-        specifier: workspace:*
-        version: link:../../plugins/invites
-      '@notrecode/keep-awake':
-        specifier: workspace:*
-        version: link:../../plugins/keep-awake
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
       '@notrecode/language-host':
         specifier: workspace:*
         version: link:../language-host
-      '@notrecode/launcher':
-        specifier: workspace:*
-        version: link:../../plugins/launcher
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../../plugins/leftovers
@@ -1767,69 +1653,33 @@ importers:
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../plugins/members
-      '@notrecode/memory':
-        specifier: workspace:*
-        version: link:../../plugins/memory
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../plugins/models
       '@notrecode/notification-os':
         specifier: workspace:*
         version: link:../../plugins/notification-os
-      '@notrecode/notification-routing':
-        specifier: workspace:*
-        version: link:../../plugins/notification-routing
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../../plugins/pairing
-      '@notrecode/participants':
-        specifier: workspace:*
-        version: link:../../plugins/participants
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../../plugins/plans
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
-      '@notrecode/policies':
-        specifier: workspace:*
-        version: link:../../plugins/policies
-      '@notrecode/pools':
-        specifier: workspace:*
-        version: link:../../plugins/pools
       '@notrecode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
-      '@notrecode/pr-steward':
-        specifier: workspace:*
-        version: link:../../plugins/pr-steward
-      '@notrecode/presence':
-        specifier: workspace:*
-        version: link:../../plugins/presence
-      '@notrecode/processes':
-        specifier: workspace:*
-        version: link:../../plugins/processes
-      '@notrecode/project-checks':
-        specifier: workspace:*
-        version: link:../../plugins/project-checks
-      '@notrecode/project-scripts':
-        specifier: workspace:*
-        version: link:../../plugins/project-scripts
-      '@notrecode/prompt-stash':
-        specifier: workspace:*
-        version: link:../../plugins/prompt-stash
       '@notrecode/references':
         specifier: workspace:*
         version: link:../../plugins/references
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
-      '@notrecode/replay-plugin':
-        specifier: workspace:*
-        version: link:../../plugins/replay
       '@notrecode/reviews':
         specifier: workspace:*
         version: link:../../plugins/reviews
@@ -1839,36 +1689,12 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
-      '@notrecode/secret-sharing':
-        specifier: workspace:*
-        version: link:../../plugins/secret-sharing
-      '@notrecode/secret-stores':
-        specifier: workspace:*
-        version: link:../../plugins/secret-stores
-      '@notrecode/secret-vaults':
-        specifier: workspace:*
-        version: link:../../plugins/secret-vaults
-      '@notrecode/self-improve':
-        specifier: workspace:*
-        version: link:../../plugins/self-improve
       '@notrecode/server-clients':
         specifier: workspace:*
         version: link:../../plugins/server-clients
-      '@notrecode/sessions':
-        specifier: workspace:*
-        version: link:../../plugins/sessions
       '@notrecode/share-links':
         specifier: workspace:*
         version: link:../../plugins/share-links
-      '@notrecode/side-chat':
-        specifier: workspace:*
-        version: link:../../plugins/side-chat
-      '@notrecode/skills':
-        specifier: workspace:*
-        version: link:../../plugins/skills
-      '@notrecode/spaces':
-        specifier: workspace:*
-        version: link:../../plugins/spaces
       '@notrecode/starters':
         specifier: workspace:*
         version: link:../../plugins/starters
@@ -1878,36 +1704,9 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
-      '@notrecode/swarm':
-        specifier: workspace:*
-        version: link:../../plugins/swarm
-      '@notrecode/tailscale':
-        specifier: workspace:*
-        version: link:../../plugins/tailscale
-      '@notrecode/task-collab':
-        specifier: workspace:*
-        version: link:../../plugins/task-collab
       '@notrecode/team':
         specifier: workspace:*
         version: link:../../plugins/team
-      '@notrecode/terminal':
-        specifier: workspace:*
-        version: link:../../plugins/terminal
-      '@notrecode/themes':
-        specifier: workspace:*
-        version: link:../../plugins/themes
-      '@notrecode/thread-notify':
-        specifier: workspace:*
-        version: link:../../plugins/thread-notify
-      '@notrecode/thread-titles':
-        specifier: workspace:*
-        version: link:../../plugins/thread-titles
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../../plugins/threads
-      '@notrecode/timestamps':
-        specifier: workspace:*
-        version: link:../../plugins/timestamps
       '@notrecode/toolchain':
         specifier: workspace:*
         version: link:../../plugins/toolchain
@@ -1920,58 +1719,37 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
-      '@notrecode/tui-mcp':
-        specifier: workspace:*
-        version: link:../../plugins/tui-mcp
-      '@notrecode/tunnel':
-        specifier: workspace:*
-        version: link:../../plugins/tunnel
-      '@notrecode/tweet-context':
-        specifier: workspace:*
-        version: link:../../plugins/tweet-context
-      '@notrecode/ui-kit':
-        specifier: workspace:*
-        version: link:../../plugins/ui-kit
-      '@notrecode/vision':
-        specifier: workspace:*
-        version: link:../../plugins/vision
-      '@notrecode/watchtower':
-        specifier: workspace:*
-        version: link:../../plugins/watchtower
       '@notrecode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
       '@notrecode/web-auth':
         specifier: workspace:*
         version: link:../../plugins/web-auth
-      '@notrecode/web-tools':
-        specifier: workspace:*
-        version: link:../../plugins/web-tools
-      '@notrecode/webmcp':
-        specifier: workspace:*
-        version: link:../../plugins/webmcp
-      '@notrecode/whiteboard':
-        specifier: workspace:*
-        version: link:../../plugins/whiteboard
-      '@notrecode/workflows':
-        specifier: workspace:*
-        version: link:../../plugins/workflows
       '@notrecode/workspace-jj':
         specifier: workspace:*
         version: link:../../plugins/workspace-jj
-      '@notrecode/workstream':
-        specifier: workspace:*
-        version: link:../../plugins/workstream
-      '@notrecode/workstream-github':
-        specifier: workspace:*
-        version: link:../../plugins/workstream-github
       effect:
         specifier: 'catalog:'
         version: 4.1.7
     devDependencies:
+      '@notrecode/activity':
+        specifier: workspace:*
+        version: link:../../plugins/activity
+      '@notrecode/compute':
+        specifier: workspace:*
+        version: link:../../plugins/compute
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../../plugins/inbox
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../kernel/test
+      '@notrecode/notification-routing':
+        specifier: workspace:*
+        version: link:../../plugins/notification-routing
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../plugins/threads
 
   packages/runtime-contracts:
     dependencies:

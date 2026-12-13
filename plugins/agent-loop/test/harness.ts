@@ -9,12 +9,15 @@ import { memoryPlugin, type MemoryOptions } from '@notrecode/memory'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { modelsConfig, modelsPlugin, type ModelsSettings, offlineModels, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices, distributionBuiltins } from '@notrecode/runtime'
 import { type RunEventBody, runsWatch, type RunState } from '@notrecode/runs'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsEdit } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const NoConfig = Schema.Struct({})
 
@@ -115,7 +118,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   ]
   const base = [...builtinPlugins, ...extra].filter(entry => !(options.without ?? []).includes(entry.id))
   const builtins = options.config === true ? withConfigBuiltin(base) : base
-  const runtime = local({ project: null, pluginLoad: 'off', builtins, plugins: options.plugins ?? [] })
+  const runtime = local({ project: null, pluginLoad: 'off', builtins: () => builtins, plugins: options.plugins ?? [] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }

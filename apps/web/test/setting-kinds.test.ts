@@ -1,8 +1,12 @@
-import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '../../../packages/runtime/src/builtins.ts'
 import { declaredKind, inferredKind } from '../../../packages/runtime/src/setting-kinds.ts'
 import { settingKindKey, settingRequiresKey } from '@notrecode/runtime-contracts/settings'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Every model, secret and account setting declares what it holds (`x-kind`, `@notrecode/runtime-contracts/settings`), so a

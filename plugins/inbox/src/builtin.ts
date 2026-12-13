@@ -6,7 +6,7 @@ import { Effect, Option, Redacted } from 'effect'
 import { InboxConfig } from './settings.ts'
 
 /**
- * The `inbox` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). The
+ * The `inbox` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). The
  * kinds the center accepts and the writers whose mentions reach it come from the host that composed the producers
  * (`NotificationInstallation`); its delivery policy asks whichever router is loaded through `notify.route`. With
  * `webPush` configured it also loads `web-push`.

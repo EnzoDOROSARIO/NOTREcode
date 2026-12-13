@@ -1,7 +1,7 @@
 import { WhiteboardOptions } from './contracts.ts'
 
 /**
- * The `whiteboard` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `whiteboard` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: its eight verbs join every agent's tool list once it is on.
  */
 export const whiteboardBuiltin = {

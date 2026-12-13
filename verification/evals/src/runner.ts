@@ -20,7 +20,7 @@ import {
   type Secrets,
 } from '@notrecode/models'
 import { type ModelRequest, modelNameOf, modelsInvoke, providerOf } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Clock, ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
@@ -258,8 +258,8 @@ const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOp
       const runtime = local({
         project: null,
         pluginLoad: 'off',
-        builtins: [
-          ...builtinPlugins,
+        builtins: distribution => [
+          ...distribution,
           entry('models', models),
           entry('tools', [tools]),
           entry('agent-loop', [agentLoopPlugin({ agents: [{ id: 'eval', model, tools: agentTools, maxSteps: options.maxSteps }] })]),

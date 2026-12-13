@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /**
- * The `ui-kit` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `ui-kit` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: a design tool for whoever builds views. Once on, the UI kit panel opens from the palette and its one
  * query (`kit.catalog`) joins the tool list.
  */

@@ -3,7 +3,7 @@ import type { McpPluginOptions } from './plugin.ts'
 import { McpConfig } from './settings.ts'
 
 /**
- * The `mcp` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). Imported
+ * The `mcp` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). Imported
  * lazily: its MCP client and server modules load only when a server is configured or `notre mcp` runs.
  */
 export const mcpBuiltin = {

@@ -4,7 +4,7 @@ import { runConformance } from '@notrecode/conformance'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { packsPreview, pluginsConfigure, pluginsInstall } from '@notrecode/plugin-manager/contracts'
-import { builtinPlugins, local } from '@notrecode/runtime'
+import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import hello from '../guide/hello-plugin/src/plugin.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -60,7 +60,7 @@ describe('the guide’s hello plugin, installed', () => {
           assert.include(JSON.stringify(preview), 'hello')
         }).pipe(
           Effect.provide(
-            local({ project: null, pluginLoad: 'once', builtins: [...builtinPlugins, pluginManagerBuiltin] }).pipe(
+            local({ project: null, pluginLoad: 'once', builtins: distribution => [...distribution, pluginManagerBuiltin] }).pipe(
               Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))),
             ),
           ),

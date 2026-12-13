@@ -5,7 +5,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
@@ -48,7 +48,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'side-chat'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'side-chat'), ...extra],
     plugins: [sideChatPlugin(input.options)],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))

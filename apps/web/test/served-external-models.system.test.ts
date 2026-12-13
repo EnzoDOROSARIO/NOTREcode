@@ -6,7 +6,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsGet } from '@notrecode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
@@ -112,7 +112,7 @@ const served = <A, E>(use: (installed: Served) => Effect.Effect<A, E, Kernel | F
         cli: { claude: { binary: missing }, codex: catalog, opencode: { binary: missing }, copilot: { binary: missing }, vibe: { binary: missing } },
       }),
     ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: [...builtinPlugins, agentLoop], plugins })
+    const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => [...distribution, agentLoop], plugins })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home } })))
     return yield* use({ home, record }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })

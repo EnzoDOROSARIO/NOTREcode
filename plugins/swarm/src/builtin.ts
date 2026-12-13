@@ -1,7 +1,7 @@
 import { SwarmOptions } from './contracts.ts'
 
 /**
- * The `swarm` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `swarm` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: a swarm spends one model turn per task and a workspace each, so it loads only when an installation
  * asks for it (`plugins.builtin.swarm.enabled: true`). S3 accepts each layer on its claim, stacks it, runs the writing
  * join and lands the whole chain once; `swarm.plan` still spends nothing.

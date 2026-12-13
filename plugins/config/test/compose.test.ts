@@ -1,11 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, ConfigLayers, distributionProfile, UserProfileFile, UserProfiles } from '@notrecode/runtime'
+import { ConfigLayers, distributionProfile, UserProfileFile, UserProfiles, distributionBuiltins } from '@notrecode/runtime'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService } from '../src/index.ts'
 import { makeProfileService } from '../src/profiles.ts'
 import { SettingsCatalog } from '../src/registry.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })

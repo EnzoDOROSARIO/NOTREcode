@@ -1,6 +1,10 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { builtinPlugins } from '../src/builtins.ts'
+import { distributionBuiltins } from '../src/builtins.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * A setting a plugin reads is settable only once its built-in entry declares it: a profile boot and `notre config set` both

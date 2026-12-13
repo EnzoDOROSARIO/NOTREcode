@@ -1,7 +1,7 @@
 import { WorkstreamOptions } from './contracts.ts'
 
 /**
- * The `workstream` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `workstream` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default (daily-driver report 2026-12-08, H2): it spends nothing until someone opens it. Its setup is one
  * migration and its operations; the Work panel's code is an island, loaded the first time the panel opens, and the
  * thread card's `workstream.board` returns before reading the repository when the thread links no work node. It reads

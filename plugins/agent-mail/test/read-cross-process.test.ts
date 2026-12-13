@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { agentsMail, agentsRead, agentsSend } from '../src/index.ts'
 
@@ -18,8 +18,8 @@ const runtimeOn = (home: string) =>
   local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins,
+    builtins: distribution => [
+      ...distribution,
       builtin({
         id: 'models',
         description: 'Scripted models.',

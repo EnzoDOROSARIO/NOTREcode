@@ -10,7 +10,6 @@ import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { InvalidConfig, loadConfig, RuntimeProfile } from './config.ts'
-import { builtinPlugins } from './builtins.ts'
 import { type DoctorFinding, installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { nodeDns } from './lazy-dns.ts'
@@ -574,7 +573,7 @@ export const doctorPlugin = definePlugin({
         Effect.orElseSucceed((): ReadonlyArray<Schema.Schema.Type<typeof OwnershipView>[number]> => []),
       )
       const ownerOf = new Map(owners.flatMap(plugin => plugin.exposes.map(operation => [operation, plugin] as const)))
-      const builtins = new Set(builtinPlugins.map(plugin => plugin.id))
+      const builtins = new Set(control.catalog.map(plugin => plugin.id))
       const claims = wanted.map(claim => {
         const owner = ownerOf.get(claim.operation)
         const builtin = owner === undefined ? builtins.has(claim.operation.split('.')[0] ?? '') : owner.kind === 'builtin'

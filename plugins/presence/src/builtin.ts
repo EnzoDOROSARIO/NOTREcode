@@ -1,7 +1,7 @@
 import { PresenceOptions } from './settings.ts'
 
 /**
- * The `presence` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `presence` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default: setup does no I/O and starts no fiber; the leases table appears with the first heartbeat.
  */
 export const presenceBuiltin = {

@@ -53,13 +53,13 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { claudeCodeRuntime, codexRuntime } from '@notrecode/agent-runtimes'
 import { Layer, Schema } from 'effect'
 
 const runtime = local({
-  builtins: [
-    ...builtinPlugins,
+  builtins: distribution => [
+    ...distribution,
     builtin({ id: 'agent-loop', description: 'Native loop', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [agentLoopPlugin()] }),
     // A workspace plugin or tools-core must contribute `workspace.root`; the CLI runs there.
   ],

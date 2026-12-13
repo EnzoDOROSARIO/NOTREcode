@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /**
- * The `docklayout` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). On
+ * The `docklayout` built-in entry, as data (the runtime builds it with its own `builtin()`). On
  * by default: it creates two small SQLite tables once and does nothing until a client reads or saves a layout. Imported
  * lazily, so a boot that never serves a UI evaluates only this entry.
  */

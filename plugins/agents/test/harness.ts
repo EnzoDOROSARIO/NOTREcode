@@ -8,8 +8,11 @@ import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { HttpClient } from 'effect/http'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime } from '@notrecode/runtime'
+import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * ai-accounts as the CLI entry sets it up (its capability built-in): the platform services, and an HTTP client nothing
@@ -85,7 +88,7 @@ export const session = <A, E>(
     agents === undefined
       ? builtinPlugins
       : builtinPlugins.map(entry => (entry.id === 'agents' ? builtin({ ...agentsBuiltin, load: async () => [agentsPlugin(agents)] }) : entry))
-  const runtime = local({ project: null, pluginLoad: 'off', builtins: withConfigBuiltin([...entries, ...extra, ...accountsEntry]), plugins: [] })
+  const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin([...entries, ...extra, ...accountsEntry]), plugins: [] })
   const environment = Layer.mergeAll(
     NodeServices.layer,
     ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home, HOME: options.home } })),

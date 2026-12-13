@@ -6,7 +6,7 @@ import { type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
@@ -179,8 +179,8 @@ export const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(entry => entry.id !== 'chat-bridge'),
+      builtins: distribution => [
+        ...distribution.filter(entry => entry.id !== 'chat-bridge'),
         builtin({
           id: 'models',
           description: 'Scripted models.',

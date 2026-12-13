@@ -60,7 +60,7 @@ import {
   Stream,
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import {
@@ -126,8 +126,11 @@ const projectSourcesOf = (report: TrustReport): ReadonlyArray<PluginSource> =>
 export interface ProfileOptions {
   /** The project directory whose `.notrecode/` is read. Default: the current directory. `null`: no project. */
   readonly project?: string | null
-  /** The built-in list. Default `builtinPlugins`; extend it to add a built-in, or list an id again to replace its entry. */
-  readonly builtins?: ReadonlyArray<BuiltinPlugin>
+  /**
+   * The built-in list, from the distribution's entries (`distributionBuiltins`). Default: those entries. Return more to
+   * add a built-in, list an id again to replace its entry, or filter one out.
+   */
+  readonly builtins?: (distribution: ReadonlyArray<BuiltinPlugin>) => ReadonlyArray<BuiltinPlugin>
   /** Plugins an entry point adds to the base set (an app's run kinds, a test's fixtures). They never hot-reload. */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /**
@@ -329,7 +332,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const config = withOverrides(loaded, activeSources)
       const lifetime = { submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false }
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
-      const catalog = lastEntryPerId(options.builtins ?? builtinPlugins)
+      const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
+      const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.

@@ -126,7 +126,7 @@ declare module '@notrecode/runtime-contracts/services' {
 export { builtin } from './builtin.ts'
 import { builtin, type BuiltinNotInstalled } from './builtin.ts'
 import { settingUnitKey } from './settings.ts'
-import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
+import { carriedBuiltins, distributedBuiltinIds } from './distribution-entries.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const NoConfig = Schema.Struct({})
@@ -147,8 +147,8 @@ const DecisionsConfig = Schema.Struct({
   ).annotate({ description: 'Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row.' }),
 })
 
-/** The entries this package still declares itself; `distribution.json` orders them with the carried ones. */
-export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
+/** The entries this package still declares itself; the distribution's plugin packages carry the rest (`distribution-entries.ts`). */
+const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   builtin({
     id: 'usage',
     description: 'usage.record and usage.report over SQLite.',
@@ -226,23 +226,13 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
   startersBuiltin(),
   leftoversBuiltin(),
-  // The packages that carry their own entry, generated in `builtin-entries.gen.ts` from the distribution: declaring them
-  // keeps a build that ships one of them honest, and the profile above decides which of them boot.
-  ...Object.values(pluginBuiltinEntries).flatMap(entry => entry()),
 ]
 
 /**
- * The built-in ids the distribution's default profile names, in order. A distribution is data
- * (plans/work/composition.md): the plugin packages a build ships, plus a default profile in the format `notre --profile`
- * reads. This file declares the entries; that profile selects them, and its record's order is the boot order.
- */
-const distributedBuiltinIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
-
-/**
- * The registry a distribution's default profile names: every entry it lists, in that order. An id it names that no entry
- * declares has no code to load, so it is a broken distribution rather than a quiet boot. An entry it leaves out is
- * skipped: a build that ships fewer packages boots the set it has, instead of refusing to start over a plugin it does
- * not contain.
+ * The registry a distribution's default profile names: every entry it lists, each after the entries it requires
+ * (`requires.plugins`) or boots after (`after`), otherwise in the profile's order. An id no entry declares is skipped, like an entry the profile
+ * leaves out: a build that ships fewer packages boots the set it has instead of refusing to start over a plugin it does
+ * not contain, and `plugins.list` names what is missing.
  */
 export const fromDistribution = (options: {
   readonly declared: ReadonlyArray<BuiltinPlugin>
@@ -255,28 +245,50 @@ export const fromDistribution = (options: {
   readonly shipped?: Readonly<Record<string, boolean>>
 }): ReadonlyArray<BuiltinPlugin> => {
   const byId = new Map(options.declared.map(entry => [entry.id, entry]))
-  const undeclared = options.ids.filter(id => !byId.has(id))
-  if (undeclared.length > 0)
-    throw new Error(
-      `packages/runtime/distribution.json disagrees with the built-in entries this package declares: ${undeclared
-        .map(id => `${id} is listed but not declared`)
-        .join('; ')}`,
-    )
-  return options.ids.flatMap(id => {
+  const listed = options.ids.flatMap(id => {
     const entry = byId.get(id)
     const shipped = options.shipped?.[id]
     if (entry === undefined) return []
     return [shipped === undefined ? entry : { ...entry, enabledByDefault: shipped }]
   })
+  return inRequiresOrder(listed)
 }
 
-/** The built-in entries this package ships, in the order the distribution's default profile lists them. */
-export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution({
-  declared: declaredBuiltins,
-  ids: distributedBuiltinIds,
-  shipped: Record.filterMap(distributionProfile.document.config?.plugins?.builtin ?? {}, settings =>
-    settings.enabled === undefined ? Result.failVoid : Result.succeed(settings.enabled),
-  ),
+/** Each entry after the entries it requires or names in `after`; independent ones keep the order they came in. */
+const inRequiresOrder = (entries: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
+  const byId = new Map(entries.map(entry => [entry.id, entry]))
+  const placed = new Set<string>()
+  const visiting = new Set<string>()
+  const ordered: Array<BuiltinPlugin> = []
+  const visit = (entry: BuiltinPlugin): void => {
+    if (placed.has(entry.id) || visiting.has(entry.id)) return
+    visiting.add(entry.id)
+    for (const id of [...requiredPlugins(entry.manifest ?? {}).map(required => required.id), ...(entry.manifest?.after ?? [])]) {
+      const dependency = byId.get(id)
+      if (dependency !== undefined) visit(dependency)
+    }
+    visiting.delete(entry.id)
+    placed.add(entry.id)
+    ordered.push(entry)
+  }
+  entries.forEach(visit)
+  return ordered
+}
+
+/**
+ * The built-in entries this build ships: the runtime's own and those its plugin packages carry, in the order the
+ * distribution's default profile and their requirements give. `home` caches the plugin index between boots.
+ */
+export const distributionBuiltins = Effect.fn('distribution builtins')(function* (options: { readonly home?: string } = {}) {
+  const carried = yield* carriedBuiltins({ ...options, ids: distributedBuiltinIds })
+
+  return fromDistribution({
+    declared: [...declaredBuiltins, ...carried],
+    ids: distributedBuiltinIds,
+    shipped: Record.filterMap(distributionProfile.document.config?.plugins?.builtin ?? {}, settings =>
+      settings.enabled === undefined ? Result.failVoid : Result.succeed(settings.enabled),
+    ),
+  })
 })
 
 /**

@@ -58,7 +58,7 @@ export interface SurfaceOverlay {
 
 /**
  * One entry per id, at the place the id first appears, as the last entry of that id declares it: a test or a host lists
- * the distribution's entries and then its own entry for an id it replaces (`[...builtinPlugins, entry('models', …)]`).
+ * the distribution's entries and then its own entry for an id it replaces (`distribution => [...distribution, entry('models', …)]`).
  */
 export const lastEntryPerId = (entries: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
   const last = new Map(entries.map(entry => [entry.id, entry]))

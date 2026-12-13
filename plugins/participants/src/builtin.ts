@@ -1,7 +1,7 @@
 import { ParticipantsOptions } from './settings.ts'
 
 /**
- * The `participants` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `participants` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default: setup does no I/O and scans nothing; `$USER` is read once and the tables appear with the first profile read.
  */
 export const participantsBuiltin = {

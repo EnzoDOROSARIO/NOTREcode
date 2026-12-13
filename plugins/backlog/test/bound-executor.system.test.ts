@@ -7,7 +7,7 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { type Message, messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -181,8 +181,8 @@ const boot = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(entry => entry.id !== 'backlog'),
+      builtins: distribution => [
+        ...distribution.filter(entry => entry.id !== 'backlog'),
         builtin({
           id: 'agent-loop',
           description: 'The native agent loop; every case here starts an external CLI turn instead.',

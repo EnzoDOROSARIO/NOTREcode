@@ -268,6 +268,11 @@ export const PluginManifest = Schema.Struct({
   ),
   /** The name of the entry module's export holding the config Schema (`configSchema`); built-ins pass the Schema itself. */
   config: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * Plugin ids this one boots after when they are on, without needing them: an opt-in plugin whose operations it calls
+   * when present. `requires.plugins` orders the same way and also refuses to start without them.
+   */
+  after: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   requires: Schema.optionalKey(
     Schema.Struct({
       /** Plugin ids this plugin needs, each with an optional version range it was written against. */

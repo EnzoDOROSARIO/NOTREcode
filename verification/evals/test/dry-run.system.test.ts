@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin } from '@notrecode/models'
 import { modelsList } from '@notrecode/models/contracts'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Schema } from 'effect'
 import { type EvalOptions, EvalReport, providerFor, runEval } from '../src/runner.ts'
 import { tasks } from '../src/tasks.ts'
@@ -24,8 +24,8 @@ const listedThrough = (options: EvalOptions) =>
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(each => each.id !== 'models'),
+      builtins: distribution => [
+        ...distribution.filter(each => each.id !== 'models'),
         builtin({ id: 'models', description: 'models', enabledByDefault: true, config: NoConfig, plugins: () => [modelsPlugin(), providerFor(options)] }),
       ],
     })

@@ -16,7 +16,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({

@@ -6,7 +6,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { instructionsPlugin } from '@notrecode/instructions'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceJjPlugin, type WorkspaceJjOptions } from '@notrecode/workspace-jj'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
@@ -75,8 +75,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
+    builtins: distribution => [
+      ...distribution.filter(each => each.id !== 'reviews' && each.id !== 'backlog'),
       ...extra,
       builtin({ id: 'backlog', description: 'backlog', enabledByDefault: true, config: NoConfig, plugins: () => [backlogPlugin(options.backlog ?? {})] }),
     ],

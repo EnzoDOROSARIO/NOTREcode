@@ -7,7 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { notifyPublish } from '@notrecode/runtime-contracts/notifications'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { triggersPlugin } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Schema, type Scope } from 'effect'
 import { budgetsPlugin, type BudgetsOptions } from '../src/index.ts'
@@ -77,8 +77,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: [
-        ...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation' && (capture === undefined || entry.id !== 'inbox')),
+      builtins: distribution => [
+        ...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation' && (capture === undefined || entry.id !== 'inbox')),
         ...extra,
       ],
       plugins: [

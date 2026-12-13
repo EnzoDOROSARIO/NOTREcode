@@ -64,8 +64,10 @@ A distribution is not a new format. It is two things, and the file keeps them se
    `packages/runtime/src/config.ts` defines. Its `plugins.builtin` record names the built-in set (a profile already
    treats that record's keys as the built-in ids it switches), each entry keeping its own default.
 
-`packages/runtime/src/builtins.ts` declares the built-in entries and reads that profile: the record's order is the boot
-order, and a manifest whose ids disagree with the declared entries throws at load instead of dropping a built-in silently.
+`packages/runtime/src/builtins.ts` declares the runtime's own entries and reads that profile; the entries a plugin
+package carries (`./builtin`) come from the plugin index (`packages/runtime/src/distribution-entries.ts`): a source run
+indexes the checkout's `plugins/` and imports each entry by file URL, and a release build embeds the default profile's
+entry chunks (`apps/cli/build.ts`). Each entry boots after the entries it requires, otherwise in the record's order.
 
 `packages/runtime/src/plugin-loaders.gen.ts` is the other half, and it is generated too (`node
 tooling/composition/loaders.ts`, registered in `tooling/regen`): one row per plugin package the core loads, so a built-in
@@ -85,12 +87,6 @@ each takes it as an argument and returns text instead of writing its own file:
 A plugin package the distribution leaves out is not read at all: it has no command row, no flag syntax, no lazy loader
 and no core loader. That is the difference the release distribution hides — every workspace plugin is in it, so
 `regen --check` stays byte-identical — and a build with a smaller one shows.
-
-Both mains take `--distribution <file>`, relative to the root, so a build is generated from the same tree with a
-different plugin set:
-
-    node tooling/plugin-surfaces/main.ts --distribution my-distribution.json
-    node tooling/composition/loaders.ts . --distribution my-distribution.json
 
 `tooling/regen` lists `packages/runtime/distribution.json` as an input of both generators, so changing what a build ships
 reruns them instead of trusting a cached verdict.

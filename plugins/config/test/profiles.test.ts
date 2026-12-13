@@ -4,12 +4,15 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
-import { builtinPlugins, configResolve, ConfigLayers, local, runtimeInfo, UserProfileFile, UserProfiles } from '@notrecode/runtime'
+import { configResolve, ConfigLayers, local, runtimeInfo, UserProfileFile, UserProfiles, distributionBuiltins } from '@notrecode/runtime'
 import type { ResolvedProfile } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 import { makeProfileService } from '../src/profiles.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
@@ -711,7 +714,7 @@ describe('user profiles in a runtime', () => {
           assert.deepInclude(approvals, { value: 'full-access', source: 'profile' })
           const tracing = yield* kernel.invoke(configResolve, { key: 'tracing.enabled' })
           assert.strictEqual(tracing.source, 'default')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
       }),
     // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
     10_000,
@@ -743,7 +746,7 @@ describe('user profiles in a runtime', () => {
           }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
           assert.include(applied.changed, 'plugins.builtin.backlog')
           assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'backlog')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment))))
       }),
     // Boots a whole local runtime and waits on a real file-system event: over 2 s when the suite saturates the CPU.
     25_000,
@@ -769,7 +772,7 @@ describe('user profiles in a runtime', () => {
           assert.include(info.plugins.builtin, 'backlog')
           const listed = yield* kernel.invokeEncoded('profiles.list', {})
           assert.include(JSON.stringify(listed), '"selectedBy":"invocation"')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
       }),
     // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
     10_000,

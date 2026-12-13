@@ -2,12 +2,15 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { builtinPlugins, Runtime, server } from '@notrecode/runtime'
+import { Runtime, server, distributionBuiltins } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { membersAdd, orgsCreate } from '../src/contracts.ts'
 import { alice, root } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const tokens = { ALICE: 'alice-token-4f2a', BOB: 'bob-token-9d0c', CAROL: 'carol-token-17be' }
 
@@ -86,7 +89,7 @@ describe('members over notre serve', () => {
           const stranger = yield* post({ url, operation: 'threads.list', token: tokens.CAROL, body: {} })
           assert.strictEqual(stranger.status, 200, stranger.text)
           assert.notInclude(stranger.text, thread.id, 'a non-member token lists no thread of the organization')
-        }).pipe(Effect.provide(server({ project: null, pluginLoad: 'off', builtins }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(server({ project: null, pluginLoad: 'off', builtins: () => builtins }).pipe(Layer.provide(environment))))
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))),
     60_000,
   )

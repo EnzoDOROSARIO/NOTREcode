@@ -2,7 +2,7 @@ import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/setting
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import type { SerializedTurn } from '@notrecode/models/settings'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { builtinPlugins, type BuiltinPlugin, forSurface, SurfaceConfig, projectEntries, serverEntries } from '@notrecode/runtime'
+import { type BuiltinPlugin, forSurface, SurfaceConfig, projectEntries, serverEntries } from '@notrecode/runtime'
 import { Schema, type Types } from 'effect'
 
 /** The tools the dev agent may call besides the real ones: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
@@ -45,19 +45,21 @@ const webEnabled = (project: string | null): Readonly<Record<string, boolean>> =
  * model between; a turn that names none starts on the first. The dev entry passes the demo tool plugin as an extra base
  * plugin; every capability is reached through the same operations the CLI and agents use.
  */
-export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPlugin> => {
-  const models: Types.Mutable<Record<string, Schema.Json>> = {}
-  const agentLoop: Types.Mutable<Record<string, Schema.Json>> = { agents: [devAgent()] }
-  if (options.scriptedTurns !== undefined) {
-    models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scriptedTurns), models: ['default', 'alt'] }
-    agentLoop['defaultModel'] = 'scripted/default'
-  }
-  if (options.offlineModel === true) models['offline'] = true
+export const webBuiltins =
+  (options: WebProfileOptions) =>
+  (distribution: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
+    const models: Types.Mutable<Record<string, Schema.Json>> = {}
+    const agentLoop: Types.Mutable<Record<string, Schema.Json>> = { agents: [devAgent()] }
+    if (options.scriptedTurns !== undefined) {
+      models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scriptedTurns), models: ['default', 'alt'] }
+      agentLoop['defaultModel'] = 'scripted/default'
+    }
+    if (options.offlineModel === true) models['offline'] = true
 
-  return withConfigBuiltin(
-    forSurface([...builtinPlugins, pluginManagerBuiltin], {
-      enabled: webEnabled(options.project),
-      config: { models: SurfaceConfig.forced(models), 'agent-loop': SurfaceConfig.defaults(agentLoop) },
-    }),
-  )
-}
+    return withConfigBuiltin(
+      forSurface([...distribution, pluginManagerBuiltin], {
+        enabled: webEnabled(options.project),
+        config: { models: SurfaceConfig.forced(models), 'agent-loop': SurfaceConfig.defaults(agentLoop) },
+      }),
+    )
+  }

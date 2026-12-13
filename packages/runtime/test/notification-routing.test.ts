@@ -14,7 +14,7 @@ import {
   type RouteRequest,
 } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Ref, Schema } from 'effect'
-import { builtin, builtinPlugins, local, type ProfileOptions } from '../src/index.ts'
+import { builtin, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -133,7 +133,7 @@ describe('the notification router is composed like any other built-in', () => {
         profile: {
           project: dirs.project,
           pluginLoad: 'off',
-          builtins: [...builtinPlugins, replacementReceiver(seen)],
+          builtins: distribution => [...distribution, replacementReceiver(seen)],
           onlyBuiltins: ['threads', 'runs', 'notification-routing', 'members', 'fixture-receiver'],
         },
         use: Effect.gen(function* () {

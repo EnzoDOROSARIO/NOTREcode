@@ -1,3 +1,4 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@notrecode/inbox/contracts'
 import { pushPublicKey } from '@notrecode/inbox/web-push'
@@ -10,8 +11,11 @@ import { runsStart } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { fromDistribution } from '../src/builtins.ts'
-import { builtin, builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { builtin, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo, distributionBuiltins } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
@@ -88,7 +92,7 @@ describe('built-in plugins', () => {
         ids: [...builtinPlugins.map(entry => entry.id), 'fixture-loop', 'fixture-runtime'],
         shipped: { 'fixture-loop': false },
       })
-      const profile = { project: dirs.project, pluginLoad: 'off', builtins, onlyBuiltins: ['fixture-runtime', 'fixture-loop'] } as const
+      const profile = { project: dirs.project, pluginLoad: 'off', builtins: () => builtins, onlyBuiltins: ['fixture-runtime', 'fixture-loop'] } as const
       const ids = Effect.gen(function* () {
         const kernel = yield* Kernel
 
@@ -116,7 +120,7 @@ describe('built-in plugins', () => {
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-server-only': { enabled: true } } } })
       yield* session({
         home: dirs.home,
-        profile: { project: dirs.project, pluginLoad: 'off', builtins: [...builtinPlugins, serverOnly] },
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: distribution => [...distribution, serverOnly] },
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const info = yield* kernel.invoke(runtimeInfo, {})
@@ -149,6 +153,7 @@ describe('built-in plugins', () => {
               'triggers',
               'delegation',
               'goals',
+              'models',
               'decide',
               'plans',
               'handoff',
@@ -156,21 +161,22 @@ describe('built-in plugins', () => {
               'project-scripts',
               'host-monitor',
               'reviews',
+              'agent-loop',
               'replay',
               'workflows',
               'agent-mail',
               'thread-notify',
+              'artifacts',
               'workstream',
               'skills',
               'launcher',
               'web-tools',
-              'artifacts',
+              'drafts',
+              'members',
               'backup',
               'doctor',
               'secrets',
               'secret-stores',
-              'drafts',
-              'members',
               'participants',
               'server-clients',
               'ui-host',
@@ -202,8 +208,6 @@ describe('built-in plugins', () => {
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',
-              'models',
-              'agent-loop',
             ])
             assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
             assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))
@@ -260,7 +264,7 @@ describe('built-in plugins', () => {
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-runtime': { enabled: true } } } })
       yield* session({
         home: dirs.home,
-        profile: { project: dirs.project, pluginLoad: 'off', builtins: [...builtinPlugins, loopEntry, runtimeEntry] },
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: distribution => [...distribution, loopEntry, runtimeEntry] },
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
@@ -282,7 +286,7 @@ describe('built-in plugins', () => {
         profile: {
           project: dirs.project,
           pluginLoad: 'off',
-          builtins: [...builtinPlugins, loopEntry, runtimeEntry],
+          builtins: distribution => [...distribution, loopEntry, runtimeEntry],
           onlyBuiltins: ['threads', 'fixture-runtime', 'inbox', 'budgets'],
         },
         use: Effect.gen(function* () {

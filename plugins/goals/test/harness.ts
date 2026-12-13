@@ -7,7 +7,7 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsWatch } from '@notrecode/runs'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { type Fire, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -74,7 +74,7 @@ export const session = <A, E>(input: {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => !['triggers', 'delegation', 'goals'].includes(entry.id)), ...extra],
+    builtins: distribution => [...distribution.filter(entry => !['triggers', 'delegation', 'goals'].includes(entry.id)), ...extra],
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       goalsPlugin(input.goals),

@@ -3,7 +3,7 @@ import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/servi
 import { Effect } from 'effect'
 import { ThreadsConfig, threadsOptionsOf } from './settings.ts'
 
-/** The `threads` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). */
+/** The `threads` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). */
 export const threadsBuiltin = {
   id: 'threads',
   description: 'Threads, messages and presence.',

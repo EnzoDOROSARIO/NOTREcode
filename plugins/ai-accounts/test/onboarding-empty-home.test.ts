@@ -70,7 +70,7 @@ const installation = (env: Readonly<Record<string, string>>) =>
     project: null,
     pluginLoad: 'off',
     onlyBuiltins: ['ai-accounts'],
-    builtins: [aiAccountsEntry()],
+    builtins: () => [aiAccountsEntry()],
   }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env })))))
 
 /** The declared step, read off the plugin's entry: what `onboarding.status` reports for `ai-accounts`. */

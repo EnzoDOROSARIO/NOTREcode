@@ -1,3 +1,4 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -8,10 +9,13 @@ import { healthReport } from '@notrecode/observability'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
-import { builtinPlugins } from '../src/builtins.ts'
+import { distributionBuiltins } from '../src/builtins.ts'
 import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { PluginOperationFailed, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** One plugin whose exposed command claims a one-letter shortcut (`cli.aliases`), under a group of its own. */
 const aliasPlugin = (options: { readonly id: string; readonly operation: string; readonly letter: string }) => {
@@ -546,7 +550,7 @@ describe('installation.doctor', () => {
           profile: {
             project: dirs.project,
             pluginLoad: 'off',
-            builtins: withoutModelBuiltins,
+            builtins: () => withoutModelBuiltins,
             plugins: [selectedAgentPlugin({ agent: 'codex', served: false })],
           },
           use: Effect.gen(function* () {
@@ -573,7 +577,7 @@ describe('installation.doctor', () => {
           profile: {
             project: dirs.project,
             pluginLoad: 'off',
-            builtins: withoutModelBuiltins,
+            builtins: () => withoutModelBuiltins,
             plugins: [selectedAgentPlugin({ agent: 'codex', served: true })],
           },
           use: Effect.gen(function* () {
@@ -596,7 +600,7 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', builtins: withoutModelBuiltins, plugins: [subscriptionOnlyPlugin] },
+          profile: { project: dirs.project, pluginLoad: 'off', builtins: () => withoutModelBuiltins, plugins: [subscriptionOnlyPlugin] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))

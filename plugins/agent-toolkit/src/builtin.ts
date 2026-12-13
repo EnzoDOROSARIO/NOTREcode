@@ -4,7 +4,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 /**
- * The `agent-toolkit` built-in entry, as data, carried by the package it loads (`builtin-entries.gen.ts`), so the runtime
+ * The `agent-toolkit` built-in entry, as data, carried by the package it loads (`distribution-entries.ts`), so the runtime
  * imports no implementation of it. On by default: the plugin reads other plugins' registries on request, stores nothing
  * and starts nothing.
  */

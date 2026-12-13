@@ -1,3 +1,4 @@
+import { distributionBuiltins } from '@notrecode/runtime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
@@ -6,6 +7,9 @@ import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * The plugin-manager batch of the remote-cmds plan (B4): every `notre plugins …` / `notre packs …` command that used to
@@ -290,7 +294,7 @@ describe('the full profile lists every built-in the CLI registers', () => {
             return result.stdout
           })
         // Every entry a full boot composes: the runtime's own, the plugin manager, one per capability and `config` last.
-        const registered = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false }).map(entry => entry.id)
+        const registered = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins).map(entry => entry.id)
         assert.isAbove(registered.length, 1)
 
         const listed = Schema.decodeUnknownSync(PluginRows)(yield* withOutput(['plugins', 'list', '--json'])).map(row => row.id)

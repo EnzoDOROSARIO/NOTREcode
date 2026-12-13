@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
-import { builtinPlugins, local } from '@notrecode/runtime'
+import { local } from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Effect, Layer, Option } from 'effect'
 import { environment, platform, scratch } from './harness.ts'
@@ -86,7 +86,7 @@ const homeWith = (options: { readonly tracing: boolean; readonly pluginFile: str
   })
 
 /** A boot that loads the home's plugin files, as the CLI does whenever `plugins/` holds one. */
-const profile = { project: null, pluginLoad: 'once', builtins: builtinPlugins } as const
+const profile = { project: null, pluginLoad: 'once' } as const
 
 const boot = (options: {
   readonly home: string

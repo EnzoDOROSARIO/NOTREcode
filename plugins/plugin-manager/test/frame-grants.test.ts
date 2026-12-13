@@ -1,6 +1,11 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect } from 'effect'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@notrecode/runtime'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { Grants } from '../src/grants.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** The operations the compositions Operations panel calls besides the ones it serves: the registry it lists and explains. */
 const registryReads = ['operations.explain', 'operations.list']

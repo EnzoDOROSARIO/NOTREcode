@@ -6,7 +6,6 @@ import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import type { SerializedTurn } from '@notrecode/models'
 import {
-  builtinPlugins,
   type BuiltinPlugin,
   forSurface,
   localInvocation,
@@ -72,7 +71,7 @@ export interface LocalOptions {
  * The runtime's entries as `connectLocal` boots them: the capabilities it turns on by default, the scripted and offline
  * models in the `models` entry's own config, and a scripted turn that names no model starting on `scripted/default`.
  */
-const localEntries = (options: LocalOptions): ReadonlyArray<BuiltinPlugin> => {
+const localEntries = (options: LocalOptions, distribution: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
   const enabled = new Set<LocalCapability>(options.capabilities ?? localCapabilities)
   const models: Types.Mutable<Record<string, Schema.Json>> = {}
   const config: Types.Mutable<NonNullable<SurfaceOverlay['config']>> = {}
@@ -83,7 +82,7 @@ const localEntries = (options: LocalOptions): ReadonlyArray<BuiltinPlugin> => {
   if (options.offlineModel === true) models['offline'] = true
   if (!Record.isEmptyRecord(models)) config['models'] = SurfaceConfig.forced(models)
 
-  return forSurface([...builtinPlugins, pluginManagerBuiltin], { enabled: Object.fromEntries(localCapabilities.map(id => [id, enabled.has(id)])), config })
+  return forSurface([...distribution, pluginManagerBuiltin], { enabled: Object.fromEntries(localCapabilities.map(id => [id, enabled.has(id)])), config })
 }
 
 const configLayer = (options: LocalOptions) => {
@@ -93,11 +92,11 @@ const configLayer = (options: LocalOptions) => {
 
 /** The local runtime layer `connectLocal` boots: the chosen profile with the runtime's and the SDK's built-ins. */
 const localRuntimeLayer = (options: LocalOptions = {}) => {
-  const entries = [...localEntries(options), ...(options.builtins ?? [])]
+  const entriesOf = (distribution: ReadonlyArray<BuiltinPlugin>) => [...localEntries(options, distribution), ...(options.builtins ?? [])]
   return runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
     // `config` last, as in `notre`: its registry covers every entry before it.
-    builtins: options.config === true ? withConfigBuiltin(entries) : entries,
+    builtins: distribution => (options.config === true ? withConfigBuiltin(entriesOf(distribution)) : entriesOf(distribution)),
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),

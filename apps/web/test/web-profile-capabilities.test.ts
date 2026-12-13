@@ -1,7 +1,12 @@
+import { Effect } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/settings'
-import { projectEntries, serverEntries } from '@notrecode/runtime'
+import { projectEntries, serverEntries, distributionBuiltins } from '@notrecode/runtime'
 import { devAgent, webBuiltins } from '../src/server/profile.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * The web dev entry is what a scratch instance serves, and `notre plugins list` on that home reads the CLI's defaults:
@@ -10,15 +15,19 @@ import { devAgent, webBuiltins } from '../src/server/profile.ts'
  */
 describe('the web dev profile', () => {
   it('turns on every entry a `notre serve` server turns on', () => {
-    const enabled = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' }).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])))
+    const enabled = new Set(
+      webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' })(builtinPlugins).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])),
+    )
     assert.isTrue(enabled.has('watchtower'), 'watchtower, which `notre plugins list` names enabled, loads on the page too')
-    const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' }).map(entry => entry.id))
+    const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' })(builtinPlugins).map(entry => entry.id))
     const missing = serverEntries.filter(id => ids.has(id) && !enabled.has(id))
     assert.deepStrictEqual(missing, [], 'no capability the server loads is off in the dev entry')
   })
 
   it('keeps the entries that read the project off when it serves none (the dev app without --project)', () => {
-    const enabled = new Set(webBuiltins({ scriptedTurns: undefined, project: null }).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])))
+    const enabled = new Set(
+      webBuiltins({ scriptedTurns: undefined, project: null })(builtinPlugins).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])),
+    )
     assert.deepStrictEqual(
       projectEntries.filter(id => enabled.has(id)),
       [],

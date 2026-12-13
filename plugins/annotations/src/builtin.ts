@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 const AnnotationsOptions = Schema.Struct({})
 
 /**
- * The `annotations` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`).
+ * The `annotations` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * On by default: it spends nothing until a person annotates, and it needs the threads plugin, whose messages carry the
  * quotes.
  */

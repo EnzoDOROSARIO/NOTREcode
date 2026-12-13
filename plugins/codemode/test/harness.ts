@@ -7,7 +7,7 @@ import { layer } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime } from '@notrecode/runtime'
+import { builtin, local, type Runtime } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
@@ -200,7 +200,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       plugins: () => [codemode(options.codemode), codemodeToolModePlugin(options.codemode)],
     }),
   ]
-  const runtime = local({ project: null, pluginLoad: 'off', builtins: [...builtinPlugins, ...extra] })
+  const runtime = local({ project: null, pluginLoad: 'off', builtins: distribution => [...distribution, ...extra] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }

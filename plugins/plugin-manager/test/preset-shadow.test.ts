@@ -36,7 +36,7 @@ describe('a user preset named like a built-in', () => {
         )
         yield* session({
           home: dirs.home,
-          profile: { builtins: managerBuiltins },
+          profile: { builtins: () => managerBuiltins },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const exit = yield* Effect.exit(kernel.invoke(presetsList, {}))

@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 const CatchUpOptions = Schema.Struct({})
 
 /**
- * The `catch-up` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`).
+ * The `catch-up` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * On by default: it spends no tokens or money, only a few message reads when a thread opens on its "Since you left" line.
  */
 export const catchUpBuiltin = {

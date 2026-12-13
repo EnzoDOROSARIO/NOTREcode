@@ -71,7 +71,6 @@ describe('the generated list', () => {
       'docs/reference/commands.md',
       'docs/reference/config.md',
       'docs/reference/operations.md',
-      'packages/runtime/src/builtin-entries.gen.ts',
       'packages/runtime/src/http-mounts.gen.ts',
       'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
@@ -94,7 +93,6 @@ describe('the generated list', () => {
         'cli-exposed',
         'distribution-loaders',
         'plugin-contracts',
-        'builtin-entries',
         'marketplace',
         'research-index',
         'ci-circleci',
@@ -124,17 +122,7 @@ describe('the generated list', () => {
     )
     assert.deepStrictEqual(
       generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
-      [
-        'packages/sdk',
-        'docs/reference',
-        'cli-alias-levels',
-        'plugin-islands',
-        'plugin-surfaces',
-        'cli-exposed',
-        'distribution-loaders',
-        'plugin-contracts',
-        'builtin-entries',
-      ],
+      ['packages/sdk', 'docs/reference', 'cli-alias-levels', 'plugin-islands', 'plugin-surfaces', 'cli-exposed', 'distribution-loaders', 'plugin-contracts'],
     )
   })
 

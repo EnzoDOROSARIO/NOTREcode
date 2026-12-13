@@ -75,7 +75,7 @@ describe('exposed manifest refresh', () => {
       const runtime = local({
         project,
         pluginLoad: 'off',
-        builtins: [
+        builtins: () => [
           {
             id: 'listing',
             description: 'Manifest catalog fixture',

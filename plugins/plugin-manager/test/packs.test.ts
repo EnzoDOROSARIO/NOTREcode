@@ -31,7 +31,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...managerBuiltins, agentLoop] }
+const profile = { builtins: () => [...managerBuiltins, agentLoop] }
 
 const fixtures = (path: Path.Path) => path.join(import.meta.dirname, 'fixtures', 'claude-marketplace')
 

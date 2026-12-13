@@ -3,11 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
-import { local, requiredPlugins, type RuntimeServices } from '@notrecode/runtime'
+import { local, requiredPlugins, type RuntimeServices, distributionBuiltins } from '@notrecode/runtime'
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 // The CLI's composition root is the one list of every built-in (runtime entries plus CLI capabilities).
 import { capabilities, cliBuiltins } from '../../../apps/cli/src/profile.ts'
 import { checkNoNodeImports, type ConformanceReport, formatReport, runConformance } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Every built-in plugin through the conformance suite, and every plugin package's sources through no-node-imports.
@@ -56,7 +59,7 @@ describe('built-in plugin conformance', () => {
         const path = yield* Path.Path
         const here = import.meta.dirname
         const repo = path.join(here, '..', '..', '..')
-        const builtins = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })
+        const builtins = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins)
 
         const reports = yield* Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -82,7 +85,7 @@ describe('built-in plugin conformance', () => {
           )
         }).pipe(
           Effect.provide(
-            local({ project: null, builtins, pluginLoad: 'off', eventsBackend: 'in-process' }).pipe(
+            local({ project: null, builtins: () => builtins, pluginLoad: 'off', eventsBackend: 'in-process' }).pipe(
               Layer.provideMerge(NodeServices.layer),
               Layer.provide(
                 ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-home-' }) } })),

@@ -5,7 +5,6 @@ import { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
-import { builtinEntriesFile } from '../composition/builtins.ts'
 
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
@@ -108,14 +107,6 @@ export const generated: ReadonlyArray<Generated> = [
     inputs: ['packages/runtime/distribution.json', 'apps/cli/package.json', 'plugins/*/package.json', 'plugins/*/src/**/*.ts'],
     regenerate: root => ['node', 'tooling/plugin-contracts/main.ts', root],
     verify: root => ['node', 'tooling/plugin-contracts/main.ts', root, '--check'],
-  },
-  {
-    // The packages that carry their own built-in entry: the core's half of `./builtin`, answered by the distribution.
-    name: 'builtin-entries',
-    paths: [builtinEntriesFile],
-    inputs: ['packages/runtime/distribution.json', 'packages/*/package.json', 'plugins/*/package.json'],
-    regenerate: root => ['node', 'tooling/composition/builtins.ts', root],
-    verify: root => ['node', 'tooling/composition/builtins.ts', root, '--check'],
   },
   {
     // The marketplace data `plugins.catalog` serves: pitch, use cases, features and screenshots per plugin, so a build

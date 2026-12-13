@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
-import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
+import { local, type ProfileOptions, type Runtime, distributionBuiltins } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { pluginManagerBuiltin } from '../src/builtin.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** The runtime's built-ins plus this one, which hosts append. */
 export const managerBuiltins = [...builtinPlugins, pluginManagerBuiltin]
@@ -36,7 +39,7 @@ export const session = <A, E>(options: {
 }) =>
   options.use.pipe(
     Effect.provide(
-      local({ project: null, pluginLoad: 'once', builtins: managerBuiltins, ...options.profile }).pipe(
+      local({ project: null, pluginLoad: 'once', builtins: () => managerBuiltins, ...options.profile }).pipe(
         Layer.provideMerge(
           Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home, ...options.env } }))),
         ),

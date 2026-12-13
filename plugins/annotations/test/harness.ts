@@ -4,7 +4,7 @@ import { withConfigBuiltin } from '@notrecode/config/builtin'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 /** A fresh installation home. */
@@ -53,7 +53,12 @@ export const session = <A, E>(
       ],
     }),
   ]
-  const runtime = local({ project: null, pluginLoad: 'off', builtins: withConfigBuiltin([...builtinPlugins, ...extra]), plugins: options.plugins ?? [] })
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: distribution => withConfigBuiltin([...distribution, ...extra]),
+    plugins: options.plugins ?? [],
+  })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }

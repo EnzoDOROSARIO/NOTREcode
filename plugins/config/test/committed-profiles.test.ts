@@ -1,7 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, distributionProfile, ProjectConfigFile, UserProfileFile } from '@notrecode/runtime'
+import { distributionProfile, ProjectConfigFile, UserProfileFile, distributionBuiltins } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Result, Schema } from 'effect'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * plans/17 UP4: a committed profile is decoded before a boot ever applies it, because a switch a plugin no longer has

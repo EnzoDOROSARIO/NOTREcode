@@ -55,7 +55,7 @@ describe('plugins.conformance', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { builtins: [...managerBuiltins, wiper] },
+          profile: { builtins: () => [...managerBuiltins, wiper] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const inbox = yield* kernel.invoke(pluginsConformance, { plugin: 'inbox' })

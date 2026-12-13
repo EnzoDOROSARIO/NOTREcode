@@ -19,7 +19,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, Kernel as KernelService } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { instructionsPlugin } from '@notrecode/instructions'
@@ -95,7 +95,7 @@ const program = Effect.gen(function* () {
   const runtime = local({
     project: root,
     pluginLoad: 'off',
-    builtins: [...builtinPlugins.filter(entry => entry.id !== 'delegation' && entry.id !== 'triggers'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'delegation' && entry.id !== 'triggers'), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin()],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))

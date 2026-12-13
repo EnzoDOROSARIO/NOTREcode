@@ -1,7 +1,12 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { distributionBuiltins } from '@notrecode/runtime'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { runtimeContracts } from '../src/contracts.ts'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** `agent-presets` → `agentPresets`: operation ids spell a plugin id in camel case. */
 const camel = (id: string) => id.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase())
@@ -95,7 +100,7 @@ interface Declaration {
  * operations the CLI serves itself, which no manifest declares: the registry, trust and the secret references.
  */
 const declarations = Effect.map(
-  Effect.forEach(cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false }), entry =>
+  Effect.forEach(cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })(builtinPlugins), entry =>
     Effect.map(Effect.orDie(entry.resolve({})), (plugins): Declaration => ({
       entry: entry.id,
       names: new Set([camel(entry.id), ...plugins.map(plugin => camel(plugin.id))]),

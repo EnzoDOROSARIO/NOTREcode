@@ -14,7 +14,7 @@ import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Layer, Option, Queue, Schema } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { builtin, builtinPlugins, local, type ProfileOptions } from '../src/index.ts'
+import { builtin, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -327,7 +327,7 @@ describe('committed inbox notices are delivered through the routing policy', () 
             profile: {
               project: dirs.project,
               pluginLoad: 'off',
-              builtins: [...builtinPlugins, refusing],
+              builtins: distribution => [...distribution, refusing],
               onlyBuiltins: ['threads', 'runs', 'inbox', 'members', 'health', 'fixture-router'],
             },
             use: Effect.gen(function* () {

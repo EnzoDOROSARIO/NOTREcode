@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /**
- * The `launcher` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `launcher` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default: it reads nothing and runs nothing, it only adds the panel a tab strip's `+` opens.
  */
 export const launcherBuiltin = {

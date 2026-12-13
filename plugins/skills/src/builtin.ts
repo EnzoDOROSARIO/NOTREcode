@@ -1,7 +1,7 @@
 import { SkillsSettings } from './settings.ts'
 
 /**
- * The `skills` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`). On by
+ * The `skills` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: nothing is read until a call.
  */
 export const skillsBuiltin = {

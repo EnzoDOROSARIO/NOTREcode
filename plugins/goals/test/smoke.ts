@@ -12,7 +12,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugins } from '@notrecode/models'
-import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { builtin, local } from '@notrecode/runtime'
 import { type Message, messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersRun } from '@notrecode/triggers'
 import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
@@ -45,8 +45,8 @@ const program = Effect.gen(function* () {
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: [
-      ...builtinPlugins.filter(entry => !['models', 'agent-loop'].includes(entry.id)),
+    builtins: distribution => [
+      ...distribution.filter(entry => !['models', 'agent-loop'].includes(entry.id)),
       builtin({
         id: 'models',
         description: 'The real DeepSeek account DEEPSEEK_API_KEY pays for.',

@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Layer, Schema, Stream } from 'effect'
-import { builtin, builtinPlugins } from '../src/builtins.ts'
+import { builtin } from '../src/builtins.ts'
 import { local } from '../src/index.ts'
 import { pluginsEnable, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -77,9 +77,12 @@ describe('a built-in switched on while running is on probation', () => {
           }).pipe(
             Effect.scoped,
             Effect.provide(
-              local({ project: dirs.project, pluginLoad: 'off', builtins: [...builtinPlugins, wedge(mode)], probationHealthBudget: '500 millis' }).pipe(
-                Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
-              ),
+              local({
+                project: dirs.project,
+                pluginLoad: 'off',
+                builtins: distribution => [...distribution, wedge(mode)],
+                probationHealthBudget: '500 millis',
+              }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
             ),
           )
         }).pipe(Effect.scoped, Effect.provide(platform)),

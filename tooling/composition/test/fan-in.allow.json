@@ -1,11 +1,8 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write fan-in",
   "offenders": {
-    "(mean modules per unit test file)": 539,
-    "(unit test files)": 2342,
-    "packages/design/src/css.ts": 992,
-    "packages/design/src/preset.ts": 992,
-    "packages/design/src/tokens.ts": 1055,
+    "(mean modules per unit test file)": 312.2,
+    "(unit test files)": 2343,
     "packages/host/src/contracts.ts": 976,
     "packages/host/src/file-stamp.ts": 976,
     "packages/host/src/host.ts": 976,
@@ -70,9 +67,6 @@
     "packages/transport/src/errors.ts": 1054,
     "packages/transport/src/protocol.ts": 1056,
     "packages/transport/src/sha256.ts": 1066,
-    "packages/web-plugin/src/button-classes.ts": 896,
-    "packages/web-plugin/src/island.ts": 943,
-    "packages/web-plugin/src/params.ts": 943,
     "plugins/activity/src/contracts.ts": 967,
     "plugins/activity/src/since.ts": 967,
     "plugins/leftovers/src/contracts.ts": 1032,

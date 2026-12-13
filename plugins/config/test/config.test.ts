@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
-import { builtinPlugins, local, runtimeInfo } from '@notrecode/runtime'
+import { local, runtimeInfo, distributionBuiltins } from '@notrecode/runtime'
 import * as RuntimeSchemas from '@notrecode/runtime/schemas'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
@@ -23,6 +23,9 @@ import {
   SettingsCatalog,
   DiffEntry,
 } from '../src/index.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
@@ -637,7 +640,7 @@ describe('config plugin in a runtime', () => {
           }
           const encoded = yield* kernel.invokeEncoded('config.diff', {})
           assert.include(JSON.stringify(encoded), 'tracing.enabled')
-        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
       }),
     // Boots a local runtime with the built-in registry; measured ~1 s idle, over the 2 s default on a loaded machine.
     15_000,

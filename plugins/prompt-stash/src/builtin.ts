@@ -1,7 +1,7 @@
 import { PromptStashOptions } from './contracts.ts'
 
 /**
- * The `prompt-stash` built-in entry, as data (the runtime builds the registry entry from it, `builtin-entries.gen.ts`).
+ * The `prompt-stash` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: its setup migrates a SQLite table, so a pack with prompts enables it.
  */
 export const promptStashBuiltin = {
