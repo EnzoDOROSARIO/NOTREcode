@@ -289,6 +289,43 @@ const returnedExpression = fn => {
   return statements.length === 1 && statements[0].type === 'ReturnStatement' ? statements[0].argument : undefined
 }
 
+const leadingVerbs = new Set(
+  'add apply attach await build check clean close collect compute connect create decode delete detect drain encode ensure fetch find flush get handle init install launch list load lookup make merge open parse persist poll prepare probe publish pull push read record refresh register reload remove render repair replay report request require resolve restore run save scan select send serve set spawn start stop subscribe sync update upgrade validate verify wait watch write'.split(' '),
+)
+
+/** `makeBrowserSupervisor` → `browser supervisor make`; a one-word name takes its package as the subject. */
+const spanNameOf = ({ name, filename }) => {
+  const words = (name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/gu) ?? []).map(word => word.toLowerCase())
+  if (words.length === 0) return undefined
+  const ordered = words.length > 1 && leadingVerbs.has(words[0]) ? [...words.slice(1), words[0]] : words
+  if (ordered.length > 1) return ordered.join(' ')
+  const owner = /\/(?:packages|plugins|apps|tooling|verification)\/([a-z][a-z0-9-]*)\//u.exec(normalizePath(filename))?.[1] ?? 'notrecode'
+  return `${owner} ${ordered[0]}`
+}
+
+/**
+ * The `Effect.fn` rewrite of `const name = (…) => Effect.gen(function* () { … })`, or `undefined` when a mechanical
+ * rewrite could change the meaning: a function expression (`this`), an `async` arrow, an arrow return type other than
+ * `Effect.Effect<…>` (which becomes `Effect.fn.Return<…>`), a wrapped or `this`-bound `Effect.gen`, or a generator that
+ * takes parameters. Type parameters move onto the generator, and Effect.fn keeps them generic.
+ */
+const effectFnReplacement = ({ context, name, arrow, gen }) => {
+  if (arrow.type !== 'ArrowFunctionExpression' || arrow.async) return undefined
+  if (gen?.type !== 'CallExpression' || gen.arguments.length !== 1) return undefined
+  const body = gen.arguments[0]
+  if (body.type !== 'FunctionExpression' || !body.generator || body.async || body.params.length > 0 || body.typeParameters) return undefined
+  const spanName = spanNameOf({ name, filename: context.getFilename() })
+  if (spanName === undefined || !spanNamePattern.test(spanName)) return undefined
+  const source = context.sourceCode
+  const effect = source.getText(gen.callee.object)
+  const params = arrow.params.length === 0 ? '' : source.text.slice(arrow.params[0].start, arrow.params.at(-1).end)
+  const arrowReturn = arrow.returnType ? /^:\s*([A-Za-z_$][\w$]*)\.Effect<([\s\S]*)>$/u.exec(source.getText(arrow.returnType)) : undefined
+  if (arrow.returnType && (arrowReturn === null || arrowReturn[1] !== effect || body.returnType)) return undefined
+  const returnType = arrowReturn ? `: ${effect}.fn.Return<${arrowReturn[2]}>` : body.returnType ? source.getText(body.returnType) : ''
+  const typeParameters = arrow.typeParameters ? source.getText(arrow.typeParameters) : ''
+  return `${effect}.fn('${spanName}')(function* ${typeParameters}(${params})${returnType} ${source.getText(body.body)})`
+}
+
 const referencesIdentifier = (node, name) => visit(node, child => child.type === 'Identifier' && child.name === name)
 
 const catchDropsCause = fn => {
@@ -627,16 +664,20 @@ const plugin = {
       },
     },
     'no-effect-gen-arrow': {
+      meta: { fixable: 'code' },
       create(context) {
         return {
           VariableDeclarator(node) {
             if (!isNamedUnitSource(context) || node.id.type !== 'Identifier' || !isFunctionNode(node.init)) return
             const owner = node.parent?.parent
             if (owner?.type !== 'Program' && owner?.type !== 'ExportNamedDeclaration') return
-            if (!isEffectCall(unwrapExpression(returnedExpression(node.init)), ['gen'], context)) return
+            const returned = returnedExpression(node.init)
+            if (!isEffectCall(unwrapExpression(returned), ['gen'], context)) return
+            const replacement = effectFnReplacement({ context, name: node.id.name, arrow: node.init, gen: returned })
             context.report({
               node: node.id,
               message: `\`${node.id.name}\` is a named effect written as an arrow returning Effect.gen, so a trace cannot name it: write \`Effect.fn('<subject> <verb>')(function* (…) { … })\` (Effect.fnUntraced only on a hot pure path).`,
+              ...(replacement === undefined ? {} : { fix: fixer => fixer.replaceText(node.init, replacement) }),
             })
           },
         }
