@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeLandingGuard } from './landing-guard.ts'
+import { makeLandingHosts } from './landing-hosts.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { LedgerFormat, makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStatus } from './landing-status.ts'
@@ -20,6 +21,9 @@ import { makeLandingStatus } from './landing-status.ts'
  *   unlock                              remove a consumer lock whose owner is gone; exit 1 while it is alive
  *   guard infra --seq N --branch B --why W [--host H] --main SHA
  *   guard excuse --seq N --branch B --detail D --main SHA --files-cmd CMD
+ *   probe --host H --config C --cmd CMD --ssh ALIAS --local 0|1 [--force 1] [--ttl 600] [--conf F] [--require-push 1]
+ *                                       whether a lander can land (S5): the reason, exit 1; nothing, exit 0; cached in
+ *                                       <dir>/probe/<host> and <host>.env as the shell's probe_lander
  *   push begin|ours|end|acquire|release|verify --lane L --pid P …
  *                                       publication (S4): the lane's push lock, the push mutex and verify_landing;
  *                                       verify --out F --token T --remote URL [--repo D --origin URL] writes F.pushed,
@@ -193,6 +197,50 @@ const program = Effect.gen(function* () {
     const all = args.includes('--all')
     yield* Console.log(args.includes('--json') ? yield* status.json(all) : yield* status.text(all))
     return
+  }
+
+  if (command === 'probe') {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const name = flag(args, 'host')
+    if (name === undefined)
+      return yield* new LedgerUsage({ message: 'usage: probe --host H --config C --cmd CMD --ssh ALIAS --local 0|1 [--force 1]', hint: usageHint })
+    const alias = flag(args, 'ssh') ?? name
+    const sshOptions = ['-n', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3']
+    const capture = (program: string, argv: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(ChildProcess.make(program, [...argv], { stdin: 'ignore' }))
+        const [out, err, code] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+          {
+            concurrency: 'unbounded',
+          },
+        )
+
+        return { ok: code === 0, output: `${err.trim()}\n${out.trim()}`.trim() }
+      }).pipe(
+        Effect.scoped,
+        Effect.orElseSucceed(() => ({ ok: false, output: '' })),
+      )
+    const hosts = yield* makeLandingHosts({
+      directory: `${directory}/probe`,
+      conf: flag(args, 'conf') ?? '',
+      ttlSeconds: numberFlag(args, 'ttl', 600),
+      requirePush: flag(args, 'require-push') === '1',
+      transport: {
+        reachable: () => Effect.map(capture('ssh', ['-o', 'ConnectTimeout=5', ...sshOptions, alias, 'true']), answer => answer.ok),
+        run: (target, script) =>
+          target.local
+            ? capture('bash', ['-c', script])
+            : capture('ssh', ['-o', 'ConnectTimeout=8', ...sshOptions, alias, `bash -lc '${script.replaceAll("'", "'\\''")}'`]),
+      },
+    })
+    const why = yield* hosts.probe(
+      { name, config: flag(args, 'config') ?? '', command: flag(args, 'cmd') ?? '', local: flag(args, 'local') === '1' },
+      flag(args, 'force') === '1',
+    )
+    if (Option.isNone(why)) return
+    yield* Console.log(why.value)
+    return yield* new LedgerRefused({ hint: 'The reason names what to write, install or deploy on that host; the next probe runs after the TTL.' })
   }
 
   if (command === 'push') {

@@ -138,7 +138,7 @@ which settles `OPEN` 4 above.
 
 ## Implementation steps
 
-Resume here: S5 (transport: probes, drift, mirror). S1, S3a, S3b, S3c and S4 are built; LANDQ_TS is on in the live
+Resume here: S8 (dispatch: lanes and batches). S1, S3a, S3b, S3c, S4 and S5 are built; LANDQ_TS is on in the live
 queue (2026-12-13), and the shell paths it replaced are deleted once it has run a day. Owner rule for every later slice:
 swap behind a flag, prove it, then delete the shell it replaced in one change (no flag, no fallback, no dead code). Paths below are relative to `plugins/integration-queue/` unless qualified. Each row owns only
 its named files and test; write the named failing case first. Internal adapters have no standalone public path or
@@ -153,6 +153,7 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 | S3c | Guarded requeue behind `LANDQ_TS_GUARD=1` | Built (`src/landing-guard.ts`, `test/fleet-guard.test.ts`) |
 | R5, R5b | Scoped re-gate (`LAND_REGATE=1`) and its lander affinity (`LANDQ_REGATE_AFFINITY=1`) | Built (`src/landing-regate.ts`, `test/fleet-regate.test.ts`, `tooling/land-queue/test/regate-stub.sh`) |
 | S4 | Publication behind `LANDQ_TS_PUSH=1` | Built (`src/landing-push.ts`, `test/fleet-push.test.ts`) |
+| S5 | Lander probe behind `LANDQ_TS_PROBE=1` (drift stays `deploy-lander.ts`, the mirror is S1) | Built (`src/landing-hosts.ts`, `test/fleet-hosts.test.ts`) |
 | S2 | Independent adapter | Planned |
 | S5–S8 | Contracts below; no registration | Planned |
 | S9 | S1–S8, deploy/drift parity from lead-tools S5 | Planned |
