@@ -1,17 +1,15 @@
-import { shareLinksOpen } from '@notrecode/share-links/contracts'
-import { SharePage } from '@notrecode/share-links/page'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import type { HttpMount, MountedRoute } from '@notrecode/transport/http-mount'
 import { Effect, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { MountedRoute } from './server.ts'
+import { shareLinksOpen } from './contracts.ts'
+import { SharePage } from './page.ts'
 
 /**
  * `GET /share/<token>` and its passphrase `POST`: the only page a viewer without a token-authenticated transport can
  * read. The route is transport only (parse the path, cookie and form, render the status); the logic is `shareLinks.open`,
- * invoked as a service like `artifactsRoute`. Mounts bypass the server token table, so the share token is the credential.
+ * invoked as a service. Mounts bypass the server token table, so the share token is the credential.
  */
-
-const prefix = '/share/'
 
 const passphraseForm = Schema.Struct({ passphrase: Schema.String })
 
@@ -32,16 +30,16 @@ const page = (html: string, status: number, extra: Readonly<Record<string, strin
 const methodNotAllowed = () => HttpServerResponse.text('share links are GET pages', { status: 405, headers: securityHeaders })
 
 /** `notre_share` is bound to the one link's path, so another link on the same host never sees it. */
-const grantCookie = (token: string, grant: string, maxAgeSeconds: number, secure: boolean) =>
-  `notre_share=${grant}; HttpOnly; SameSite=Strict; Path=/share/${token}; Max-Age=${String(maxAgeSeconds)}${secure ? '; Secure' : ''}`
+const grantCookie = (options: { readonly path: string; readonly grant: string; readonly maxAgeSeconds: number; readonly secure: boolean }) =>
+  `notre_share=${options.grant}; HttpOnly; SameSite=Strict; Path=${options.path}; Max-Age=${String(options.maxAgeSeconds)}${options.secure ? '; Secure' : ''}`
 
-export const shareLinksRoute = (options: { readonly kernel: KernelShape }): MountedRoute => ({
-  prefix,
+const shareLinksRoute = (options: { readonly kernel: KernelShape; readonly prefix: string }): MountedRoute => ({
+  prefix: options.prefix,
   app: Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     if (request.method !== 'GET' && request.method !== 'POST') return methodNotAllowed()
     const [pathname = '', query = ''] = request.url.split('?')
-    const token = pathname.slice(prefix.length)
+    const token = pathname.slice(options.prefix.length)
     if (token === '') return page(SharePage.notFoundPage(), 404)
     const passphrase =
       request.method === 'POST'
@@ -63,13 +61,14 @@ export const shareLinksRoute = (options: { readonly kernel: KernelShape }): Moun
           : { token, client, grant, refresh }
     return yield* options.kernel.invoke(shareLinksOpen, input).pipe(
       Effect.map(result => {
+        const path = `${options.prefix}${token}`
         if (result.status === 303 && result.grant !== null)
           return HttpServerResponse.empty({
             status: 303,
             headers: {
               ...securityHeaders,
-              location: `${prefix}${token}`,
-              'set-cookie': grantCookie(token, result.grant, result.grantMaxAgeSeconds, request.protocol === 'https'),
+              location: path,
+              'set-cookie': grantCookie({ path, grant: result.grant, maxAgeSeconds: result.grantMaxAgeSeconds, secure: request.protocol === 'https' }),
             },
           })
         const headers = result.status === 429 ? { ...securityHeaders, 'retry-after': String(result.retryAfterSeconds ?? 60) } : securityHeaders
@@ -81,3 +80,6 @@ export const shareLinksRoute = (options: { readonly kernel: KernelShape }): Moun
     )
   }),
 })
+
+/** Mounted whatever the entry says: with the plugin off, every link reads as dead rather than as a missing route. */
+export const httpMount: HttpMount = context => Effect.succeed(shareLinksRoute({ kernel: context.kernel, prefix: context.prefix }))

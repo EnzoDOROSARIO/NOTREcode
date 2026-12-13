@@ -1,7 +1,7 @@
-import type { MountedApp } from '@notrecode/runtime-contracts/services'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Runtime, type RuntimeShape } from '@notrecode/runtime'
 import { layerStaticTokens, makeTransportApp } from '@notrecode/transport'
+import type { MountedApp } from '@notrecode/transport/http-mount'
 import {
   Clock,
   Context,

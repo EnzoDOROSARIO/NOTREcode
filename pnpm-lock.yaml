@@ -3250,6 +3250,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -3685,6 +3688,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -7849,6 +7855,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9003,6 +9012,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -9033,6 +9045,9 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:..

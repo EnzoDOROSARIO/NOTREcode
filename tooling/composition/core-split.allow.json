@@ -9,6 +9,10 @@
       "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
     },
     {
+      "package": "@notrecode/drafts",
+      "reason": "static import: plugins/spaces/src/apply.ts → @notrecode/drafts/document"
+    },
+    {
       "package": "@notrecode/drop",
       "reason": "static import: plugins/secret-sharing/src/plugin.ts → @notrecode/drop/seal; plugins/secret-sharing/src/sharing.ts → @notrecode/drop/seal; plugins/secret-sharing/src/run.ts → @notrecode/drop/seal"
     },
@@ -49,8 +53,8 @@
       "reason": "static import: plugins/backlog/src/executor-dispatch.ts → @notrecode/runs/authoring"
     },
     {
-      "package": "@notrecode/share-links",
-      "reason": "static import: packages/runtime/src/share-links-mount.ts → @notrecode/share-links/page"
+      "package": "@notrecode/secret-stores",
+      "reason": "static import: plugins/secret-vaults/src/vault-backend.ts → @notrecode/secret-stores"
     },
     {
       "package": "@notrecode/skills",
@@ -75,6 +79,10 @@
       "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
     },
     {
+      "package": "@notrecode/drafts",
+      "reason": "static import: plugins/spaces/src/apply.ts → @notrecode/drafts/document"
+    },
+    {
       "package": "@notrecode/drop",
       "reason": "static import: plugins/secret-sharing/src/plugin.ts → @notrecode/drop/seal; plugins/secret-sharing/src/sharing.ts → @notrecode/drop/seal; plugins/secret-sharing/src/run.ts → @notrecode/drop/seal"
     },
@@ -87,8 +95,8 @@
       "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
     },
     {
-      "package": "@notrecode/share-links",
-      "reason": "static import: packages/runtime/src/share-links-mount.ts → @notrecode/share-links/page"
+      "package": "@notrecode/secret-stores",
+      "reason": "static import: plugins/secret-vaults/src/vault-backend.ts → @notrecode/secret-stores"
     },
     {
       "package": "@notrecode/skills",

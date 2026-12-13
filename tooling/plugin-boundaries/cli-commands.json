@@ -22,11 +22,6 @@
     },
     {
       "command": "commands/headless.ts",
-      "plugin": "@notrecode/observability",
-      "split": true
-    },
-    {
-      "command": "commands/headless.ts",
       "plugin": "@notrecode/threads",
       "split": true
     },

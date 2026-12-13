@@ -1,4 +1,4 @@
-import type { MountedApp, WebAppMountShape } from '@notrecode/runtime-contracts/services'
+import type { WebAppMountShape } from '@notrecode/runtime-contracts/services'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import {
@@ -10,66 +10,30 @@ import {
   type RunningServer,
   Unauthenticated,
 } from '@notrecode/transport'
+import type { MountedApp, MountedRoute } from '@notrecode/transport/http-mount'
 import { Duration, Effect, Exit, Layer, Option, Path, Redacted, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { artifactsRoute } from './artifacts-mount.ts'
-import { cacheRoute } from './cache-mount.ts'
-import type { CacheTokens } from './cache-tokens.ts'
 import { invalidConfig, type NotrecodeConfig } from './config.ts'
+import { httpMounts } from './http-mounts.gen.ts'
+import { httpStreamsRoute } from './http-streams-mount.ts'
 import { type LocalCredential, type LocalMode, LocalSignIn } from './local-sign-in.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
-import { mcpEndpoint } from './mcp-endpoint.ts'
 import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
 import { withLocalParticipant } from './participant.ts'
 import { loadPluginEffect } from './plugin-load.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
 import { Secrets } from './secrets.ts'
-import { httpStreamsRoute } from './http-streams-mount.ts'
-import { shareLinksRoute } from './share-links-mount.ts'
-import { TriggersRuntime } from './triggers-builtin.ts'
-import { webhookRoute } from './webhook-mount.ts'
-
-export interface MountedRoute {
-  /** Requests whose path starts with this prefix go to `app`; everything else is the transport. */
-  readonly prefix: string
-  readonly app: MountedApp
-}
 
 export interface ServerSettings {
   readonly config: NotrecodeConfig
-  /** Extra apps mounted on the same address (federation), path-split before the transport sees the request. */
+  /** Apps registered at run time (federation), path-split before the plugins' declared mounts and the transport. */
   readonly mounts?: ReadonlyArray<MountedRoute>
   /** Operation ids a hosted plugin serves (the fleet coordinator), added to `server.expose`. */
   readonly extraExpose?: ReadonlyArray<string>
-  /** Mount the MCP endpoint (`plugins.builtin.mcp.config.http`) at this path, authenticated by the same `server.tokens`. */
-  readonly mcpPath?: `/${string}` | undefined
   /**
    * The web UI the `web-app` built-in registered: its page at `/` and `POST /web/login`, and the browser sessions the
    * transport accepts after `server.tokens` misses. Absent: the transport answers every path, as before.
    */
   readonly web?: WebAppMountShape | undefined
-}
-
-export const routesFor = (options: {
-  readonly config: NotrecodeConfig
-  readonly kernel: KernelShape
-  readonly federation: ReadonlyArray<MountedRoute>
-  /** The resolved cache tokens (`cache-tokens.ts`), or `undefined` when the cache built-in is off: no route is mounted. */
-  readonly cacheTokens?: CacheTokens | undefined
-}) => {
-  const prefix = TriggersRuntime.webhookPrefix(options.config)
-  const tokens = options.cacheTokens
-  return {
-    mounts: [
-      ...options.federation,
-      ...(prefix === undefined ? [] : [webhookRoute({ kernel: options.kernel, prefix })]),
-      artifactsRoute({ kernel: options.kernel }),
-      shareLinksRoute({ kernel: options.kernel }),
-      httpStreamsRoute({ kernel: options.kernel }),
-      ...(tokens === undefined ? [] : [cacheRoute({ kernel: options.kernel, readToken: tokens.readToken, writeToken: tokens.writeToken })]),
-    ],
-    mcpPath: mcpEndpoint(options.config),
-  }
 }
 
 export interface StartServerOptions extends ServerSettings {
@@ -223,7 +187,8 @@ export const grantOf = (options: { readonly expose: ReadonlySet<string>; readonl
 
 /**
  * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
- * transport and every mount (federation, MCP), so peers, MCP clients and WebSocket clients reach one port.
+ * transport and every mount (federation, the routes plugins declare in `notrecode.mounts`), so peers, MCP clients and
+ * WebSocket clients reach one port.
  */
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
   const runtimeScope = yield* Scope.Scope
@@ -323,18 +288,32 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
 
     return noPageServed(request, path) ?? (yield* transportApp)
   })
-  /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
-  const mcpApps = new Map<string, MountedApp>()
-  const mcpRoute = (path: `/${string}`, participant: NotrecodeConfig['participant']) =>
-    Effect.gen(function* () {
-      const existing = mcpApps.get(path)
-      if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
-      const mcp = yield* loadPluginEffect('@notrecode/mcp', () => loadPlugin('@notrecode/mcp'))
-      const built = yield* mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: participant, path }).pipe(Effect.provide(authenticate))
-
-      mcpApps.set(path, built)
-      return { prefix: path, app: built } satisfies MountedRoute
-    })
+  const resolveSecret = (reference: string) =>
+    Effect.flatMap(Secrets, secrets => secrets.resolve(reference)).pipe(
+      Effect.map(Redacted.value),
+      Effect.orElseSucceed(() => undefined),
+      Effect.provideContext(services),
+    )
+  /**
+   * The routes the shipped plugins declare (`http-mounts.gen.ts`), built from each plugin's own settings on every apply,
+   * so a rotated secret or a moved path needs no restart. A module that answers nothing serves no route.
+   */
+  const pluginRoutes = (config: NotrecodeConfig) =>
+    Effect.forEach(httpMounts, row =>
+      loadPluginEffect(row.plugin, row.load).pipe(
+        Effect.flatMap(module =>
+          module.httpMount({
+            kernel: options.kernel,
+            prefix: row.prefix,
+            entry: config.plugins.builtin[row.plugin],
+            participant: config.participant,
+            authenticate,
+            resolveSecret,
+          }),
+        ),
+        Effect.catchTag('PluginPackageMissing', error => Effect.as(Effect.logWarning(`${error.message}; ${error.hint}`), undefined)),
+      ),
+    ).pipe(Effect.map(routes => routes.filter(route => route !== undefined)))
 
   const bind = (config: NotrecodeConfig, web: WebAppMountShape | undefined) =>
     Effect.gen(function* () {
@@ -362,7 +341,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const local = localMode === 'sign-in' ? undefined : { token: localToken, participant: LocalSignIn.participantOf(settings.config) }
       const configured = yield* tokenTable(settings.config)
       const tokens = local === undefined ? configured : new Map([...configured, [local.token, LocalSignIn.authenticated(local)]])
-      const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
+      const declared = yield* pluginRoutes(settings.config)
 
       const expose = new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])]))
       const tools = settings.config.server.expose.includes(toolsExposure)
@@ -374,7 +353,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         tools,
         granted,
         owner,
-        routes: [...(settings.mounts ?? []), ...mcp],
+        routes: [...(settings.mounts ?? []), httpStreamsRoute({ kernel: options.kernel }), ...declared],
         web: settings.web,
         local,
         localMode,

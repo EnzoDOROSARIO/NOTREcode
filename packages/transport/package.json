@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./contracts": "./src/contracts.ts",
+    "./http-mount": "./src/http-mount.ts",
     "./server": "./src/server-entry.ts",
     "./sha256": "./src/sha256.ts"
   },

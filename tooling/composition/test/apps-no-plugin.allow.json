@@ -5,7 +5,7 @@
     "apps/chat-bridge-worker/src/interactions.ts": 2,
     "apps/chat-bridge-worker/src/object.ts": 1,
     "apps/cli/src/commands/chat.ts": 3,
-    "apps/cli/src/commands/headless.ts": 4,
+    "apps/cli/src/commands/headless.ts": 3,
     "apps/cli/src/commands/logs.ts": 2,
     "apps/cli/src/commands/serve.ts": 1,
     "apps/cli/src/commands/setup-web.ts": 1,

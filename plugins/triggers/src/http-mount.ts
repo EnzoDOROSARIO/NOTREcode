@@ -1,8 +1,9 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import type { HttpMount, MountedRoute } from '@notrecode/transport/http-mount'
 import { Effect, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { MountedRoute } from './server.ts'
+import { TriggersConfig } from './settings.ts'
 
 const WebhookResult = Schema.Struct({
   status: Schema.Int,
@@ -16,9 +17,9 @@ const webhookInvocation = { participant: { id: 'webhook', kind: 'webhook' as con
 
 /**
  * `POST <prefix><trigger id>`: hands the raw body and headers to `triggers.webhook`, which verifies the trigger's HMAC
- * secret and fires. The route exists only while the triggers plugin is loaded; otherwise it answers 404 with a hint.
+ * secret and fires. With the plugin's generation gone it answers 404 with a hint.
  */
-export const webhookRoute = (options: { readonly kernel: KernelShape; readonly prefix: string }): MountedRoute => ({
+const webhookRoute = (options: { readonly kernel: KernelShape; readonly prefix: string }): MountedRoute => ({
   prefix: options.prefix,
   app: Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
@@ -47,3 +48,11 @@ export const webhookRoute = (options: { readonly kernel: KernelShape; readonly p
     )
   }),
 })
+
+/** No route when the entry or its `webhooks` are off; `webhooks.path` moves it off the manifest's `/hooks/`. */
+export const httpMount: HttpMount = context => {
+  if (context.entry?.enabled === false) return Effect.succeed(undefined)
+  const decoded = Schema.decodeUnknownOption(TriggersConfig)(context.entry?.config ?? {})
+  if (decoded._tag === 'None' || decoded.value.webhooks?.enabled === false) return Effect.succeed(undefined)
+  return Effect.succeed(webhookRoute({ kernel: context.kernel, prefix: decoded.value.webhooks?.path ?? context.prefix }))
+}

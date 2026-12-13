@@ -88,10 +88,10 @@ import { type BuiltinProbation, makeBuiltinProbation } from './builtin-probation
 import { pluginsDisable } from './plugin-switch-contracts.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
-import { cacheTokensOf, type CacheTokens } from './cache-tokens.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import type { MountedRoute, ServerControl, ServerHandoff } from './server.ts'
+import type { ServerControl, ServerHandoff } from './server.ts'
+import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
@@ -650,8 +650,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           disable: id => shape.invoke(pluginsDisable, { id }),
         })
         yield* Ref.set(probationRef, Option.some(probation))
-        // Captured once: a cache token is resolved per config apply without threading the service through the ref's type.
-        const secretsForCache = yield* Secrets
         if (load !== 'off') {
           const { makePluginHost } = yield* Effect.promise(() => import('@notrecode/plugin-host'))
           const sourceTrust = (source: PluginSource) =>
@@ -738,9 +736,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const federationRoutes = Effect.map(Ref.get(federationMount), factory =>
           Option.match(factory, { onNone: (): ReadonlyArray<MountedRoute> => [], onSome: make => [{ prefix: '/federation/', app: make(shape) }] }),
         )
-        /** The `/v8/artifacts` tokens, resolved from `secret:` aliases on every apply: a rotated token needs no restart. */
-        const cacheTokensFor = (next: NotrecodeConfig): Effect.Effect<CacheTokens | undefined> =>
-          cacheTokensOf(next).pipe(Effect.provideService(Secrets, secretsForCache))
         const serverRef = yield* Ref.make<Option.Option<ServerControl>>(Option.none())
 
         /**
@@ -869,12 +864,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                     .update({
                       config: next,
                       extraExpose: hosted.expose,
-                      ...(yield* serverModule).routesFor({
-                        config: next,
-                        kernel: shape,
-                        federation: yield* federationRoutes,
-                        cacheTokens: yield* cacheTokensFor(next),
-                      }),
+                      mounts: yield* federationRoutes,
                       web: webAppMount,
                     })
                     .pipe(
@@ -932,7 +922,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             kernel: shape,
             connections,
             extraExpose: hosted.expose,
-            ...module.routesFor({ config, kernel: shape, federation: yield* federationRoutes, cacheTokens: yield* cacheTokensFor(config) }),
+            mounts: yield* federationRoutes,
             web: webAppMount,
             handoff: options.server?.handoff,
           })

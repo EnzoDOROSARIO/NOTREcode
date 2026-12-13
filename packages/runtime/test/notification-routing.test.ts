@@ -5,7 +5,14 @@ import { type Kernel, Kernel as KernelService } from '@notrecode/kernel/kernel-s
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { notificationsPreferences } from '@notrecode/notification-routing/contracts'
-import { NotificationKinds, notifyPublish, notifyResolve, notifyRoute, type PublishReceipt, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import {
+  NotificationKinds,
+  notifyPublish,
+  notifyResolve,
+  notifyRoute,
+  type PublishReceipt,
+  type RouteRequest,
+} from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Ref, Schema } from 'effect'
 import { builtin, builtinPlugins, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'

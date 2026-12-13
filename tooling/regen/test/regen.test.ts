@@ -72,6 +72,7 @@ describe('the generated list', () => {
       'docs/reference/config.md',
       'docs/reference/operations.md',
       'packages/runtime/src/builtin-entries.gen.ts',
+      'packages/runtime/src/http-mounts.gen.ts',
       'packages/runtime/src/plugin-loaders.gen.ts',
       'packages/sdk/src/generated/operations.ts',
       'plugins/plugin-manager/src/marketplace.gen.json',

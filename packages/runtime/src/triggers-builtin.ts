@@ -1,36 +1,11 @@
 import { RuntimeConfig, TrustStore, type TrustStoreShape } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { TriggersConfig } from '@notrecode/triggers/settings'
 import { Effect, Redacted, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
 import { Secrets, type SecretsShape } from './secrets.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
-
-const Millis = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum })))
-
-const TriggersConfig = Schema.Struct({
-  /** Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop. */
-  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 }))).annotate({
-    description: 'Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop.',
-  }),
-  /** How often `triggers.run` re-reads triggers another process created or changed. Default 5000. */
-  reconcileIntervalMillis: Millis(3_600_000).annotate({
-    description: 'How often `triggers.run` re-reads triggers another process created or changed. Default 5000.',
-  }),
-  /** Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000. */
-  restartDelayMillis: Millis(3_600_000).annotate({
-    description: 'Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000.',
-  }),
-  /** `notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
-  supervise: Schema.optionalKey(Schema.Boolean).annotate({
-    description: '`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',
-    default: true,
-  }),
-  /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */
-  webhooks: Schema.optionalKey(
-    Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*\/$/))) }),
-  ).annotate({ description: '`POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`.' }),
-})
 
 /** The kernel services the triggers plugin reaches: each generation's setup fills them in. */
 interface TriggerServices {
@@ -99,18 +74,6 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
   }),
 ]
 
-/** The webhook route prefix the server profile mounts, or undefined when the triggers built-in or its webhooks are off. */
-const webhookPrefix = (config: {
-  readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean; readonly config?: unknown } | undefined>> }
-}) => {
-  const entry = config.plugins.builtin['triggers']
-  if (entry?.enabled === false) return undefined
-  const decoded = Schema.decodeUnknownOption(TriggersConfig)(entry?.config ?? {})
-  if (decoded._tag === 'None') return undefined
-  if (decoded.value.webhooks?.enabled === false) return undefined
-  return decoded.value.webhooks?.path ?? '/hooks/'
-}
-
 /** Whether the server profile keeps the trigger supervisor running. */
 const superviseTriggers = (config: {
   readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean; readonly config?: unknown } | undefined>> }
@@ -122,4 +85,4 @@ const superviseTriggers = (config: {
 }
 
 /** The triggers built-in, and what the server profile reads from its config. */
-export const TriggersRuntime = { builtins: triggersBuiltins, webhookPrefix, supervise: superviseTriggers }
+export const TriggersRuntime = { builtins: triggersBuiltins, supervise: superviseTriggers }

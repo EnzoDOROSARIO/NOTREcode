@@ -122,7 +122,6 @@
     "plugins/threads/src/projects-contracts.ts": 946,
     "plugins/threads/src/quotes.ts": 1223,
     "plugins/threads/src/remote-stalls.ts": 1223,
-    "plugins/threads/src/seen-contracts.ts": 861,
     "plugins/threads/src/titles.ts": 1223,
     "plugins/threads/src/tool-content-redaction.ts": 1223,
     "plugins/tools-core/src/contracts.ts": 966

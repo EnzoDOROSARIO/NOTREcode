@@ -62,7 +62,7 @@ export const ArtifactPreview = Schema.Struct({
 })
 export type ArtifactPreview = typeof ArtifactPreview.Type
 
-/** The types the artifacts route serves inline (`packages/runtime/src/artifacts-mount.ts`): no other one is an image. */
+/** The types the artifacts route serves inline (`../http-mount.ts`): no other one is an image. */
 const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 const kindOf = (mediaType: string): ArtifactPreview['kind'] => {

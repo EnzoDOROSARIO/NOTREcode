@@ -20,7 +20,7 @@ Content-addressed files and images: message attachments, tool screenshots and an
 | `artifacts.release` | mutation | tool (destructive), MCP, `notre`, palette | `holder` (`run:<runId>`, `space:<pageId>`) + `confirm: true`; drops that holder's holds and deletes what nothing else holds, then returns `removed` and `freedBytes`                                                                                  |
 
 Holders: `artifacts.put { holder: 'run:<runId>' }` keeps an artifact while a run record holds it, with no retention of its own (table `artifact_holders`, migration `002-artifact-holders`). `artifacts.release { holder, confirm: true }` is the same release from outside (`space:<pageId>` when a page is deleted); an `around` on `runs.prune` releases each pruned run's holds the same way; an `around` on `runs.fork` makes the new run hold its source's artifacts; an `around` on `runs.storage` adds the artifacts `run:*` holders keep and their bytes (each counted once, a range on the holder index), which the runs plugin's storage warning checks. `artifacts.prune` skips held artifacts.
-| `artifacts.open` | query | internal | redeems a read handle; what `GET /artifacts/<id>?token=` calls (`packages/runtime/src/artifacts-mount.ts`) |
+| `artifacts.open` | query | internal | redeems a read handle; what `GET /artifacts/<id>?token=` calls (`src/http-mount.ts`) |
 
 Contributions to other plugins' operations (each one only when that operation is loaded, `contributeEach`):
 

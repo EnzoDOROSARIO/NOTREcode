@@ -206,6 +206,28 @@ describe('the plugin surface tables', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('collect a declared mount for the server with a lazy loader, and refuse a prefix two plugins claim', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      const single = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(single, 'hello', { id: 'hello', mounts: [{ prefix: '/hello/', module: './cli/hello' }] })
+      const generated = yield* renderPluginSurfaces({ root: single, distribution: ships('@fixture/hello') })
+      const mounts = generated[surfaceFiles.indexOf('packages/runtime/src/http-mounts.gen.ts')]
+      assert.include(
+        mounts,
+        `{ plugin: "hello", prefix: "/hello/", load: () => import('@fixture/hello/cli/hello') },`,
+        'the server loads the module only when it binds',
+      )
+      const duplicate = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(duplicate, 'one', { id: 'one', mounts: [{ prefix: '/hello/', module: './cli/hello' }] })
+      yield* writePlugin(duplicate, 'two', { id: 'two', mounts: [{ prefix: '/hello/', module: './cli/hello' }] })
+      const exit = yield* Effect.exit(renderPluginSurfaces({ root: duplicate, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.isTrue(Exit.isFailure(exit))
+      assert.include(Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '', '@fixture/one and @fixture/two both mount /hello/')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('refuse a screen row that disagrees with its module, naming the field to fix', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

@@ -189,14 +189,6 @@ const PluginServe = Schema.Struct({
   hint: Schema.NonEmptyString,
 })
 
-/** An HTTP prefix the server mounts while the plugin is enabled, served by `module`'s default export. */
-const PluginMount = Schema.Struct({
-  prefix: Schema.String.check(
-    Schema.isPattern(/^\/[a-z0-9][a-z0-9/_-]*$/u, { message: 'a mount prefix starts with "/" followed by lower-case letters, digits, "/", "_" or "-"' }),
-  ),
-  module: PackageExport,
-})
-
 /** A command group the plugin owns: its summary, one-letter alias and whether `notre --help` lists it among the everyday ones. */
 const PluginCliGroup = Schema.Struct({
   path: Schema.NonEmptyArray(CommandWord),
@@ -262,6 +254,18 @@ export const PluginManifest = Schema.Struct({
       PackageExport,
     ),
   ),
+  /**
+   * HTTP routes the server profile serves beside the transport: requests under `prefix` go to the `./`-relative package
+   * export `module`, whose `httpMount` (`@notrecode/transport/http-mount`) builds the route from the plugin's own settings.
+   */
+  mounts: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        prefix: Schema.String.check(Schema.isPattern(/^\/[\w./-]*$/u, { message: 'a mount prefix is a URL path starting with "/", such as "/hooks/"' })),
+        module: Schema.String.check(Schema.isPattern(/^\.\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'a mount module is a "./…" package export' })),
+      }),
+    ),
+  ),
   /** The name of the entry module's export holding the config Schema (`configSchema`); built-ins pass the Schema itself. */
   config: Schema.optionalKey(Schema.NonEmptyString),
   requires: Schema.optionalKey(
@@ -293,7 +297,6 @@ export const PluginManifest = Schema.Struct({
   /** The module whose `notificationKinds` export lists the inbox kinds this plugin produces. */
   notifications: Schema.optionalKey(PackageExport),
   serves: Schema.optionalKey(Schema.Array(PluginServe)),
-  mounts: Schema.optionalKey(Schema.Array(PluginMount)),
   /** `root`: the folder, relative to the package, the UI host serves for this plugin. */
   ui: Schema.optionalKey(Schema.Struct({ root: PackageExport })),
   web: Schema.optionalKey(
