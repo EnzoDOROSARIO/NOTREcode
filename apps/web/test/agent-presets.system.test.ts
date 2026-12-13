@@ -123,6 +123,49 @@ describe('web: the composer agent menu', () => {
       90_000,
     )
 
+    // Owner 2026-12-13 (video): the pointer resting on the line between two rows flickered the menu. The menu hangs above
+    // its trigger, so a taller brief under the pointer pushed every row up, the row under the still pointer changed to
+    // one with a shorter brief, the rows dropped back, and so on. The details area keeps the height of the tallest brief.
+    it.effect(
+      'the menu rows stay put while the pointer moves between agents with short and long briefs',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const viewport = variants[0]!
+          const first = yield* open(viewport)
+          const saved = yield* (yield* pairedTools(first, viewport)).request('agents.save', {
+            create: true,
+            agent: { handle: 'wordy', name: 'Wordy', description: 'A brief long enough to wrap onto a second line in the agent menu details. '.repeat(2) },
+          })
+          assert.isTrue(saved.ok, JSON.stringify(saved.body))
+          // Saving an agent writes the installation configuration, which ends the first tab's pairing: pair a fresh tab.
+          yield* Effect.promise(() => first.close())
+          const page = yield* open(viewport)
+          const tools = yield* pairedTools(page, viewport)
+          const created = Schema.decodeUnknownSync(CreatedThread)((yield* tools.call('threads.create', { title: 'Presets steady' })).structuredContent)
+          const shown = Schema.decodeUnknownSync(Shown)((yield* tools.call('page.thread.open', { threadId: created.id })).structuredContent)
+          yield* tools.call('page.layout.activate', { panel: shown.thread.panel })
+          yield* seeAttached(page, '[data-thread-agent="default"] [data-thread-tools]:not([disabled])')
+          yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
+          yield* seeAttached(page, '[data-agent-option="wordy"]')
+          // The popover places itself against the trigger a frame after its size changes: read the row after that.
+          const top = (option: string) =>
+            Effect.promise(async () => {
+              await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+              return (await page.locator(`[data-agent-option="${option}"]`).boundingBox())?.y ?? Number.NaN
+            })
+          yield* Effect.promise(() => page.locator('[data-agent-option="default"]').hover())
+          yield* seeText(page, '[data-agent-detail="default"]', 'All tools')
+          const before = yield* top('default')
+          yield* Effect.promise(() => page.locator('[data-agent-option="wordy"]').hover())
+          yield* seeAttached(page, '[data-agent-detail="wordy"]')
+          assert.strictEqual(yield* top('default'), before, 'a longer brief under the pointer never moves the rows')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev server boot and Chromium, then one thread whose menu is hovered twice.
+      90_000,
+    )
+
     it.effect(
       'a new thread picks its agent profile before its first message, and that first turn runs as it',
       () =>
