@@ -9,7 +9,7 @@ import { fill, openSession, platform, press, seeAttached, seeVisible, type Viewp
  * What an answer names, on the real dev app over a scratch jj repository (owner round 5, r5-img1…3): `jj:<change id>` is
  * a chip with the revision's first line whose card draws the graph around it (resolved with `vcs.show` and `vcs.log`
  * against the thread's workspace), and a click opens the Version control panel on that revision; an image the answer
- * links or names previews in a card on hover (read with `fs.readImage` inside the workspace), and a click opens the
+ * links or names previews in a card on hover (the copy the answer carries in the artifact store), and a click opens the
  * gallery with its strip, which walks every image the thread names. The scripted model writes the answer: no tokens.
  *
  * Screenshots under `apps/web/artifacts/chat-refs/` with `NOTRECODE_SCREENSHOTS=1`.
@@ -62,6 +62,12 @@ const placed = (page: Page, selector: string) =>
     ),
   )
 
+/**
+ * The gallery's picture by its name: an answer's named image is a copy in the artifact store (`artifacts` `namedMedia`, on
+ * by default), so the gallery, its strip and the hover card key it by that copy's `artifact:` uri, not by the path written.
+ */
+const galleryImage = (name: string) => `img[data-gallery-image][alt="${name}"]`
+
 const answerOf = (changeId: string) =>
   `Landed in \`jj:${changeId.slice(0, 8)}\`. The rail before ([screenshot](shots/before.png)) and after: \`shots/after.png\`.`
 
@@ -108,7 +114,7 @@ describe('web: revisions and images an answer names', () => {
           yield* seeVisible(small, chip, 30_000)
           yield* paths.shoot(small, 'chat-refs/phone-01-answer.png')
           yield* Effect.promise(() => small.locator('[data-image-ref="shots/after.png"]').first().tap())
-          yield* seeVisible(small, '[data-gallery-image="shots/after.png"]', 15_000)
+          yield* seeVisible(small, galleryImage('after.png'), 15_000)
           yield* seeVisible(small, '[data-part="gallery-strip"]', 15_000)
           yield* paths.shoot(small, 'chat-refs/phone-02-gallery.png')
           yield* Effect.promise(() => small.keyboard.press('Escape'))
@@ -148,23 +154,24 @@ describe('web: revisions and images an answer names', () => {
           assert.strictEqual(yield* Effect.promise(() => card.locator('[data-bookmark="r3-c7-rail"]').count()), 1)
           yield* paths.shoot(page, 'chat-refs/desktop-01-revision-card.png')
 
-          // The image: its card shows the file read from the workspace, named under it.
+          // The image: its card shows the copy the answer carries, named under it.
           yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* Effect.promise(() => page.locator('[data-image-ref="shots/before.png"]').last().hover())
-          yield* seeVisible(page, '[data-image-preview="shots/before.png"] img[src^="data:image/png;base64,"]', 15_000)
-          yield* placed(page, '[data-image-preview="shots/before.png"]')
+          yield* seeVisible(page, '[data-image-preview] img', 15_000)
+          yield* placed(page, '[data-image-preview]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="image-preview-name"]').innerText()), 'before.png')
           yield* paths.shoot(page, 'chat-refs/desktop-02-image-preview.png')
 
           // A click opens the gallery on it, with the strip of every image the thread names; → walks to the next.
           yield* Effect.promise(() => page.locator('[data-image-ref="shots/before.png"]').last().click())
-          yield* seeVisible(page, '[data-gallery-image="shots/before.png"]', 15_000)
-          yield* seeVisible(page, '[data-part="gallery-strip"] [data-gallery-thumb="shots/after.png"] img', 15_000)
+          yield* seeVisible(page, galleryImage('before.png'), 15_000)
+          yield* seeVisible(page, '[data-part="gallery-strip"] [data-gallery-thumb][aria-label$="after.png"] img', 15_000)
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-gallery-thumb]').count()), 2)
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="gallery-count"]').innerText()), '1 of 2 · before.png')
+          // The copies are the message's own pictures, so the gallery counts them as it counts any message's images.
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="gallery-count"]').innerText()), 'Image 1 of 2 · before.png')
           yield* paths.shoot(page, 'chat-refs/desktop-03-gallery.png')
           yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
-          yield* seeAttached(page, '[data-gallery-image="shots/after.png"]')
+          yield* seeAttached(page, galleryImage('after.png'))
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('[data-gallery-image]').waitFor({ state: 'detached', timeout: 5_000 }))
 
