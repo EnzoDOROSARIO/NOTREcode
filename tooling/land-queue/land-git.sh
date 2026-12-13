@@ -466,6 +466,19 @@ record_answer() { # record_answer <file>... → one `<green|red|unknown> <file>`
     }' "$results" "$rec" "$changed" "$@" 2>/dev/null || for f in "$@"; do echo "unknown $f"; done
 }
 
+# 2026-12-13: main-check stopped writing the map on Dec 8 (its git dir was a deleted thread folder) and no verdict said
+# so; five days later 221 unit files had no record and every gate ran them. The verdict now names a map more than
+# LAND_MAP_STALE commits (20) behind origin/main, or one whose sha is missing or unknown to the clone.
+map_age_note() { # → `; test map …` or nothing
+  local rec behind main; main=$(git -C "$W" rev-parse origin/main 2>/dev/null) || return 0
+  rec=$(tr -d '[:space:]' 2>/dev/null <"$LANDER_TEST_MAP/sha")
+  [ -n "$rec" ] || { echo "; test map has no sha: main-check never recorded one, every unit file is unrecorded"; return 0; }
+  git -C "$W" cat-file -e "$rec^{commit}" 2>/dev/null || { echo "; test map sha ${rec:0:12} is not in this clone: main-check is not refreshing it"; return 0; }
+  behind=$(git -C "$W" rev-list --count "$rec..$main" 2>/dev/null) || return 0
+  [ "$behind" -gt "${LAND_MAP_STALE:-20}" ] || return 0
+  echo "; test map $behind commits behind main (${rec:0:12}, $(git -C "$W" log -1 --format=%cs "$rec")): main-check is not refreshing it"
+}
+
 known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); what main-check's record answers never runs there
   local ids=$1 main unchecked answered green
   main=$(git rev-parse origin/main)
@@ -899,7 +912,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
     done
     wait
   }
-  TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""
+  TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
   rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
@@ -943,7 +956,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE)"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE)"
   for n in typecheck lint fmt regen map features tests system; do
     [ -f "$G/$n.killed" ] && continue  # ended by fail_fast: its red is the cheap step's, named below
     if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then

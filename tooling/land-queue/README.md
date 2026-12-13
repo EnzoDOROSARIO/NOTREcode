@@ -93,6 +93,14 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
    no file there, or a key missing) and `missing-scripts` (the `cmd=` script, or a gate helper on main) and skips that
    host.
+   `--main-check tooling/land-queue/main-check.sh` also needs `--main-check-wt` and `--main-check-out` (a worktree
+   and a run folder on the first host, which main-check owns), optional `--main-check-reserve <shard-hosts regex>`,
+   `--main-check-leads "<session> …"` and `--main-check-notify <log>`. After every push `landq.sh` starts it with
+   `LANDQ_CONFIG`; it records the whole `unit` project on main and installs the first host's test map (`sha`,
+   `dependencies.json`, `reads.json`, `results.json`) and known reds. A config it cannot use is named in
+   `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
+   once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
+   `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
 3. **The queue host as last resort.** A `host local,config=…,when=unreachable,cmd=…` line lands on this host only when
    every earlier candidate is unreachable or down (one that answers but cannot land leaves the batch queued). Its
    lander.conf sets `--no-shard 1 --max-workers 4`: the unit run stays here on four workers, its shard hosts file lists

@@ -374,7 +374,7 @@ record_verdicts() { # record_verdicts <seq:branch>... < lander output
       *) event "$s" "$b" refused "$kind $detail" ;;
     esac
   done
-  if [ -n "$MAIN_CHECK" ] && printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash "$MAIN_CHECK" >>main-check.log 2>&1 &); fi
+  if [ -n "$MAIN_CHECK" ] && printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && LANDQ_CONFIG=$CONF nohup bash "$MAIN_CHECK" >>main-check.log 2>&1 &); fi
   if [ -n "$RETAKE_MAIN" ] && printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash -c "$RETAKE_MAIN" >>retake-main.log 2>&1 &); fi
   scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_KNOWN_REDS)")" "$FLEET/known-reds.txt" 2>/dev/null || true
   scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_FLAKES)")" "$FLEET/flakes.txt" 2>/dev/null || true
