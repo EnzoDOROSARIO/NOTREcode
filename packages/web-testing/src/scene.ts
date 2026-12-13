@@ -5,6 +5,9 @@ import { Effect, Exit, Layer, Option } from 'effect'
 import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 
+/** The scene kernel, from this package so a test and the helpers name one copy of it (a lander clone reached through two paths saw two). */
+export { SceneKernel }
+
 /**
  * The scene half of the kit, safe under happy-dom: no Playwright, no process. A plugin's scene test mounts its real
  * island against the scene's fake kernel exactly as `apps/web/sandbox/mount.ts` draws it in the browser.

@@ -3,11 +3,10 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList } from '../src/contracts.ts'
-import { failureOf, mountIsland, sceneKernelFor } from '@notrecode/web-testing/scene'
+import { failureOf, mountIsland, sceneKernelFor, SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/ui/checkpoints.ts'
 
 /**
