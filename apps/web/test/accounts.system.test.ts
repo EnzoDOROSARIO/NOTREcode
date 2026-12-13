@@ -122,11 +122,9 @@ describe('Settings › Accounts', () => {
               yield* Effect.promise(() => page.locator('#accounts-add-found').click())
             }
             yield* seeAttached(page, '#accounts [data-account-card="codex-default"][data-health="healthy"]')
-            // The imported Claude account was checked once: its card reads its state, not "Not checked yet".
-            yield* seeAttached(
-              page,
-              '#accounts [data-provider-group="Claude"] [data-account-card="claude_work_c956f3cb410d4f93a9ea563e5c29c236"][data-health="healthy"]',
-            )
+            // The imported Claude account was checked once: its card reads its state, not "Not checked yet". An import names
+            // the account for its row's name (`claude-v` for "Claude V"), not for the DSH route id.
+            yield* seeAttached(page, '#accounts [data-provider-group="Claude"] [data-account-card="claude-v"][data-health="healthy"]')
             yield* paths.shoot(page, `accounts-${viewport.name}-02-signed-in.png`)
 
             // A reading the CLI reported (its rate-limit windows), so the card and its details draw the windows the
