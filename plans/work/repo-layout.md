@@ -140,8 +140,9 @@ The move is one file: `lead-tools/repo-layout-move.mjs`, outside the repository,
 (`cd <checkout> && node <lead-tools>/repo-layout-move.mjs --check`). It is deliberately plain: node:fs/path only, no
 `@notrecode` import, no workspace manifest, so it costs the gates nothing. It lives in lead-tools because the repository
 bans `node:*` imports everywhere, a runnable script under `plans/` included (the first landing of this plan was refused
-on exactly that, 2026-12-13); the plan stays markdown. It is idempotent: a source that is gone and whose destination
-exists counts as done, so a rerun after a partial failure finishes the job.
+on exactly that, 2026-12-13); the plan stays markdown. The directory moves are idempotent (a source that is gone and
+whose destination exists counts as done, so a rerun after a partial failure finishes the job); rewriting a moved file's
+outbound paths in place is not, and §3.6 records why and what replaced it.
 
 Three modes: `--check` prints the moves and how many files it would rewrite and changes nothing; `--apply` moves with
 `rename` and rewrites; `--verify` lists references the move left behind (exit 1).
@@ -166,6 +167,37 @@ Deliberately not rewritten: `plans/work/repo-layout/` itself (it quotes the old 
 (`node --run regen` rebuilds them: builtin entries, docs reference, the CircleCI copy), and patterns that name a directory
 without its prefix — those are printed as `review <path>: <name>` by `--verify`, and each is resolved by hand in the
 execution checklist (§7).
+
+### 3.6 The executed run (2026-12-13): what the script had to learn
+
+The move was generated on the main that carried this plan and landed as two revisions (the moves, then the
+`tooling/cpu-attribution` deletion of §5). It passed `fmt:check`, `regen --check`, `map --check`, `features:check`, the
+whole `lint`, `typecheck:all` and the moved bench smoke; the acceptance project ran and one test failed identically on
+the unmodified tree (a pre-existing red, not this move). Four things only the real run showed:
+
+1. **Deepening a relative path in place is not idempotent.** The first `--apply` renamed first and then rewrote each
+   moved file, resolving its `../` paths against the *new* directory: a rerun added one more level every time, and the
+   tree ended with 116 over-deepened import specifiers, three imports knip could not resolve and a bundle written under
+   `verification/acceptance/…/verification/apps`. The rule that works is a delta computed on the OLD layout:
+   `delta = gain(source directory) - gain(target path)`, where a path that stayed outside the moved roots gains one
+   `../` and a path into another moved root gains nothing. `lead-tools/repair-moved-outbound.mjs` applies it from each
+   moved file's `main@origin` content (`jj file show -r main@origin <old path>`), covering module specifiers,
+   `new URL(…, import.meta.url)`, `import.meta.resolve`, `path.resolve/join(import.meta.dirname, …)` argument lists,
+   the `path.dirname(path.fromFileUrl(new URL(import.meta.url)))` wrapper and Markdown links; the move script must run
+   that deepening on the old text **before** the rename.
+2. **A bare root string a moved file carries is still a root reference.** `evals/results` as a default out dir and the
+   commands in a moved README stayed unprefixed; a moved file now gets the root-string pass too.
+3. **A workspace-relative lint/knip entry is not a root reference.** Rewriting `bench/*.ts` to
+   `verification/bench/*.ts` inside `packages/*`, `plugins/*`, `apps/*` and `poc/*` turned each package's own bench
+   entry into a path that matches nothing; those entries are relative to their workspace and stay `bench/*.ts`. The
+   repository-wide experiments instead need a `verification` workspace section in `knip.jsonc` (entry globs plus the
+   hard-task fixtures as data and the `--config` vitest file), because those files are now owned by that package.
+4. **Three segment lists a path rule cannot infer** are fixed by hand: the acceptance bundle directory
+   (`path.join(root, 'verification', 'acceptance', '.runtime', …)`) and the memory ledger's repo root (two files).
+
+What stayed unchanged: the lint seam of §6.3 (the proof directories are excluded explicitly from
+`no-effect-gen-arrow`, or the moved `evals/` would push an at-cap warning rule over), the lander budget-path redeploy of
+§7 step 5, and the script's five rewrite classes in §3.4.
 
 ### 3.5 Proof
 
