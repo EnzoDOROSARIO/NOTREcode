@@ -814,11 +814,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const backgroundStarted = yield* Ref.make(false)
         const startBackground = Effect.gen(function* () {
           if (profile !== 'server' || (yield* Ref.getAndSet(backgroundStarted, true))) return
-          // Every enabled entry's `serves` streams (`relay.serve`, `chatBridge.serve`, `triggers.run`) run while this
-          // server serves; `when` reads the entry's own config.
-          const served = new Set(builtins.ids)
+          // Every declared `serves` stream (`relay.serve`, `chatBridge.serve`, `triggers.run`) that some plugin registered
+          // runs while this server serves, whether the declaring built-in or a plugin replacing it provides it; `when`
+          // reads the entry's own config.
           const streams = catalog
-            .filter(entry => served.has(entry.id))
             .flatMap(entry => (entry.serves ?? []).filter(serve => serve.when === undefined || serve.when(config.plugins.builtin[entry.id]?.config ?? {})))
             .filter(serve => operations.some(operation => operation.id === serve.operation))
           yield* Effect.forEach(
