@@ -6145,6 +6145,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/notification-os:
     dependencies:

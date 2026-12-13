@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Picker } from '../src/web/views/picker.ts'
+import { Picker } from '../src/ui/picker-rows.ts'
 
 const account = { id: 'key-1', name: 'Team Research', kind: 'api', provider: 'deepseek', left: 50, unavailable: '', reset: null }
 const catalog = {

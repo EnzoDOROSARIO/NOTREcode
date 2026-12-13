@@ -177,7 +177,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/web/test/picker.effect.test.ts",
+          "file": "plugins/models/test/picker.effect.test.ts",
           "test": "the arrows move through the available rows, Enter picks the highlighted one, Escape closes"
         },
         {

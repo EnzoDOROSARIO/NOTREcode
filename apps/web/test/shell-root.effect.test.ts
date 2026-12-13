@@ -70,10 +70,10 @@ describe('the shell as an Effect UI root', () => {
       assert.isTrue(page.model().settingsShown)
       assert.isNotNull(page.element.querySelector('[data-settings-dialog]'), 'the frame unmounted on close, taking the focus with it')
 
+      // The picker is the models plugin's composer popover (`models.picker`): the command names it, the slot draws it.
       for (const message of commandMessages('picker.open')) page.root.send(message)
-      yield* appeared(page.element, '#model-picker-layer #picker-search')
-      assert.isTrue(page.model().picker.open)
-      page.root.send(ShellMessage.ClosedPicker())
+      assert.strictEqual(page.model().composerPopover, 'models.picker')
+      page.root.send(ShellMessage.OpenedComposerPopover({ item: '' }))
 
       page.root.send(ShellMessage.RequestedThreadPanel({ request: { threadId: 'tA', title: 'Fix login', newTab: false, panel: '' } }))
       yield* appeared(page.element, '[data-thread-panel="tA"]')

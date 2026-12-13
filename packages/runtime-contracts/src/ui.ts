@@ -100,8 +100,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer.popover',
-    params: ['threadId', 'popover'],
-    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names.',
+    params: ['threadId', 'popover', 'anchor', 'agent', 'model', 'effort', 'account'],
+    what: 'The popover above the focused composer card; draws only the item `page.composer.popover` names. `anchor` is the card it hangs from; `agent`, `model`, `effort` and `account` are what the thread runs with now.',
   },
   { name: 'thread.start', params: ['threadId'], what: "A new thread's start bar under the composer: folder, workspace, machine." },
   { name: 'thread.rail', params: ['threadId'], what: "The turn rail on the thread panel's right edge." },

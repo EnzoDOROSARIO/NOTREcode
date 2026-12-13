@@ -1,0 +1,72 @@
+import { defineOperation } from '@notrecode/kernel/operation'
+import { Schema } from 'effect'
+import { ModelId, ReasoningEffort } from './contracts.ts'
+
+/**
+ * What the model picker writes: the route a thread runs on (`agent-loop.modelRoute` at thread scope), what threads with
+ * no pick start on (the same key at installation scope) and the fallback chains (`models.fallbacks`). Kept out of
+ * `./contracts` so the page's boot does not carry them; the picker island loads them.
+ */
+
+/** A model, who pays for it (`null`: the best usable account) and how long it thinks (`null`: the provider decides). */
+export const PickedRoute = Schema.Struct({
+  model: ModelId,
+  account: Schema.NullOr(Schema.NonEmptyString),
+  effort: Schema.NullOr(ReasoningEffort),
+})
+export type PickedRoute = typeof PickedRoute.Type
+
+/** Where a route is kept: one thread's own pick, or what every thread with no pick of its own starts on. */
+export const RouteTarget = Schema.Union([Schema.TaggedStruct('Thread', { thread: Schema.NonEmptyString }), Schema.TaggedStruct('Installation', {})])
+export type RouteTarget = typeof RouteTarget.Type
+
+/** `models.fallbacks`: each chain starts with the model asked for, then the models tried after it, in order. */
+export const FallbackChains = Schema.Array(Schema.Array(Schema.String))
+export type FallbackChains = typeof FallbackChains.Type
+
+export class ModelSettingFailed extends Schema.TaggedError<ModelSettingFailed>()('ModelSettingFailed', {
+  setting: Schema.String,
+  message: Schema.String,
+  /** What to change or do next. */
+  hint: Schema.String,
+}) {}
+
+export const modelsRouteGet = defineOperation({
+  id: 'models.route.get',
+  kind: 'query',
+  description: "The model route a thread runs on (its own pick, else the installation's), or what threads with no pick start on; null when none is set.",
+  input: Schema.Struct({ target: RouteTarget }),
+  output: Schema.NullOr(PickedRoute),
+  error: ModelSettingFailed,
+})
+
+export const modelsRouteSet = defineOperation({
+  id: 'models.route.set',
+  kind: 'mutation',
+  idempotent: true,
+  description:
+    'Sets the model, account and reasoning effort a thread runs on from its next turn, or what threads with no pick of their own start on; `route: null` takes the pick back out. Answers the route now in effect. Run only when the user asked.',
+  input: Schema.Struct({ target: RouteTarget, route: Schema.NullOr(PickedRoute) }),
+  output: Schema.NullOr(PickedRoute),
+  error: ModelSettingFailed,
+})
+
+export const modelsFallbacksGet = defineOperation({
+  id: 'models.fallbacks.get',
+  kind: 'query',
+  description: 'The fallback chains: for each model, the models a retryable failure moves the call to, in order.',
+  input: Schema.Struct({}),
+  output: FallbackChains,
+  error: ModelSettingFailed,
+})
+
+export const modelsFallbacksSet = defineOperation({
+  id: 'models.fallbacks.set',
+  kind: 'mutation',
+  idempotent: true,
+  description:
+    "Replaces the installation's fallback chains (each chain: the model asked for, then the models tried after it); an empty list removes them. Answers the chains now kept. Run only when the user asked.",
+  input: Schema.Struct({ chains: FallbackChains }),
+  output: FallbackChains,
+  error: ModelSettingFailed,
+})

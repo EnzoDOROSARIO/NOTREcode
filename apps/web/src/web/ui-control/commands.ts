@@ -92,6 +92,9 @@ const specs = {
   // A plugin's popover above the message box: the new-thread page's composer hangs one too.
   'composer.popover': { affects: [Overlays] },
   'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
+  // The models picker's pick and Use for new threads, which it ran itself (`models.route.set`): the page shows them.
+  'picker.applied': { affects: [Overlays, `items.${WebItems.effort}`], when: focused },
+  'picker.newthreads': { affects: ['kernel'] },
   'picker.agent': { affects: [`items.${WebItems.agent}`], when: focused },
   // The new-thread page's folder chip: its `folder` row.
   'composer.folder': { affects: [`items.${WebItems.folder}`] },

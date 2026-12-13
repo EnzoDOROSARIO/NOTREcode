@@ -10,7 +10,10 @@
     "./routes-contracts": "./src/routes-contracts.ts",
     "./providers-contracts": "./src/providers-contracts.ts",
     "./settings": "./src/settings.ts",
-    "./ui/models": "./src/ui/models.ts"
+    "./picker-contracts": "./src/picker-contracts.ts",
+    "./ui/models": "./src/ui/models.ts",
+    "./ui/picker": "./src/ui/picker.ts",
+    "./picker-rows": "./src/ui/picker-rows.ts"
   },
   "dependencies": {
     "@effect/ai-anthropic": "catalog:",
@@ -27,6 +30,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/sql-sqlite-node": "catalog:"
+    "@effect/sql-sqlite-node": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

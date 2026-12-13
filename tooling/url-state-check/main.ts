@@ -45,8 +45,7 @@ const shareable = new Set(['filter', 'filters', 'sort', 'sortBy', 'query', 'q', 
 const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['apps/web/src/web/views/palette.ts', "the command palette's query is a popover: it is gone when it closes"],
   ['apps/web/src/web/views/palette-component.ts', 'the palette island draws that same popover query from `palette.ts`'],
-  ['apps/web/src/web/views/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
-  ['apps/web/src/web/views/picker-component.ts', 'the picker island draws that same popover query from `picker.ts`'],
+  ['plugins/models/src/ui/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
   [
     'apps/web/src/web/views/id-picker-component.ts',
     "the id picker's query is a popover over a pending setting value; it is cleared when the picker opens or a pick closes it",

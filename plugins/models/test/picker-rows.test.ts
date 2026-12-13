@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Picker, pickerClosed, pickerInitial, pickerOpened, type PickerAccount } from '../src/web/views/picker.ts'
+import { Picker, type PickerAccount } from '../src/ui/picker-rows.ts'
 
 const native = { id: 'scripted/alt', provider: 'scripted', available: true, price: null }
 const agent = {
@@ -107,12 +107,5 @@ describe('model picker rows', () => {
       rows.filter(row => row.agentId === 'codex').map(row => [row.key, row.available]),
       [['choice:codex:gpt-6', true]],
     )
-  })
-
-  it('reopens with its cached data and a fresh query', () => {
-    const read = { ...pickerOpened(pickerInitial), ...catalog, loading: false, query: 'alt', active: 'model:scripted/alt' }
-    const reopened = pickerOpened(pickerClosed(read))
-    assert.deepInclude(reopened, { open: true, loading: true, query: '', active: '' })
-    assert.deepStrictEqual(Picker.rows(reopened), Picker.rows(catalog))
   })
 })

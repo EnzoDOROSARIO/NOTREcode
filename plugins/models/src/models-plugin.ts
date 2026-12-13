@@ -1,5 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { modelsSettingsSection } from './ui-metadata.ts'
+import { modelPicker, modelsSettingsSection } from './ui-metadata.ts'
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@notrecode/kernel'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/observability/health'
@@ -32,6 +32,8 @@ import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { planRoutes } from './routes.ts'
 import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-contracts.ts'
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
+import { modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet } from './picker-contracts.ts'
+import { pickerSettingsContributions } from './picker-settings.ts'
 
 /** Providers whose key buys a plan: every catalog row under their prefix is a model the key may call. */
 const planProviders: ReadonlyArray<string> = ['opencode-go']
@@ -259,6 +261,10 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       modelsLimits,
       modelsCatalogRefresh,
       modelsProviders,
+      modelsRouteGet,
+      modelsRouteSet,
+      modelsFallbacksGet,
+      modelsFallbacksSet,
     ],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
@@ -518,7 +524,8 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       })
 
       return [
-        contributeUi({ plugin: 'models', entries: [modelsSettingsSection] }),
+        contributeUi({ plugin: 'models', entries: [modelsSettingsSection, modelPicker] }),
+        ...pickerSettingsContributions(),
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(modelsListRender).impl({
           name: 'text',

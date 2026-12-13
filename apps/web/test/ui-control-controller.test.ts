@@ -23,7 +23,7 @@ const apply = (model: ShellModel, message: ShellMessage): ShellModel => {
     case 'OpenedPalette':
       return { ...model, palette: { ...model.palette, open: true } }
     case 'DismissedOverlays':
-      return { ...model, palette: { ...model.palette, open: false }, picker: { ...model.picker, open: false } }
+      return { ...model, palette: { ...model.palette, open: false }, composerPopover: '' }
     case 'OpenedSettings':
       return { ...model, settings: { ...model.settings, isOpen: true } }
     case 'ToggledSidebar':

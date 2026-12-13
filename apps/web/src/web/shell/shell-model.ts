@@ -2,14 +2,12 @@ import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
-import { AgentInfo, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
-import { ModelInfo } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
-import { PickerAccount, PickerState } from '../views/picker.ts'
 import { RowObject } from '../views/row-object.ts'
 import {
   ConfigMessage,
@@ -156,7 +154,6 @@ export const ShellModel = Schema.Struct({
   palettePreview: Schema.String,
   /** The command a palette row or a key named before the actions' chunk arrived; the update runs it once the chunk is here. */
   pageRun: Schema.NullOr(PaletteCommand),
-  picker: PickerState,
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,
@@ -331,14 +328,22 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledSettingsSize: {},
   /** Close the tab showing the thread a subscription names (the archived one). */
   ClosedThreadTabs: { threads: Schema.Array(Schema.String) },
+  /** The model chip: the models plugin's picker (`modelPickerItem`) opens above the card, or closes. */
   ToggledPicker: {},
-  ClosedPicker: {},
   /** `page.composer.popover`: the composer popover item to hang above the focused card; `''` closes it. */
   OpenedComposerPopover: { item: Schema.String },
-  PickerTyped: { value: Schema.String },
-  PickerMoved: { key: Schema.String },
-  /** A pick: `effort` null keeps the thread's, `account` null takes the row's best account. */
-  PickerRan: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) },
+  /**
+   * `page.picker.applied`: the models picker kept a pick (it wrote the thread's route first, a new thread takes it with
+   * its first message); the thread's chip shows it. `close: false` keeps the picker open (an effort).
+   */
+  PickerApplied: {
+    agent: Schema.String,
+    model: Schema.String,
+    account: Schema.String,
+    accountName: Schema.String,
+    effort: Schema.String,
+    close: Schema.Boolean,
+  },
   PickerSaved: {},
   InstallationRouteSaved: {},
   ReceivedInstallationRoute: { route: Schema.NullOr(ThreadModelRoute) },
@@ -346,8 +351,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PickerEffort: { effort: Schema.String },
   /** `page.picker.agent`: the agent profile the focused thread runs from its next turn; its model route stays as picked. */
   PickerAgent: { agent: Schema.String },
-  PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo), accounts: Schema.Array(PickerAccount) },
-  PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },
   /** `page.palette.forobject`: the palette on one row's actions alone. */

@@ -8,7 +8,6 @@ import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Effect, Layer, Stream } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import type { AgentInfo } from '@notrecode/agent-loop/contracts'
 import { newThreadModelKey } from '../src/web/shell/new-thread-model.ts'
 import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
 import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
@@ -426,30 +425,7 @@ describe('a reload keeps the thread you used last', () => {
 })
 
 describe('a new thread starts on the model picked last (owner, 2026-12-13)', () => {
-  const agent = (fields: Partial<AgentInfo> & { readonly id: string }): AgentInfo => ({
-    description: '',
-    model: null,
-    systemPrompt: '',
-    tools: [],
-    approvalMode: 'ask',
-    maxSteps: null,
-    isDefault: false,
-    ...fields,
-  })
-  const catalog = ShellMessage.PickerCatalog({
-    agents: [
-      agent({ id: 'notrecode', name: 'Agent', isDefault: true }),
-      agent({
-        id: 'claude-code',
-        name: 'Claude Code',
-        external: true,
-        modelChoices: [{ id: 'claude-code/opus', source: 'discovered', accounts: [], available: true }],
-      }),
-    ],
-    models: [],
-    accounts: [],
-  })
-  const pickOpus = ShellMessage.PickerRan({ key: 'choice:claude-code:claude-code/opus', effort: null, account: null })
+  const pickOpus = ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '', close: true })
   const newThreadView = (model: ShellModel) => {
     const panel = shownPanel(model)
     assert.strictEqual(panel === undefined ? undefined : ShellLayout.threadOf(panel), '', 'the shown tab is the new-thread page')
@@ -462,8 +438,7 @@ describe('a new thread starts on the model picked last (owner, 2026-12-13)', () 
     Effect.gen(function* () {
       fresh()
       const page = yield* harness
-      const opened = yield* page.step(yield* page.withThreadA, catalog)
-      const picked = yield* page.step(opened, pickOpus)
+      const picked = yield* page.step(yield* page.withThreadA, pickOpus)
       assert.strictEqual(picked.newThreadModel?.route?.model, 'claude-code/opus')
 
       const fresher = yield* page.step(picked, ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }))
@@ -507,15 +482,16 @@ describe('a view shown again reads what the address bar gets back', () => {
 })
 
 describe('the picker hands the caret back to its chip once', () => {
-  it.effect('one Escape closes it twice (the popover’s Closed, then the shell’s DismissedOverlays) and moves the focus once', () =>
+  it.effect('one Escape closes it twice (the popover’s close command, then the shell’s DismissedOverlays) and moves the focus once', () =>
     Effect.gen(function* () {
       fresh()
       const page = yield* harness
       const opened = yield* page.step(yield* page.withThreadA, ShellMessage.ToggledPicker())
-      assert.isTrue(opened.picker.open)
+      assert.strictEqual(opened.composerPopover, 'models.picker', 'the chip opens the models plugin’s picker above the card')
 
-      const closed = shell.update(opened, ShellMessage.ClosedPicker())
-      assert.isFalse(closed.model.picker.open)
+      const close = ShellMessage.OpenedComposerPopover({ item: '' })
+      const closed = shell.update(opened, close)
+      assert.strictEqual(closed.model.composerPopover, '')
       assert.deepStrictEqual(
         closed.commands.map(command => command.name),
         ['MoveFocus'],
@@ -524,7 +500,7 @@ describe('the picker hands the caret back to its chip once', () => {
 
       // The second close finds nothing to close, so it moves nothing: its command lands a task later, after the person
       // has typed in the composer, and pulls the caret back to the chip (the redesign walk lost its second message so).
-      assert.deepStrictEqual(shell.update(closed.model, ShellMessage.ClosedPicker()).commands, [])
+      assert.deepStrictEqual(shell.update(closed.model, close).commands, [])
       assert.deepStrictEqual(shell.update(closed.model, ShellMessage.DismissedOverlays()).commands, [])
     }).pipe(Effect.scoped),
   )

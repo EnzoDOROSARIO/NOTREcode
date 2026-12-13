@@ -1,11 +1,8 @@
 import { Subscription } from '@effect/ui'
 import type { TransportClient } from '@notrecode/transport/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
-import { agentsList } from '@notrecode/agent-loop/contracts'
-import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { modelsList } from '@notrecode/models/contracts'
 import { threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
@@ -20,9 +17,6 @@ import { composerRequests } from '../views/composer-requests.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
-import { Picker } from '../views/picker.ts'
-import { ThreadRow } from '@notrecode/threads/thread-row'
-import { FleetCatalog } from '@notrecode/web-app/fleet-link'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
@@ -31,6 +25,7 @@ import type { ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
+import { modelPickerItem } from './model-picker-item.ts'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
@@ -451,7 +446,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
     overlays.palette = model.palette.open
-    overlays.picker = model.picker.open
+    overlays.picker = model.composerPopover === modelPickerItem
     overlays.sidebar = model.sidebarOpen
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     overlays.following = model.follow !== null
@@ -619,50 +614,6 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
-      ),
-      // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload. The agents
-      // come with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps for them;
-      // opening the picker never starts a CLI (owner round 37): a CLI nobody read shows `List models…`, whose pick reads it
-      // (`readModels`) once. The API providers' own lists come second: the picker shows what is known at once, then the
-      // lists the providers answered (`read`, one bounded request each).
-      // A paired server's thread runs on that machine: its picker lists that machine's agents, models and accounts, read
-      // through the server's link (`web.serverInvoke`), and never this one's (plugins/web-app/README.md).
-      Subscription.make(
-        'picker-catalog',
-        [model.picker.open, model.picker.readModels, ThreadRow.hostOf(ShellRead.currentThreadId(model))] as const,
-        ([open, readModels, host]) => {
-          if (!open) return Stream.empty
-          const catalog = (read: boolean) =>
-            Effect.gen(function* () {
-              const client = yield* KernelClient
-              const now = yield* Clock.currentTimeMillis
-              const agentsInput = readModels ? { includeModels: true, readModels: true } : { includeModels: true }
-              const [agents, models, accounts] = yield* Effect.all(
-                host === ''
-                  ? [
-                      client.invoke(agentsList, agentsInput),
-                      client.invoke(modelsList, read ? { read } : {}),
-                      client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
-                    ]
-                  : [
-                      FleetCatalog.agents(host, agentsInput),
-                      FleetCatalog.models(host),
-                      FleetCatalog.accounts(host).pipe(
-                        Effect.provideService(KernelClient, client),
-                        Effect.orElseSucceed(() => []),
-                      ),
-                    ],
-                { concurrency: 'unbounded' },
-              )
-
-              return ShellMessage.PickerCatalog({ agents, models, accounts: accounts.map(view => Picker.account(view, now)) })
-            })
-          return Stream.concat(
-            Stream.fromEffect(catalog(false).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) }))))),
-            // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
-            Stream.fromEffect(catalog(true)).pipe(Stream.catch(() => Stream.empty)),
-          )
-        },
       ),
       // The look an island asked for (the active profile's) repaints the theme (the person's own pick still wins); its
       // layout preset applies once per owner and preset on this browser, so a later rearrangement is not undone at reload.

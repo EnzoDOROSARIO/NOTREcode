@@ -1,4 +1,5 @@
 import type { UiListItem, UiOverlay, UiSnapshot } from '@notrecode/ui-control'
+import { modelPickerItem } from '../shell/model-picker-item.ts'
 import { TurnScope } from '../shell/thread/turn-scope.ts'
 
 /**
@@ -14,7 +15,6 @@ import { TurnScope } from '../shell/thread/turn-scope.ts'
 /** What the shell says about the page: the fields of `ShellModel` a snapshot reads, and no more. */
 export interface WebShellFace {
   readonly palette: { readonly open: boolean }
-  readonly picker: { readonly open: boolean }
   /** The `thread.composer.popover` item open above the focused card; `''`: none. */
   readonly composerPopover: string
   /** The Settings dialog; its section list pushes past the dialog on a phone. */
@@ -139,8 +139,8 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   // A question is on top of everything else while it waits for its answer.
   ...(model.dialog === null ? [] : [{ id: WebOverlays.dialog, kind: 'dialog' }]),
   ...(model.palette.open ? [{ id: WebOverlays.palette, kind: 'palette' }] : []),
-  ...(model.picker.open ? [{ id: WebOverlays.picker, kind: 'picker' }] : []),
-  ...(model.composerPopover === '' ? [] : [{ id: WebOverlays.composerPopover, kind: 'popover' }]),
+  ...(model.composerPopover === modelPickerItem ? [{ id: WebOverlays.picker, kind: 'picker' }] : []),
+  ...(model.composerPopover === '' || model.composerPopover === modelPickerItem ? [] : [{ id: WebOverlays.composerPopover, kind: 'popover' }]),
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
   ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
   ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),

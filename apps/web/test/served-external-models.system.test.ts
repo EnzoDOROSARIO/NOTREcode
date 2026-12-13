@@ -10,7 +10,7 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { codexRuntime } from '../../../plugins/agent-runtimes/src/index.ts'
 import { ModelId } from '@notrecode/models/contracts'
-import { Picker } from '../src/web/views/picker.ts'
+import { Picker } from '@notrecode/models/picker-rows'
 
 /**
  * The external model choices the picker actually reads (quality-web finding 6): the shell opens its picker with

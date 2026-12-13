@@ -22,8 +22,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { maxPending } from '../views/attachments.ts'
 import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
-import { pickerChannel } from '../views/picker-facts.ts'
-import { ConfigChild, islandChild, OnboardingChild, PickerChild, SetupNoticeChild, ShortcutsChild } from './children.ts'
+import { ConfigChild, islandChild, OnboardingChild, SetupNoticeChild, ShortcutsChild } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import { IslandHostMessage, OnboardingMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
@@ -37,6 +36,7 @@ import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { HistoryMenu } from './history-menu.ts'
+import { modelPickerItem } from './model-picker-item.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
 import { modelShortName } from './model-short-name.ts'
@@ -353,7 +353,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             .attr('id', scopedId('model-chip'))
             .class(shellStyles.chip)
             .attr('data-tip', [accountLabel, chipLabel, effort === '' ? '' : effortLabel(effort)].filter(Boolean).join(' · '))
-            .attr('aria-expanded', String(model.picker.open && isCurrent))
+            .attr('aria-expanded', String(model.composerPopover === modelPickerItem && isCurrent))
             .attr('aria-haspopup', 'dialog')
             .attr('aria-controls', 'model-picker')
             .on('click', ShellMessage.ToggledPicker())
@@ -367,7 +367,6 @@ export const makeShellView = (options: ShellViewOptions) => {
               ...(effort === '' ? [] : [h.span.class(shellStyles.chipEffort).children(`· ${effortLabel(effort)}`)]),
               h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
             ),
-          isCurrent && picker(h, model, scopedId('')),
         ),
       // DSH's `conversation.input.overlay`: the one plugin item `page.composer.popover` named, on the focused tab's card.
       // The item places itself against the card (`anchor`, the kit's Popover in the top layer), so its host takes no room.
@@ -381,7 +380,15 @@ export const makeShellView = (options: ShellViewOptions) => {
               .children(
                 region(h, model, {
                   name: composerPopoverSlot,
-                  input: { threadId, popover: model.composerPopover, anchor: scopedId('composer-card') },
+                  input: {
+                    threadId,
+                    popover: model.composerPopover,
+                    anchor: scopedId('composer-card'),
+                    agent: threadView.agent.id,
+                    model: threadView.agent.model,
+                    effort: threadView.effort,
+                    account: threadView.route?.account ?? '',
+                  },
                   key: `${panel}:${threadId}:popover`,
                   core: {},
                 }),
@@ -628,45 +635,6 @@ export const makeShellView = (options: ShellViewOptions) => {
         ? []
         : [{ panel: id, title: ShellRead.panelTitle(model, panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind }]
     })
-  }
-
-  /** The picker: the shell's picker state published for it, on the page only while it is open. */
-  const picker = (h: H, model: ShellModel, scope: string) => {
-    const item = ShellRead.currentThread(model)
-    pickerChannel.publish({
-      picker: model.picker,
-      selectedAgent: item?.threadView.agent.id ?? '',
-      selectedModel: item?.threadView.agent.model ?? '',
-      selectedEffort: item?.threadView.effort ?? '',
-      selectedAccount: item?.threadView.route?.account ?? '',
-    })
-    if (!model.picker.open) return h.div.key('picker:closed').attr('hidden', '')
-    return h.div
-      .key('picker:open')
-      .class(shellStyles.pickerIsland)
-      .attr('data-picker-island', '')
-      .children(
-        PickerChild(h, {
-          key: 'picker',
-          props: { scope },
-          onEmit: event => {
-            switch (event._tag) {
-              case 'Typed':
-                return ShellMessage.PickerTyped({ value: event.value })
-              case 'Moved':
-                return ShellMessage.PickerMoved({ key: event.key })
-              case 'Ran':
-                return ShellMessage.PickerRan({ key: event.key, effort: event.effort, account: event.account })
-              case 'Effort':
-                return ShellMessage.PickerEffort({ effort: event.effort })
-              case 'InstallationRouteSaved':
-                return ShellMessage.InstallationRouteSaved()
-              case 'Closed':
-                return ShellMessage.ClosedPicker()
-            }
-          },
-        }),
-      )
   }
 
   const shortcuts = (h: H, model: ShellModel) =>

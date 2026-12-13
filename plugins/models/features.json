@@ -60,7 +60,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/picker.test.ts",
+          "file": "plugins/models/test/picker-rows.test.ts",
           "test": "lists each model once under its provider or CLI, with every account that can pay, and never offers agent profiles"
         },
         {

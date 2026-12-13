@@ -1,6 +1,37 @@
-import { AgentInfo } from '@notrecode/agent-loop/contracts'
-import { ModelInfo } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
+import { ModelInfo } from '../contracts.ts'
+
+/**
+ * What the picker reads of an `agents.list` row: the runtime, whether a CLI runs it, and the model ids it last
+ * reported. Decoded here rather than imported, since agent-loop depends on models.
+ */
+export const PickerAgent = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  isDefault: Schema.Boolean,
+  external: Schema.optionalKey(Schema.Boolean),
+  available: Schema.optionalKey(Schema.Boolean),
+  modelChoices: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Schema.String, accounts: Schema.Array(Schema.String), available: Schema.Boolean }))),
+  modelCatalog: Schema.optionalKey(Schema.Struct({ state: Schema.String })),
+})
+export type PickerAgent = typeof PickerAgent.Type
+
+/** What the picker reads of an `accounts.list` row: who pays, whether it may, and its quota. */
+export const AccountView = Schema.Struct({
+  account: Schema.Struct({
+    id: Schema.String,
+    displayName: Schema.String,
+    kind: Schema.String,
+    provider: Schema.NullOr(Schema.String),
+    enabled: Schema.Boolean,
+  }),
+  auth: Schema.NullOr(Schema.Struct({ state: Schema.String })),
+  quota: Schema.NullOr(
+    Schema.Struct({ exhausted: Schema.Boolean, exhaustedUntil: Schema.NullOr(Schema.Number), remainingPercent: Schema.NullOr(Schema.Number) }),
+  ),
+})
+export type AccountView = typeof AccountView.Type
 
 /** An account as the picker shows it: who pays, and whether it can pay right now. */
 export const PickerAccount = Schema.Struct({
@@ -17,60 +48,21 @@ export const PickerAccount = Schema.Struct({
 })
 export type PickerAccount = typeof PickerAccount.Type
 
-interface AccountFacts {
-  readonly account: { readonly id: string; readonly displayName: string; readonly kind: string; readonly provider: string | null; readonly enabled: boolean }
-  readonly auth: { readonly state: string } | null
-  readonly quota: { readonly exhausted: boolean; readonly exhaustedUntil: number | null; readonly remainingPercent: number | null } | null
-}
+/** What the picker lists: the agents, the native models and the accounts that pay for them. */
+export const PickerCatalog = Schema.Struct({
+  agents: Schema.Array(PickerAgent),
+  models: Schema.Array(ModelInfo),
+  accounts: Schema.Array(PickerAccount),
+})
+export type PickerCatalog = typeof PickerCatalog.Type
 
-const unavailableReason = (view: AccountFacts, spent: boolean): string => {
+export const emptyCatalog: PickerCatalog = { agents: [], models: [], accounts: [] }
+
+const unavailableReason = (view: AccountView, spent: boolean): string => {
   if (!view.account.enabled) return 'Disabled'
   if (view.auth?.state === 'unauthenticated') return 'Signed out'
   return spent ? 'Spent' : ''
 }
-
-/** The picker's state, owned by the shell: the catalog it lists, the query, and the highlighted row. */
-export const PickerState = Schema.Struct({
-  open: Schema.Boolean,
-  query: Schema.String,
-  /** The row the keys highlight; empty means the picked one, else the first available one. */
-  active: Schema.String,
-  agents: Schema.Array(AgentInfo),
-  models: Schema.Array(ModelInfo),
-  accounts: Schema.Array(PickerAccount),
-  /** The CLIs whose model list a person asked to read (`List models…`): the catalog read starts them once. */
-  readModels: Schema.Boolean,
-  loading: Schema.Boolean,
-  error: Schema.String,
-})
-export type PickerState = typeof PickerState.Type
-
-export const pickerInitial: PickerState = {
-  open: false,
-  query: '',
-  active: '',
-  agents: [],
-  models: [],
-  accounts: [],
-  readModels: false,
-  loading: false,
-  error: '',
-}
-
-/**
- * The picker opened or closed, keeping the last catalog it read: every open reads it again, and until it answers the rows
- * from the last open show at once instead of an empty "Loading…" list (owner round 13, r13-img4).
- */
-export const pickerOpened = (state: PickerState): PickerState => ({ ...state, open: true, query: '', active: '', readModels: false, loading: true, error: '' })
-export const pickerClosed = (state: PickerState): PickerState => ({
-  ...state,
-  open: false,
-  query: '',
-  active: '',
-  readModels: false,
-  loading: false,
-  error: '',
-})
 
 /**
  * One model the thread can run, under the provider or CLI that serves it, with every account that can pay for it (the
@@ -106,7 +98,7 @@ const usable = (account: PickerAccount) => account.unavailable === ''
 /** The models a person can pick, grouped by who serves them, and what a picked row and account mean for a thread. */
 export class Picker {
   /** An `accounts.list` row as the picker shows it, read at `now` (a hold that ended is no longer spent). */
-  static account(view: AccountFacts, now: number): PickerAccount {
+  static account(view: AccountView, now: number): PickerAccount {
     const spent = view.quota?.exhausted === true && (view.quota.exhaustedUntil === null || view.quota.exhaustedUntil > now)
     const measured = view.quota?.exhausted === true ? null : (view.quota?.remainingPercent ?? null)
     return {
@@ -120,12 +112,7 @@ export class Picker {
     }
   }
 
-  static rows(input: {
-    readonly agents: ReadonlyArray<AgentInfo>
-    readonly models: ReadonlyArray<ModelInfo>
-    readonly accounts: ReadonlyArray<PickerAccount>
-    readonly query: string
-  }): ReadonlyArray<PickerRow> {
+  static rows(input: PickerCatalog & { readonly query: string }): ReadonlyArray<PickerRow> {
     const accounts = new Map(input.accounts.map(account => [account.id, account]))
     const terms = input.query.toLowerCase().split(/\s+/u).filter(Boolean)
     const external = input.agents.filter(agent => agent.external === true && agent.available !== false)
@@ -248,7 +235,7 @@ export class Picker {
     readonly currentAgent: string
     readonly selectedAccount: string
     readonly query: string
-    readonly agents: ReadonlyArray<AgentInfo>
+    readonly agents: ReadonlyArray<PickerAgent>
   }) {
     const onCli = input.agents.some(agent => agent.id === input.currentAgent && (agent.external === true || agent.harness != null))
     const native = input.agents.find(agent => agent.external !== true && agent.harness == null && agent.isDefault)?.id ?? ''

@@ -324,7 +324,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/shell/settings-dialog.ts', recipe: 'styles.sheet.phone', property: 'paddingTop', value: 'max(16px, env(safe-area-inset-top))', count: 1 },
   // The picker's phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
   {
-    file: 'src/web/views/picker-component.ts',
+    file: '../../plugins/models/src/ui/picker.ts',
     recipe: 'styles.panel.phone',
     property: 'paddingBottom',
     value: 'max(12px, env(safe-area-inset-bottom))',

@@ -57,7 +57,7 @@
     "plugins/mcp": 2,
     "plugins/members": 8,
     "plugins/memory": 13,
-    "plugins/models": 6,
+    "plugins/models": 5,
     "plugins/notification-routing": 3,
     "plugins/observability": 20,
     "plugins/pairing": 8,

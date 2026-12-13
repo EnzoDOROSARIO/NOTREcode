@@ -991,6 +991,29 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.PickerAgent({ agent: call.input.agent })],
   }),
   action({
+    name: 'picker.applied',
+    title: "Show the models picker's pick",
+    description:
+      "Shows on the focused thread's model chip the agent, model, account and effort the models picker kept (it writes the thread's route itself with `models.route.set`; a new thread takes it with its first message). `close: false` keeps the picker open.",
+    input: Schema.Struct({
+      agent: Schema.String,
+      model: Schema.String,
+      account: Schema.String,
+      accountName: Schema.String,
+      effort: Schema.String,
+      close: Schema.Boolean,
+    }),
+    run: call => [call.m.PickerApplied(call.input)],
+  }),
+  action({
+    name: 'picker.newthreads',
+    title: 'Follow what new threads start on',
+    description:
+      'The models picker saved what threads with no pick of their own start on: the model this browser kept for new threads gives way to it, and the page reads it again.',
+    input: noInput,
+    run: call => [call.m.InstallationRouteSaved()],
+  }),
+  action({
     name: 'picker.effort',
     title: 'Set the reasoning effort',
     description:
@@ -2649,6 +2672,8 @@ export const paletteless = {
   'composer.host': "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
   'thread.folder.pick': "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
   'picker.agent': "it needs an agent: the composer's agent select, right of +, lists the agent profiles",
+  'picker.applied': 'the models picker runs it once it kept a pick: a row, an account chip or an effort in the picker',
+  'picker.newthreads': 'the models picker runs it once Use for new threads saved what new threads start on',
   'composer.popover': "it needs a popover item: the composer's / and + rows that hang one (MCP servers) run it, and the item's own close",
   'thread.folder': "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
   'ui.locate': "it needs a slot and an item: the plugin panel's Contributions › Show runs it for each UI item a plugin adds",

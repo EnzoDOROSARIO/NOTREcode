@@ -1,29 +1,57 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
-import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
-import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { configGet, configSet } from '@notrecode/config/contracts'
-import { Effect, Option, Schema, Stream } from 'effect'
-import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { css } from '@notrecode/design/css'
-import { iconMasks } from '@notrecode/web-plugin/icons'
-import { KernelClient } from '../kernel-client.ts'
-import { adoptDrawn } from './echoes.ts'
-import { overlayStyles } from './overlay-styles.ts'
-import { Picker, type PickerAccount, type PickerRow } from './picker.ts'
-import { PickerFacts, pickerChannel } from './picker-facts.ts'
-import { SettingsFix, SettingsFixTarget } from './settings-fix.ts'
-import { providerIcon } from '@notrecode/web-plugin/provider-icon'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
+import { providerIcon } from '@notrecode/web-plugin/provider-icon'
+import { css } from '@notrecode/design/css'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { ModelInfo, modelsList, ReasoningEffort } from '../contracts.ts'
+import { FallbackChains, modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet, PickedRoute } from '../picker-contracts.ts'
+import { AccountView, emptyCatalog, Picker, type PickerAccount, PickerAgent, PickerCatalog, type PickerRow } from './picker-rows.ts'
 
-/** `models.fallbacks`: each chain starts with the model asked for. */
-const Chains = Schema.Array(Schema.Array(Schema.String))
-type Chains = typeof Chains.Type
+/**
+ * The thread the picker acts on, as the composer popover slot hands it over (`IslandParams`): its id, the composer card
+ * it hangs from, and the agent, model, effort and account the thread runs with now (`''` when unknown).
+ */
+const PickerFacts = Schema.Struct({
+  threadId: Schema.String,
+  anchor: Schema.String,
+  agent: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  account: Schema.String,
+})
+type PickerFacts = typeof PickerFacts.Type
+
+const noFacts: PickerFacts = { threadId: '', anchor: '', agent: '', model: '', effort: '', account: '' }
+
+/** A Settings section that fixes something, as `page.settings.section` opens it and its button names it. */
+const SettingsFixTarget = Schema.Struct({ section: Schema.String, title: Schema.String })
+type SettingsFixTarget = typeof SettingsFixTarget.Type
+
+/** What a pick asks the page to show: the thread's agent, model, payer and effort (`picker.applied`). */
+const Applied = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  account: Schema.String,
+  accountName: Schema.String,
+  effort: Schema.String,
+  close: Schema.Boolean,
+})
+type Applied = typeof Applied.Type
 
 export const PickerMessage = UiSchema.TaggedEnum({
-  Received: { facts: PickerFacts },
+  GotFacts: { facts: PickerFacts },
+  LoadedCatalog: { catalog: PickerCatalog, read: Schema.Boolean },
+  CatalogFailed: { message: Schema.String, read: Schema.Boolean },
   Typed: { value: Schema.String },
   PressedKey: { key: Schema.String },
   Picked: { key: Schema.String },
@@ -31,63 +59,131 @@ export const PickerMessage = UiSchema.TaggedEnum({
   PickedEffort: { effort: Schema.String },
   /** An account chip: run the shown model on that account (a spent one asks once more first). */
   PickedAccount: { key: Schema.String, account: Schema.String },
+  /** A pick: `effort` null keeps the thread's and closes the picker; `account` null takes the row's best account. */
+  Ran: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) },
   Dismissed: {},
   Focused: {},
-  LoadedDetails: { chains: Chains, startRoute: Schema.NullOr(ThreadModelRoute) },
+  LoadedDetails: { chains: FallbackChains, startRoute: Schema.NullOr(PickedRoute) },
+  /** The thread's route was written (or refused, `error`): a kept pick reaches the page. */
+  SavedThreadRoute: { applied: Applied, error: Schema.String },
   /** Use for new threads: the shown model, account and effort become what threads with no pick start on. */
   PressedUseForNew: {},
-  SavedStartRoute: { startRoute: Schema.NullOr(ThreadModelRoute), error: Schema.String },
+  SavedStartRoute: { startRoute: Schema.NullOr(PickedRoute), error: Schema.String },
   /** Add fallback: the next row picked joins this model's chain instead of becoming the thread's model. */
   ToggledAddFallback: { on: Schema.Boolean },
   RemovedFallback: { model: Schema.String },
-  SavedChains: { error: Schema.String },
+  SavedChains: { chains: FallbackChains, error: Schema.String },
   /** The empty list's button: open the Settings section a plugin declares fixes a picker with nothing to run. */
   PressedFix: { section: Schema.String },
-  FixChanged: { fix: Schema.NullOr(SettingsFixTarget) },
-})
-
-/** What the panel asks the shell to do: the same messages its Foldkit panel sent. */
-export const PickerEvents = UiSchema.TaggedEnum({
-  Typed: { value: Schema.String },
-  Moved: { key: Schema.String },
-  /** A pick: `effort` null keeps the thread's, `account` null takes the row's best account. */
-  Ran: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) },
-  Effort: { effort: Schema.String },
-  InstallationRouteSaved: {},
-  Closed: {},
+  GotFix: { fix: Schema.NullOr(SettingsFixTarget) },
 })
 
 const PickerModel = Schema.Struct({
   facts: PickerFacts,
+  catalog: PickerCatalog,
+  /** The CLIs whose model list a person asked to read (`List models…`): the catalog read starts them once. */
+  readModels: Schema.Boolean,
+  loading: Schema.Boolean,
+  catalogError: Schema.String,
+  /** The row the keys highlight; empty means the picked one, else the first available one. */
+  active: Schema.String,
   reveal: Schema.String,
   query: Schema.String,
-  queryEchoes: Schema.Array(Schema.String),
-  chains: Chains,
+  chains: FallbackChains,
   /** The model whose fallback the next pick adds, `''` when a pick chooses the thread's model. */
   addingFallbackTo: Schema.String,
-  /** The installation's `agent-loop.modelRoute`: what threads with no pick of their own start on. */
-  startRoute: Schema.NullOr(ThreadModelRoute),
+  /** The installation's route: what threads with no pick of their own start on. */
+  startRoute: Schema.NullOr(PickedRoute),
   /** True while Use for new threads writes, so a second press does not race the first. */
   savingStart: Schema.Boolean,
+  /** True while a pick writes the thread's route, so a second pick does not race the first. */
+  savingRoute: Schema.Boolean,
   error: Schema.String,
-  /** The Settings section a plugin declares fixes a picker with nothing to run (`settings-fix.ts`), while one does. */
+  /** The Settings section a plugin declares fixes a picker with nothing to run, while one does. */
   fix: Schema.NullOr(SettingsFixTarget),
   /** The spent account whose chip asks "Use anyway?"; `''` while none does. */
   confirmSpent: Schema.String,
 })
 type PickerModel = typeof PickerModel.Type
 
-const decodeRoute = Schema.decodeUnknownOption(ThreadModelRoute)
+const decodeAgents = Schema.decodeUnknownEffect(Schema.Array(PickerAgent))
+const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(AccountView))
+const decodeModels = Schema.decodeUnknownEffect(Schema.Array(ModelInfo))
+const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
+const decodeRoute = Schema.decodeUnknownOption(PickedRoute)
 
-/** The installation's `agent-loop.modelRoute` (Use for new threads), `null` when unset or unreadable. */
-const readStartRoute = (client: KernelClient['Service']) =>
-  client.invoke(configGet, { key: 'agent-loop.modelRoute' }).pipe(
-    Effect.map(found => Option.getOrNull(decodeRoute(found.settings[0]?.value))),
-    Effect.orElseSucceed(() => null),
+/** The paired server a `server:<name>/<id>` thread lives on (web-app's fleet threads); `''` for a thread of this server. */
+const hostOf = (threadId: string): string => {
+  if (!threadId.startsWith('server:')) return ''
+  const slash = threadId.indexOf('/')
+  return slash === -1 ? '' : threadId.slice('server:'.length, slash)
+}
+
+/** The thread the slot names and what it runs with now; Settings or a test mounting it bare gets no thread. */
+export class ReadFacts extends Command.Service<ReadFacts>()('models-picker/ReadFacts', { args: {}, success: PickerMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* Effect.serviceOption(IslandParams)
+
+      return () =>
+        Effect.succeed(
+          PickerMessage.GotFacts({
+            facts: Option.match(params, {
+              onNone: () => noFacts,
+              onSome: value => ({
+                threadId: value.threadId ?? '',
+                anchor: value.anchor ?? '',
+                agent: value.agent ?? '',
+                model: value.model ?? '',
+                effort: value.effort ?? '',
+                account: value.account ?? '',
+              }),
+            }),
+          }),
+        )
+    }),
   )
+}
+
+/**
+ * The catalog: the agents with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps
+ * for them; opening never starts a CLI (owner round 37): a CLI nobody read shows `List models…`, whose pick reads it
+ * (`readModels`) once. `read` asks the API providers for their own lists (one bounded request each). A paired server's
+ * thread lists that machine's agents, models and accounts, read through the server's link (`web.serverInvoke`).
+ */
+export class LoadCatalog extends Command.Service<LoadCatalog>()('models-picker/LoadCatalog', {
+  args: { host: Schema.String, read: Schema.Boolean, readModels: Schema.Boolean },
+  success: PickerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ host, read, readModels }) => {
+        const there = (operation: string, input: Schema.Json) =>
+          host === '' ? client.invokeById(operation, input) : client.invokeById('web.serverInvoke', { server: host, operation, input })
+        const agentsInput = readModels ? { includeModels: true, readModels: true } : { includeModels: true }
+        return Effect.all(
+          [
+            Effect.flatMap(there('agents.list', agentsInput), decodeAgents),
+            host === '' ? client.invoke(modelsList, read ? { read } : {}) : Effect.flatMap(there('models.list', {}), decodeModels),
+            Effect.flatMap(there('accounts.list', {}), decodeAccounts).pipe(Effect.orElseSucceed((): ReadonlyArray<AccountView> => [])),
+            Clock.currentTimeMillis,
+          ],
+          { concurrency: 'unbounded' },
+        ).pipe(
+          Effect.map(([agents, models, accounts, now]) =>
+            PickerMessage.LoadedCatalog({ catalog: { agents, models, accounts: accounts.map(view => Picker.account(view, now)) }, read }),
+          ),
+          Effect.catch(error => Effect.succeed(PickerMessage.CatalogFailed({ message: describeError(error), read }))),
+        )
+      }
+    }),
+  )
+}
 
 /** The fallback chains and what new threads start on, read as it opens. */
-export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDetails', { args: {}, success: PickerMessage, mode: 'switch' }) {
+export class LoadDetails extends Command.Service<LoadDetails>()('models-picker/LoadDetails', { args: {}, success: PickerMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -95,11 +191,8 @@ export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDeta
       return () =>
         Effect.all(
           [
-            client.invoke(configGet, { key: 'models.fallbacks' }).pipe(
-              Effect.flatMap(found => Schema.decodeUnknownEffect(Chains)(found.settings[0]?.value ?? [])),
-              Effect.orElseSucceed((): Chains => []),
-            ),
-            readStartRoute(client),
+            client.invoke(modelsFallbacksGet, {}).pipe(Effect.orElseSucceed((): FallbackChains => [])),
+            client.invoke(modelsRouteGet, { target: { _tag: 'Installation' } }).pipe(Effect.orElseSucceed(() => null)),
           ],
           { concurrency: 2 },
         ).pipe(Effect.map(([chains, startRoute]) => PickerMessage.LoadedDetails({ chains, startRoute })))
@@ -107,27 +200,23 @@ export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDeta
   )
 }
 
-/**
- * Use for new threads: writes the installation's `agent-loop.modelRoute` (never `agent-loop.defaultAgent`, plans/09), then
- * reads it back so the details say what the installation now holds; a refused write names the command that does the same.
- */
-export class SaveStartRoute extends Command.Service<SaveStartRoute>()('picker/SaveStartRoute', {
-  args: { route: ThreadModelRoute },
+/** The thread's own route, written before the page shows it: what the chip says is what the next turn runs on. */
+export class SaveThreadRoute extends Command.Service<SaveThreadRoute>()('models-picker/SaveThreadRoute', {
+  args: { thread: Schema.String, route: PickedRoute, applied: Applied },
   success: PickerMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ route }) =>
-        client.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'installation' }).pipe(
-          Effect.flatMap(() => readStartRoute(client)),
-          Effect.map(startRoute => PickerMessage.SavedStartRoute({ startRoute, error: '' })),
-          Effect.catch(() =>
-            Effect.map(readStartRoute(client), startRoute =>
-              PickerMessage.SavedStartRoute({
-                startRoute,
-                error: 'New threads could not be set: run `notre config set agent-loop.modelRoute --scope installation` on the host instead.',
+      return ({ thread, route, applied }) =>
+        client.invoke(modelsRouteSet, { target: { _tag: 'Thread', thread }, route }).pipe(
+          Effect.as(PickerMessage.SavedThreadRoute({ applied, error: '' })),
+          Effect.catch(error =>
+            Effect.succeed(
+              PickerMessage.SavedThreadRoute({
+                applied,
+                error: `Model selection could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.`,
               }),
             ),
           ),
@@ -136,33 +225,83 @@ export class SaveStartRoute extends Command.Service<SaveStartRoute>()('picker/Sa
   )
 }
 
-/** Opens the section that fixes an empty picker (`settings-fix.ts`); the shell closes the picker as the command runs. */
-export const OpenSettingsFix = Command.make('picker/OpenSettingsFix', { args: { section: Schema.String } }, ({ section }) =>
-  Effect.sync(() => {
-    SettingsFix.open(section)
-    return PickerMessage.Focused()
-  }),
-)
-
-/** Writes `models.fallbacks` (an installation setting, the owner's page): the chains as the picker now has them. */
-export class SaveChains extends Command.Service<SaveChains>()('picker/SaveChains', { args: { chains: Chains }, success: PickerMessage }) {
+/**
+ * Use for new threads: writes what threads with no pick start on (never `agent-loop.defaultAgent`, plans/09) and shows
+ * what the installation now holds; a refused write names the command that does the same.
+ */
+export class SaveStartRoute extends Command.Service<SaveStartRoute>()('models-picker/SaveStartRoute', {
+  args: { route: PickedRoute },
+  success: PickerMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const target = { _tag: 'Installation' } as const
 
-      return ({ chains }) =>
-        client.invoke(configSet, { key: 'models.fallbacks', value: chains.map(chain => [...chain]) }).pipe(
-          Effect.as(PickerMessage.SavedChains({ error: '' })),
+      return ({ route }) =>
+        client.invoke(modelsRouteSet, { target, route }).pipe(
+          Effect.map(startRoute => PickerMessage.SavedStartRoute({ startRoute, error: '' })),
           Effect.catch(() =>
-            Effect.succeed(PickerMessage.SavedChains({ error: 'The fallbacks could not be saved: run `notre config set models.fallbacks` instead.' })),
+            client.invoke(modelsRouteGet, { target }).pipe(
+              Effect.orElseSucceed(() => null),
+              Effect.map(startRoute =>
+                PickerMessage.SavedStartRoute({
+                  startRoute,
+                  error: 'New threads could not be set: run `notre config set agent-loop.modelRoute --scope installation` on the host instead.',
+                }),
+              ),
+            ),
           ),
         )
     }),
   )
 }
 
+/** Writes the fallback chains as the picker now has them, and shows what was kept. */
+export class SaveChains extends Command.Service<SaveChains>()('models-picker/SaveChains', { args: { chains: FallbackChains }, success: PickerMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ chains }) =>
+        client.invoke(modelsFallbacksSet, { chains }).pipe(
+          Effect.map(kept => PickerMessage.SavedChains({ chains: kept, error: '' })),
+          Effect.catch(() =>
+            Effect.succeed(PickerMessage.SavedChains({ chains, error: 'The fallbacks could not be saved: run `notre config set models.fallbacks` instead.' })),
+          ),
+        )
+    }),
+  )
+}
+
+/** The tag an empty picker carries, as the turn that finds no model fails with it. */
+const nothingToRun = 'AgentModelMissing'
+
+/** The Settings section a plugin declares fixes an empty picker (`SettingsSection.fixes`); none when no plugin does. */
+export class LoadFix extends Command.Service<LoadFix>()('models-picker/LoadFix', { args: {}, success: PickerMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(uiContributions, {}).pipe(
+          Effect.map(entries => {
+            const found = entries.flatMap(entry => (entry._tag === 'SettingsSection' && entry.fixes?.includes(nothingToRun) === true ? [entry] : []))[0]
+            return PickerMessage.GotFix({ fix: found === undefined ? null : { section: `plugin:${found.id}`, title: found.title } })
+          }),
+          Effect.orElseSucceed(() => PickerMessage.GotFix({ fix: null })),
+        )
+    }),
+  )
+}
+
 /** `model`'s chain with `fallback` added (once), or removed when `remove`: an emptied chain leaves the setting. */
-const withFallback = (input: { readonly chains: Chains; readonly model: string; readonly fallback: string; readonly remove: boolean }): Chains => {
+const withFallback = (input: {
+  readonly chains: FallbackChains
+  readonly model: string
+  readonly fallback: string
+  readonly remove: boolean
+}): FallbackChains => {
   const own = input.chains.find(chain => chain[0] === input.model) ?? [input.model]
   const rest = own.slice(1).filter(model => model !== input.fallback)
   const next = input.remove ? rest : [...rest, input.fallback]
@@ -481,6 +620,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     phone: { minWidth: '44px', minHeight: '44px' },
   }),
+  empty: css.class({ marginBlock: 1.25, marginInline: 1, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
 /** The efforts `agent.run` accepts, and the provider's own default (`''` sends none), with DSH's short names. */
@@ -502,23 +642,20 @@ const PickerSearch = Html.ref('PickerSearch', 'input')
 const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matches ?? false
 
 const selectedRow = (row: PickerRow, facts: PickerFacts) =>
-  !row.listModels &&
-  (row.model === facts.selectedModel || Picker.runnableId(row) === facts.selectedModel) &&
-  (row.agentId === '' || row.agentId === facts.selectedAgent)
+  !row.listModels && (row.model === facts.model || Picker.runnableId(row) === facts.model) && (row.agentId === '' || row.agentId === facts.agent)
 
-/** Whether a row is what threads with no pick start on (`agent-loop.modelRoute` at the installation). */
-const usedForNew = (row: PickerRow, startRoute: ThreadModelRoute | null) => startRoute !== null && startRoute.model === Picker.runnableId(row)
+/** Whether a row is what threads with no pick start on (the installation's route). */
+const usedForNew = (row: PickerRow, startRoute: PickedRoute | null) => startRoute !== null && startRoute.model === Picker.runnableId(row)
+
+/** The account a row names: one the search names, else the thread's own on its picked model, else the best usable one. */
+const payerOf = (row: PickerRow, facts: PickerFacts, query: string) => Picker.shownAccount(row, selectedRow(row, facts) ? facts.account : '', query)
 
 /** The route Use for new threads writes: the row's model, on the account and effort the details show. */
-const startRouteOf = (row: PickerRow, model: PickerModel): ThreadModelRoute | undefined => {
-  const effort = selectedRow(row, model.facts) ? model.facts.selectedEffort : ''
+const startRouteOf = (row: PickerRow, model: PickerModel): PickedRoute | undefined => {
+  const effort = selectedRow(row, model.facts) ? model.facts.effort : ''
   const payer = payerOf(row, model.facts, model.query)
   return Option.getOrUndefined(decodeRoute({ model: Picker.runnableId(row), account: payer?.id ?? null, effort: effort === '' ? null : effort }))
 }
-
-/** The account a row names: one the search names, else the thread's own on its picked model, else the best usable one. */
-const payerOf = (row: PickerRow, facts: PickerFacts, query: string) =>
-  Picker.shownAccount(row, selectedRow(row, facts) ? (facts.selectedAccount ?? '') : '', query)
 
 /** What an account chip says about paying: percent left, "quota unknown" for a key, or why it cannot run now. */
 const chipQuota = (account: PickerAccount, confirming: boolean) => {
@@ -552,10 +689,10 @@ const rowQuota = (row: PickerRow, payer: PickerAccount | undefined): string => {
 const phoneScreen = (): boolean => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
 
 const listed = (model: PickerModel) => {
-  const groups = Picker.groups(Picker.rows({ ...model.facts.picker, query: model.query }))
+  const groups = Picker.groups(Picker.rows({ ...model.catalog, query: model.query }))
   const rows = groups.flatMap(group => group.rows)
   const active =
-    rows.find(row => row.available && row.key === model.facts.picker.active) ??
+    rows.find(row => row.available && row.key === model.active) ??
     rows.find(row => row.available && selectedRow(row, model.facts)) ??
     rows.find(row => row.available)
   return { rows, active: active?.key ?? '', groups }
@@ -571,16 +708,13 @@ const emptyText = (input: { readonly loading: boolean; readonly query: string; r
   return input.fixable ? 'No model can run yet.' : 'No model can run yet: add an AI account with notre accounts add on the host.'
 }
 
-/** The tag an empty picker carries, as the turn that finds no model fails with it. */
-const nothingToRun = 'AgentModelMissing'
+/** The card the slot hangs it from is `composer-card<scope>`; the model chip that opens it is `model-chip<scope>`. */
+const scopeOf = (anchor: string) => (anchor.startsWith('composer-card') ? anchor.slice('composer-card'.length) : '')
 
-/**
- * The thread panel's id suffix (`id-scope.ts`, `''` for the focused one): the picker opens above that panel's composer
- * card, right-aligned, and its model chip is the trigger, whose press toggles it rather than counting as one outside.
- */
-const PickerProps = Schema.Struct({ scope: Schema.String })
+const closed = IslandEvents.RunCommand({ command: 'composer.popover', input: { item: '' } })
 
-const PickerDef = Html.component({ name: 'Picker', props: PickerProps, model: PickerModel, message: PickerMessage, events: PickerEvents })
+/** The page shows the pick on the thread's chip (`page.picker.applied`); `close: false` keeps the picker open. */
+const appliedEvent = (applied: Applied) => IslandEvents.RunCommand({ command: 'picker.applied', input: { ...applied } })
 
 /**
  * What a row's pick does: it runs on the account the row names. A spent one (a search named it) asks first, as its chip
@@ -594,47 +728,98 @@ const rowPick = (model: PickerModel, key: string) => {
   return { confirm: '', run: true, account: payer.id }
 }
 
-const PickerNoDeps = PickerDef.make({
+/**
+ * A pick of row `key`: a CLI nobody read reads its models; any other row becomes the thread's route, written first when
+ * the thread exists (a new thread takes it with its first message), then shown on the page.
+ */
+const ran = (input: { readonly model: PickerModel; readonly key: string; readonly effort: string | null; readonly account: string | null }) => {
+  const model = input.model
+  const row = Picker.rows({ ...model.catalog, query: '' }).find(candidate => candidate.key === input.key)
+  if (row === undefined || !row.available || model.savingRoute) return { _tag: 'Nothing' as const }
+  if (row.listModels) return { _tag: 'ReadModels' as const }
+  const picked = Picker.choiceOf({
+    row,
+    account: input.account ?? undefined,
+    currentAgent: model.facts.agent,
+    selectedAccount: model.facts.account,
+    query: model.query,
+    agents: model.catalog.agents,
+  })
+  const effort = Option.getOrNull(decodeEffort(input.effort ?? model.facts.effort))
+  const route = Option.getOrUndefined(decodeRoute({ model: picked.model, account: picked.account || null, effort }))
+  if (route === undefined) return { _tag: 'Nothing' as const }
+  const applied = {
+    agent: picked.agentId,
+    model: picked.model,
+    account: picked.account,
+    accountName: picked.accountName,
+    effort: effort ?? '',
+    close: input.effort === null,
+  }
+  return { _tag: 'Route' as const, route, applied }
+}
+
+/** What the thread runs with once a pick is shown: the details mark it In use while the picker stays open (an effort). */
+const shownFacts = (facts: PickerFacts, applied: Applied): PickerFacts => ({
+  ...facts,
+  agent: applied.agent,
+  model: applied.model,
+  account: applied.account,
+  effort: applied.effort,
+})
+
+/** One path for every pick (a row, Enter, an account chip, an effort): the `Ran` branch decides what it means. */
+const RanPick = Command.make(
+  'models-picker/Ran',
+  { args: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) } },
+  args => Effect.succeed(PickerMessage.Ran(args)),
+)
+
+const PickerDef = Html.component({ name: 'ModelPicker', model: PickerModel, message: PickerMessage, events: IslandEvents })
+
+export const PickerNoDeps = PickerDef.make({
   init: $ => {
-    const facts = pickerChannel.current()
     const opened = $.set({
-      facts,
-      reveal: facts.picker.active,
-      query: facts.picker.query,
-      queryEchoes: [],
+      facts: noFacts,
+      catalog: emptyCatalog,
+      readModels: false,
+      loading: true,
+      catalogError: '',
+      active: '',
+      reveal: '',
+      query: '',
       chains: [],
       addingFallbackTo: '',
       startRoute: null,
       savingStart: false,
+      savingRoute: false,
       error: '',
-      fix: SettingsFix.for(nothingToRun),
+      fix: null,
       confirmSpent: '',
-    }).run(LoadDetails.make())
+    }).run(ReadFacts.make(), LoadDetails.make(), LoadFix.make())
     return touchScreen() ? opened : opened.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
   },
-  subscriptions: () => [
-    Subscription.make('facts', pickerChannel.changes.pipe(Stream.map(facts => PickerMessage.Received({ facts })))),
-    Subscription.make('fix', SettingsFix.changes(nothingToRun).pipe(Stream.map(fix => PickerMessage.FixChanged({ fix })))),
-  ],
   update: {
-    Received: ($, { facts }) => {
-      const query = adoptDrawn({ drawn: facts.picker.query, field: $.model.query, echoes: $.model.queryEchoes })
-      const next = $.evolve({ facts, query: query.field, queryEchoes: query.echoes })
+    GotFacts: ($, { facts }) => $.evolve({ facts }).run(LoadCatalog.make({ host: hostOf(facts.threadId), read: false, readModels: $.model.readModels })),
+    LoadedCatalog: ($, { catalog, read }) => {
+      const next = $.evolve({ catalog, loading: false, catalogError: '' })
       // The catalog landed: the picked route may sit below the fold, so it scrolls into view once.
-      if (!$.model.facts.picker.loading || facts.picker.loading) return next
-      const { active } = listed({ ...$.model, facts })
-      return next.evolve({ reveal: active })
+      const revealed = $.model.loading ? next.evolve({ reveal: listed({ ...$.model, catalog }).active }) : next
+      // The providers' own lists come second: the picker shows what is known at once, then what the providers answered.
+      return read ? revealed : revealed.run(LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: true, readModels: false }))
     },
-    Typed: ($, { value }) => $.evolve({ query: value, queryEchoes: [...$.model.queryEchoes, value], reveal: '' }).emit(PickerEvents.Typed({ value })),
+    // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
+    CatalogFailed: ($, { message, read }) => (read ? $ : $.evolve({ loading: false, catalogError: message })),
+    Typed: ($, { value }) => $.evolve({ query: value, active: '', reveal: '' }),
     PressedKey: ($, { key }) => {
-      if (key === 'Escape') return $.model.addingFallbackTo === '' ? $.emit(PickerEvents.Closed()) : $.evolve({ addingFallbackTo: '' })
+      if (key === 'Escape') return $.model.addingFallbackTo === '' ? $.emit(closed) : $.evolve({ addingFallbackTo: '' })
       const { rows, active } = listed($.model)
       if (key === 'Enter') {
         if (active === '') return $
         if ($.model.addingFallbackTo === '') {
           const pick = rowPick($.model, active)
           const next = $.evolve({ confirmSpent: pick.confirm })
-          return pick.run ? next.emit(PickerEvents.Ran({ key: active, effort: null, account: pick.account })) : next
+          return pick.run ? next.run(RanPick.make({ key: active, effort: null, account: pick.account })) : next
         }
         const fallback = rows.find(row => row.key === active)?.model
         if (fallback === undefined || fallback === $.model.addingFallbackTo) return $
@@ -642,39 +827,54 @@ const PickerNoDeps = PickerDef.make({
         return $.evolve({ chains, addingFallbackTo: '', error: '' }).run(SaveChains.make({ chains }))
       }
       const next = Picker.nextKey(rows, active, key === 'ArrowDown' ? 1 : -1)
-      return next === '' ? $ : $.evolve({ reveal: next }).emit(PickerEvents.Moved({ key: next }))
+      return next === '' ? $ : $.evolve({ reveal: next, active: next })
     },
     Picked: ($, { key }) => {
       if ($.model.addingFallbackTo === '') {
         const pick = rowPick($.model, key)
         const next = $.evolve({ confirmSpent: pick.confirm })
-        return pick.run ? next.emit(PickerEvents.Ran({ key, effort: null, account: pick.account })) : next
+        return pick.run ? next.run(RanPick.make({ key, effort: null, account: pick.account })) : next
       }
-      const row = Picker.rows({ ...$.model.facts.picker, query: '' }).find(each => each.key === key)
+      const row = Picker.rows({ ...$.model.catalog, query: '' }).find(each => each.key === key)
       if (row === undefined || row.model === '' || row.model === $.model.addingFallbackTo) return $.evolve({ addingFallbackTo: '' })
       const chains = withFallback({ chains: $.model.chains, model: $.model.addingFallbackTo, fallback: row.model, remove: false })
       return $.evolve({ chains, addingFallbackTo: '', error: '' }).run(SaveChains.make({ chains }))
     },
     // A touch screen fires mouseenter on the tapped row: only a real pointer moves the details pane.
-    Hovered: ($, { key }) =>
-      key === $.model.facts.picker.active || touchScreen() ? $ : $.evolve({ confirmSpent: '', reveal: '' }).emit(PickerEvents.Moved({ key })),
+    Hovered: ($, { key }) => (key === $.model.active || touchScreen() ? $ : $.evolve({ confirmSpent: '', reveal: '', active: key })),
     PickedAccount: ($, { key, account }) => {
       const payer = listed($.model)
         .rows.find(row => row.key === key)
         ?.accounts.find(each => each.id === account)
       if (payer === undefined) return $
       if (payer.unavailable === 'Spent' && $.model.confirmSpent !== account) return $.evolve({ confirmSpent: account })
-      return $.evolve({ confirmSpent: '' }).emit(PickerEvents.Ran({ key, effort: null, account }))
+      return $.evolve({ confirmSpent: '' }).run(RanPick.make({ key, effort: null, account }))
     },
+    // The effort row keeps the picker open: the model is the next thing a person often changes.
     PickedEffort: ($, { effort }) => {
       const { rows, active } = listed($.model)
-      const route = rows.find(row => row.key === active && row.available)
-      if (route === undefined || route.listModels) return $
-      return selectedRow(route, $.model.facts) ? $.emit(PickerEvents.Effort({ effort })) : $.emit(PickerEvents.Ran({ key: route.key, effort, account: null }))
+      const shown = rows.find(row => row.key === active && row.available)
+      if (shown === undefined || shown.listModels) return $
+      const account = selectedRow(shown, $.model.facts) && $.model.facts.account !== '' ? $.model.facts.account : null
+      return $.run(RanPick.make({ key: shown.key, effort, account }))
     },
-    Dismissed: $ => $.emit(PickerEvents.Closed()),
+    Ran: ($, { key, effort, account }) => {
+      const outcome = ran({ model: $.model, key, effort, account })
+      if (outcome._tag === 'Nothing') return $
+      const thread = $.model.facts.threadId
+      if (outcome._tag === 'ReadModels')
+        return $.evolve({ readModels: true, loading: true }).run(LoadCatalog.make({ host: hostOf(thread), read: false, readModels: true }))
+      if (thread === '') return $.evolve({ facts: shownFacts($.model.facts, outcome.applied) }).emit(appliedEvent(outcome.applied))
+      return $.evolve({ savingRoute: true, error: '' }).run(SaveThreadRoute.make({ thread, route: outcome.route, applied: outcome.applied }))
+    },
+    Dismissed: $ => $.emit(closed),
     Focused: $ => $,
     LoadedDetails: ($, { chains, startRoute }) => $.evolve({ chains, startRoute }),
+    SavedThreadRoute: ($, { applied, error }) => {
+      const next = $.evolve({ savingRoute: false, error })
+      if (error !== '') return next
+      return next.evolve({ facts: shownFacts($.model.facts, applied) }).emit(appliedEvent(applied))
+    },
     PressedUseForNew: $ => {
       const { rows, active } = listed($.model)
       const shown = rows.find(row => row.key === active && row.available && !row.listModels)
@@ -683,9 +883,10 @@ const PickerNoDeps = PickerDef.make({
       if (route === undefined || usedForNew(shown, $.model.startRoute)) return $
       return $.evolve({ savingStart: true, error: '' }).run(SaveStartRoute.make({ route }))
     },
+    // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
     SavedStartRoute: ($, { startRoute, error }) => {
       const next = $.evolve({ startRoute, error, savingStart: false })
-      return error === '' ? next.emit(PickerEvents.InstallationRouteSaved()) : next
+      return error === '' ? next.emit(IslandEvents.RunCommand({ command: 'picker.newthreads', input: {} })) : next
     },
     ToggledAddFallback: ($, { on }) => {
       const { rows, active } = listed($.model)
@@ -699,14 +900,14 @@ const PickerNoDeps = PickerDef.make({
       const chains = withFallback({ chains: $.model.chains, model: shown.model, fallback: model, remove: true })
       return $.evolve({ chains, error: '' }).run(SaveChains.make({ chains }))
     },
-    SavedChains: ($, { error }) => $.evolve({ error }),
-    PressedFix: ($, { section }) => $.run(OpenSettingsFix.make({ section })),
-    FixChanged: ($, { fix }) => $.evolve({ fix }),
+    SavedChains: ($, { chains, error }) => $.evolve({ chains, error }),
+    PressedFix: ($, { section }) => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section } })),
+    GotFix: ($, { fix }) => $.evolve({ fix }),
   },
   view: (h, model) => {
-    const picker = model.facts.picker
+    const scope = scopeOf(model.facts.anchor)
     const { rows, active, groups } = listed(model)
-    const fix = !rows.some(row => row.available) && !picker.loading && model.query.trim() === '' ? model.fix : null
+    const fix = !rows.some(row => row.available) && !model.loading && model.query.trim() === '' ? model.fix : null
     const compact = phoneScreen()
     const rowView = (row: PickerRow) => {
       const isSelected = selectedRow(row, model.facts)
@@ -741,7 +942,7 @@ const PickerNoDeps = PickerDef.make({
         )
     }
     const shown = rows.find(row => row.key === active)
-    const selectedEffort = shown !== undefined && selectedRow(shown, model.facts) ? model.facts.selectedEffort : ''
+    const selectedEffort = shown !== undefined && selectedRow(shown, model.facts) ? model.facts.effort : ''
     // Nothing the keys can land on (every account signed out, council r3): the pane names the provider and why, and its one
     // step opens the section that signs an account in, or names the host command when no plugin does.
     const blocked = rows.find(row => !row.available)
@@ -777,7 +978,7 @@ const PickerNoDeps = PickerDef.make({
             .children(
               h.span.class(styles.mark).children(providerIcon(h, { agent: shown.agentId, provider: '', model: '' })),
               h.h2.class(classes(styles.title, truncate)).children(shown.agentId),
-              h.p.class(styles.headLine).children(picker.readModels ? 'Reading models…' : 'Models not read yet'),
+              h.p.class(styles.headLine).children(model.readModels ? 'Reading models…' : 'Models not read yet'),
             ),
         ]
       const chain = model.chains.find(each => each[0] === shown.model)?.slice(1) ?? []
@@ -996,8 +1197,8 @@ const PickerNoDeps = PickerDef.make({
               ? [
                   h.p
                     .attr('id', 'picker-empty')
-                    .class(overlayStyles.empty)
-                    .children(emptyText({ loading: picker.loading, query: model.query, fixable: fix !== null })),
+                    .class(styles.empty)
+                    .children(emptyText({ loading: model.loading, query: model.query, fixable: fix !== null })),
                 ]
               : []),
           ),
@@ -1011,7 +1212,9 @@ const PickerNoDeps = PickerDef.make({
                 .on('click', PickerMessage.PressedFix({ section: fix.section }))
                 .children(`Open ${fix.title}`),
             ]),
-        picker.error === '' ? h.p.attr('id', 'picker-error') : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
+        model.catalogError === ''
+          ? h.p.attr('id', 'picker-error')
+          : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(model.catalogError),
       ),
       ...(compact
         ? []
@@ -1029,8 +1232,8 @@ const PickerNoDeps = PickerDef.make({
       props: {
         open: true,
         id: 'model-picker-portal',
-        anchor: `composer-card${h.props.scope}`,
-        triggerId: `model-chip${h.props.scope}`,
+        anchor: model.facts.anchor,
+        triggerId: `model-chip${scope}`,
         side: 'top',
         align: 'end',
         sideOffset: 8,
@@ -1062,5 +1265,11 @@ const PickerNoDeps = PickerDef.make({
   },
 })
 
-/** The picker on Effect UI: its reads and its one write go through the page's connection. */
-export const PickerPanel = PickerNoDeps.pipe(Component.provide([LoadDetails.layer, SaveChains.layer, SaveStartRoute.layer]))
+/** The picker on Effect UI: it reads the catalog and writes the thread's route, the start route and the fallbacks. */
+export const ModelPicker = PickerNoDeps.pipe(
+  Component.provide([ReadFacts.layer, LoadCatalog.layer, LoadDetails.layer, LoadFix.layer, SaveThreadRoute.layer, SaveStartRoute.layer, SaveChains.layer], {
+    local: true,
+  }),
+)
+
+export default { component: ModelPicker, events: IslandEvents } satisfies IslandModule

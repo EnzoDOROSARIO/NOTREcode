@@ -485,6 +485,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.allowNetwork',
   'trust.grant',
   'config.set',
+  // The model picker's writes: a thread's route, what threads with no pick start on, and the installation's fallbacks.
+  'models.route.set',
+  'models.fallbacks.set',
   // Settings › Profile's "Use": choosing the installation's active profile writes a config value, like `config.set`.
   'profiles.use',
   // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
@@ -885,6 +888,9 @@ export const uiOperations: ReadonlyArray<string> = [
   'models.list',
   // The Agents panel's "Likely next": what an agent's routes try now and which accounts they skip (account state only).
   'models.routes',
+  // The model picker's reads: the route a thread runs on (or what new threads start on) and the fallback chains.
+  'models.route.get',
+  'models.fallbacks.get',
   // What this installation is: a full client names it, a `@default`-only token does not.
   'installation.info',
   // The status bar's `Update · N` and the Update NOTREcode panel: how far the checkout is behind, as last fetched (a read).
