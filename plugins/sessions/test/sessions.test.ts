@@ -7,7 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesList, messagesSend, threadsArchive, threadsCreate, threadsPurge, threadsRename } from '@notrecode/threads/contracts'
-import { Deferred, Duration, Effect, Fiber, FileSystem, Logger, Path, Ref, Schedule } from 'effect'
+import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Logger, Path, Ref, Schedule } from 'effect'
 import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
 import type { ImportTurn } from '../src/formats.ts'
 import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
@@ -384,9 +384,10 @@ describe('session archive', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const projectDir = path.join(home, '.claude', 'projects', '-work-progress')
+        const now = yield* Clock.currentTimeMillis
         yield* Effect.forEach(
           [0, 1, 2, 3],
-          index => writeClaudeSession({ fs, path, projectDir, id: `progress-${index}`, said: `progress session ${index}`, mtime: Date.now() - index * 1000 }),
+          index => writeClaudeSession({ fs, path, projectDir, id: `progress-${index}`, said: `progress session ${index}`, mtime: now - index * 1000 }),
           { discard: true },
         )
         yield* kernel.invoke(sessionsEnable, { source: 'claude', enabled: true })

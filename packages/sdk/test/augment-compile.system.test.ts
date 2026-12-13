@@ -99,9 +99,9 @@ describe('sdk:gen --augment', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = path.join(import.meta.dirname, '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
-        yield* fs.makeDirectory(root, { recursive: true })
+        const runtimeDirectory = path.join(import.meta.dirname, '.runtime')
+        yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+        const root = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
 
         const client: NotrecodeClient = yield* scoped(() => connectLocal({ home: dirs.home, project: null, plugins: [notesPlugin] }))
         // No `--only`: the generator must skip what `@notrecode/sdk/registry` already declares, or the consumer's

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Shell } from '@notrecode/compute/shell'
-import { Config, Effect, FileSystem, Path, Redacted } from 'effect'
+import { Config, Duration, Effect, FileSystem, Path, Redacted } from 'effect'
 import { MicrovmScripts } from '../src/index.ts'
 
 /**
@@ -103,20 +103,18 @@ describe('smolvm engine on a real smolvm', () => {
             outcome.stdout.trim(),
           )
         // Cold: no held slot yet, so it branches; the refill then fills the pool with one held slot.
-        const coldStarted = Date.now()
-        const cold = yield* forked('real-1-f1')
-        const coldMs = Date.now() - coldStarted
+        const [coldTime, cold] = yield* Effect.timed(forked('real-1-f1'))
+        const coldMs = Duration.toMillis(coldTime)
         assert.strictEqual(cold, 'notrecode-real-1-f1')
         assert.strictEqual(yield* inherited(cold), 'tools-installed\nworker-stopped')
-        const refillStarted = Date.now()
-        assert.include((yield* refill).stdout, 'held=1')
-        const refillMs = Date.now() - refillStarted
+        const [refillTime, refilled] = yield* Effect.timed(refill)
+        assert.include(refilled.stdout, 'held=1')
+        const refillMs = Duration.toMillis(refillTime)
         const held = yield* fs.readDirectory(path.join(dir, 'pool', 'notrecode-real-1'))
         assert.strictEqual(held.length, 1)
         // Warm: handed the held slot, which carries the prepared state too; the refill is no longer part of it.
-        const warmStarted = Date.now()
-        const warm = yield* forked('real-1-f2')
-        const warmMs = Date.now() - warmStarted
+        const [warmTime, warm] = yield* Effect.timed(forked('real-1-f2'))
+        const warmMs = Duration.toMillis(warmTime)
         yield* refill
         assert.strictEqual(warm, held[0])
         assert.strictEqual(yield* inherited(warm), 'tools-installed\nworker-stopped')

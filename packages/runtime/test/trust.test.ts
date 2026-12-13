@@ -10,13 +10,14 @@ import { environment, platform } from './harness.ts'
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const runtimeDirectory = path.join(import.meta.dirname, '..', '.runtime')
+  yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+  const root = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   const pluginDirectory = path.join(project, '.notrecode', 'plugins')
   const pluginFile = path.join(pluginDirectory, 'hello.plugin.ts')
   yield* fs.makeDirectory(pluginDirectory, { recursive: true })
-  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
 
   const writeJson = (file: string, value: Schema.Json) =>
     Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))

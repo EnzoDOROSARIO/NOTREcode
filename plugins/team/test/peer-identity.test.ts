@@ -5,7 +5,7 @@ import { WireError } from '@notrecode/kernel/errors'
 import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { nodeFederationLayer } from '../../federation/src/platform.ts'
@@ -91,7 +91,7 @@ const strangerCall = (options: {
       audience: options.audience,
       correlationId: `stranger-${crypto.randomUUID()}`,
       nonce: crypto.randomUUID(),
-      issuedAt: Date.now(),
+      issuedAt: yield* Clock.currentTimeMillis,
     }
     const encoded = RequestWire.encode(payload)
     const signature = yield* options.identity.sign(encoded)

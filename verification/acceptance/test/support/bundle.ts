@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schedule } from 'effect'
+import { Clock, Effect, FileSystem, Path, Random, Schedule } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { repoRoot, run, succeeded } from './processes.ts'
 
@@ -38,7 +38,7 @@ export const buildRunBundle: Effect.Effect<
   const path = yield* Path.Path
   const root = yield* repoRoot
   // One stamp for the whole run: vitest.config.ts puts it on the process env (globalSetup) and on every worker's env.
-  const stamp = process.env['NOTRECODE_ACCEPTANCE_RUN'] ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const stamp = process.env['NOTRECODE_ACCEPTANCE_RUN'] ?? `${yield* Clock.currentTimeMillis}-${(yield* Random.next).toString(36).slice(2)}`
   const directory = path.join(root, 'verification', 'acceptance', '.runtime', `cli-${stamp}`)
   const cli = path.join(directory, 'notre.mjs')
   if (yield* claimed(directory)) {

@@ -164,6 +164,7 @@ export const requestPayload = (options: RawRequestOptions): RequestPayload => ({
   audience: options.audience,
   correlationId: options.correlationId ?? 'raw-correlation',
   nonce: options.nonce ?? crypto.randomUUID(),
+  // oxlint-disable-next-line no-restricted-properties, notrecode/no-wall-clock-in-tests -- sync helper (protocol.test.ts calls it outside an Effect); the live server checks freshness against real time, and this package has no runtime-contracts dependency for WallClock
   issuedAt: options.issuedAt ?? Date.now(),
 })
 

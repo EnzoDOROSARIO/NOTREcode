@@ -50,8 +50,9 @@ export const installation = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = path.join(yield* repoRoot, 'verification', 'acceptance', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+    const runtimeDirectory = path.join(yield* repoRoot, 'verification', 'acceptance', '.runtime')
+    yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+    const root = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
     const home = path.join(root, 'home')
     const project = options.project ?? path.join(root, 'project')
     const pluginsDirectory = path.join(home, 'plugins')

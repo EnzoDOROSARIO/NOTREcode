@@ -276,8 +276,9 @@ describe('local profile', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       // Inside the package, so the plugin file's imports resolve from this package's node_modules.
-      const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-      yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+      const runtimeDirectory = path.join(import.meta.dirname, '..', '.runtime')
+      yield* fs.makeDirectory(runtimeDirectory, { recursive: true })
+      const home = yield* fs.makeTempDirectoryScoped({ directory: runtimeDirectory })
       yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
       yield* fs.writeFileString(
         path.join(home, 'plugins', 'hello.plugin.ts'),

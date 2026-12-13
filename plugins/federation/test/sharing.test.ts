@@ -3,7 +3,7 @@ import { joinWorker, workerPlatformLayer } from '@notrecode/fleet'
 import { runsGet, runsPlugin } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   agentsRemoteDescribe,
@@ -266,7 +266,7 @@ describe('federation sharing: agents and workers across installations, discovery
       Effect.gen(function* () {
         const owner = yield* start('prefix')
         const resource = `notre://${owner.did.replace(/^did:key:/u, '')}/worker/seeded`
-        const at = Date.now()
+        const at = yield* Clock.currentTimeMillis
         const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
         const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
         const signed = (id: string) =>

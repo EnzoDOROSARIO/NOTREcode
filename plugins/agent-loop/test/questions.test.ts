@@ -12,7 +12,7 @@ import { toolsExposed } from '@notrecode/mcp/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, threadsArchiveHolds, threadsLink } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Schema, type Scope } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
@@ -400,7 +400,7 @@ describe('questions (ask the user)', () => {
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
-        const at = Date.now()
+        const at = yield* Clock.currentTimeMillis
         const firstId = 'aaaaaaaa-1111-4111-8111-111111111111'
         const secondId = 'aaaaaaaa-2222-4222-8222-222222222222'
         const seeded = (id: string) =>
