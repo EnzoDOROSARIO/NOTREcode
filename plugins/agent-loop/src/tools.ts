@@ -61,38 +61,37 @@ export interface Toolset {
 }
 
 /** Turns an allowlist of operation ids into model tools. Operations that are not loaded or that stream are left out. */
-export const toolsetFor = (allowlist: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const resolved = yield* Effect.forEach(allowlist, operationId =>
-      Effect.map(Effect.option(kernel.operation(operationId)), found => ({
-        operationId,
-        toolName: toolNameOf(operationId),
-        operation: Option.getOrUndefined(found),
-      })),
-    )
-    const offered = resolved.flatMap(entry =>
-      entry.operation !== undefined && isUnaryOperation(entry.operation) ? [{ ...entry, operation: entry.operation }] : [],
-    )
-    const operationOf = new Map<string, AnyOperation>()
-    let clash: { readonly toolName: string; readonly first: string; readonly second: string } | undefined
-    for (const entry of offered) {
-      const existing = operationOf.get(entry.toolName)
-      if (existing !== undefined) clash ??= { toolName: entry.toolName, first: existing.id, second: entry.operationId }
-      operationOf.set(entry.toolName, entry.operation)
-    }
-    if (clash !== undefined)
-      return yield* new AgentLoopFailure({
-        message: `operations ${clash.first} and ${clash.second} map to the same tool name ${clash.toolName}`,
-        hint: `Allow only one of them in the agent's tools.`,
-      })
-    const specs = yield* Effect.forEach(offered, entry => specOf(entry.operation, entry.toolName))
+export const toolsetFor = Effect.fn('toolset for')(function* (allowlist: ReadonlyArray<string>) {
+  const kernel = yield* Kernel
+  const resolved = yield* Effect.forEach(allowlist, operationId =>
+    Effect.map(Effect.option(kernel.operation(operationId)), found => ({
+      operationId,
+      toolName: toolNameOf(operationId),
+      operation: Option.getOrUndefined(found),
+    })),
+  )
+  const offered = resolved.flatMap(entry =>
+    entry.operation !== undefined && isUnaryOperation(entry.operation) ? [{ ...entry, operation: entry.operation }] : [],
+  )
+  const operationOf = new Map<string, AnyOperation>()
+  let clash: { readonly toolName: string; readonly first: string; readonly second: string } | undefined
+  for (const entry of offered) {
+    const existing = operationOf.get(entry.toolName)
+    if (existing !== undefined) clash ??= { toolName: entry.toolName, first: existing.id, second: entry.operationId }
+    operationOf.set(entry.toolName, entry.operation)
+  }
+  if (clash !== undefined)
+    return yield* new AgentLoopFailure({
+      message: `operations ${clash.first} and ${clash.second} map to the same tool name ${clash.toolName}`,
+      hint: `Allow only one of them in the agent's tools.`,
+    })
+  const specs = yield* Effect.forEach(offered, entry => specOf(entry.operation, entry.toolName))
 
-    const tools = resolved.map(entry => ({
-      operationId: entry.operationId,
-      toolName: entry.toolName,
-      available: offered.some(candidate => candidate.operationId === entry.operationId),
-    }))
-    const toolset: Toolset = { specs, operationOf, tools }
-    return toolset
-  })
+  const tools = resolved.map(entry => ({
+    operationId: entry.operationId,
+    toolName: entry.toolName,
+    available: offered.some(candidate => candidate.operationId === entry.operationId),
+  }))
+  const toolset: Toolset = { specs, operationOf, tools }
+  return toolset
+})

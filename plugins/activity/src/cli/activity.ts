@@ -114,17 +114,16 @@ const noteLines = (page: Page): ReadonlyArray<string> => [
 ]
 
 /** A page as a person reads it: rows on stdout, the details and the unreadable kinds on stderr. */
-const writePage = (page: Page) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const settings = yield* CliSettings
-    // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
-    const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
-    const now = yield* Clock.currentTimeMillis
-    const rows = page.entries.length === 0 ? emptyLines() : rowLines({ entries: page.entries, now, width, color: settings.color })
-    for (const line of rows) yield* out.line(line)
-    for (const line of noteLines(page)) yield* out.status(line)
-  })
+const writePage = Effect.fn('page write')(function* (page: Page) {
+  const out = yield* Output
+  const settings = yield* CliSettings
+  // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
+  const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+  const now = yield* Clock.currentTimeMillis
+  const rows = page.entries.length === 0 ? emptyLines() : rowLines({ entries: page.entries, now, width, color: settings.color })
+  for (const line of rows) yield* out.line(line)
+  for (const line of noteLines(page)) yield* out.status(line)
+})
 
 const minimumLevel = (level: string | undefined): 'warn' | 'error' | undefined => (level === 'warn' ? 'warn' : level === 'error' ? 'error' : undefined)
 
@@ -134,7 +133,7 @@ const optional = <Key extends keyof Schema.Schema.Type<typeof activityList.input
   value: Schema.Schema.Type<typeof activityList.input>[Key] | undefined,
 ) => (value === undefined ? {} : { [key]: value })
 
-const list = (options: {
+const list = Effect.fn('activity list')(function* (options: {
   readonly since: string | undefined
   readonly kinds: ReadonlyArray<string> | undefined
   readonly level: string | undefined
@@ -143,28 +142,27 @@ const list = (options: {
   readonly limit: number | undefined
   readonly follow: boolean
   readonly intervalMs: number | undefined
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const input = {
-      ...optional('since', options.since),
-      ...optional('kinds', options.kinds === undefined || options.kinds.length === 0 ? undefined : [...options.kinds]),
-      ...optional('level', minimumLevel(options.level)),
-      ...optional('thread', options.thread),
-      ...optional('project', options.project),
-      ...optional('limit', options.limit),
-    }
-    const call = caller.invoke(activityList, input).pipe(Effect.map((page): Page => ({ entries: page.entries, kinds: page.kinds })))
-    const first = yield* call
-    yield* render(first, writePage(first))
-    if (!options.follow) return
-    yield* followTimeline({
-      call,
-      emit: page => renderElement(page, writePage(page)),
-      intervalMs: options.intervalMs ?? 1000,
-      initial: cursorOf(first.entries),
-    })
+}) {
+  const caller = yield* Caller
+  const input = {
+    ...optional('since', options.since),
+    ...optional('kinds', options.kinds === undefined || options.kinds.length === 0 ? undefined : [...options.kinds]),
+    ...optional('level', minimumLevel(options.level)),
+    ...optional('thread', options.thread),
+    ...optional('project', options.project),
+    ...optional('limit', options.limit),
+  }
+  const call = caller.invoke(activityList, input).pipe(Effect.map((page): Page => ({ entries: page.entries, kinds: page.kinds })))
+  const first = yield* call
+  yield* render(first, writePage(first))
+  if (!options.follow) return
+  yield* followTimeline({
+    call,
+    emit: page => renderElement(page, writePage(page)),
+    intervalMs: options.intervalMs ?? 1000,
+    initial: cursorOf(first.entries),
   })
+})
 
 /**
  * `notre activity`: one timeline of what happened recently, newest first, and with `-f` the entries that appear after the

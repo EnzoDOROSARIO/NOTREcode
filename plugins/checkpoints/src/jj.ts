@@ -52,31 +52,30 @@ const parseSummary = (output: string): ReadonlyArray<FileChange> =>
  * --color=never` and `--ignore-working-copy` are decided in one place instead of two that can drift. What stays here is
  * this plugin's own error type and the two reads a checkpoint makes.
  */
-export const makeJj = (options: JjOptions = {}) =>
-  Effect.gen(function* () {
-    // The same defaults the plugin documents: `jj` on PATH, the host environment, a 60 s timeout.
-    const runner = yield* makeJjRunner({ command: options.command ?? 'jj', environment: options.environment ?? {}, timeoutMs: options.timeoutMs ?? 60_000 })
-    const failureOf = (error: { readonly command: string; readonly exitCode: number; readonly stderr: string; readonly hint: string }) =>
-      new CheckpointRepoFailed({ command: error.command, exitCode: error.exitCode, stderr: error.stderr, hint: error.hint })
-    const text = (args: ReadonlyArray<string>, cwd: string, ignoreWorkingCopy = false) =>
-      runner.text(args, { cwd, ignoreWorkingCopy }).pipe(Effect.mapError(failureOf))
-    const revset = (template: string, cwd: string, rev: string, ignoreWorkingCopy = false) =>
-      text(['log', '--no-graph', '-r', rev, '-T', template], cwd, ignoreWorkingCopy)
+export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
+  // The same defaults the plugin documents: `jj` on PATH, the host environment, a 60 s timeout.
+  const runner = yield* makeJjRunner({ command: options.command ?? 'jj', environment: options.environment ?? {}, timeoutMs: options.timeoutMs ?? 60_000 })
+  const failureOf = (error: { readonly command: string; readonly exitCode: number; readonly stderr: string; readonly hint: string }) =>
+    new CheckpointRepoFailed({ command: error.command, exitCode: error.exitCode, stderr: error.stderr, hint: error.hint })
+  const text = (args: ReadonlyArray<string>, cwd: string, ignoreWorkingCopy = false) =>
+    runner.text(args, { cwd, ignoreWorkingCopy }).pipe(Effect.mapError(failureOf))
+  const revset = (template: string, cwd: string, rev: string, ignoreWorkingCopy = false) =>
+    text(['log', '--no-graph', '-r', rev, '-T', template], cwd, ignoreWorkingCopy)
 
-    return {
-      // Two commands, one operation: `op log` records the working copy first (that snapshot is the operation a checkpoint
-      // names), then one template reads both ids from it. Three commands read one line each before this.
-      state: (cwd: string) =>
-        Effect.gen(function* () {
-          const operationId = yield* text(['op', 'log', '-n1', '--no-graph', '-T', 'id'], cwd)
-          const ids = yield* revset(String.raw`change_id ++ "\t" ++ commit_id`, cwd, '@', true)
+  return {
+    // Two commands, one operation: `op log` records the working copy first (that snapshot is the operation a checkpoint
+    // names), then one template reads both ids from it. Three commands read one line each before this.
+    state: (cwd: string) =>
+      Effect.gen(function* () {
+        const operationId = yield* text(['op', 'log', '-n1', '--no-graph', '-T', 'id'], cwd)
+        const ids = yield* revset(String.raw`change_id ++ "\t" ++ commit_id`, cwd, '@', true)
 
-          const [changeId = '', commitId = ''] = ids.split('\t')
-          return { operationId, changeId, commitId }
-        }),
-      diff: (cwd: string, fromCommit: string) => Effect.map(text(['diff', '--from', fromCommit, '--to', '@', '--summary'], cwd), parseSummary),
-      patch: (cwd: string, fromCommit: string) => text(['diff', '--git', '--from', fromCommit, '--to', '@'], cwd),
-      restore: (cwd: string, commit: string) => Effect.asVoid(text(['restore', '--from', commit], cwd)),
-      conflicted: (cwd: string) => Effect.map(revset('if(conflict, "conflict", "clear")', cwd, '@'), value => value === 'conflict'),
-    } satisfies Jj
-  })
+        const [changeId = '', commitId = ''] = ids.split('\t')
+        return { operationId, changeId, commitId }
+      }),
+    diff: (cwd: string, fromCommit: string) => Effect.map(text(['diff', '--from', fromCommit, '--to', '@', '--summary'], cwd), parseSummary),
+    patch: (cwd: string, fromCommit: string) => text(['diff', '--git', '--from', fromCommit, '--to', '@'], cwd),
+    restore: (cwd: string, commit: string) => Effect.asVoid(text(['restore', '--from', commit], cwd)),
+    conflicted: (cwd: string) => Effect.map(revset('if(conflict, "conflict", "clear")', cwd, '@'), value => value === 'conflict'),
+  } satisfies Jj
+})

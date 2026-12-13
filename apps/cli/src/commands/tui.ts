@@ -42,21 +42,20 @@ const mouseSetting = Effect.gen(function* () {
  * The token one value names. A `secret:ALIAS` is a reference: it is resolved here, on the machine that keeps it, and
  * neither the reference nor the value is ever printed.
  */
-const tokenValue = (value: string, holder: string) =>
-  Effect.gen(function* () {
-    if (!value.startsWith('secret:')) return value
-    const secrets = yield* Secrets
-    return yield* secrets.resolve(value).pipe(
-      Effect.map(Redacted.value),
-      Effect.mapError(cause =>
-        cliErrors.failure(
-          `the token behind ${holder} cannot be read: ${cause.message}`,
-          'Store that value again (a secret store holds the variable the alias names), or pass a token from its server.tokens in the variable --token-env names.',
-          'not_found',
-        ),
+const tokenValue = Effect.fn('token value')(function* (value: string, holder: string) {
+  if (!value.startsWith('secret:')) return value
+  const secrets = yield* Secrets
+  return yield* secrets.resolve(value).pipe(
+    Effect.map(Redacted.value),
+    Effect.mapError(cause =>
+      cliErrors.failure(
+        `the token behind ${holder} cannot be read: ${cause.message}`,
+        'Store that value again (a secret store holds the variable the alias names), or pass a token from its server.tokens in the variable --token-env names.',
+        'not_found',
       ),
-    )
-  })
+    ),
+  )
+})
 
 /**
  * The token `notre tui --url` authenticates with (QA remote #2): the variable `--token-env` names when it is set, else the
@@ -118,59 +117,58 @@ export const inProcessConnection = (options: { readonly ready: (connection: Conn
  * `notre tui`: the full-screen terminal UI. Locally it reuses this command's booted kernel (no second runtime); with
  * `--url` it drives a `notre serve` over the transport, with the token a pairing stored (or the one `--token-env` names).
  */
-export const tui = (options: TuiOptions) =>
-  Effect.gen(function* () {
-    // The full-screen client names itself: `notre` alone would be one word among every other process.
-    titleProcess('notre tui')
-    const argv = [
-      ...(options.url === undefined ? [] : ['--url', options.url]),
-      ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
-      ...(options.color === undefined ? [] : ['--color', options.color]),
-      ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
-      ...(options.hot === true ? ['--hot'] : []),
-    ]
-    const tokenEnv = options.tokenEnv ?? 'NOTRECODE_TOKEN'
-    const env = yield* environment(tokenEnv)
-    // A pairing's token is a credential: it is resolved here (never printed) before the parser reads the variable, so
-    // `--url` against a server `notre servers add` paired never asks for an exported NOTRECODE_TOKEN.
-    const token = options.url === undefined ? undefined : yield* remoteToken({ url: options.url, tokenEnv, envToken: env[tokenEnv] })
-    const parsed = parseArguments(argv, token === undefined ? env : { ...env, [tokenEnv]: token })
-    if (parsed._tag === 'Help') return yield* (yield* Output).line(usage)
-    if (parsed._tag === 'Invalid') return yield* cliErrors.failure(parsed.message, 'Run `notre tui --help` for the flags.', 'invalid_value')
-    const settings = parsed.options
-    const mouse = mouseEnabled({ flag: settings.mouse, setting: yield* mouseSetting, env })
-    const url = settings.url
-    // `--hot` swaps this process's screen modules: a remote server's screens are its build, so the pair cannot mean
-    // anything, and saying so here beats a TUI that silently ignores one of the two flags.
-    if (settings.hot && url !== undefined)
-      return yield* cliErrors.failure(
-        "--hot serves this checkout's screen modules, so it cannot drive a server with --url",
-        'Drop --url to swap the local screens, or drop --hot to drive that server as it is built.',
-        'invalid_value',
-      )
-    if (url !== undefined) {
-      const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
-      const client = yield* Effect.tryPromise({
-        try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'notre tui' } }),
-        catch: connectFailure(url),
-      })
-      return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput, editor: processEditor(env) }).pipe(
-        Effect.ensuring(client.effect.close),
-        Effect.provide(rawTerminal),
-      )
-    }
-    return yield* withCliRuntime(({ kernel, runtime, project }) => {
-      const participant = runtime.config.participant
-      const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
-      const base = { connection, color: settings.color, mouse, input: processInput, editor: processEditor(env) }
-      const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(rawTerminal))
-      // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
-      if (settings.hot !== true) return run(undefined)
-      return Effect.scoped(
-        Effect.gen(function* () {
-          const hot = yield* hotSource().pipe(Effect.mapError(cliErrors.renderError))
-          return yield* run(hot)
-        }),
-      )
-    }, longLived)
-  })
+export const tui = Effect.fn('cli tui')(function* (options: TuiOptions) {
+  // The full-screen client names itself: `notre` alone would be one word among every other process.
+  titleProcess('notre tui')
+  const argv = [
+    ...(options.url === undefined ? [] : ['--url', options.url]),
+    ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
+    ...(options.color === undefined ? [] : ['--color', options.color]),
+    ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
+    ...(options.hot === true ? ['--hot'] : []),
+  ]
+  const tokenEnv = options.tokenEnv ?? 'NOTRECODE_TOKEN'
+  const env = yield* environment(tokenEnv)
+  // A pairing's token is a credential: it is resolved here (never printed) before the parser reads the variable, so
+  // `--url` against a server `notre servers add` paired never asks for an exported NOTRECODE_TOKEN.
+  const token = options.url === undefined ? undefined : yield* remoteToken({ url: options.url, tokenEnv, envToken: env[tokenEnv] })
+  const parsed = parseArguments(argv, token === undefined ? env : { ...env, [tokenEnv]: token })
+  if (parsed._tag === 'Help') return yield* (yield* Output).line(usage)
+  if (parsed._tag === 'Invalid') return yield* cliErrors.failure(parsed.message, 'Run `notre tui --help` for the flags.', 'invalid_value')
+  const settings = parsed.options
+  const mouse = mouseEnabled({ flag: settings.mouse, setting: yield* mouseSetting, env })
+  const url = settings.url
+  // `--hot` swaps this process's screen modules: a remote server's screens are its build, so the pair cannot mean
+  // anything, and saying so here beats a TUI that silently ignores one of the two flags.
+  if (settings.hot && url !== undefined)
+    return yield* cliErrors.failure(
+      "--hot serves this checkout's screen modules, so it cannot drive a server with --url",
+      'Drop --url to swap the local screens, or drop --hot to drive that server as it is built.',
+      'invalid_value',
+    )
+  if (url !== undefined) {
+    const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
+    const client = yield* Effect.tryPromise({
+      try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'notre tui' } }),
+      catch: connectFailure(url),
+    })
+    return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput, editor: processEditor(env) }).pipe(
+      Effect.ensuring(client.effect.close),
+      Effect.provide(rawTerminal),
+    )
+  }
+  return yield* withCliRuntime(({ kernel, runtime, project }) => {
+    const participant = runtime.config.participant
+    const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
+    const base = { connection, color: settings.color, mouse, input: processInput, editor: processEditor(env) }
+    const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(rawTerminal))
+    // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
+    if (settings.hot !== true) return run(undefined)
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const hot = yield* hotSource().pipe(Effect.mapError(cliErrors.renderError))
+        return yield* run(hot)
+      }),
+    )
+  }, longLived)
+})

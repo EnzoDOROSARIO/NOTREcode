@@ -85,37 +85,39 @@ const gitClone = (options: PrepareOptions, input: { readonly source: string; rea
  * Clones into a staging sibling and swaps it in, so the checkout already at `path` survives a failed clone or a
  * failed promotion. The clones folder is the only directory this writes: a directory reference is never touched.
  */
-const stagedClone = (options: PrepareOptions, input: { readonly source: string; readonly ref: string | null; readonly path: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const discard = (target: string) => Effect.ignore(fs.remove(target, { recursive: true, force: true }))
-    const staging = yield* Effect.mapError(fs.makeTempDirectory({ directory: options.clonesDirectory, prefix: `.${path.basename(input.path)}.staging-` }), () =>
-      cloneFailed('a staging directory could not be created in the clones folder'),
+const stagedClone = Effect.fn('staged clone')(function* (
+  options: PrepareOptions,
+  input: { readonly source: string; readonly ref: string | null; readonly path: string },
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const discard = (target: string) => Effect.ignore(fs.remove(target, { recursive: true, force: true }))
+  const staging = yield* Effect.mapError(fs.makeTempDirectory({ directory: options.clonesDirectory, prefix: `.${path.basename(input.path)}.staging-` }), () =>
+    cloneFailed('a staging directory could not be created in the clones folder'),
+  )
+  const promote = Effect.gen(function* () {
+    const occupied = yield* Effect.mapError(fs.exists(input.path), () => cloneFailed(`${input.path} could not be checked for an earlier clone`))
+    if (!occupied) {
+      yield* Effect.mapError(fs.rename(staging, input.path), () => cloneFailed(`the new clone could not be moved to ${input.path}`))
+      return
+    }
+    // Only a checkout this plugin could have cloned is replaced: a directory the user put there is never moved.
+    const checkout = yield* Effect.mapError(fs.exists(path.join(input.path, '.git')), () =>
+      cloneFailed(`${input.path} could not be checked for an earlier clone`),
     )
-    const promote = Effect.gen(function* () {
-      const occupied = yield* Effect.mapError(fs.exists(input.path), () => cloneFailed(`${input.path} could not be checked for an earlier clone`))
-      if (!occupied) {
-        yield* Effect.mapError(fs.rename(staging, input.path), () => cloneFailed(`the new clone could not be moved to ${input.path}`))
-        return
-      }
-      // Only a checkout this plugin could have cloned is replaced: a directory the user put there is never moved.
-      const checkout = yield* Effect.mapError(fs.exists(path.join(input.path, '.git')), () =>
-        cloneFailed(`${input.path} could not be checked for an earlier clone`),
-      )
-      if (!checkout) return yield* cloneFailed(`${input.path} already exists and is not a git clone; move or rename it, then save again`)
-      // The earlier clone is kept aside, never deleted, until the new one is in place.
-      const kept = `${staging}.kept`
-      yield* Effect.mapError(fs.rename(input.path, kept), () => cloneFailed(`the earlier clone could not be kept aside; ${input.path} is unchanged`))
-      const swapped = yield* Effect.exit(fs.rename(staging, input.path))
-      if (swapped._tag === 'Failure') {
-        yield* Effect.ignore(fs.rename(kept, input.path))
-        return yield* cloneFailed(`the new clone could not be moved to ${input.path}; the earlier one is still there`)
-      }
-      yield* discard(kept)
-    })
-    yield* Effect.ensuring(Effect.andThen(gitClone(options, { source: input.source, ref: input.ref, path: staging }), promote), discard(staging))
+    if (!checkout) return yield* cloneFailed(`${input.path} already exists and is not a git clone; move or rename it, then save again`)
+    // The earlier clone is kept aside, never deleted, until the new one is in place.
+    const kept = `${staging}.kept`
+    yield* Effect.mapError(fs.rename(input.path, kept), () => cloneFailed(`the earlier clone could not be kept aside; ${input.path} is unchanged`))
+    const swapped = yield* Effect.exit(fs.rename(staging, input.path))
+    if (swapped._tag === 'Failure') {
+      yield* Effect.ignore(fs.rename(kept, input.path))
+      return yield* cloneFailed(`the new clone could not be moved to ${input.path}; the earlier one is still there`)
+    }
+    yield* discard(kept)
   })
+  yield* Effect.ensuring(Effect.andThen(gitClone(options, { source: input.source, ref: input.ref, path: staging }), promote), discard(staging))
+})
 
 /** Validates a source and readies it: a directory must exist; a git URL is shallow-cloned into `<clones>/<name>`. */
 export const prepare = Effect.fn('references prepare')(function* (options: PrepareOptions, draft: ReferenceDraft) {

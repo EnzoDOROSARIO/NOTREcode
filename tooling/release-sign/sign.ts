@@ -49,15 +49,14 @@ export const generateReleaseKey = () =>
   }).pipe(Effect.provide(cryptography))
 
 /** Reads `<dir>/SHA256SUMS` and writes `<dir>/SHA256SUMS.sig` beside it; returns the path it wrote. */
-export const signDist = (input: { readonly dir: string; readonly seed: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const sums = path.join(input.dir, sumsFile)
-    const signature = path.join(input.dir, signatureFile)
-    const text = yield* fs.readFileString(sums)
-    // The signature covers the file's bytes as they sit on disk, so the read is the one the release ships.
-    yield* fs.writeFileString(signature, yield* signSums({ sums: text, seed: input.seed }))
+export const signDist = Effect.fn('sign dist')(function* (input: { readonly dir: string; readonly seed: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const sums = path.join(input.dir, sumsFile)
+  const signature = path.join(input.dir, signatureFile)
+  const text = yield* fs.readFileString(sums)
+  // The signature covers the file's bytes as they sit on disk, so the read is the one the release ships.
+  yield* fs.writeFileString(signature, yield* signSums({ sums: text, seed: input.seed }))
 
-    return { sums, signature }
-  })
+  return { sums, signature }
+})

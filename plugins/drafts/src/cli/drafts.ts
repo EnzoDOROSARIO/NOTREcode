@@ -25,16 +25,15 @@ const describeEvent = (event: DraftEvent): string => {
  * Follows a shared draft: a snapshot, then one line per co-editing edit, resuming from `--after`. `renderElement` keeps
  * `--json` as the event itself and hides the human rows under `--quiet`.
  */
-const watch = (options: { readonly draftId: string; readonly after: number | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    // Failing fast on an unknown id beats a silent stream that waits forever for edits that cannot arrive.
-    yield* caller.invoke(draftsGet, { draftId: options.draftId })
-    const input: { readonly draftId: string; readonly after?: number } =
-      options.after === undefined ? { draftId: options.draftId } : { draftId: options.draftId, after: options.after }
-    yield* caller.stream(draftsWatch, input).pipe(Stream.runForEach(event => renderElement(event, out.line(describeEvent(event)))))
-  })
+const watch = Effect.fn('drafts watch')(function* (options: { readonly draftId: string; readonly after: number | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  // Failing fast on an unknown id beats a silent stream that waits forever for edits that cannot arrive.
+  yield* caller.invoke(draftsGet, { draftId: options.draftId })
+  const input: { readonly draftId: string; readonly after?: number } =
+    options.after === undefined ? { draftId: options.draftId } : { draftId: options.draftId, after: options.after }
+  yield* caller.stream(draftsWatch, input).pipe(Stream.runForEach(event => renderElement(event, out.line(describeEvent(event)))))
+})
 
 export const draftsWatchCommand = defineCliCommand({
   args: Schema.Struct({ id: Schema.String.annotate({ description: 'Draft id.' }) }),

@@ -93,25 +93,24 @@ const unsupported = (what: string) =>
  * registry, so the plugin's `import '@notrecode/kernel'` gets the very kernel the bridge speaks. Lazy on purpose: a
  * module loads only when the plugin imports the shim that asks for it, so an isolated child pays for what it uses.
  */
-const registerPluginApi = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const arg = args[0]
-    if (arg === undefined) return
-    const modules = yield* Effect.orDie(Schema.decodeUnknownEffect(PluginApiChildModules)(arg))
-    const registry = pluginApiRegistry()
-    for (const module of modules) {
-      const url = module.url
-      if (url === undefined) continue
-      // A checkout names each package's own file. A bundle names one file that answers every specifier (`load`), because it
-      // inlined the packages and has no per-package file to point at.
-      registry[module.specifier] = async () => {
-        const loaded = await import(url)
-        // A bundled file answers every specifier itself; a checkout's module file is the module.
-        if ('load' in loaded && typeof loaded.load === 'function') return loaded.load(module.specifier)
-        return loaded
-      }
+const registerPluginApi = Effect.fn('plugin api register')(function* (args: ReadonlyArray<string>) {
+  const arg = args[0]
+  if (arg === undefined) return
+  const modules = yield* Effect.orDie(Schema.decodeUnknownEffect(PluginApiChildModules)(arg))
+  const registry = pluginApiRegistry()
+  for (const module of modules) {
+    const url = module.url
+    if (url === undefined) continue
+    // A checkout names each package's own file. A bundle names one file that answers every specifier (`load`), because it
+    // inlined the packages and has no per-package file to point at.
+    registry[module.specifier] = async () => {
+      const loaded = await import(url)
+      // A bundled file answers every specifier itself; a checkout's module file is the module.
+      if ('load' in loaded && typeof loaded.load === 'function') return loaded.load(module.specifier)
+      return loaded
     }
-  })
+  }
+})
 
 /** What a rejected `import` says, with the code Node attached (`ERR_MODULE_NOT_FOUND`, `ERR_ACCESS_DENIED`). */
 const describeImportError = (error: unknown) => {

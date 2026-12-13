@@ -44,12 +44,11 @@ export const ServedAddress = Schema.Struct({
 })
 export type ServedAddress = typeof ServedAddress.Type
 
-const recordFile = (home: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
+const recordFile = Effect.fn('file record')(function* (home: string) {
+  const path = yield* Path.Path
 
-    return path.join(home, 'servers', 'served.json')
-  })
+  return path.join(home, 'servers', 'served.json')
+})
 
 const configOption = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
 
@@ -292,41 +291,38 @@ const holder = Effect.fn('served lock holder')(function* (home: string) {
   )
 })
 
-const lockFile = (home: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
+const lockFile = Effect.fn('lock file')(function* (home: string) {
+  const path = yield* Path.Path
 
-    return path.join(home, 'servers', 'serve.lock')
-  })
+  return path.join(home, 'servers', 'serve.lock')
+})
 
 const alreadyExists = (error: PlatformError.PlatformError) => error.reason._tag === 'AlreadyExists'
 
-const writeLock = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const host = yield* Host
-    return yield* fs.writeFileString(file, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
-      Effect.as(true),
-      Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
-    )
-  })
+const writeLock = Effect.fn('lock write')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  return yield* fs.writeFileString(file, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
+    Effect.as(true),
+    Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
+  )
+})
 
 /** The refusal a second `notre serve` on one home prints: who holds it, where it answers, how to open or stop it. */
-const heldBy = (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) =>
-  Effect.gen(function* () {
-    const live = yield* origin(options.home)
+const heldBy = Effect.fn('held by')(function* (options: { readonly home: string; readonly pid: number; readonly file: string; readonly notreCommand: string }) {
+  const live = yield* origin(options.home)
 
-    const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
-    if (Option.isSome(live))
-      return cliErrors.failure(
-        `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
-        `Open it with \`${options.notreCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
-      )
+  const elsewhere = 'or serve another installation with `NOTRECODE_HOME=<another directory> notre serve`'
+  if (Option.isSome(live))
     return cliErrors.failure(
-      `\`notre serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
-      `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`notre serve\`, remove ${options.file}.`,
+      `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
+      `Open it with \`${options.notreCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
     )
-  })
+  return cliErrors.failure(
+    `\`notre serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
+    `Wait for it to print its address, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}. If pid ${String(options.pid)} is not a \`notre serve\`, remove ${options.file}.`,
+  )
+})
 
 /**
  * Claims the home for this `notre serve` until the scope closes: one server per installation, because two would both run

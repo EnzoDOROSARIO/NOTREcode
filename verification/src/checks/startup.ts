@@ -196,18 +196,17 @@ const idleSettle = '3 seconds'
 const generatedRuns = 10
 const generatedWarmups = 2
 
-const cpuModel = (options: { readonly platform: string; readonly repoRoot: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (options.platform === 'linux') {
-      const info = yield* fs.readFileString('/proc/cpuinfo').pipe(Effect.orElseSucceed(() => ''))
-      return /model name\s*:\s*(.+)/u.exec(info)?.[1]?.trim() ?? 'unknown'
-    }
-    if (options.platform !== 'darwin') return 'unknown'
-    const probed = yield* Commands.run({ command: 'sysctl', args: ['-n', 'machdep.cpu.brand_string'] }).pipe(Effect.orElseSucceed(() => undefined))
+const cpuModel = Effect.fn('cpu model')(function* (options: { readonly platform: string; readonly repoRoot: string }) {
+  const fs = yield* FileSystem.FileSystem
+  if (options.platform === 'linux') {
+    const info = yield* fs.readFileString('/proc/cpuinfo').pipe(Effect.orElseSucceed(() => ''))
+    return /model name\s*:\s*(.+)/u.exec(info)?.[1]?.trim() ?? 'unknown'
+  }
+  if (options.platform !== 'darwin') return 'unknown'
+  const probed = yield* Commands.run({ command: 'sysctl', args: ['-n', 'machdep.cpu.brand_string'] }).pipe(Effect.orElseSucceed(() => undefined))
 
-    return probed === undefined ? 'unknown' : probed.stdout.trim()
-  })
+  return probed === undefined ? 'unknown' : probed.stdout.trim()
+})
 
 const loadAverage = () =>
   Commands.run({ command: 'uptime', args: [] }).pipe(

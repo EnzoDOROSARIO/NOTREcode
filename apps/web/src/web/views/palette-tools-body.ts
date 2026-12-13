@@ -197,29 +197,28 @@ const list = (client: TransportClient, operations?: ReadonlyArray<string>) =>
   client.invoke(toolsList, operations === undefined ? {} : { operations }).pipe(Effect.map(result => result.tools))
 
 /** Calls the tool and renders its output with the exposure's `render`, falling back to pretty JSON. */
-const run = (options: { readonly client: TransportClient; readonly tool: PaletteTool; readonly input: Schema.Json }) =>
-  Effect.gen(function* () {
-    const output = yield* callById(options.client, options.tool.operation, options.input)
-    const spec = options.tool.render
-    const base = { operation: options.tool.operation }
-    if (spec === undefined) return { ...base, lines: [{ status: false, text: JSON.stringify(output, null, 2) }], columns: [], rows: [] } satisfies ToolResult
-    const rendered =
-      spec._tag === 'Formatter'
-        ? renderedFromFormatter(
-            yield* callById(options.client, spec.operation, { operation: options.tool.operation, input: options.input, output }).pipe(
-              Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)),
-            ),
-          )
-        : renderOutput({ spec, output, input: options.input })
+const run = Effect.fn('web run')(function* (options: { readonly client: TransportClient; readonly tool: PaletteTool; readonly input: Schema.Json }) {
+  const output = yield* callById(options.client, options.tool.operation, options.input)
+  const spec = options.tool.render
+  const base = { operation: options.tool.operation }
+  if (spec === undefined) return { ...base, lines: [{ status: false, text: JSON.stringify(output, null, 2) }], columns: [], rows: [] } satisfies ToolResult
+  const rendered =
+    spec._tag === 'Formatter'
+      ? renderedFromFormatter(
+          yield* callById(options.client, spec.operation, { operation: options.tool.operation, input: options.input, output }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)),
+          ),
+        )
+      : renderOutput({ spec, output, input: options.input })
 
-    if (rendered === undefined) return { ...base, lines: [], columns: [], rows: [] } satisfies ToolResult
-    return {
-      ...base,
-      lines: rendered.table === undefined ? rendered.lines : rendered.lines.slice(rendered.table.rows.length + 1),
-      columns: rendered.table?.columns ?? [],
-      rows: rendered.table?.rows ?? [],
-    } satisfies ToolResult
-  })
+  if (rendered === undefined) return { ...base, lines: [], columns: [], rows: [] } satisfies ToolResult
+  return {
+    ...base,
+    lines: rendered.table === undefined ? rendered.lines : rendered.lines.slice(rendered.table.rows.length + 1),
+    columns: rendered.table?.columns ?? [],
+    rows: rendered.table?.rows ?? [],
+  } satisfies ToolResult
+})
 
 /**
  * The refusal the transport itself sends (`packages/transport/src/exposure.ts`): this credential's grant does not reach
@@ -294,52 +293,51 @@ const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve'
  * A palette approval, rejection, interrupt, budget resume or generated tool call, made once from the Model. It lives
  * with the palette's other calls, so the first load carries none of them; the shell turns the answer into its Messages.
  */
-const answer = (client: TransportClient, request: PaletteAction) =>
-  Effect.gen(function* () {
-    switch (request._tag) {
-      case 'Approve': {
-        const result = yield* client.invoke(runsApprove, approveInput(request), correlated(request))
-        return answered(answerState(result))
-      }
-      case 'Reject': {
-        const result = yield* client.invoke(
-          runsReject,
-          {
-            runId: request.runId,
-            approval: request.approval,
-            reason: 'rejected in the command palette',
-            idempotencyKey: Intent.of('reject', request.runId, request.approval),
-          },
-          correlated(request),
-        )
-        return answered(answerState(result))
-      }
-      case 'Interrupt': {
-        const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
-        return answered(result.state)
-      }
-      // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
-      case 'Operation': {
-        const copy = request.copy
-        const result: PaletteAnswer = yield* client.invokeById(request.operation, request.input, correlated(request)).pipe(
-          Effect.flatMap(answer => (copy === undefined ? Effect.succeed(answered('')) : copied({ answer, field: copy, operation: request.operation }))),
-          Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
-        )
-        return result
-      }
-      case 'RunTool': {
-        const tool = (yield* list(client, [request.operation]))[0]
-        if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)
-        const result: PaletteAnswer = yield* run({ client, tool, input: request.input }).pipe(
-          Effect.map((result): PaletteAnswer => ({ _tag: 'Tool', result })),
-          Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
-        )
-        return result
-      }
-      default:
-        return failed('the palette asked for an action this page does not run')
+const answer = Effect.fn('web answer')(function* (client: TransportClient, request: PaletteAction) {
+  switch (request._tag) {
+    case 'Approve': {
+      const result = yield* client.invoke(runsApprove, approveInput(request), correlated(request))
+      return answered(answerState(result))
     }
-  })
+    case 'Reject': {
+      const result = yield* client.invoke(
+        runsReject,
+        {
+          runId: request.runId,
+          approval: request.approval,
+          reason: 'rejected in the command palette',
+          idempotencyKey: Intent.of('reject', request.runId, request.approval),
+        },
+        correlated(request),
+      )
+      return answered(answerState(result))
+    }
+    case 'Interrupt': {
+      const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
+      return answered(result.state)
+    }
+    // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
+    case 'Operation': {
+      const copy = request.copy
+      const result: PaletteAnswer = yield* client.invokeById(request.operation, request.input, correlated(request)).pipe(
+        Effect.flatMap(answer => (copy === undefined ? Effect.succeed(answered('')) : copied({ answer, field: copy, operation: request.operation }))),
+        Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
+      )
+      return result
+    }
+    case 'RunTool': {
+      const tool = (yield* list(client, [request.operation]))[0]
+      if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)
+      const result: PaletteAnswer = yield* run({ client, tool, input: request.input }).pipe(
+        Effect.map((result): PaletteAnswer => ({ _tag: 'Tool', result })),
+        Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
+      )
+      return result
+    }
+    default:
+      return failed('the palette asked for an action this page does not run')
+  }
+})
 
 /** The generated actions: their fields, the input a form stands for, the call and its answer. */
 export const PaletteTools = { list, formOf, valueOf, fieldError, inputOf, setValue, unsetValue, pickOptions, readPicks, run, isDestructive, answer, failureOf }

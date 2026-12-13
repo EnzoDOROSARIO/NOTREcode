@@ -96,54 +96,56 @@ const judgeOutcome = (input: {
  * step waits and who was named, and a gate a person rejected is asked again under the next attempt's key. `return` is
  * what keeps a rejection in the plan: the wait ends with a refusal the step records, it never fails the run.
  */
-const approvalOutcome = (input: {
+const approvalOutcome = Effect.fn('approval outcome')(function* (input: {
   readonly plan: PlanRunInput
   readonly step: Step
   readonly condition: Extract<Condition, { _tag: 'Approval' }>
   readonly attempt: number
-}) =>
-  Effect.gen(function* () {
-    const scope = yield* RunScope
-    const reason = input.condition.note ?? `Step "${input.step.title ?? input.step.key}" waits for a person (${input.condition.reason ?? 'gate'}).`
-    // The gate binds like a tool call (multiplayer M6): an approve names the digest of the plan, step and attempt it read.
-    const request = { tool: 'plans.step', input: { plan: input.plan.planId, step: input.step.key, attempt: input.attempt, reason }, cwd: null, agent: null }
-    const decision = yield* scope.approval(PlanKeys.approvalKeyOf(input.plan.planId, input.step.key, input.attempt), reason, 'return', request)
+}) {
+  const scope = yield* RunScope
+  const reason = input.condition.note ?? `Step "${input.step.title ?? input.step.key}" waits for a person (${input.condition.reason ?? 'gate'}).`
+  // The gate binds like a tool call (multiplayer M6): an approve names the digest of the plan, step and attempt it read.
+  const request = { tool: 'plans.step', input: { plan: input.plan.planId, step: input.step.key, attempt: input.attempt, reason }, cwd: null, agent: null }
+  const decision = yield* scope.approval(PlanKeys.approvalKeyOf(input.plan.planId, input.step.key, input.attempt), reason, 'return', request)
 
-    return decision._tag === 'Approved'
-      ? ({ _tag: 'Passed', reason: `approved by ${decision.by}`, receiptId: null } satisfies ConditionOutcome)
-      : ({
-          _tag: 'Rejected',
-          by: decision.by,
-          reason: decision.reason ?? `${decision.by} rejected the gate`,
-        } satisfies ConditionOutcome)
-  })
+  return decision._tag === 'Approved'
+    ? ({ _tag: 'Passed', reason: `approved by ${decision.by}`, receiptId: null } satisfies ConditionOutcome)
+    : ({
+        _tag: 'Rejected',
+        by: decision.by,
+        reason: decision.reason ?? `${decision.by} rejected the gate`,
+      } satisfies ConditionOutcome)
+})
 
 /**
  * Something outside says the step is done: one wait per delivery, its `where` matched against the event data, and its
  * `timeoutHours` as the deadline. A delivery whose data does not hold is consumed and the wait re-arms, so an unrelated
  * event never satisfies the step.
  */
-const eventOutcome = (input: { readonly step: Step; readonly condition: Extract<Condition, { _tag: 'Event' }>; readonly timeout: Duration.Duration | null }) =>
-  Effect.gen(function* () {
-    let waits = 0
-    while (true) {
-      waits += 1
-      const key = `${input.step.key}:event-${waits}`
-      const outcome = yield* awaitEvent(input.condition.name, input.timeout === null ? { key } : { key, timeout: input.timeout })
-      if (outcome._tag !== 'Received')
-        return {
-          _tag: 'Expired',
-          reason: `no "${input.condition.name}" delivery held its \`where\` within the step’s timeout`,
-        } satisfies ConditionOutcome
-      // `where` reads the delivery the way a trigger reads an event: `{ event, by, data }`, so `data.conclusion` is the
-      // payload's field and the event's own facts stay addressable.
-      const matched =
-        input.condition.where === undefined
-          ? { ok: true, failed: null }
-          : Template.matchesAll(input.condition.where, { event: input.condition.name, by: outcome.by, data: outcome.data })
-      if (matched.ok) return { _tag: 'Passed', reason: `"${input.condition.name}" was delivered by ${outcome.by}`, receiptId: null } satisfies ConditionOutcome
-    }
-  })
+const eventOutcome = Effect.fn('event outcome')(function* (input: {
+  readonly step: Step
+  readonly condition: Extract<Condition, { _tag: 'Event' }>
+  readonly timeout: Duration.Duration | null
+}) {
+  let waits = 0
+  while (true) {
+    waits += 1
+    const key = `${input.step.key}:event-${waits}`
+    const outcome = yield* awaitEvent(input.condition.name, input.timeout === null ? { key } : { key, timeout: input.timeout })
+    if (outcome._tag !== 'Received')
+      return {
+        _tag: 'Expired',
+        reason: `no "${input.condition.name}" delivery held its \`where\` within the step’s timeout`,
+      } satisfies ConditionOutcome
+    // `where` reads the delivery the way a trigger reads an event: `{ event, by, data }`, so `data.conclusion` is the
+    // payload's field and the event's own facts stay addressable.
+    const matched =
+      input.condition.where === undefined
+        ? { ok: true, failed: null }
+        : Template.matchesAll(input.condition.where, { event: input.condition.name, by: outcome.by, data: outcome.data })
+    if (matched.ok) return { _tag: 'Passed', reason: `"${input.condition.name}" was delivered by ${outcome.by}`, receiptId: null } satisfies ConditionOutcome
+  }
+})
 
 /** The deadline a step's `loop.timeoutMillis` and its condition's own timeout leave for one wait. */
 const timeoutOf = (input: { readonly step: Step; readonly condition: Condition }): Duration.Duration | null => {

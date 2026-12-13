@@ -25,37 +25,36 @@ const decodeStoredApproval = Schema.decodeUnknownEffect(Schema.fromJsonString(St
 const decodeWaitOutcome = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
 
 /** The plugins the run started with (its record, else its pin) against the current generation. */
-const planDriftOf = (row: RunRow, recorded: ReadonlyArray<RecordedPlugin>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const generation = yield* kernel.generation
+const planDriftOf = Effect.fn('plan drift of')(function* (row: RunRow, recorded: ReadonlyArray<RecordedPlugin>) {
+  const kernel = yield* Kernel
+  const generation = yield* kernel.generation
 
-    if (generation.identity === row.pin_identity) return null
-    const current = generation.plugins.map(plugin => ({ id: plugin.id, version: plugin.version, hash: plugin.hash ?? '' }))
-    if (recorded.length > 0) {
-      const differences = RunRecords.diffPlugins(recorded, current)
-      const report: PlanDriftReport = {
-        pinned: row.pin_identity,
-        current: generation.identity,
-        added: differences.filter(entry => entry.a === null).map(entry => entry.path.slice('plugins.'.length)),
-        removed: differences.filter(entry => entry.b === null).map(entry => entry.path.slice('plugins.'.length)),
-        changed: differences.filter(entry => entry.a !== null && entry.b !== null).map(entry => entry.explanation),
-      }
-      return report
-    }
-    // Without a record only the pinned `id@version` list is known; guard-only plugins are not in it, so compare those ids.
-    const pinned = new Set(row.pin_plugins)
-    const now = new Set(current.map(plugin => `${plugin.id}@${plugin.version}`))
-    const pinnedIds = new Set(row.pin_plugins.map(entry => entry.slice(0, entry.lastIndexOf('@'))))
+  if (generation.identity === row.pin_identity) return null
+  const current = generation.plugins.map(plugin => ({ id: plugin.id, version: plugin.version, hash: plugin.hash ?? '' }))
+  if (recorded.length > 0) {
+    const differences = RunRecords.diffPlugins(recorded, current)
     const report: PlanDriftReport = {
       pinned: row.pin_identity,
       current: generation.identity,
-      added: [...now].filter(entry => !pinned.has(entry) && pinnedIds.has(entry.slice(0, entry.lastIndexOf('@')))),
-      removed: [...pinned].filter(entry => !now.has(entry)),
-      changed: [],
+      added: differences.filter(entry => entry.a === null).map(entry => entry.path.slice('plugins.'.length)),
+      removed: differences.filter(entry => entry.b === null).map(entry => entry.path.slice('plugins.'.length)),
+      changed: differences.filter(entry => entry.a !== null && entry.b !== null).map(entry => entry.explanation),
     }
     return report
-  })
+  }
+  // Without a record only the pinned `id@version` list is known; guard-only plugins are not in it, so compare those ids.
+  const pinned = new Set(row.pin_plugins)
+  const now = new Set(current.map(plugin => `${plugin.id}@${plugin.version}`))
+  const pinnedIds = new Set(row.pin_plugins.map(entry => entry.slice(0, entry.lastIndexOf('@'))))
+  const report: PlanDriftReport = {
+    pinned: row.pin_identity,
+    current: generation.identity,
+    added: [...now].filter(entry => !pinned.has(entry) && pinnedIds.has(entry.slice(0, entry.lastIndexOf('@')))),
+    removed: [...pinned].filter(entry => !now.has(entry)),
+    changed: [],
+  }
+  return report
+})
 
 /** The one-line verdict of a replay. */
 const summarize = (input: {

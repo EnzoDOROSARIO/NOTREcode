@@ -112,42 +112,40 @@ const unreachable = (url: string, error: unknown) =>
     'Check the network and any proxy settings, then run `notre upgrade` again; nothing changed.',
   )
 
-const fetchText = (url: string) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const response = yield* client.execute(HttpClientRequest.get(url)).pipe(
-      Effect.mapError(error => unreachable(url, error)),
-      Effect.timeoutOption('2 minutes'),
+const fetchText = Effect.fn('text fetch')(function* (url: string) {
+  const client = yield* HttpClient.HttpClient
+  const response = yield* client.execute(HttpClientRequest.get(url)).pipe(
+    Effect.mapError(error => unreachable(url, error)),
+    Effect.timeoutOption('2 minutes'),
+  )
+  if (Option.isNone(response))
+    return yield* cliErrors.failure(`reading ${url} took longer than 2 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
+  const body = yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error)))
+  if (response.value.status !== 200)
+    return yield* cliErrors.failure(
+      `${url} answered HTTP ${String(response.value.status)}`,
+      'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
     )
-    if (Option.isNone(response))
-      return yield* cliErrors.failure(`reading ${url} took longer than 2 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
-    const body = yield* response.value.text.pipe(Effect.mapError(error => unreachable(url, error)))
-    if (response.value.status !== 200)
-      return yield* cliErrors.failure(
-        `${url} answered HTTP ${String(response.value.status)}`,
-        'The release is incomplete or the origin is wrong; check `NOTRECODE_RELEASE_API`, then run `notre upgrade` again.',
-      )
 
-    return body
-  })
+  return body
+})
 
-const fetchBytes = (url: string) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const response = yield* client.execute(HttpClientRequest.get(url)).pipe(
-      Effect.mapError(error => unreachable(url, error)),
-      Effect.timeoutOption('10 minutes'),
+const fetchBytes = Effect.fn('bytes fetch')(function* (url: string) {
+  const client = yield* HttpClient.HttpClient
+  const response = yield* client.execute(HttpClientRequest.get(url)).pipe(
+    Effect.mapError(error => unreachable(url, error)),
+    Effect.timeoutOption('10 minutes'),
+  )
+  if (Option.isNone(response))
+    return yield* cliErrors.failure(`downloading ${url} took longer than 10 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
+  if (response.value.status !== 200)
+    return yield* cliErrors.failure(
+      `${url} answered HTTP ${String(response.value.status)}`,
+      'The release is incomplete: the asset `apps/cli/build.ts --targets` publishes is missing. Nothing changed.',
     )
-    if (Option.isNone(response))
-      return yield* cliErrors.failure(`downloading ${url} took longer than 10 minutes`, 'Check the network, then run `notre upgrade` again; nothing changed.')
-    if (response.value.status !== 200)
-      return yield* cliErrors.failure(
-        `${url} answered HTTP ${String(response.value.status)}`,
-        'The release is incomplete: the asset `apps/cli/build.ts --targets` publishes is missing. Nothing changed.',
-      )
 
-    return new Uint8Array(yield* response.value.arrayBuffer.pipe(Effect.mapError(error => unreachable(url, error))))
-  })
+  return new Uint8Array(yield* response.value.arrayBuffer.pipe(Effect.mapError(error => unreachable(url, error))))
+})
 
 const digestHex = (bytes: Uint8Array) =>
   Effect.gen(function* () {
@@ -156,60 +154,49 @@ const digestHex = (bytes: Uint8Array) =>
   }).pipe(Effect.provide(Digest.layerWebCrypto))
 
 /** The version a stored binary reports, so the report can name what it replaced. */
-const versionAt = (file: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const ran = yield* capture({ command: file, args: ['--version'], cwd: path.dirname(file), timeout: '30 seconds' })
+const versionAt = Effect.fn('version at')(function* (file: string) {
+  const path = yield* Path.Path
+  const ran = yield* capture({ command: file, args: ['--version'], cwd: path.dirname(file), timeout: '30 seconds' })
 
-    return Option.fromNullishOr(Version.exec(ran.stdout)?.[1])
-  })
+  return Option.fromNullishOr(Version.exec(ran.stdout)?.[1])
+})
 
 /**
  * Provenance, for a release taken from the repository itself: `gh attestation verify` checks that this repository's
  * `release-cli.yml` built the bytes. A `gh` that is installed and refuses them is a refusal; one that is missing is
  * reported as unchecked, because a mirror (`NOTRECODE_RELEASE_API`) has no attestation to check in the first place.
  */
-const verifyProvenance = (options: { readonly file: string; readonly repository: string; readonly apiUrl: string }) =>
-  Effect.gen(function* () {
-    if (options.apiUrl !== defaultReleaseApi) return 'not-checked' as const
-    const path = yield* Path.Path
-    const gh = yield* capture({ command: 'gh', args: ['--version'], cwd: path.dirname(options.file), timeout: '30 seconds' })
-    if (gh.exitCode !== 0) return 'unavailable' as const
-    const verified = yield* capture({
-      command: 'gh',
-      args: [
-        'attestation',
-        'verify',
-        options.file,
-        '--repo',
-        options.repository,
-        '--signer-workflow',
-        `${options.repository}/.github/workflows/release-cli.yml`,
-      ],
-      cwd: path.dirname(options.file),
-      timeout: '2 minutes',
-    })
-    if (verified.exitCode !== 0)
-      return yield* cliErrors.failure(
-        `${options.repository} did not attest these bytes: ${`${verified.stdout}${verified.stderr}`.trim().split('\n').slice(-2).join(' · ')}`,
-        'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `notre upgrade` again, or install it by hand from the release page.',
-        'not_applied',
-      )
-
-    return 'verified' as const
+const verifyProvenance = Effect.fn('provenance verify')(function* (options: { readonly file: string; readonly repository: string; readonly apiUrl: string }) {
+  if (options.apiUrl !== defaultReleaseApi) return 'not-checked' as const
+  const path = yield* Path.Path
+  const gh = yield* capture({ command: 'gh', args: ['--version'], cwd: path.dirname(options.file), timeout: '30 seconds' })
+  if (gh.exitCode !== 0) return 'unavailable' as const
+  const verified = yield* capture({
+    command: 'gh',
+    args: ['attestation', 'verify', options.file, '--repo', options.repository, '--signer-workflow', `${options.repository}/.github/workflows/release-cli.yml`],
+    cwd: path.dirname(options.file),
+    timeout: '2 minutes',
   })
+  if (verified.exitCode !== 0)
+    return yield* cliErrors.failure(
+      `${options.repository} did not attest these bytes: ${`${verified.stdout}${verified.stderr}`.trim().split('\n').slice(-2).join(' · ')}`,
+      'The download is not proven to be a NOTREcode build. Nothing changed: run `gh auth login`, then `notre upgrade` again, or install it by hand from the release page.',
+      'not_applied',
+    )
+
+  return 'verified' as const
+})
 
 /** Writes next to the target, then renames: a reader never sees half a record. */
-const writeRecord = (options: { readonly file: string; readonly record: ReleaseRecord }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const encoded = yield* Schema.encodeEffect(ReleaseRecord)(options.record)
-    yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
-    const temporary = `${options.file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
-    yield* fs.writeFileString(temporary, `${JSON.stringify(encoded, null, 2)}\n`)
-    yield* fs.rename(temporary, options.file)
-  })
+const writeRecord = Effect.fn('record write')(function* (options: { readonly file: string; readonly record: ReleaseRecord }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const encoded = yield* Schema.encodeEffect(ReleaseRecord)(options.record)
+  yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
+  const temporary = `${options.file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
+  yield* fs.writeFileString(temporary, `${JSON.stringify(encoded, null, 2)}\n`)
+  yield* fs.rename(temporary, options.file)
+})
 
 const recordFile = (store: string) => Effect.map(Effect.service(Path.Path), path => path.join(store, 'release.json'))
 
@@ -388,56 +375,55 @@ const swapBinary = (options: {
  * `notre upgrade --rollback`: puts back the binary the last swap replaced, and keeps the one it moves aside as the new
  * previous, so a second `--rollback` returns to it. Three renames in one directory, so no step leaves half a binary.
  */
-const rollbackBinary = (options: { readonly store: string; readonly target?: string | undefined }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const file = yield* recordFile(options.store)
-    if (!(yield* fs.exists(file)))
-      return yield* cliErrors.failure(
-        `nothing to roll back: ${options.store} holds no release record`,
-        '`notre upgrade` records the binary it replaces, so there is a previous one only after an upgrade of a released binary.',
-        'not_applied',
-      )
-    const record = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseRecord))(yield* fs.readFileString(file))
-    const target = options.target ?? record.target
-    const previous = `${target}.previous`
-    const aside = `${target}.replaced`
-    if (!(yield* fs.exists(previous)))
-      return yield* cliErrors.failure(
-        `nothing to roll back: ${previous} is gone`,
-        `Reinstall the version you want from the release page, or promote a stored build: \`notre lkg rollback <id>\`.`,
-        'not_applied',
-      )
-    yield* fs.rename(target, aside)
-    yield* fs.rename(previous, target)
-    yield* fs.rename(aside, previous)
-    const at = yield* Effect.map(Clock.currentTimeMillis, millis => new Date(millis).toISOString())
-    const restored = record.previous
-    yield* writeRecord({
-      file,
-      record: {
-        schemaVersion: 1,
-        target,
-        asset: record.asset,
-        version: restored?.version ?? 'unknown',
-        tag: restored === null ? record.tag : `cli-v${restored.version}`,
-        digest: restored?.digest ?? '',
-        previous: { version: record.version, digest: record.digest },
-        at,
-      },
-    })
-
-    return {
-      action: 'rollback',
+const rollbackBinary = Effect.fn('rollback binary')(function* (options: { readonly store: string; readonly target?: string | undefined }) {
+  const fs = yield* FileSystem.FileSystem
+  const file = yield* recordFile(options.store)
+  if (!(yield* fs.exists(file)))
+    return yield* cliErrors.failure(
+      `nothing to roll back: ${options.store} holds no release record`,
+      '`notre upgrade` records the binary it replaces, so there is a previous one only after an upgrade of a released binary.',
+      'not_applied',
+    )
+  const record = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseRecord))(yield* fs.readFileString(file))
+  const target = options.target ?? record.target
+  const previous = `${target}.previous`
+  const aside = `${target}.replaced`
+  if (!(yield* fs.exists(previous)))
+    return yield* cliErrors.failure(
+      `nothing to roll back: ${previous} is gone`,
+      `Reinstall the version you want from the release page, or promote a stored build: \`notre lkg rollback <id>\`.`,
+      'not_applied',
+    )
+  yield* fs.rename(target, aside)
+  yield* fs.rename(previous, target)
+  yield* fs.rename(aside, previous)
+  const at = yield* Effect.map(Clock.currentTimeMillis, millis => new Date(millis).toISOString())
+  const restored = record.previous
+  yield* writeRecord({
+    file,
+    record: {
+      schemaVersion: 1,
       target,
-      version: restored?.version ?? 'unknown',
       asset: record.asset,
+      version: restored?.version ?? 'unknown',
+      tag: restored === null ? record.tag : `cli-v${restored.version}`,
       digest: restored?.digest ?? '',
       previous: { version: record.version, digest: record.digest },
-      attestation: 'not-checked',
-      applied: true,
-    } satisfies ReleaseReport
+      at,
+    },
   })
+
+  return {
+    action: 'rollback',
+    target,
+    version: restored?.version ?? 'unknown',
+    asset: record.asset,
+    digest: restored?.digest ?? '',
+    previous: { version: record.version, digest: record.digest },
+    attestation: 'not-checked',
+    applied: true,
+  } satisfies ReleaseReport
+})
 
 /**
  * The swap's three entry points: this machine's release asset, installing the newest `cli-v*` release, and undoing the

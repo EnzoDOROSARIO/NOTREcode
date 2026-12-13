@@ -89,39 +89,36 @@ const decodeLineAt = (text: string, line: number) =>
   )
 
 /** The lines an archive must have, in order: one manifest first, one footer last, nothing but records between. */
-const archiveShape = (archive: ReadonlyArray<ReplayLine>) =>
-  Effect.gen(function* () {
-    const [first] = archive
-    const last = archive[archive.length - 1]
-    if (first === undefined) return yield* emptyArchive()
-    if (first.kind !== 'manifest') return yield* malformed(0, 'the first line is not a manifest')
-    if (last === undefined || last.kind !== 'footer') return yield* missingFooter()
-    const duplicate = archive.findIndex((line, index) => index > 0 && line.kind === 'manifest')
-    if (duplicate > 0) return yield* malformed(duplicate, 'a second manifest line appears before the end')
-    const strayFooter = archive.findIndex((line, index) => index < archive.length - 1 && line.kind === 'footer')
-    if (strayFooter > 0) return yield* malformed(strayFooter, 'a footer appears before the last line')
+const archiveShape = Effect.fn('archive shape')(function* (archive: ReadonlyArray<ReplayLine>) {
+  const [first] = archive
+  const last = archive[archive.length - 1]
+  if (first === undefined) return yield* emptyArchive()
+  if (first.kind !== 'manifest') return yield* malformed(0, 'the first line is not a manifest')
+  if (last === undefined || last.kind !== 'footer') return yield* missingFooter()
+  const duplicate = archive.findIndex((line, index) => index > 0 && line.kind === 'manifest')
+  if (duplicate > 0) return yield* malformed(duplicate, 'a second manifest line appears before the end')
+  const strayFooter = archive.findIndex((line, index) => index < archive.length - 1 && line.kind === 'footer')
+  if (strayFooter > 0) return yield* malformed(strayFooter, 'a footer appears before the last line')
 
-    return { first, last }
-  })
+  return { first, last }
+})
 
-const contiguousSequences = (records: ReadonlyArray<ReplayRecord>) =>
-  Effect.gen(function* () {
-    for (const [index, record] of records.entries()) {
-      if (record.seq === index) continue
-      return yield* malformed(index + 1, `record ${index} carries seq ${record.seq}: sequences must start at 0 and stay contiguous`)
-    }
+const contiguousSequences = Effect.fn('contiguous sequences')(function* (records: ReadonlyArray<ReplayRecord>) {
+  for (const [index, record] of records.entries()) {
+    if (record.seq === index) continue
+    return yield* malformed(index + 1, `record ${index} carries seq ${record.seq}: sequences must start at 0 and stay contiguous`)
+  }
 
-    return records
-  })
+  return records
+})
 
 /** Versions are checked on the raw manifest, before the literal decoder would report them as a schema mismatch. */
-const supportedVersions = (firstLine: string) =>
-  Effect.gen(function* () {
-    const major = versionOf(firstLine, 'formatVersion')
-    if (major !== replayFormatVersion) return yield* unsupportedMajor(major)
-    const records = versionOf(firstLine, 'recordVersion')
-    if (records !== 1) return yield* unsupportedRecordVersion(records)
-  })
+const supportedVersions = Effect.fn('supported versions')(function* (firstLine: string) {
+  const major = versionOf(firstLine, 'formatVersion')
+  if (major !== replayFormatVersion) return yield* unsupportedMajor(major)
+  const records = versionOf(firstLine, 'recordVersion')
+  if (records !== 1) return yield* unsupportedRecordVersion(records)
+})
 
 export const Codec = {
   encodeLine: encodeLineJson,

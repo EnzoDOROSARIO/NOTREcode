@@ -104,23 +104,22 @@ export const checkAddresses = (options: { readonly host: string; readonly addres
  * Whether `url` may be fetched. Without a `Dns` service (a runtime that cannot resolve names) only literals and
  * `localhost` names are checked; the runtime built-in always provides one.
  */
-export const checkUrl = (options: { readonly url: URL; readonly allow: AllowList }) =>
-  Effect.gen(function* () {
-    const host = bareHost(options.url.hostname.toLowerCase())
-    if (options.allow.hosts.has(host)) return allowedVerdict
-    const literal = NetAddress.ipFromString(host)
-    if (Result.isSuccess(literal)) {
-      if (allowed(options.allow, literal.success)) return allowedVerdict
-      const reason = blockedReason(literal.success)
-      return reason === undefined ? allowedVerdict : blocked(`${host} is ${reason}`)
-    }
-    if (host === 'localhost' || host.endsWith('.localhost')) return blocked(`${host} names this machine`)
-    const dns = yield* Effect.serviceOption(Dns.Dns)
-    if (Option.isNone(dns)) return allowedVerdict
-    const addresses: Resolution = yield* dns.value.lookup(host).pipe(
-      Effect.map(found => ({ _tag: 'Found' as const, addresses: found })),
-      Effect.catch(error => Effect.succeed<Resolution>({ _tag: 'Unresolved' as const, reason: error.reason })),
-    )
+export const checkUrl = Effect.fn('url check')(function* (options: { readonly url: URL; readonly allow: AllowList }) {
+  const host = bareHost(options.url.hostname.toLowerCase())
+  if (options.allow.hosts.has(host)) return allowedVerdict
+  const literal = NetAddress.ipFromString(host)
+  if (Result.isSuccess(literal)) {
+    if (allowed(options.allow, literal.success)) return allowedVerdict
+    const reason = blockedReason(literal.success)
+    return reason === undefined ? allowedVerdict : blocked(`${host} is ${reason}`)
+  }
+  if (host === 'localhost' || host.endsWith('.localhost')) return blocked(`${host} names this machine`)
+  const dns = yield* Effect.serviceOption(Dns.Dns)
+  if (Option.isNone(dns)) return allowedVerdict
+  const addresses: Resolution = yield* dns.value.lookup(host).pipe(
+    Effect.map(found => ({ _tag: 'Found' as const, addresses: found })),
+    Effect.catch(error => Effect.succeed<Resolution>({ _tag: 'Unresolved' as const, reason: error.reason })),
+  )
 
-    return checkAddresses({ host, addresses, allow: options.allow }).verdict
-  })
+  return checkAddresses({ host, addresses, allow: options.allow }).verdict
+})

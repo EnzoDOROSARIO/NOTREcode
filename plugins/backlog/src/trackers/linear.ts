@@ -78,97 +78,94 @@ const toIssue = (issue: typeof LinearIssue.Type): TrackerIssue => ({
   blockedBy: issue.inverseRelations.nodes.flatMap(relation => (relation.type === 'blocks' ? [relation.issue.identifier] : [])),
 })
 
-export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecret | undefined }) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
+export const makeLinearTracker = Effect.fn('linear tracker make')(function* (options: { readonly resolveSecret: ResolveSecret | undefined }) {
+  const client = yield* HttpClient.HttpClient
 
-    const call = <S extends Schema.Top>(source: TrackerSource, query: string, variables: Record<string, string>, data: S) =>
-      Effect.gen(function* () {
-        const fail = (message: string, hint: string) => new TrackerFailure({ source: source.id, message, hint })
-        if (source.token === undefined)
-          return yield* fail('a linear source needs `token`', 'set `token: "secret:LINEAR"` on the source and export the variable it maps to')
-        if (options.resolveSecret === undefined)
-          return yield* fail(
-            'no secret resolver is available in this runtime',
-            'run the backlog through the NOTREcode runtime, which resolves secret: references',
-          )
-        const token = yield* options
-          .resolveSecret(source.token)
-          .pipe(Effect.mapError(error => fail(error.message, `export the variable ${source.token} maps to, then run backlog.sync again`)))
-        const request = HttpClientRequest.post(source.endpoint ?? defaultEndpoint).pipe(
-          HttpClientRequest.setHeader('authorization', Redacted.value(token)),
-          HttpClientRequest.bodyJsonUnsafe({ query, variables }),
+  const call = <S extends Schema.Top>(source: TrackerSource, query: string, variables: Record<string, string>, data: S) =>
+    Effect.gen(function* () {
+      const fail = (message: string, hint: string) => new TrackerFailure({ source: source.id, message, hint })
+      if (source.token === undefined)
+        return yield* fail('a linear source needs `token`', 'set `token: "secret:LINEAR"` on the source and export the variable it maps to')
+      if (options.resolveSecret === undefined)
+        return yield* fail(
+          'no secret resolver is available in this runtime',
+          'run the backlog through the NOTREcode runtime, which resolves secret: references',
         )
-        const response = yield* client
-          .execute(request)
-          .pipe(Effect.mapError(error => fail(`linear request failed: ${error.message}`, 'check the network and the endpoint, then run backlog.sync again')))
-        if (response.status >= 400)
-          return yield* fail(
-            `linear answered HTTP ${response.status}`,
-            response.status === 401 ? 'the API key is invalid or revoked: create a new one under Linear › Settings › API' : 'retry later',
-          )
-        const body = yield* HttpClientResponse.schemaBodyJson(envelope(data))(response).pipe(
-          Effect.mapError(error => fail(`linear answered unexpected JSON: ${error.message}`, 'check that `endpoint` is a Linear GraphQL endpoint')),
+      const token = yield* options
+        .resolveSecret(source.token)
+        .pipe(Effect.mapError(error => fail(error.message, `export the variable ${source.token} maps to, then run backlog.sync again`)))
+      const request = HttpClientRequest.post(source.endpoint ?? defaultEndpoint).pipe(
+        HttpClientRequest.setHeader('authorization', Redacted.value(token)),
+        HttpClientRequest.bodyJsonUnsafe({ query, variables }),
+      )
+      const response = yield* client
+        .execute(request)
+        .pipe(Effect.mapError(error => fail(`linear request failed: ${error.message}`, 'check the network and the endpoint, then run backlog.sync again')))
+      if (response.status >= 400)
+        return yield* fail(
+          `linear answered HTTP ${response.status}`,
+          response.status === 401 ? 'the API key is invalid or revoked: create a new one under Linear › Settings › API' : 'retry later',
         )
-        if (body.errors !== undefined && body.errors.length > 0)
-          return yield* fail(`linear: ${body.errors.map(error => error.message).join('; ')}`, 'check the team key and the API key permissions')
-        if (body.data === undefined || body.data === null) return yield* fail('linear answered without data', 'retry later')
+      const body = yield* HttpClientResponse.schemaBodyJson(envelope(data))(response).pipe(
+        Effect.mapError(error => fail(`linear answered unexpected JSON: ${error.message}`, 'check that `endpoint` is a Linear GraphQL endpoint')),
+      )
+      if (body.errors !== undefined && body.errors.length > 0)
+        return yield* fail(`linear: ${body.errors.map(error => error.message).join('; ')}`, 'check the team key and the API key permissions')
+      if (body.data === undefined || body.data === null) return yield* fail('linear answered without data', 'retry later')
 
-        return body.data
-      }).pipe(Effect.withSpan('linear graphql', { attributes: { source: source.id } }))
+      return body.data
+    }).pipe(Effect.withSpan('linear graphql', { attributes: { source: source.id } }))
 
-    const teamOf = (source: TrackerSource) =>
-      source.team === undefined
-        ? Effect.fail(
-            new TrackerFailure({ source: source.id, message: 'a linear source needs `team`', hint: 'set `team: "ENG"` (the team key) on the source' }),
-          )
-        : Effect.succeed(source.team)
+  const teamOf = (source: TrackerSource) =>
+    source.team === undefined
+      ? Effect.fail(new TrackerFailure({ source: source.id, message: 'a linear source needs `team`', hint: 'set `team: "ENG"` (the team key) on the source' }))
+      : Effect.succeed(source.team)
 
-    const fetch = (source: TrackerSource) =>
-      Effect.gen(function* () {
-        const data = yield* call(source, linearIssuesQuery, { team: yield* teamOf(source) }, IssuesData)
+  const fetch = (source: TrackerSource) =>
+    Effect.gen(function* () {
+      const data = yield* call(source, linearIssuesQuery, { team: yield* teamOf(source) }, IssuesData)
 
-        const labels = source.labels ?? []
-        return {
-          // Every page was read (the client fails rather than stopping short), so the label filter is the only narrowing.
-          complete: labels.length === 0,
-          issues: data.issues.nodes.filter(issue => labels.every(label => issue.labels.nodes.some(each => each.name === label))).map(toIssue),
-        }
-      })
+      const labels = source.labels ?? []
+      return {
+        // Every page was read (the client fails rather than stopping short), so the label filter is the only narrowing.
+        complete: labels.length === 0,
+        issues: data.issues.nodes.filter(issue => labels.every(label => issue.labels.nodes.some(each => each.name === label))).map(toIssue),
+      }
+    })
 
-    const push = (source: TrackerSource, key: string, change: TrackerChange) =>
-      Effect.gen(function* () {
-        if (change._tag === 'Create' || change._tag === 'Update')
-          return yield* new TrackerFailure({
-            source: source.id,
-            message: `the linear tracker cannot ${change._tag === 'Create' ? 'create' : 'update'} issues yet`,
-            hint: 'the Linear adapter lands with plans/work/workstream-backends.md B5; sync to GitHub Issues for now',
-          })
-        if (change._tag === 'Comment') {
-          const data = yield* call(source, linearCommentMutation, { issueId: key, body: change.body }, CommentData)
-          return { externalId: data.commentCreate.comment.id }
-        }
-        const states = yield* call(source, linearStatesQuery, { id: key }, StatesData)
-        const wanted = change.state === 'closed' ? ['completed'] : ['unstarted', 'started', 'backlog']
-        const target = states.issue.team.states.nodes.find(state => wanted.includes(state.type))
-        if (target === undefined)
-          return yield* new TrackerFailure({
-            source: source.id,
-            message: `the team has no ${wanted.join('/')} state`,
-            hint: 'add a workflow state of that type to the Linear team',
-          })
-        if (change.comment !== null) yield* call(source, linearCommentMutation, { issueId: key, body: change.comment }, CommentData)
-        const update = yield* call(source, linearUpdateMutation, { id: states.issue.id, stateId: target.id }, UpdateData)
-        // `success: false` is Linear refusing the transition (permissions, a workflow rule): not a push.
-        if (!update.issueUpdate.success)
-          return yield* new TrackerFailure({
-            source: source.id,
-            message: `linear rejected the state change of ${key} to ${target.type}`,
-            hint: `check that the API key may move ${key} in its team and that no workflow rule blocks it, then run backlog.sync again`,
-          })
+  const push = (source: TrackerSource, key: string, change: TrackerChange) =>
+    Effect.gen(function* () {
+      if (change._tag === 'Create' || change._tag === 'Update')
+        return yield* new TrackerFailure({
+          source: source.id,
+          message: `the linear tracker cannot ${change._tag === 'Create' ? 'create' : 'update'} issues yet`,
+          hint: 'the Linear adapter lands with plans/work/workstream-backends.md B5; sync to GitHub Issues for now',
+        })
+      if (change._tag === 'Comment') {
+        const data = yield* call(source, linearCommentMutation, { issueId: key, body: change.body }, CommentData)
+        return { externalId: data.commentCreate.comment.id }
+      }
+      const states = yield* call(source, linearStatesQuery, { id: key }, StatesData)
+      const wanted = change.state === 'closed' ? ['completed'] : ['unstarted', 'started', 'backlog']
+      const target = states.issue.team.states.nodes.find(state => wanted.includes(state.type))
+      if (target === undefined)
+        return yield* new TrackerFailure({
+          source: source.id,
+          message: `the team has no ${wanted.join('/')} state`,
+          hint: 'add a workflow state of that type to the Linear team',
+        })
+      if (change.comment !== null) yield* call(source, linearCommentMutation, { issueId: key, body: change.comment }, CommentData)
+      const update = yield* call(source, linearUpdateMutation, { id: states.issue.id, stateId: target.id }, UpdateData)
+      // `success: false` is Linear refusing the transition (permissions, a workflow rule): not a push.
+      if (!update.issueUpdate.success)
+        return yield* new TrackerFailure({
+          source: source.id,
+          message: `linear rejected the state change of ${key} to ${target.type}`,
+          hint: `check that the API key may move ${key} in its team and that no workflow rule blocks it, then run backlog.sync again`,
+        })
 
-        return { externalId: null }
-      })
+      return { externalId: null }
+    })
 
-    return { fetch, push }
-  })
+  return { fetch, push }
+})

@@ -30,39 +30,37 @@ const pack = (prefix: string, document: Schema.Json) =>
   Effect.map(gzip(new TextEncoder().encode(JSON.stringify(document))), compressed => `${prefix}${Base64Url.encode(compressed)}`)
 
 /** The JSON inside a `pack` string, before any Schema: the caller decodes it against its own format. */
-const unpack = (prefix: string, share: string) =>
-  Effect.gen(function* () {
-    const trimmed = share.trim()
-    if (!trimmed.startsWith(prefix)) return yield* importInvalid(`a share string starts with ${prefix}`)
-    const compressed = Base64Url.decode(trimmed.slice(prefix.length))
-    if (Result.isFailure(compressed)) return yield* importInvalid('the share string is not base64url')
-    const text = new TextDecoder().decode(yield* gunzip(compressed.success))
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
-      Effect.mapError(() => importInvalid('the share string holds no JSON')),
-    )
-  })
+const unpack = Effect.fn('config unpack')(function* (prefix: string, share: string) {
+  const trimmed = share.trim()
+  if (!trimmed.startsWith(prefix)) return yield* importInvalid(`a share string starts with ${prefix}`)
+  const compressed = Base64Url.decode(trimmed.slice(prefix.length))
+  if (Result.isFailure(compressed)) return yield* importInvalid('the share string is not base64url')
+  const text = new TextDecoder().decode(yield* gunzip(compressed.success))
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
+    Effect.mapError(() => importInvalid('the share string holds no JSON')),
+  )
+})
 
 const encodeShare = (document: ConfigExport) => pack(sharePrefix, document)
 
 const decodeExport = Schema.decodeUnknownEffect(ConfigExport)
 
 /** A document as JSON, from a file, stdin or the `document` input: checked against the versioned format once, here. */
-const decodeDocument = (input: unknown) =>
-  Effect.gen(function* () {
-    if (
-      typeof input === 'object' &&
-      input !== null &&
-      'format' in input &&
-      input.format === configExportFormat &&
-      'version' in input &&
-      input.version !== configExportVersion
-    )
-      return yield* new ConfigImportInvalid({
-        message: `this document is ${configExportFormat} version ${String(input.version)}; this installation reads version ${configExportVersion}`,
-        hint: 'Upgrade NOTREcode on this side, or export again from the other side with a matching version.',
-      })
-    return yield* decodeExport(input).pipe(Effect.mapError(error => importInvalid(`not a ${configExportFormat} document: ${error.message}`)))
-  })
+const decodeDocument = Effect.fn('document decode')(function* (input: unknown) {
+  if (
+    typeof input === 'object' &&
+    input !== null &&
+    'format' in input &&
+    input.format === configExportFormat &&
+    'version' in input &&
+    input.version !== configExportVersion
+  )
+    return yield* new ConfigImportInvalid({
+      message: `this document is ${configExportFormat} version ${String(input.version)}; this installation reads version ${configExportVersion}`,
+      hint: 'Upgrade NOTREcode on this side, or export again from the other side with a matching version.',
+    })
+  return yield* decodeExport(input).pipe(Effect.mapError(error => importInvalid(`not a ${configExportFormat} document: ${error.message}`)))
+})
 
 const decodeShare = (share: string) => Effect.flatMap(unpack(sharePrefix, share), decodeDocument)
 

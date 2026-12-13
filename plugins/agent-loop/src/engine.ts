@@ -10,19 +10,18 @@ import { Deferred, Effect, type Schema, Stream } from 'effect'
  * message it already posted instead of posting it twice. The store looks the key up, so a step finds its message however
  * many newer ones arrived since (a busy thread, a long tool loop).
  */
-export const postOnce = (input: {
+export const postOnce = Effect.fn('post once')(function* (input: {
   readonly threadId: string
   readonly parts: readonly [MessagePart, ...Array<MessagePart>]
   readonly key: string
   readonly as: Invocation
-}) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const posted = yield* kernel.invoke(messagesList, { thread: input.threadId, correlationId: input.key, order: 'desc', limit: 1 })
-    const existing = posted.messages[0]
-    if (existing) return existing
-    return yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: input.parts }).pipe(withInvocation({ ...input.as, correlationId: input.key }))
-  })
+}) {
+  const kernel = yield* Kernel
+  const posted = yield* kernel.invoke(messagesList, { thread: input.threadId, correlationId: input.key, order: 'desc', limit: 1 })
+  const existing = posted.messages[0]
+  if (existing) return existing
+  return yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: input.parts }).pipe(withInvocation({ ...input.as, correlationId: input.key }))
+})
 
 interface ModelAnswer {
   readonly text: string
@@ -38,7 +37,7 @@ interface ModelAnswer {
 }
 
 /** Streams one model call, reporting deltas as they arrive. `abort` cuts the call at once. */
-export const callModel = (input: {
+export const callModel = Effect.fn('call model')(function* (input: {
   readonly request: ModelRequest
   readonly as: Invocation
   readonly onText?: (delta: string) => Effect.Effect<void>
@@ -56,55 +55,54 @@ export const callModel = (input: {
    * it, where a reader outside the stream could still see an incomplete list.
    */
   readonly onSettled?: Effect.Effect<void>
-}) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    let text = ''
-    let reasoning = ''
-    let finishReason: string | undefined
-    let finish: Finish | undefined
-    const toolCalls: Array<ModelAnswer['toolCalls'][number]> = []
-    const streamed = kernel.stream(modelsInvoke, input.request)
-    const audited = input.audit === undefined ? streamed : streamed.pipe(Stream.provideService(ModelRouteAudit, input.audit))
-    const parts = input.onSettled === undefined ? audited : audited.pipe(Stream.ensuring(input.onSettled))
-    const abort = input.abort
-    const cut = input.cut
-    const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
-    yield* (stops.length === 0 ? parts : Stream.interruptWhen(parts, Effect.raceAll(stops))).pipe(
-      Stream.runForEach(part => {
-        switch (part._tag) {
-          case 'TextDelta':
-            text += part.delta
-            return input.onText?.(part.delta) ?? Effect.void
-          case 'ReasoningDelta':
-            reasoning += part.delta
-            return input.onReasoning?.(part.delta) ?? Effect.void
-          case 'ToolCall':
-            toolCalls.push({ id: part.id, name: part.name, params: part.params })
-            return Effect.void
-          case 'Finish':
-            finishReason = part.reason
-            finish = part
-            return Effect.void
-        }
-      }),
-      withInvocation(input.as),
-      Effect.catchTag('ResolutionError', (error): Effect.Effect<never, ResolutionError | ModelError> => {
-        if (error.kind !== 'MissingImpl' || error.operationId !== modelsInvoke.id) return Effect.fail(error)
-        return Effect.fail(
-          new ModelError({
-            model: input.request.model,
-            provider: input.request.model.split('/')[0] ?? '',
-            reason: 'invalid-request',
-            message: `No configured provider can serve model ${input.request.model}.`,
-            hint: 'Run `notre models list` to see available models, or configure the provider and retry.',
-          }),
-        )
-      }),
-    )
-    const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
-    const steered = finishReason === undefined && !interrupted && cut !== undefined && (yield* Deferred.isDone(cut))
+}) {
+  const kernel = yield* Kernel
+  let text = ''
+  let reasoning = ''
+  let finishReason: string | undefined
+  let finish: Finish | undefined
+  const toolCalls: Array<ModelAnswer['toolCalls'][number]> = []
+  const streamed = kernel.stream(modelsInvoke, input.request)
+  const audited = input.audit === undefined ? streamed : streamed.pipe(Stream.provideService(ModelRouteAudit, input.audit))
+  const parts = input.onSettled === undefined ? audited : audited.pipe(Stream.ensuring(input.onSettled))
+  const abort = input.abort
+  const cut = input.cut
+  const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
+  yield* (stops.length === 0 ? parts : Stream.interruptWhen(parts, Effect.raceAll(stops))).pipe(
+    Stream.runForEach(part => {
+      switch (part._tag) {
+        case 'TextDelta':
+          text += part.delta
+          return input.onText?.(part.delta) ?? Effect.void
+        case 'ReasoningDelta':
+          reasoning += part.delta
+          return input.onReasoning?.(part.delta) ?? Effect.void
+        case 'ToolCall':
+          toolCalls.push({ id: part.id, name: part.name, params: part.params })
+          return Effect.void
+        case 'Finish':
+          finishReason = part.reason
+          finish = part
+          return Effect.void
+      }
+    }),
+    withInvocation(input.as),
+    Effect.catchTag('ResolutionError', (error): Effect.Effect<never, ResolutionError | ModelError> => {
+      if (error.kind !== 'MissingImpl' || error.operationId !== modelsInvoke.id) return Effect.fail(error)
+      return Effect.fail(
+        new ModelError({
+          model: input.request.model,
+          provider: input.request.model.split('/')[0] ?? '',
+          reason: 'invalid-request',
+          message: `No configured provider can serve model ${input.request.model}.`,
+          hint: 'Run `notre models list` to see available models, or configure the provider and retry.',
+        }),
+      )
+    }),
+  )
+  const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
+  const steered = finishReason === undefined && !interrupted && cut !== undefined && (yield* Deferred.isDone(cut))
 
-    const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted, steered, finish }
-    return answer
-  })
+  const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted, steered, finish }
+  return answer
+})

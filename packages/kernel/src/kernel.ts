@@ -226,169 +226,172 @@ interface BuildSettings {
   readonly arrangers: ReadonlySet<string>
 }
 
-const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, settings: BuildSettings) =>
-  Effect.gen(function* () {
-    const diagnostics: Array<string> = []
-    // The issuer goes only to the setups of plugins the composition root trusts; an id loaded twice gets it in neither,
-    // so a plugin cannot obtain it by claiming a trusted id.
-    const loadedIds = plugins.map(plugin => plugin.id)
-    const claimed = new Set(loadedIds.filter((pluginId, index) => settings.approvals.trusted.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
-    for (const pluginId of claimed) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may issue approval grants`)
-    const duplicateArrangers = new Set(loadedIds.filter((pluginId, index) => settings.arrangers.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
-    for (const pluginId of duplicateArrangers) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may rearrange contributions`)
-    // One arrangement per arranger plugin, applied in plugin id order so load order never decides.
-    const offered = new Map<string, ArrangementSpec>()
-    const servicesFor = (plugin: Plugin<unknown>) =>
-      settings.arrangers.has(plugin.id) && !duplicateArrangers.has(plugin.id)
-        ? Context.add(settings.services, ArrangementSlotRef, {
-            offer: spec => {
-              offered.set(plugin.id, spec)
-              return true
-            },
-          })
-        : settings.services
-    const runSetup = (plugin: Plugin<unknown>, scope: Scope.Closeable) => {
-      const setup = Scope.provide(plugin.setup, scope)
-      const services = servicesFor(plugin)
-      if (!settings.approvals.trusted.has(plugin.id) || claimed.has(plugin.id)) return Effect.provideContext(setup, services)
-      const issuance = makeIssuerClaim(settings.approvals.issuer)
-      return Effect.provideContext(setup, Context.add(services, IssuerClaimRef, issuance.claim)).pipe(Effect.ensuring(issuance.close))
-    }
-    const scopes: Array<Scope.Closeable> = []
-    const operations = new Map<string, AnyOperation>()
-    const registered = new Map<string, Array<Registered>>()
-    const errors: Array<ResolutionError> = []
-    const loaded: Array<{ readonly id: string; readonly version: string }> = []
-    const crossCutting: Array<{ readonly pluginId: string; readonly each: EachContribution }> = []
-    const register = (pluginId: string, operationId: string, spec: Contribution['spec']) => {
-      const list = registered.get(operationId) ?? []
-      list.push({ id: `${pluginId}/${spec.name}`, pluginId, spec })
-      registered.set(operationId, list)
-    }
-    // Forked unbounded the setups overlap on one thread, so each `plugin setup` row also measured every other setup's
-    // synchronous CPU and its wait on the one SQLite connection. Under the trace they run one at a time (a row is its
-    // own time, and the rows add up to the `plugin setups` row that wraps them); untraced boots stay concurrent.
-    const setups = yield* BootTrace.phase(
-      'plugin setups',
-      Effect.forEach(
-        plugins,
-        plugin =>
-          Effect.gen(function* () {
-            const scope = yield* Scope.make()
-            const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
+const buildGeneration = Effect.fn('generation build')(function* (
+  id: number,
+  plugins: ReadonlyArray<Plugin<unknown>>,
+  previous: GenerationInfo | undefined,
+  settings: BuildSettings,
+) {
+  const diagnostics: Array<string> = []
+  // The issuer goes only to the setups of plugins the composition root trusts; an id loaded twice gets it in neither,
+  // so a plugin cannot obtain it by claiming a trusted id.
+  const loadedIds = plugins.map(plugin => plugin.id)
+  const claimed = new Set(loadedIds.filter((pluginId, index) => settings.approvals.trusted.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
+  for (const pluginId of claimed) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may issue approval grants`)
+  const duplicateArrangers = new Set(loadedIds.filter((pluginId, index) => settings.arrangers.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
+  for (const pluginId of duplicateArrangers) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may rearrange contributions`)
+  // One arrangement per arranger plugin, applied in plugin id order so load order never decides.
+  const offered = new Map<string, ArrangementSpec>()
+  const servicesFor = (plugin: Plugin<unknown>) =>
+    settings.arrangers.has(plugin.id) && !duplicateArrangers.has(plugin.id)
+      ? Context.add(settings.services, ArrangementSlotRef, {
+          offer: spec => {
+            offered.set(plugin.id, spec)
+            return true
+          },
+        })
+      : settings.services
+  const runSetup = (plugin: Plugin<unknown>, scope: Scope.Closeable) => {
+    const setup = Scope.provide(plugin.setup, scope)
+    const services = servicesFor(plugin)
+    if (!settings.approvals.trusted.has(plugin.id) || claimed.has(plugin.id)) return Effect.provideContext(setup, services)
+    const issuance = makeIssuerClaim(settings.approvals.issuer)
+    return Effect.provideContext(setup, Context.add(services, IssuerClaimRef, issuance.claim)).pipe(Effect.ensuring(issuance.close))
+  }
+  const scopes: Array<Scope.Closeable> = []
+  const operations = new Map<string, AnyOperation>()
+  const registered = new Map<string, Array<Registered>>()
+  const errors: Array<ResolutionError> = []
+  const loaded: Array<{ readonly id: string; readonly version: string }> = []
+  const crossCutting: Array<{ readonly pluginId: string; readonly each: EachContribution }> = []
+  const register = (pluginId: string, operationId: string, spec: Contribution['spec']) => {
+    const list = registered.get(operationId) ?? []
+    list.push({ id: `${pluginId}/${spec.name}`, pluginId, spec })
+    registered.set(operationId, list)
+  }
+  // Forked unbounded the setups overlap on one thread, so each `plugin setup` row also measured every other setup's
+  // synchronous CPU and its wait on the one SQLite connection. Under the trace they run one at a time (a row is its
+  // own time, and the rows add up to the `plugin setups` row that wraps them); untraced boots stay concurrent.
+  const setups = yield* BootTrace.phase(
+    'plugin setups',
+    Effect.forEach(
+      plugins,
+      plugin =>
+        Effect.gen(function* () {
+          const scope = yield* Scope.make()
+          const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
 
-            return { plugin, scope, exit }
+          return { plugin, scope, exit }
+        }),
+      { concurrency: BootTrace.enabled() ? 1 : 'unbounded' },
+    ),
+  )
+  for (const { plugin, scope, exit } of setups) {
+    if (Exit.isFailure(exit)) {
+      diagnostics.push(`plugin ${plugin.id} failed to set up and was excluded: ${String(exit.cause)}`)
+      yield* Scope.close(scope, Exit.void)
+      continue
+    }
+    scopes.push(scope)
+    loaded.push({ id: plugin.id, version: plugin.version })
+    for (const operation of plugin.operations ?? []) {
+      const existing = operations.get(operation.id)
+      if (existing && existing !== operation) {
+        errors.push(
+          resolutionError({
+            operationId: operation.id,
+            kind: 'DuplicateOperation',
+            involved: [plugin.id],
+            message: `${plugin.id} redefines ${operation.id}`,
           }),
-        { concurrency: BootTrace.enabled() ? 1 : 'unbounded' },
-      ),
-    )
-    for (const { plugin, scope, exit } of setups) {
-      if (Exit.isFailure(exit)) {
-        diagnostics.push(`plugin ${plugin.id} failed to set up and was excluded: ${String(exit.cause)}`)
-        yield* Scope.close(scope, Exit.void)
+        )
+      }
+      operations.set(operation.id, operation)
+    }
+    for (const contribution of exit.value) {
+      if ('select' in contribution) {
+        crossCutting.push({ pluginId: plugin.id, each: contribution })
         continue
       }
-      scopes.push(scope)
-      loaded.push({ id: plugin.id, version: plugin.version })
-      for (const operation of plugin.operations ?? []) {
-        const existing = operations.get(operation.id)
-        if (existing && existing !== operation) {
-          errors.push(
-            resolutionError({
-              operationId: operation.id,
-              kind: 'DuplicateOperation',
-              involved: [plugin.id],
-              message: `${plugin.id} redefines ${operation.id}`,
-            }),
-          )
-        }
-        operations.set(operation.id, operation)
-      }
-      for (const contribution of exit.value) {
-        if ('select' in contribution) {
-          crossCutting.push({ pluginId: plugin.id, each: contribution })
-          continue
-        }
-        register(plugin.id, contribution.operationId, contribution.spec)
-      }
+      register(plugin.id, contribution.operationId, contribution.spec)
     }
-    const registration = yield* BootTrace.phase(
-      'registry build',
-      Effect.sync(() => {
-        // Before cross-cutting contributions: those depend on which other plugins loaded, not on this plugin.
-        const hashes = pluginHashes(loaded, plugins, registered)
-        for (const { pluginId, each } of crossCutting) {
-          for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
-        }
-        const arrangements = [...offered]
-          .filter(([pluginId]) => loaded.some(plugin => plugin.id === pluginId))
-          .sort(([left], [right]) => left.localeCompare(right))
-        const { contributions, disabled } = applyArrangements(
-          registered,
-          arrangements.map(([, spec]) => spec),
-        )
-        errors.push(...validate(operations, contributions, settings.scopes))
-        for (const operationId of operations.keys()) {
-          if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl'))
-            diagnostics.push(`operation ${operationId} has no implementation`)
-        }
-        // Guards and observers do not change what a pinned run does (guards always come from the current generation), so
-        // only plugins that define operations or contribute behavior are part of the identity a durable run pins.
-        const definers = new Set(plugins.filter(plugin => (plugin.operations ?? []).length > 0).map(plugin => plugin.id))
-        const behavioral = new Set(
-          [...contributions.values()]
-            .flat()
-            .filter(item => item.spec.phase !== 'admit' && item.spec.phase !== 'observe')
-            .map(item => item.pluginId),
-        )
-        const pluginKeys = loaded
-          .filter(plugin => definers.has(plugin.id) || behavioral.has(plugin.id))
-          .map(plugin => `${plugin.id}@${plugin.version}`)
-          .sort()
-        const operationKeys = [...operations.values()].map(operation => `${operation.id}@${operation.version ?? ''}`).sort()
-        const before = new Map((previous?.plugins ?? []).map(plugin => [plugin.id, plugin.version]))
-        const after = new Map(loaded.map(plugin => [plugin.id, plugin.version]))
-        const generation: Generation = {
+  }
+  const registration = yield* BootTrace.phase(
+    'registry build',
+    Effect.sync(() => {
+      // Before cross-cutting contributions: those depend on which other plugins loaded, not on this plugin.
+      const hashes = pluginHashes(loaded, plugins, registered)
+      for (const { pluginId, each } of crossCutting) {
+        for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
+      }
+      const arrangements = [...offered]
+        .filter(([pluginId]) => loaded.some(plugin => plugin.id === pluginId))
+        .sort(([left], [right]) => left.localeCompare(right))
+      const { contributions, disabled } = applyArrangements(
+        registered,
+        arrangements.map(([, spec]) => spec),
+      )
+      errors.push(...validate(operations, contributions, settings.scopes))
+      for (const operationId of operations.keys()) {
+        if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
+      }
+      // Guards and observers do not change what a pinned run does (guards always come from the current generation), so
+      // only plugins that define operations or contribute behavior are part of the identity a durable run pins.
+      const definers = new Set(plugins.filter(plugin => (plugin.operations ?? []).length > 0).map(plugin => plugin.id))
+      const behavioral = new Set(
+        [...contributions.values()]
+          .flat()
+          .filter(item => item.spec.phase !== 'admit' && item.spec.phase !== 'observe')
+          .map(item => item.pluginId),
+      )
+      const pluginKeys = loaded
+        .filter(plugin => definers.has(plugin.id) || behavioral.has(plugin.id))
+        .map(plugin => `${plugin.id}@${plugin.version}`)
+        .sort()
+      const operationKeys = [...operations.values()].map(operation => `${operation.id}@${operation.version ?? ''}`).sort()
+      const before = new Map((previous?.plugins ?? []).map(plugin => [plugin.id, plugin.version]))
+      const after = new Map(loaded.map(plugin => [plugin.id, plugin.version]))
+      const generation: Generation = {
+        id,
+        info: {
           id,
-          info: {
-            id,
-            // An arrangement changes what runs, so it is part of what a pin names; without one the identity is unchanged.
-            identity: identityOf([
-              ...pluginKeys,
-              '|',
-              ...operationKeys,
-              ...(arrangements.length === 0 ? [] : ['|', ...arrangements.map(([pluginId, spec]) => `${pluginId}:${spec.identity}`)]),
-            ]),
-            plugins: loaded.map(plugin => ({ ...plugin, hash: hashes.get(plugin.id) ?? '' })),
-            changes: {
-              added: [...after.keys()].filter(key => !before.has(key)).sort(),
-              removed: [...before.keys()].filter(key => !after.has(key)).sort(),
-              changed: [...after]
-                .filter(([key, version]) => before.has(key) && before.get(key) !== version)
-                .map(([key]) => key)
-                .sort(),
-            },
-            diagnostics,
+          // An arrangement changes what runs, so it is part of what a pin names; without one the identity is unchanged.
+          identity: identityOf([
+            ...pluginKeys,
+            '|',
+            ...operationKeys,
+            ...(arrangements.length === 0 ? [] : ['|', ...arrangements.map(([pluginId, spec]) => `${pluginId}:${spec.identity}`)]),
+          ]),
+          plugins: loaded.map(plugin => ({ ...plugin, hash: hashes.get(plugin.id) ?? '' })),
+          changes: {
+            added: [...after.keys()].filter(key => !before.has(key)).sort(),
+            removed: [...before.keys()].filter(key => !after.has(key)).sort(),
+            changed: [...after]
+              .filter(([key, version]) => before.has(key) && before.get(key) !== version)
+              .map(([key]) => key)
+              .sort(),
           },
-          plugins,
-          pluginKeys,
-          scopes,
-          operations,
-          contributions,
-          raw: registered,
-          disabled,
-          invariant: new Map(),
-          plans: settings.planCache(),
-          inflight: 0,
-          pins: 0,
-          retired: false,
-        }
-        return { generation, errors }
-      }),
-    )
+          diagnostics,
+        },
+        plugins,
+        pluginKeys,
+        scopes,
+        operations,
+        contributions,
+        raw: registered,
+        disabled,
+        invariant: new Map(),
+        plans: settings.planCache(),
+        inflight: 0,
+        pins: 0,
+        retired: false,
+      }
+      return { generation, errors }
+    }),
+  )
 
-    return registration
-  })
+  return registration
+})
 
 const closeGeneration = (generation: Generation) => Effect.forEach(generation.scopes, scope => Scope.close(scope, Exit.void), { discard: true })
 

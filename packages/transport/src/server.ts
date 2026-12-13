@@ -803,18 +803,17 @@ const encodeWireError = Schema.encodeSync(WireError)
  * A defect never leaves this server as text: the caller gets the id to quote, and the cause (a stack, a path, a secret in
  * a message) is logged here once, under that id. A typed failure keeps its own encoding and status.
  */
-const defectAnswer = (cause: Cause.Cause<unknown>) =>
-  Effect.gen(function* () {
-    const correlationId = yield* defectCorrelationId
-    yield* Effect.logError('http invoke defect', { correlationId }, cause)
+const defectAnswer = Effect.fn('defect answer')(function* (cause: Cause.Cause<unknown>) {
+  const correlationId = yield* defectCorrelationId
+  yield* Effect.logError('http invoke defect', { correlationId }, cause)
 
-    return respond(
-      500,
-      encodeHttpWireError(
-        new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run notre traces get ${correlationId} on the server` }),
-      ),
-    )
-  })
+  return respond(
+    500,
+    encodeHttpWireError(
+      new InternalError({ correlationId, message: 'the server failed unexpectedly', hint: `Run notre traces get ${correlationId} on the server` }),
+    ),
+  )
+})
 
 /**
  * The socket's answer to a defect in an invoke: the same `InternalError` the HTTP caller reads, inside the wire's

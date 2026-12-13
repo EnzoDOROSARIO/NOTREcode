@@ -76,18 +76,21 @@ const stampOf = (file: string): Effect.Effect<string, never, FileSystem.FileSyst
   })
 
 /** The files one project runtime reads at boot and would pick up on a reload, stamped. */
-const configStamps = (options: { readonly home: string; readonly project: string; readonly scriptedModelFile: string | undefined }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const files = [
-      path.join(options.home, 'config.json'),
-      path.join(options.project, '.notrecode', 'config.json'),
-      ...(options.scriptedModelFile === undefined ? [] : [options.scriptedModelFile]),
-    ]
-    const stamps = yield* Effect.forEach(files, file => Effect.map(stampOf(file), stamp => ({ file, stamp })), { concurrency: 4 })
+const configStamps = Effect.fn('config stamps')(function* (options: {
+  readonly home: string
+  readonly project: string
+  readonly scriptedModelFile: string | undefined
+}) {
+  const path = yield* Path.Path
+  const files = [
+    path.join(options.home, 'config.json'),
+    path.join(options.project, '.notrecode', 'config.json'),
+    ...(options.scriptedModelFile === undefined ? [] : [options.scriptedModelFile]),
+  ]
+  const stamps = yield* Effect.forEach(files, file => Effect.map(stampOf(file), stamp => ({ file, stamp })), { concurrency: 4 })
 
-    return stamps.filter((entry, index) => files.indexOf(entry.file) === index)
-  })
+  return stamps.filter((entry, index) => files.indexOf(entry.file) === index)
+})
 
 /** A project a caller may now use: `release` when the connection that acquired it ends. */
 interface ProjectRuntimeHandle {

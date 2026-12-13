@@ -1162,54 +1162,52 @@ const sharesListener = (entry: HostedEntry, shape: HostedShape) =>
   (shape.port === entry.shape.port || shape.port === entry.boundPort)
 
 /** A coordinator of this shape in a scope of its own, so it outlives every generation holding it. */
-const buildHosted = (shape: HostedShape) =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make()
-    return yield* Effect.gen(function* () {
-      const path = yield* Path.Path
-      // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
-      const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
-      const coordinator = yield* Effect.provideContext(
-        makeCoordinator({
-          host: shape.host,
-          port: shape.port,
-          leaseTtlMs: shape.leaseTtlMs,
-          heartbeatMs: shape.heartbeatMs,
-          ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
-          blobBatchBytes: shape.blobBatchBytes,
-          ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
-          rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
-          hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
-        }),
-        crypto,
-      ).pipe(Scope.provide(scope))
+const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
+  const scope = yield* Scope.make()
+  return yield* Effect.gen(function* () {
+    const path = yield* Path.Path
+    // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
+    const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
+    const coordinator = yield* Effect.provideContext(
+      makeCoordinator({
+        host: shape.host,
+        port: shape.port,
+        leaseTtlMs: shape.leaseTtlMs,
+        heartbeatMs: shape.heartbeatMs,
+        ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
+        blobBatchBytes: shape.blobBatchBytes,
+        ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
+        rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
+        hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
+      }),
+      crypto,
+    ).pipe(Scope.provide(scope))
 
-      return { scope, crypto, coordinator }
-    }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
-  })
+    return { scope, crypto, coordinator }
+  }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
+})
 
 /** The entry serving this shape in this kernel, built for the first holder; the caller holds the lock. */
-const holdHosted = (kernel: KernelHandleShape['current'], shape: HostedShape) =>
-  Effect.gen(function* () {
-    const found = hosted.find(entry => entry.kernel === kernel && sharesListener(entry, shape))
-    const held = yield* found === undefined ? buildHosted(shape) : Effect.succeed(found.held)
-    const entry = found ?? { kernel, shape, boundPort: boundPortOf(held.coordinator.url), held, holders: 0 }
-    if (found === undefined) hosted.push(entry)
-    entry.holders += 1
-    yield* Effect.addFinalizer(() =>
-      hostedLock.withPermit(
-        Effect.suspend(() => {
-          entry.holders -= 1
-          if (entry.holders > 0) return Effect.void
-          // Drop before closing, so the setup of a later generation builds a fresh coordinator instead of holding a dead one.
-          hosted.splice(hosted.indexOf(entry), 1)
-          return Scope.close(entry.held.scope, Exit.void)
-        }),
-      ),
-    )
+const holdHosted = Effect.fn('hold hosted')(function* (kernel: KernelHandleShape['current'], shape: HostedShape) {
+  const found = hosted.find(entry => entry.kernel === kernel && sharesListener(entry, shape))
+  const held = yield* found === undefined ? buildHosted(shape) : Effect.succeed(found.held)
+  const entry = found ?? { kernel, shape, boundPort: boundPortOf(held.coordinator.url), held, holders: 0 }
+  if (found === undefined) hosted.push(entry)
+  entry.holders += 1
+  yield* Effect.addFinalizer(() =>
+    hostedLock.withPermit(
+      Effect.suspend(() => {
+        entry.holders -= 1
+        if (entry.holders > 0) return Effect.void
+        // Drop before closing, so the setup of a later generation builds a fresh coordinator instead of holding a dead one.
+        hosted.splice(hosted.indexOf(entry), 1)
+        return Scope.close(entry.held.scope, Exit.void)
+      }),
+    ),
+  )
 
-    return entry
-  })
+  return entry
+})
 
 /**
  * The same plugin, owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set.

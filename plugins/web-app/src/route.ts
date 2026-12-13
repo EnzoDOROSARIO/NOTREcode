@@ -187,29 +187,27 @@ const markServed = (html: string): string => {
   return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : `${meta}${html}`
 }
 
-const serveIndex = (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) =>
-  Effect.gen(function* () {
-    const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
+const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) {
+  const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
 
-    return respond(request, {
-      status: 200,
-      body: new TextEncoder().encode(html),
-      contentType: 'text/html; charset=utf-8',
-      headers: noStore,
-    })
+  return respond(request, {
+    status: 200,
+    body: new TextEncoder().encode(html),
+    contentType: 'text/html; charset=utf-8',
+    headers: noStore,
   })
+})
 
-const serveAsset = (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) =>
-  Effect.gen(function* () {
-    const gzipped = acceptsGzip(request)
-    const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
+const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) {
+  const gzipped = acceptsGzip(request)
+  const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
 
-    // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
-    const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-    const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
-    const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip', vary: 'accept-encoding' } : cachedHeaders
-    return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
-  })
+  // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
+  const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+  const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
+  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip', vary: 'accept-encoding' } : cachedHeaders
+  return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
+})
 
 const serve = (
   options: WebAppRouteOptions,

@@ -140,14 +140,13 @@ export const installSetupBinary = (options: {
   })
 
 /** Run the verified binary as `setup --web` with this terminal's stdio, and hand its exit code back unchanged. */
-export const runSetup = (options: { readonly binary: string; readonly args: ReadonlyArray<string> }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const child = yield* spawner.spawn(
-      ChildProcess.make(options.binary, ['setup', '--web', ...options.args], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' }),
-    )
-    return yield* child.exitCode
-  })
+export const runSetup = Effect.fn('setup run')(function* (options: { readonly binary: string; readonly args: ReadonlyArray<string> }) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const child = yield* spawner.spawn(
+    ChildProcess.make(options.binary, ['setup', '--web', ...options.args], { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' }),
+  )
+  return yield* child.exitCode
+})
 
 /** What a binary is called here and where its downloads live: the three settings are the whole configuration. */
 const settings = Effect.gen(function* () {

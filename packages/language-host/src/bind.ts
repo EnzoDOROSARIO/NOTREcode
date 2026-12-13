@@ -148,24 +148,23 @@ const decodeVerdict = Schema.decodeUnknownEffect(
   ]),
 )
 
-const encodeEvent = (operation: AnyOperation, event: ObserveEvent<unknown, unknown, unknown>) =>
-  Effect.gen(function* () {
-    const input = yield* Codec.encodeValue(operation.input, event.input)
-    switch (event._tag) {
-      case 'Succeeded':
-      case 'Element':
-        return { _tag: event._tag, input, output: yield* Codec.encodeValue(operation.output, event.output) }
-      case 'Failed':
-        return { _tag: event._tag, input, error: yield* Codec.encodeFailure(operation.error, event.error) }
-      case 'Completed':
-        return { _tag: event._tag, input, elements: event.elements }
-      case 'Denied':
-      case 'Asked':
-        return { _tag: event._tag, input, reason: event.reason, by: event.by }
-      case 'Started':
-        return { _tag: event._tag, input }
-    }
-  })
+const encodeEvent = Effect.fn('event encode')(function* (operation: AnyOperation, event: ObserveEvent<unknown, unknown, unknown>) {
+  const input = yield* Codec.encodeValue(operation.input, event.input)
+  switch (event._tag) {
+    case 'Succeeded':
+    case 'Element':
+      return { _tag: event._tag, input, output: yield* Codec.encodeValue(operation.output, event.output) }
+    case 'Failed':
+      return { _tag: event._tag, input, error: yield* Codec.encodeFailure(operation.error, event.error) }
+    case 'Completed':
+      return { _tag: event._tag, input, elements: event.elements }
+    case 'Denied':
+    case 'Asked':
+      return { _tag: event._tag, input, reason: event.reason, by: event.by }
+    case 'Started':
+      return { _tag: event._tag, input }
+  }
+})
 
 const kernelTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
 

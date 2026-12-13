@@ -47,53 +47,50 @@ const installation = Effect.gen(function* () {
   return { host, path, env, home }
 })
 
-const tokenOf = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.readFileString(file).pipe(
-      Effect.map(text => text.trim()),
-      Effect.option,
-      Effect.map(Option.filter(token => token.length > 0)),
-    )
-  })
+const tokenOf = Effect.fn('token of')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.readFileString(file).pipe(
+    Effect.map(text => text.trim()),
+    Effect.option,
+    Effect.map(Option.filter(token => token.length > 0)),
+  )
+})
 
 /** The slots of a home whose daemon may be acted on: a slot whose token file is gone is reported by `status`, never used. */
-const targetsOf = (home: string) =>
-  Effect.gen(function* () {
-    const slots = yield* sharedServerSlots.allSlots(home)
-    const entries = yield* Effect.forEach(
-      slots,
-      slot =>
-        Effect.gen(function* () {
-          const token = yield* tokenOf(slot.paths.token)
+const targetsOf = Effect.fn('targets of')(function* (home: string) {
+  const slots = yield* sharedServerSlots.allSlots(home)
+  const entries = yield* Effect.forEach(
+    slots,
+    slot =>
+      Effect.gen(function* () {
+        const token = yield* tokenOf(slot.paths.token)
 
-          return Option.isNone(token) ? undefined : ({ ...slot, token: token.value } satisfies SlotEntry)
-        }),
-      { concurrency: 8 },
-    )
+        return Option.isNone(token) ? undefined : ({ ...slot, token: token.value } satisfies SlotEntry)
+      }),
+    { concurrency: 8 },
+  )
 
-    return entries.filter((entry): entry is SlotEntry => entry !== undefined)
-  })
+  return entries.filter((entry): entry is SlotEntry => entry !== undefined)
+})
 
 /** The daemons of this home that answer: the only ones `reload` and `unload` may act on. */
-const hostedDaemons = (home: string) =>
-  Effect.gen(function* () {
-    const entries = yield* targetsOf(home)
-    const daemons = yield* Effect.forEach(
-      entries,
-      entry =>
-        Effect.gen(function* () {
-          const target = { url: entry.server.url, token: entry.token }
-          const info = yield* sharedServerSlots.daemonInfo(target)
+const hostedDaemons = Effect.fn('hosted daemons')(function* (home: string) {
+  const entries = yield* targetsOf(home)
+  const daemons = yield* Effect.forEach(
+    entries,
+    entry =>
+      Effect.gen(function* () {
+        const target = { url: entry.server.url, token: entry.token }
+        const info = yield* sharedServerSlots.daemonInfo(target)
 
-          if (Option.isNone(info)) return undefined
-          return { target, info: info.value, log: entry.paths.log, pid: entry.server.pid } satisfies HostedDaemon
-        }),
-      { concurrency: 8 },
-    )
+        if (Option.isNone(info)) return undefined
+        return { target, info: info.value, log: entry.paths.log, pid: entry.server.pid } satisfies HostedDaemon
+      }),
+    { concurrency: 8 },
+  )
 
-    return daemons.filter((daemon): daemon is HostedDaemon => daemon !== undefined)
-  })
+  return daemons.filter((daemon): daemon is HostedDaemon => daemon !== undefined)
+})
 
 /** The clock a person reads on a project's load line (`14:32`). */
 const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -230,16 +227,15 @@ const status = (): Effect.Effect<void, never, CliRequirements> =>
   })
 
 /** Waits for a pid to go away, answering whether it did. */
-const waitGone = (pid: number, timeoutMs: number) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const deadline = (yield* Clock.currentTimeMillis) + timeoutMs
-    while (true) {
-      if (!(yield* host.isAlive(pid))) return true
-      if ((yield* Clock.currentTimeMillis) >= deadline) return false
-      yield* Effect.sleep('100 millis')
-    }
-  })
+const waitGone = Effect.fn('gone wait')(function* (pid: number, timeoutMs: number) {
+  const host = yield* Host
+  const deadline = (yield* Clock.currentTimeMillis) + timeoutMs
+  while (true) {
+    if (!(yield* host.isAlive(pid))) return true
+    if ((yield* Clock.currentTimeMillis) >= deadline) return false
+    yield* Effect.sleep('100 millis')
+  }
+})
 
 const LockFile = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
 
@@ -327,52 +323,49 @@ const noStart = () =>
     'server_unreachable',
   )
 
-const started = (options: { readonly pid: number; readonly build: string; readonly url: string }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* out.line(`started pid ${options.pid} (${options.build}) at ${options.url}`)
-    yield* out.line('`notre server stop` drains it; `notre server status` lists the projects it hosts.')
-  })
+const started = Effect.fn('cli started')(function* (options: { readonly pid: number; readonly build: string; readonly url: string }) {
+  const out = yield* Output
+  yield* out.line(`started pid ${options.pid} (${options.build}) at ${options.url}`)
+  yield* out.line('`notre server stop` drains it; `notre server status` lists the projects it hosts.')
+})
 
 /**
  * Stops every daemon of this shell's slot, by the pid its `server.json` names. A graceful drain first (it removes its own
  * slot files); a daemon that is busy with a loaded project does not exit on drain, so restart replaces it: SIGTERM, then
  * SIGKILL after the grace. Only this slot's pids are signalled, never another secret set's daemon or another process.
  */
-const stopSlot = (options: { readonly home: string; readonly environmentKey: string }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const slots = yield* sharedServerSlots.allSlots(options.home)
-    const mine = slots.filter(slot => slot.server.envKey === options.environmentKey)
-    yield* Effect.forEach(
-      mine,
-      slot =>
-        Effect.gen(function* () {
-          const pid = slot.server.pid
-          const token = yield* tokenOf(slot.paths.token)
-          if (Option.isSome(token))
-            yield* sharedServerSlots.daemonCall({ target: { url: slot.server.url, token: token.value }, operation: 'server.drain', input: {} })
-          if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
-          yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
-          if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
-          yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-          yield* waitGone(pid, 2_000)
-          yield* removeOwnSlot({ ...slot, token: '' }, pid)
-        }),
-      { concurrency: 1, discard: true },
-    )
-  })
+const stopSlot = Effect.fn('slot stop')(function* (options: { readonly home: string; readonly environmentKey: string }) {
+  const host = yield* Host
+  const slots = yield* sharedServerSlots.allSlots(options.home)
+  const mine = slots.filter(slot => slot.server.envKey === options.environmentKey)
+  yield* Effect.forEach(
+    mine,
+    slot =>
+      Effect.gen(function* () {
+        const pid = slot.server.pid
+        const token = yield* tokenOf(slot.paths.token)
+        if (Option.isSome(token))
+          yield* sharedServerSlots.daemonCall({ target: { url: slot.server.url, token: token.value }, operation: 'server.drain', input: {} })
+        if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
+        yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+        if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
+        yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+        yield* waitGone(pid, 2_000)
+        yield* removeOwnSlot({ ...slot, token: '' }, pid)
+      }),
+    { concurrency: 1, discard: true },
+  )
+})
 
 /** After a restart: the new daemon answers `server.info`, so the printed pid is the one that serves, not the one that died. */
-const answerInfo = (attached: SharedServerAttached) =>
-  Effect.gen(function* () {
-    const found = yield* sharedServerSlots
-      .daemonInfo({ url: attached.server.url, token: attached.token })
-      .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: Option.isSome }), Effect.timeoutOption('15 seconds'))
-    if (Option.isNone(found) || Option.isNone(found.value)) return yield* noStart()
+const answerInfo = Effect.fn('answer info')(function* (attached: SharedServerAttached) {
+  const found = yield* sharedServerSlots
+    .daemonInfo({ url: attached.server.url, token: attached.token })
+    .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: Option.isSome }), Effect.timeoutOption('15 seconds'))
+  if (Option.isNone(found) || Option.isNone(found.value)) return yield* noStart()
 
-    return found.value.value
-  })
+  return found.value.value
+})
 
 const restart = (): Effect.Effect<void, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
@@ -393,53 +386,55 @@ const restart = (): Effect.Effect<void, CliFailure, CliRequirements> =>
   })
 
 /** The project a reload or unload names: the path the person gave, else the one this shell acts on. */
-const namedProject = (given: string | undefined) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const requested = given ?? (yield* projectPath.pipe(Effect.mapError(cliErrors.renderError)))
-    const resolved = yield* fs.realPath(path.resolve(requested)).pipe(Effect.option)
-    if (Option.isNone(resolved))
-      return yield* cliErrors.failure(`${requested} does not exist`, 'Pass the directory of a project the shared server may host.', 'not_found')
+const namedProject = Effect.fn('named project')(function* (given: string | undefined) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const requested = given ?? (yield* projectPath.pipe(Effect.mapError(cliErrors.renderError)))
+  const resolved = yield* fs.realPath(path.resolve(requested)).pipe(Effect.option)
+  if (Option.isNone(resolved))
+    return yield* cliErrors.failure(`${requested} does not exist`, 'Pass the directory of a project the shared server may host.', 'not_found')
 
-    return resolved.value
-  })
+  return resolved.value
+})
 
-const actOnProject = (options: { readonly operation: 'server.reload' | 'server.unload'; readonly project: string; readonly now: boolean }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const { home } = yield* installation
-    if (home === undefined) return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the installation directory.', 'not_found')
-    const daemons = yield* hostedDaemons(home)
-    const hosting = daemons.filter(daemon => daemon.info.projects.some(project => project.project === options.project))
-    if (hosting.length === 0)
-      return yield* cliErrors.failure(
-        `no shared server hosts ${options.project}`,
-        'Attach to that project first (run `notre` there), or run `notre server status` for the projects this home hosts.',
-        'not_found',
-      )
-    const input = options.operation === 'server.reload' && options.now ? { project: options.project, now: true } : { project: options.project }
-    yield* Effect.forEach(
-      hosting,
-      daemon =>
-        Effect.gen(function* () {
-          const answer = yield* sharedServerSlots.daemonCall({ target: daemon.target, operation: options.operation, input })
-          if (answer.status === 200) return
-          const hint =
-            Schema.is(Schema.Struct({ hint: Schema.String }))(answer.body) && typeof answer.body.hint === 'string'
-              ? answer.body.hint
-              : `Read ${daemon.log} for why, or run \`notre server status\`.`
-          return yield* cliErrors.failure(
-            `${options.operation === 'server.reload' ? 'reload' : 'unload'} of ${options.project} failed with HTTP ${answer.status}`,
-            hint,
-            'server_unreachable',
-          )
-        }),
-      { concurrency: 1, discard: true },
+const actOnProject = Effect.fn('act on project')(function* (options: {
+  readonly operation: 'server.reload' | 'server.unload'
+  readonly project: string
+  readonly now: boolean
+}) {
+  const out = yield* Output
+  const { home } = yield* installation
+  if (home === undefined) return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the installation directory.', 'not_found')
+  const daemons = yield* hostedDaemons(home)
+  const hosting = daemons.filter(daemon => daemon.info.projects.some(project => project.project === options.project))
+  if (hosting.length === 0)
+    return yield* cliErrors.failure(
+      `no shared server hosts ${options.project}`,
+      'Attach to that project first (run `notre` there), or run `notre server status` for the projects this home hosts.',
+      'not_found',
     )
-    const verb = options.operation === 'server.reload' ? 'reloaded' : 'unloaded'
-    yield* out.line(`${verb} ${options.project} on pid ${hosting.map(daemon => daemon.pid).join(', ')}`)
-  })
+  const input = options.operation === 'server.reload' && options.now ? { project: options.project, now: true } : { project: options.project }
+  yield* Effect.forEach(
+    hosting,
+    daemon =>
+      Effect.gen(function* () {
+        const answer = yield* sharedServerSlots.daemonCall({ target: daemon.target, operation: options.operation, input })
+        if (answer.status === 200) return
+        const hint =
+          Schema.is(Schema.Struct({ hint: Schema.String }))(answer.body) && typeof answer.body.hint === 'string'
+            ? answer.body.hint
+            : `Read ${daemon.log} for why, or run \`notre server status\`.`
+        return yield* cliErrors.failure(
+          `${options.operation === 'server.reload' ? 'reload' : 'unload'} of ${options.project} failed with HTTP ${answer.status}`,
+          hint,
+          'server_unreachable',
+        )
+      }),
+    { concurrency: 1, discard: true },
+  )
+  const verb = options.operation === 'server.reload' ? 'reloaded' : 'unloaded'
+  yield* out.line(`${verb} ${options.project} on pid ${hosting.map(daemon => daemon.pid).join(', ')}`)
+})
 
 interface ProjectOptions {
   /** The project path; omitted means this shell's project. */

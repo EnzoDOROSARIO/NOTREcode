@@ -54,28 +54,27 @@ const write = (caller: CallerShape, servers: ReadonlyArray<WebServer>): Effect.E
         })
         .pipe(Effect.asVoid)
 
-const add = (options: {
+const add = Effect.fn('web-app add')(function* (options: {
   readonly name: string
   /** The address `notre serve` printed, or its whole `#login=` link. */
   readonly url: string
   readonly code: string | undefined
   readonly replace: boolean
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const request: Types.Mutable<typeof serversAdd.input.Type> = { name: options.name, url: options.url }
-    if (options.code !== undefined) request.code = options.code
-    if (options.replace) request.replace = true
-    const paired = yield* caller.invokeTyped(serversAdd, request).pipe(Effect.catchTag('WebServerFailure', error => failure(error.message, error.hint)))
-    yield* render(
-      paired,
-      Effect.gen(function* () {
-        yield* out.line(`paired ${paired.name} · ${paired.url}`)
-        yield* out.status(`token stored as ${paired.reference}; use it with \`--server ${paired.name}\``)
-      }),
-    )
-  })
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const request: Types.Mutable<typeof serversAdd.input.Type> = { name: options.name, url: options.url }
+  if (options.code !== undefined) request.code = options.code
+  if (options.replace) request.replace = true
+  const paired = yield* caller.invokeTyped(serversAdd, request).pipe(Effect.catchTag('WebServerFailure', error => failure(error.message, error.hint)))
+  yield* render(
+    paired,
+    Effect.gen(function* () {
+      yield* out.line(`paired ${paired.name} · ${paired.url}`)
+      yield* out.status(`token stored as ${paired.reference}; use it with \`--server ${paired.name}\``)
+    }),
+  )
+})
 
 /**
  * The addresses two or more names resolve to, each with the names sorted: a server paired twice (the same address pasted
@@ -94,77 +93,75 @@ const sharedAddresses = (servers: ReadonlyArray<WebServer>): ReadonlyArray<{ rea
     .map(group => ({ address: group.address.replace(/\/+$/u, ''), names: [...group.names].sort((left, right) => left.localeCompare(right)) }))
 }
 
-const list = () =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const servers = yield* configured(caller)
-    yield* render(
-      { servers: servers.map(entry => ({ name: entry.name, url: entry.url })) },
-      Effect.gen(function* () {
-        // One column per name and the address whole beside it: a tab has no width, so a tab-separated row never lined
-        // up on a terminal, and a URL is the one value a person copies out of this read.
-        const lines =
-          servers.length === 0
-            ? presentation.emptyState({
-                subject: 'no server is paired',
-                scope: 'on this installation',
-                next: { command: '`notre servers add`', why: 'the `#login=` code `notre web login` printed' },
-              })
-            : presentation.keyValues(
-                servers.map(entry => ({ key: entry.name, value: entry.url })),
-                { width: widthOf(yield* CliSettings) },
-              )
-        yield* Effect.forEach(lines, line => out.line(line), { discard: true })
-        // After the rows: a name is chosen with `--server`, and neither name nor its token changes here.
-        yield* Effect.forEach(
-          sharedAddresses(servers),
-          shared => out.status(`warning: ${shared.address} is paired as ${shared.names.join(', ')}; use --server <name> to choose.`),
-          { discard: true },
-        )
-      }),
-    )
-  })
-
-const remove = (options: { readonly name: string; readonly yes: boolean }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const ask = yield* Confirm
-    const out = yield* Output
-    const current = yield* configured(caller)
-    const found = current.find(entry => entry.name === options.name)
-    if (found === undefined)
-      return yield* failure(
-        `no server is named ${options.name}`,
-        current.length === 0 ? 'No server is paired; `notre servers list` prints none.' : `Paired servers: ${current.map(entry => entry.name).join(', ')}.`,
-        'not_found',
+const list = Effect.fn('web-app list')(function* () {
+  const caller = yield* Caller
+  const out = yield* Output
+  const servers = yield* configured(caller)
+  yield* render(
+    { servers: servers.map(entry => ({ name: entry.name, url: entry.url })) },
+    Effect.gen(function* () {
+      // One column per name and the address whole beside it: a tab has no width, so a tab-separated row never lined
+      // up on a terminal, and a URL is the one value a person copies out of this read.
+      const lines =
+        servers.length === 0
+          ? presentation.emptyState({
+              subject: 'no server is paired',
+              scope: 'on this installation',
+              next: { command: '`notre servers add`', why: 'the `#login=` code `notre web login` printed' },
+            })
+          : presentation.keyValues(
+              servers.map(entry => ({ key: entry.name, value: entry.url })),
+              { width: widthOf(yield* CliSettings) },
+            )
+      yield* Effect.forEach(lines, line => out.line(line), { discard: true })
+      // After the rows: a name is chosen with `--server`, and neither name nor its token changes here.
+      yield* Effect.forEach(
+        sharedAddresses(servers),
+        shared => out.status(`warning: ${shared.address} is paired as ${shared.names.join(', ')}; use --server <name> to choose.`),
+        { discard: true },
       )
-    const accepted = yield* ask({
-      yes: options.yes,
-      question: `Forget ${options.name} (${found.url}) and delete its stored token?`,
-      unattended: {
-        message: `removing ${options.name} needs --yes when nobody can be asked (stdin is not a terminal, or --json)`,
-        hint: `Run \`notre servers remove ${options.name} --yes\` to forget it and delete its token.`,
-      },
-    })
-    if (!accepted) return yield* failure(`${options.name} was not removed`, 'Nothing changed. Run the command again when you want it gone.')
-    const next = current.filter(entry => entry.name !== options.name)
-    yield* write(caller, next)
-    const stillReferenced = next.some(entry => entry.token === found.token)
-    // `false` means the secret was already gone: the server is forgotten either way, and the line says which happened.
-    const secretDeleted = stillReferenced
-      ? false
-      : yield* caller.invokeTyped(secretsRemove, { alias: found.token.replace(/^secret:/u, ''), confirm: true } as const).pipe(
-          Effect.as(true),
-          Effect.catchTag('SecretNotFound', () => Effect.succeed(false)),
-        )
-    yield* render(
-      { name: options.name, removed: true },
-      out.line(
-        `removed ${options.name}${stillReferenced ? '; its token is still referenced by another server' : secretDeleted ? '; its token is deleted' : '; its token was already gone'}`,
-      ),
+    }),
+  )
+})
+
+const remove = Effect.fn('web-app remove')(function* (options: { readonly name: string; readonly yes: boolean }) {
+  const caller = yield* Caller
+  const ask = yield* Confirm
+  const out = yield* Output
+  const current = yield* configured(caller)
+  const found = current.find(entry => entry.name === options.name)
+  if (found === undefined)
+    return yield* failure(
+      `no server is named ${options.name}`,
+      current.length === 0 ? 'No server is paired; `notre servers list` prints none.' : `Paired servers: ${current.map(entry => entry.name).join(', ')}.`,
+      'not_found',
     )
+  const accepted = yield* ask({
+    yes: options.yes,
+    question: `Forget ${options.name} (${found.url}) and delete its stored token?`,
+    unattended: {
+      message: `removing ${options.name} needs --yes when nobody can be asked (stdin is not a terminal, or --json)`,
+      hint: `Run \`notre servers remove ${options.name} --yes\` to forget it and delete its token.`,
+    },
   })
+  if (!accepted) return yield* failure(`${options.name} was not removed`, 'Nothing changed. Run the command again when you want it gone.')
+  const next = current.filter(entry => entry.name !== options.name)
+  yield* write(caller, next)
+  const stillReferenced = next.some(entry => entry.token === found.token)
+  // `false` means the secret was already gone: the server is forgotten either way, and the line says which happened.
+  const secretDeleted = stillReferenced
+    ? false
+    : yield* caller.invokeTyped(secretsRemove, { alias: found.token.replace(/^secret:/u, ''), confirm: true } as const).pipe(
+        Effect.as(true),
+        Effect.catchTag('SecretNotFound', () => Effect.succeed(false)),
+      )
+  yield* render(
+    { name: options.name, removed: true },
+    out.line(
+      `removed ${options.name}${stillReferenced ? '; its token is still referenced by another server' : secretDeleted ? '; its token is deleted' : '; its token was already gone'}`,
+    ),
+  )
+})
 
 /** `notre servers add <name> <url> --code <code>`: redeem the server's one-time code, store the token, record the server. */
 export const addCommand = defineCliCommand({

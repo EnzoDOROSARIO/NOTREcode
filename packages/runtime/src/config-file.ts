@@ -39,19 +39,17 @@ const writeText = Effect.fn('config file write')(function* (file: string, text: 
 const writeJson = (file: string, value: Schema.Json) => writeText(file, `${JSON.stringify(value, null, 2)}\n`)
 
 /** A file's text, or none when it is missing: what a rollback writes back. */
-const snapshot = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
+const snapshot = Effect.fn('runtime snapshot')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
 
-    return (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file)) : Option.none<string>()
-  })
+  return (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file)) : Option.none<string>()
+})
 
-const restore = (file: string, previous: Option.Option<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (Option.isSome(previous)) return yield* fs.writeFileString(file, previous.value)
-    if (yield* fs.exists(file)) yield* fs.remove(file)
-  })
+const restore = Effect.fn('runtime restore')(function* (file: string, previous: Option.Option<string>) {
+  const fs = yield* FileSystem.FileSystem
+  if (Option.isSome(previous)) return yield* fs.writeFileString(file, previous.value)
+  if (yield* fs.exists(file)) yield* fs.remove(file)
+})
 
 const objectAt = (value: Schema.Json | undefined): JsonObject => (isObject(value) ? value : {})
 

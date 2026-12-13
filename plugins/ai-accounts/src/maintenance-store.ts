@@ -271,19 +271,18 @@ export type MaintenanceStore = ReturnType<typeof makeMaintenanceStore>
  * The id this installation answers as: a durable random id in the NOTREcode home, created on first use. A grant issued on
  * one machine names it, so a grant copied elsewhere, or one issued for a machine that no longer exists, never matches.
  */
-export const localMachineId = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) =>
-  Effect.gen(function* () {
-    const home = yield* Config.option(Config.String('NOTRECODE_HOME'))
-    const userHome = yield* Config.option(Config.String('HOME'))
-    const root = Option.isSome(home) ? home.value : deps.path.join(Option.getOrElse(() => '.')(userHome), '.notrecode')
-    const file = deps.path.join(root, 'harness-maintenance', 'machine-id')
-    const existing = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
-    if (existing.trim().length > 0) return existing.trim()
-    const created = `machine-${globalThis.crypto.randomUUID()}`
-    yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true }).pipe(
-      Effect.andThen(deps.fs.writeFileString(file, `${created}\n`)),
-      Effect.catchCause(() => Effect.void),
-    )
+export const localMachineId = Effect.fn('local machine id')(function* (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) {
+  const home = yield* Config.option(Config.String('NOTRECODE_HOME'))
+  const userHome = yield* Config.option(Config.String('HOME'))
+  const root = Option.isSome(home) ? home.value : deps.path.join(Option.getOrElse(() => '.')(userHome), '.notrecode')
+  const file = deps.path.join(root, 'harness-maintenance', 'machine-id')
+  const existing = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+  if (existing.trim().length > 0) return existing.trim()
+  const created = `machine-${globalThis.crypto.randomUUID()}`
+  yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true }).pipe(
+    Effect.andThen(deps.fs.writeFileString(file, `${created}\n`)),
+    Effect.catchCause(() => Effect.void),
+  )
 
-    return created
-  })
+  return created
+})

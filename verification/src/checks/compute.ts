@@ -36,19 +36,18 @@ const sshOptions = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8']
 const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`
 
 /** One rolldown bundle of the fleet worker entry: a single file a host with only Node can run (~0.3 MB). */
-const bundleWorker = (repoRoot: string, outFile: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const input = path.join(repoRoot, 'plugins', 'fleet', 'src', 'worker-main.ts')
-    yield* Effect.tryPromise({
-      try: () => build({ input, platform: 'node', output: { file: outFile, format: 'esm', minify: true }, write: true, logLevel: 'warn' }),
-      catch: error =>
-        new CheckFailure({
-          message: `bundling the fleet worker failed: ${error instanceof Error ? error.message : String(error)}`,
-          hint: 'Run `pnpm exec vitest run plugins/fleet` to see whether the worker itself is broken.',
-        }),
-    })
+const bundleWorker = Effect.fn('bundle worker')(function* (repoRoot: string, outFile: string) {
+  const path = yield* Path.Path
+  const input = path.join(repoRoot, 'plugins', 'fleet', 'src', 'worker-main.ts')
+  yield* Effect.tryPromise({
+    try: () => build({ input, platform: 'node', output: { file: outFile, format: 'esm', minify: true }, write: true, logLevel: 'warn' }),
+    catch: error =>
+      new CheckFailure({
+        message: `bundling the fleet worker failed: ${error instanceof Error ? error.message : String(error)}`,
+        hint: 'Run `pnpm exec vitest run plugins/fleet` to see whether the worker itself is broken.',
+      }),
   })
+})
 
 /**
  * `plans/17-verification-debt.md` CP2: compute-ssh against a real host. The target is `NOTRECODE_VERIFY_SSH_TARGET`, else

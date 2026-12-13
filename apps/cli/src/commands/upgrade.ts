@@ -100,110 +100,117 @@ const openingRows = (status: string, install: Installation, version: string): Re
 ]
 
 /** `notre upgrade --run [--yes]`: prints the install kind's update command, and runs it only with `--yes`. */
-const runInstallUpdate = (options: { readonly version: string; readonly yes: boolean; readonly source: Option.Option<string> }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const out = yield* Output
-    const detected = yield* installation
-    // A Bun binary has no checkout of its own: `--source` names the one to rebuild it from.
-    const install =
-      detected.kind === 'bun-binary' && Option.isSome(options.source)
-        ? detectInstallation({ script: undefined, execPath: host.execPath, moduleUrl: 'file:///$bunfs/root/notre', checkout: options.source.value })
-        : detected
-    const path = yield* Path.Path
-    const result = yield* runUpdate({ installation: install, yes: options.yes, cwd: path.resolve('.') })
-    const report = { installation: install, current: options.version, ...result }
-    if (result.command === null)
-      return yield* render(
-        report,
-        print(
-          [
-            ...openingRows(presentation.statusLabel('idle', { word: 'no update command for this install kind' }), install, options.version),
-            { key: 'changed', value: 'nothing · this install kind has no update command to run' },
-            {
-              key: 'next',
-              value:
-                install.kind === 'bun-binary'
-                  ? '`notre upgrade --run --source <checkout>` rebuilds this binary'
-                  : install.kind === 'source'
-                    ? 'update the checkout (the commands above), then `notre upgrade`'
-                    : 'reinstall notre with npm, pnpm or nix to get an update command',
-            },
-          ],
-          out.line,
-        ),
-      )
-    if (!result.ran)
-      return yield* render(
-        report,
-        print(
-          [
-            ...openingRows(presentation.statusLabel('warning', { word: 'not run yet' }), install, options.version),
-            { key: 'would run', value: result.command },
-            { key: 'changed', value: 'nothing · the update command above ran nowhere' },
-            { key: 'next', value: '`notre upgrade --run --yes` runs it' },
-          ],
-          out.line,
-        ),
-      )
-    if (result.exitCode !== 0)
-      return yield* cliErrors.failure(
-        `\`${result.command}\` failed (exit ${result.exitCode}): ${result.output.trim().split('\n').slice(-3).join(' · ')}`,
-        'Fix what the output names and run `notre upgrade --run --yes` again, or run the command yourself.',
-      )
-    // New code is installed: the unit that started with the old build must restart, or the machine serves the old one.
-    const service = yield* serviceLines
+const runInstallUpdate = Effect.fn('install update run')(function* (options: {
+  readonly version: string
+  readonly yes: boolean
+  readonly source: Option.Option<string>
+}) {
+  const host = yield* Host
+  const out = yield* Output
+  const detected = yield* installation
+  // A Bun binary has no checkout of its own: `--source` names the one to rebuild it from.
+  const install =
+    detected.kind === 'bun-binary' && Option.isSome(options.source)
+      ? detectInstallation({ script: undefined, execPath: host.execPath, moduleUrl: 'file:///$bunfs/root/notre', checkout: options.source.value })
+      : detected
+  const path = yield* Path.Path
+  const result = yield* runUpdate({ installation: install, yes: options.yes, cwd: path.resolve('.') })
+  const report = { installation: install, current: options.version, ...result }
+  if (result.command === null)
     return yield* render(
-      { ...report, service },
-      Effect.gen(function* () {
-        yield* print(
-          [
-            ...openingRows(presentation.statusLabel('ok', { word: 'ran' }), install, options.version),
-            { key: 'ran', value: result.command },
-            { key: 'changed', value: 'the installed code is the new version; this process still runs the old one' },
-          ],
-          out.line,
-        )
-        for (const line of service) yield* out.line(line)
-        yield* print([{ key: 'next', value: '`notre --version` shows the new version' }], out.line)
-      }),
+      report,
+      print(
+        [
+          ...openingRows(presentation.statusLabel('idle', { word: 'no update command for this install kind' }), install, options.version),
+          { key: 'changed', value: 'nothing · this install kind has no update command to run' },
+          {
+            key: 'next',
+            value:
+              install.kind === 'bun-binary'
+                ? '`notre upgrade --run --source <checkout>` rebuilds this binary'
+                : install.kind === 'source'
+                  ? 'update the checkout (the commands above), then `notre upgrade`'
+                  : 'reinstall notre with npm, pnpm or nix to get an update command',
+          },
+        ],
+        out.line,
+      ),
     )
-  })
+  if (!result.ran)
+    return yield* render(
+      report,
+      print(
+        [
+          ...openingRows(presentation.statusLabel('warning', { word: 'not run yet' }), install, options.version),
+          { key: 'would run', value: result.command },
+          { key: 'changed', value: 'nothing · the update command above ran nowhere' },
+          { key: 'next', value: '`notre upgrade --run --yes` runs it' },
+        ],
+        out.line,
+      ),
+    )
+  if (result.exitCode !== 0)
+    return yield* cliErrors.failure(
+      `\`${result.command}\` failed (exit ${result.exitCode}): ${result.output.trim().split('\n').slice(-3).join(' · ')}`,
+      'Fix what the output names and run `notre upgrade --run --yes` again, or run the command yourself.',
+    )
+  // New code is installed: the unit that started with the old build must restart, or the machine serves the old one.
+  const service = yield* serviceLines
+  return yield* render(
+    { ...report, service },
+    Effect.gen(function* () {
+      yield* print(
+        [
+          ...openingRows(presentation.statusLabel('ok', { word: 'ran' }), install, options.version),
+          { key: 'ran', value: result.command },
+          { key: 'changed', value: 'the installed code is the new version; this process still runs the old one' },
+        ],
+        out.line,
+      )
+      for (const line of service) yield* out.line(line)
+      yield* print([{ key: 'next', value: '`notre --version` shows the new version' }], out.line)
+    }),
+  )
+})
 
 /**
  * Runs a built candidate on an empty home to learn its version and the migrations it applies, then compares them with
  * this installation's data: `pending` are applied at its first start, `unknown` are in the data but not in the build
  * (forward-only migrations: the build is older than the data).
  */
-const previewCandidate = (options: { readonly dist: string; readonly node: string; readonly workdir: string; readonly home: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const fresh = path.join(options.workdir, 'preview-home')
-    yield* fs.makeDirectory(fresh, { recursive: true })
-    const env = { NOTRECODE_HOME: fresh, NOTRECODE_PROJECT: options.workdir, NOTRECODE_LKG_ID: '', NOTRECODE_LKG_ROOT: '', NO_COLOR: '1' }
-    const entry = path.join(options.dist, 'notre.mjs')
-    const booted = yield* capture({ command: options.node, args: [entry, '--version'], cwd: options.workdir, env, timeout: '60 seconds' })
-    const candidate = Version.exec(booted.stdout)?.[1]
-    if (booted.exitCode !== 0 || candidate === undefined)
-      return yield* cliErrors.failure(
-        `the new build does not start: ${booted.stderr.trim().split('\n').at(-1) ?? `exit ${booted.exitCode}`}`,
-        'Fix the build (`node apps/cli/build.ts` in the checkout) and run `notre upgrade` again; nothing changed.',
-        'not_applied',
-      )
-    const opened = yield* capture({ command: options.node, args: [entry, 'plugins', 'list', '--json'], cwd: options.workdir, env, timeout: '60 seconds' })
-    const known = opened.exitCode === 0 ? yield* LkgData.readMigrations(path.join(fresh, 'data', 'notrecode.sqlite')) : []
-    const database = yield* LkgData.liveDatabase(options.home)
-    const data = yield* LkgData.readMigrations(database)
+const previewCandidate = Effect.fn('preview candidate')(function* (options: {
+  readonly dist: string
+  readonly node: string
+  readonly workdir: string
+  readonly home: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const fresh = path.join(options.workdir, 'preview-home')
+  yield* fs.makeDirectory(fresh, { recursive: true })
+  const env = { NOTRECODE_HOME: fresh, NOTRECODE_PROJECT: options.workdir, NOTRECODE_LKG_ID: '', NOTRECODE_LKG_ROOT: '', NO_COLOR: '1' }
+  const entry = path.join(options.dist, 'notre.mjs')
+  const booted = yield* capture({ command: options.node, args: [entry, '--version'], cwd: options.workdir, env, timeout: '60 seconds' })
+  const candidate = Version.exec(booted.stdout)?.[1]
+  if (booted.exitCode !== 0 || candidate === undefined)
+    return yield* cliErrors.failure(
+      `the new build does not start: ${booted.stderr.trim().split('\n').at(-1) ?? `exit ${booted.exitCode}`}`,
+      'Fix the build (`node apps/cli/build.ts` in the checkout) and run `notre upgrade` again; nothing changed.',
+      'not_applied',
+    )
+  const opened = yield* capture({ command: options.node, args: [entry, 'plugins', 'list', '--json'], cwd: options.workdir, env, timeout: '60 seconds' })
+  const known = opened.exitCode === 0 ? yield* LkgData.readMigrations(path.join(fresh, 'data', 'notrecode.sqlite')) : []
+  const database = yield* LkgData.liveDatabase(options.home)
+  const data = yield* LkgData.readMigrations(database)
 
-    const applied = new Set(named(data))
-    return {
-      version: candidate,
-      database,
-      pending: known.filter(row => !applied.has(`${row.plugin}/${row.id}`)),
-      unknown: LkgData.migrationsNewerThan({ data, known }),
-    }
-  })
+  const applied = new Set(named(data))
+  return {
+    version: candidate,
+    database,
+    pending: known.filter(row => !applied.has(`${row.plugin}/${row.id}`)),
+    unknown: LkgData.migrationsNewerThan({ data, known }),
+  }
+})
 
 /**
  * What a candidate means, never how it looks: the version it carries against the running one, and whether the data

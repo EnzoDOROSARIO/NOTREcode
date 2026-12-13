@@ -67,34 +67,33 @@ const list = (options: {
  * The arguments of `notre tool`: one JSON object (or `-` for stdin), or httpie-style pairs generated from the tool's
  * input schema: `key=value` is a string, `key:=<json>` a number, boolean, array or object.
  */
-const inputOf = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const [first] = args
-    if (first === undefined) return {}
-    if (args.length === 1 && (first === '-' || first.trimStart().startsWith('{')))
-      return yield* Effect.flatMap(readInput(first), text => Schema.decodeUnknownEffect(JsonValue)(text)).pipe(
-        Effect.mapError(error => cliErrors.failure(`the input is not JSON: ${error.message}`, 'Pass one JSON object, or key=value pairs.', 'invalid_value')),
+const inputOf = Effect.fn('input of')(function* (args: ReadonlyArray<string>) {
+  const [first] = args
+  if (first === undefined) return {}
+  if (args.length === 1 && (first === '-' || first.trimStart().startsWith('{')))
+    return yield* Effect.flatMap(readInput(first), text => Schema.decodeUnknownEffect(JsonValue)(text)).pipe(
+      Effect.mapError(error => cliErrors.failure(`the input is not JSON: ${error.message}`, 'Pass one JSON object, or key=value pairs.', 'invalid_value')),
+    )
+  const entries = yield* Effect.forEach(args, arg => {
+    const raw = /^([^=:]+):=(.*)$/su.exec(arg)
+    if (raw?.[1] !== undefined && raw[2] !== undefined) {
+      const key = raw[1]
+      return Schema.decodeUnknownEffect(JsonValue)(raw[2]).pipe(
+        Effect.map(value => [key, value] as const),
+        Effect.mapError(() =>
+          cliErrors.failure(`${key}:= takes JSON, got ${raw[2]}`, `Quote strings with key=value instead, e.g. ${key}=text.`, 'invalid_value'),
+        ),
       )
-    const entries = yield* Effect.forEach(args, arg => {
-      const raw = /^([^=:]+):=(.*)$/su.exec(arg)
-      if (raw?.[1] !== undefined && raw[2] !== undefined) {
-        const key = raw[1]
-        return Schema.decodeUnknownEffect(JsonValue)(raw[2]).pipe(
-          Effect.map(value => [key, value] as const),
-          Effect.mapError(() =>
-            cliErrors.failure(`${key}:= takes JSON, got ${raw[2]}`, `Quote strings with key=value instead, e.g. ${key}=text.`, 'invalid_value'),
-          ),
-        )
-      }
-      const pair = /^([^=]+)=(.*)$/su.exec(arg)
-      if (pair?.[1] !== undefined && pair[2] !== undefined) return Effect.succeed([pair[1], pair[2]] as const)
-      return Effect.fail(
-        cliErrors.failure(`cannot read argument ${arg}`, 'Pass key=value (string), key:=<json> (other types), or one JSON object.', 'invalid_value'),
-      )
-    })
-
-    return Object.fromEntries(entries)
+    }
+    const pair = /^([^=]+)=(.*)$/su.exec(arg)
+    if (pair?.[1] !== undefined && pair[2] !== undefined) return Effect.succeed([pair[1], pair[2]] as const)
+    return Effect.fail(
+      cliErrors.failure(`cannot read argument ${arg}`, 'Pass key=value (string), key:=<json> (other types), or one JSON object.', 'invalid_value'),
+    )
   })
+
+  return Object.fromEntries(entries)
+})
 
 /**
  * `notre tool <id> …`: calls an exposed tool; the kernel validates the input against the tool's schema. With `--remote` the

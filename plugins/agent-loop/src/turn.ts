@@ -192,15 +192,14 @@ const steeredAway = (started: boolean): ToolOutcome => ({
 })
 
 /** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
-export const hasPending = (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
+export const hasPending = Effect.fn('has pending')(function* (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) {
+  const kernel = yield* Kernel
+  const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
 
-    return page.messages.some(
-      message => StoredContextInjection.recipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
-    )
-  })
+  return page.messages.some(
+    message => StoredContextInjection.recipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
+  )
+})
 
 /**
  * The input a grant covers: the decoded input, whose key order is the schema's, not the model's. An undecodable input
@@ -251,42 +250,41 @@ const withFeedback = (outcome: ToolOutcome, notes: ReadonlyArray<ToolFeedbackNot
         },
       }
 
-const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (call.operationId === null)
-      return {
-        _tag: 'Done',
-        output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
-        isError: true,
-      } satisfies ToolOutcome
-    if (mode === 'plan') {
-      const operation = yield* Effect.option(kernel.operation(call.operationId))
-      if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
-    }
-    const refused = AgentPresets.refusal(agent, call.operationId, call.input)
-    if (refused !== undefined) return { _tag: 'Done', output: { error: refused }, isError: true } satisfies ToolOutcome
-    const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
-    const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
-    const feedback = { add: (note: ToolFeedbackNote) => Ref.update(notes, current => [...current, note]) }
-    const outcome = yield* kernel.invokeEncoded(call.operationId, input).pipe(
-      withInvocation(as),
-      Effect.provideService(ToolFeedback, feedback),
-      Effect.flatMap(toJson),
-      Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
-      Effect.catch(error =>
-        Effect.gen(function* () {
-          if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
-          if (error._tag === 'SchemaError') return yield* Effect.die(error)
-          const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
+const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) {
+  const kernel = yield* Kernel
+  if (call.operationId === null)
+    return {
+      _tag: 'Done',
+      output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
+      isError: true,
+    } satisfies ToolOutcome
+  if (mode === 'plan') {
+    const operation = yield* Effect.option(kernel.operation(call.operationId))
+    if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
+  }
+  const refused = AgentPresets.refusal(agent, call.operationId, call.input)
+  if (refused !== undefined) return { _tag: 'Done', output: { error: refused }, isError: true } satisfies ToolOutcome
+  const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
+  const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
+  const feedback = { add: (note: ToolFeedbackNote) => Ref.update(notes, current => [...current, note]) }
+  const outcome = yield* kernel.invokeEncoded(call.operationId, input).pipe(
+    withInvocation(as),
+    Effect.provideService(ToolFeedback, feedback),
+    Effect.flatMap(toJson),
+    Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
+    Effect.catch(error =>
+      Effect.gen(function* () {
+        if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
+        if (error._tag === 'SchemaError') return yield* Effect.die(error)
+        const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
 
-          return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
-        }),
-      ),
-    )
+        return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
+      }),
+    ),
+  )
 
-    return withFeedback(outcome, yield* Ref.get(notes))
-  })
+  return withFeedback(outcome, yield* Ref.get(notes))
+})
 
 /** A title set after `wants to`: `Write to the demo journal` reads as `write to the demo journal`. */
 const midSentence = (title: string) => title.charAt(0).toLowerCase() + title.slice(1)
@@ -296,15 +294,14 @@ const midSentence = (title: string) => title.charAt(0).toLowerCase() + title.sli
  * call the call by, or `undefined` when it gave none. Read from `tools.exposed`, the one exposure list, so the sentence
  * never invents a name of its own.
  */
-const toolTitle = (operationId: string) =>
-  Effect.gen(function* () {
-    if (!(yield* registered(toolsExposed.id))) return undefined
-    const kernel = yield* Kernel
-    const exposed = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<Exposure> => []))
+const toolTitle = Effect.fn('tool title')(function* (operationId: string) {
+  if (!(yield* registered(toolsExposed.id))) return undefined
+  const kernel = yield* Kernel
+  const exposed = yield* kernel.invoke(toolsExposed, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<Exposure> => []))
 
-    for (const entry of exposed) if (entry._tag === 'Tool' && entry.operation === operationId) return entry.title
-    return undefined
-  })
+  for (const entry of exposed) if (entry._tag === 'Tool' && entry.operation === operationId) return entry.title
+  return undefined
+})
 
 /**
  * The sentence a person reads before approving, and the only one: the web card and the TUI both print the run's parked
@@ -325,14 +322,17 @@ const callDirectory = Effect.fn('agent approval directory')(function* (input: ty
   return yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as), Effect.match({ onFailure: (): string | null => null, onSuccess: root => root.root }))
 })
 
-const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly operation: AnyOperation; readonly reason: string }) =>
-  Effect.gen(function* () {
-    const title = yield* toolTitle(options.operation.id)
+const approvalSentence = Effect.fn('approval sentence')(function* (options: {
+  readonly agent: ResolvedAgent
+  readonly operation: AnyOperation
+  readonly reason: string
+}) {
+  const title = yield* toolTitle(options.operation.id)
 
-    const what = title === undefined ? `run ${options.operation.id}` : midSentence(title)
-    const who = options.agent.isDefault ? 'The agent' : `The ${options.agent.id} agent`
-    return `${who} wants to ${what} — ${options.reason}`
-  })
+  const what = title === undefined ? `run ${options.operation.id}` : midSentence(title)
+  const who = options.agent.isDefault ? 'The agent' : `The ${options.agent.id} agent`
+  return `${who} wants to ${what} — ${options.reason}`
+})
 
 /**
  * The agent's own routes, when the turn runs on the agent's own model: its model and who pays for it, then its

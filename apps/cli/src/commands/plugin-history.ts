@@ -19,38 +19,40 @@ const pluginHostProfile = { capabilities: [] as const, pluginLoad: 'once' as con
  * Anything else names the command that lists them: the argument used to be an integer, so the plugin id a person
  * reaches for first failed with the parse error rather than a sentence.
  */
-const historyEntryId = (printed: string) =>
-  Effect.gen(function* () {
-    const digits = printed.startsWith('#') ? printed.slice(1) : printed
-    const id = /^\d+$/u.test(digits) ? Number(digits) : Number.NaN
-    if (Number.isSafeInteger(id) && id > 0) return id
-    return yield* cliErrors.failure(
-      `${printed} is not a history entry id`,
-      'Run `notre plugins history` and pass the number it prints beside the version: `#4` or `4`.',
-      'invalid_value',
-    )
-  })
+const historyEntryId = Effect.fn('history entry id')(function* (printed: string) {
+  const digits = printed.startsWith('#') ? printed.slice(1) : printed
+  const id = /^\d+$/u.test(digits) ? Number(digits) : Number.NaN
+  if (Number.isSafeInteger(id) && id > 0) return id
+  return yield* cliErrors.failure(
+    `${printed} is not a history entry id`,
+    'Run `notre plugins history` and pass the number it prints beside the version: `#4` or `4`.',
+    'invalid_value',
+  )
+})
 
-export const runPluginsRevert = (options: { readonly id: string; readonly restoreFiles: boolean; readonly target: RemoteTarget }) =>
-  Effect.gen(function* () {
-    const id = yield* historyEntryId(options.id)
-    yield* withCaller(options.target, pluginHostProfile, caller =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const outcome = yield* caller.invoke(pluginsRevert, { to: id, restoreFiles: options.restoreFiles })
-        yield* render(
-          outcome,
-          outcome._tag === 'Reverted'
-            ? out.line(
-                `reverted to version ${outcome.target ?? 'an earlier one'} (now version ${outcome.entry}, generation ${outcome.generation}): ${
-                  outcome.plugins.length === 0 ? 'nothing changed' : outcome.plugins.join(', ')
-                }`,
-              )
-            : out.line(outcome.reason),
-        )
-      }),
-    )
-  })
+export const runPluginsRevert = Effect.fn('plugins revert run')(function* (options: {
+  readonly id: string
+  readonly restoreFiles: boolean
+  readonly target: RemoteTarget
+}) {
+  const id = yield* historyEntryId(options.id)
+  yield* withCaller(options.target, pluginHostProfile, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const outcome = yield* caller.invoke(pluginsRevert, { to: id, restoreFiles: options.restoreFiles })
+      yield* render(
+        outcome,
+        outcome._tag === 'Reverted'
+          ? out.line(
+              `reverted to version ${outcome.target ?? 'an earlier one'} (now version ${outcome.entry}, generation ${outcome.generation}): ${
+                outcome.plugins.length === 0 ? 'nothing changed' : outcome.plugins.join(', ')
+              }`,
+            )
+          : out.line(outcome.reason),
+      )
+    }),
+  )
+})
 
 export const runPluginsForget = (target: RemoteTarget) =>
   withCaller(target, pluginHostProfile, caller =>

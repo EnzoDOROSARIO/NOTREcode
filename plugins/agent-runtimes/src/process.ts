@@ -228,26 +228,25 @@ const secretPrefix = 'secret:'
  * request (which carries the reference). A reference that cannot be resolved fails the turn instead of starting a CLI
  * with no credential.
  */
-const resolveProfile = (environment: Readonly<Record<string, string | null>>) =>
-  Effect.gen(function* () {
-    const resolved: Record<string, string | undefined> = {}
-    const secrets = yield* Effect.serviceOption(Secrets)
-    for (const [name, value] of Object.entries(environment)) {
-      if (value === null || !value.startsWith(secretPrefix)) {
-        resolved[name] = value ?? undefined
-        continue
-      }
-      if (Option.isNone(secrets))
-        return yield* new ExternalAgentFailure({
-          message: `${name} names ${value}, and no Secrets service is loaded to resolve it`,
-          hint: 'Load a profile that provides Secrets (the runtime provides one at boot): a variable holding a reference cannot be passed to a CLI as it is.',
-        })
-      const found = yield* secrets.value.resolve(value).pipe(Effect.mapError(error => new ExternalAgentFailure({ message: error.message, hint: error.hint })))
-      resolved[name] = Redacted.value(found)
+const resolveProfile = Effect.fn('profile resolve')(function* (environment: Readonly<Record<string, string | null>>) {
+  const resolved: Record<string, string | undefined> = {}
+  const secrets = yield* Effect.serviceOption(Secrets)
+  for (const [name, value] of Object.entries(environment)) {
+    if (value === null || !value.startsWith(secretPrefix)) {
+      resolved[name] = value ?? undefined
+      continue
     }
+    if (Option.isNone(secrets))
+      return yield* new ExternalAgentFailure({
+        message: `${name} names ${value}, and no Secrets service is loaded to resolve it`,
+        hint: 'Load a profile that provides Secrets (the runtime provides one at boot): a variable holding a reference cannot be passed to a CLI as it is.',
+      })
+    const found = yield* secrets.value.resolve(value).pipe(Effect.mapError(error => new ExternalAgentFailure({ message: error.message, hint: error.hint })))
+    resolved[name] = Redacted.value(found)
+  }
 
-    return resolved
-  })
+  return resolved
+})
 
 /** This process's environment without the unset entries a snapshot may hold. */
 const inherited = (env: Readonly<Record<string, string | undefined>>) =>

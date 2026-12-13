@@ -161,28 +161,27 @@ const ledgerWrite = (effect: Effect.Effect<unknown, WireError, Kernel>) =>
   )
 
 /** Records one background job: the command a person would look for in a process list, where it runs, and who asked. */
-const recordJob = (job: { readonly id: string; readonly startedAt: number; readonly command: string; readonly cwd: string }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const invocation = yield* CurrentInvocation
-    return yield* ledgerWrite(
-      kernel.invokeEncoded('leftovers.own', {
-        kind: 'process',
-        key: `${job.id}@${job.startedAt}`,
-        title: `background job ${job.id}`,
-        detail: `${job.command} in ${job.cwd}`,
-        owner: {
-          thread: invocation.scope.thread ?? null,
-          by: { id: invocation.participant.id, kind: invocation.participant.kind },
-          test: false,
-          // The job is a child of this process, so the record carries no pid of its own to prove later.
-          pid: null,
-          since: job.startedAt,
-        },
+const recordJob = Effect.fn('job record')(function* (job: { readonly id: string; readonly startedAt: number; readonly command: string; readonly cwd: string }) {
+  const kernel = yield* Kernel
+  const invocation = yield* CurrentInvocation
+  return yield* ledgerWrite(
+    kernel.invokeEncoded('leftovers.own', {
+      kind: 'process',
+      key: `${job.id}@${job.startedAt}`,
+      title: `background job ${job.id}`,
+      detail: `${job.command} in ${job.cwd}`,
+      owner: {
+        thread: invocation.scope.thread ?? null,
+        by: { id: invocation.participant.id, kind: invocation.participant.kind },
+        test: false,
+        // The job is a child of this process, so the record carries no pid of its own to prove later.
         pid: null,
-      }),
-    )
-  })
+        since: job.startedAt,
+      },
+      pid: null,
+    }),
+  )
+})
 
 /** Drops the record of a job that exited or was killed: nothing outlives the owner that asked for it. */
 const forgetJob = (id: string) => Kernel.pipe(Effect.flatMap(kernel => ledgerWrite(kernel.invokeEncoded('leftovers.disown', { id }))))
@@ -209,190 +208,192 @@ export interface ShellOptions {
   readonly shell: boolean | string
 }
 
-export const shellContributions = (options: { readonly resolve: Resolver; readonly limits: ToolLimits; readonly shell: Partial<ShellOptions> | undefined }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const registry = yield* ShellJobs
-    const { resolve, limits } = options
-    const shell = options.shell?.shell ?? true
-    /**
-     * Resolved per call: a shared server answers with the calling thread's terminal environment, this process's when it
-     * has no session. An explicit `environment` option wins, so a test or an embedder can pin it.
-     */
-    const environment = Effect.gen(function* () {
-      if (options.shell?.environment !== undefined) return withoutSecrets(options.shell.environment)
-      const kernel = yield* Kernel
+export const shellContributions = Effect.fn('shell contributions')(function* (options: {
+  readonly resolve: Resolver
+  readonly limits: ToolLimits
+  readonly shell: Partial<ShellOptions> | undefined
+}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const registry = yield* ShellJobs
+  const { resolve, limits } = options
+  const shell = options.shell?.shell ?? true
+  /**
+   * Resolved per call: a shared server answers with the calling thread's terminal environment, this process's when it
+   * has no session. An explicit `environment` option wins, so a test or an embedder can pin it.
+   */
+  const environment = Effect.gen(function* () {
+    if (options.shell?.environment !== undefined) return withoutSecrets(options.shell.environment)
+    const kernel = yield* Kernel
 
-      return withoutSecrets((yield* kernel.invoke(shellEnvironment, {})).env)
-    })
-
-    const run = (params: {
-      readonly command: string
-      readonly cwd: string
-      readonly stdout: Tail
-      readonly stderr: Tail
-      readonly timeoutMs: number | undefined
-      readonly spawned?: Deferred.Deferred<void>
-    }) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const env = yield* environment
-          // One spawn is one execution, named before the process starts: the escapes it prints belong to this launch,
-          // so the same command run again is a second notice rather than a replay of the first.
-          const execution = WallClock.randomId()
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
-          )
-          if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
-          const notify = notifyTerminal({ command: params.command, execution })
-          const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
-            const filter = escapeFilter(tail, notify)
-            return Effect.ensuring(Stream.runForEach(stream, filter.push), filter.end)
-          }
-          const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
-            concurrency: 'unbounded',
-          }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
-          // On timeout the scope closes, which kills the process group and waits for it.
-          const outcome =
-            params.timeoutMs === undefined
-              ? yield* finished
-              : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
-                  status: 'timedOut',
-                  exitCode: null,
-                }))
-          // A command that exits nonzero is still a successful effect, so the outcome is recorded on the span as data: the
-          // status always, the exit code only when the child exited. Nothing else of the call goes with it.
-          yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
-          if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
-
-          return outcome
-        }),
-      ).pipe(
-        Effect.mapError(
-          error =>
-            new ShellFailure({
-              command: params.command,
-              message: error.message,
-              hint: 'The command could not start or its output could not be read. Check that `cwd` exists and the program is installed.',
-            }),
-        ),
-        Effect.withSpan('shell run'),
-      )
-
-    const output = (tails: { readonly stdout: Tail; readonly stderr: Tail }) => {
-      const stdout = tails.stdout.snapshot()
-      const stderr = tails.stderr.snapshot()
-      return { stdout: stdout.text, stderr: stderr.text, stdoutDropped: stdout.dropped, stderrDropped: stderr.dropped }
-    }
-
-    const snapshot = (job: Job): ShellJob => ({ jobId: job.id, command: job.command, status: job.status, exitCode: job.exitCode, ...output(job) })
-
-    const timeoutOf = (requested: number | undefined, fallback: number | undefined) => {
-      const timeout = requested ?? fallback
-      return timeout === undefined ? undefined : Math.min(timeout, limits.shellMaxTimeoutMs)
-    }
-
-    const runShell = contribute(shellRun).impl({
-      name: 'run',
-      strength: 'default',
-      run: input =>
-        Effect.gen(function* () {
-          const cwd = (yield* resolve(input.cwd ?? '.')).absolute
-          const tails = { stdout: makeTail(limits.shellOutputBytes), stderr: makeTail(limits.shellOutputBytes) }
-          if (input.background !== true) {
-            const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) })
-            return { _tag: 'Completed', ...outcome, ...output(tails) } as const
-          }
-          const job: Job = {
-            id: registry.nextId(),
-            command: input.command,
-            thread: (yield* CurrentInvocation).scope.thread ?? null,
-            ...tails,
-            status: 'running',
-            exitCode: null,
-            done: yield* Deferred.make<void>(),
-            fiber: undefined,
-          }
-          const startedAt = yield* Clock.currentTimeMillis
-          // Who asked for it: the ledger is what names this job once that thread is archived or that person's CLI is gone.
-          yield* recordJob({ id: job.id, startedAt, command: input.command, cwd })
-          const ownership = jobOwnershipId({ id: job.id, startedAt })
-          const spawned = yield* Deferred.make<void>()
-          let failure: ShellFailure | undefined
-          job.fiber = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined), spawned }).pipe(
-            Effect.matchEffect({
-              onSuccess: outcome =>
-                Effect.sync(() => {
-                  job.status = outcome.status
-                  job.exitCode = outcome.exitCode
-                }),
-              onFailure: error =>
-                Effect.sync(() => {
-                  failure = error
-                  job.status = 'exited'
-                  job.stderr.push(new TextEncoder().encode(`\n${error.message}\n`))
-                }),
-            }),
-            Effect.onInterrupt(() =>
-              Effect.sync(() => {
-                job.status = 'killed'
-              }),
-            ),
-            Effect.ensuring(Effect.all([Deferred.succeed(job.done, undefined), forgetJob(ownership)], { discard: true })),
-            Effect.forkIn(registry.scope),
-          )
-          // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
-          yield* Effect.raceFirst(Deferred.await(spawned), Deferred.await(job.done))
-          if (failure !== undefined && !(yield* Deferred.isDone(spawned))) return yield* failure
-
-          registry.jobs.set(job.id, job)
-          return { _tag: 'Started', jobId: job.id } as const
-        }),
-    })
-
-    /**
-     * A job belongs to the thread whose agent started it: its output is a build or a deploy log and its process is that
-     * thread's server. Another thread's agent gets the answer a missing id gets, so a job's existence never crosses
-     * threads; a person reaches every job, and a job started outside a thread belongs to nobody in particular.
-     */
-    const findJob = (call: { readonly jobId: string; readonly invocation: Invocation }) =>
-      Effect.suspend(() => {
-        const job = registry.jobs.get(call.jobId)
-        const hidden = job !== undefined && job.thread !== null && call.invocation.participant.kind !== 'human' && call.invocation.scope.thread !== job.thread
-        return job === undefined || hidden
-          ? Effect.fail(
-              new JobNotFound({ jobId: call.jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }),
-            )
-          : Effect.succeed(job)
-      })
-
-    const readOutput = contribute(shellOutput).impl({
-      name: 'output',
-      strength: 'default',
-      run: input =>
-        Effect.gen(function* () {
-          const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
-          if (input.wait === true)
-            yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0))
-
-          return snapshot(job)
-        }),
-    })
-
-    const kill = contribute(shellKill).impl({
-      name: 'kill',
-      strength: 'default',
-      run: input =>
-        Effect.gen(function* () {
-          const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
-          if (job.fiber !== undefined) yield* Fiber.interrupt(job.fiber)
-          // A fiber interrupted before its first step runs no handlers: settle the job here too.
-          if (job.status === 'running') job.status = 'killed'
-          yield* Deferred.succeed(job.done, undefined)
-
-          return snapshot(job)
-        }),
-    })
-
-    return [runShell, readOutput, kill]
+    return withoutSecrets((yield* kernel.invoke(shellEnvironment, {})).env)
   })
+
+  const run = (params: {
+    readonly command: string
+    readonly cwd: string
+    readonly stdout: Tail
+    readonly stderr: Tail
+    readonly timeoutMs: number | undefined
+    readonly spawned?: Deferred.Deferred<void>
+  }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const env = yield* environment
+        // One spawn is one execution, named before the process starts: the escapes it prints belong to this launch,
+        // so the same command run again is a second notice rather than a replay of the first.
+        const execution = WallClock.randomId()
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
+        )
+        if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
+        const notify = notifyTerminal({ command: params.command, execution })
+        const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
+          const filter = escapeFilter(tail, notify)
+          return Effect.ensuring(Stream.runForEach(stream, filter.push), filter.end)
+        }
+        const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
+          concurrency: 'unbounded',
+        }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
+        // On timeout the scope closes, which kills the process group and waits for it.
+        const outcome =
+          params.timeoutMs === undefined
+            ? yield* finished
+            : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
+                status: 'timedOut',
+                exitCode: null,
+              }))
+        // A command that exits nonzero is still a successful effect, so the outcome is recorded on the span as data: the
+        // status always, the exit code only when the child exited. Nothing else of the call goes with it.
+        yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
+        if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
+
+        return outcome
+      }),
+    ).pipe(
+      Effect.mapError(
+        error =>
+          new ShellFailure({
+            command: params.command,
+            message: error.message,
+            hint: 'The command could not start or its output could not be read. Check that `cwd` exists and the program is installed.',
+          }),
+      ),
+      Effect.withSpan('shell run'),
+    )
+
+  const output = (tails: { readonly stdout: Tail; readonly stderr: Tail }) => {
+    const stdout = tails.stdout.snapshot()
+    const stderr = tails.stderr.snapshot()
+    return { stdout: stdout.text, stderr: stderr.text, stdoutDropped: stdout.dropped, stderrDropped: stderr.dropped }
+  }
+
+  const snapshot = (job: Job): ShellJob => ({ jobId: job.id, command: job.command, status: job.status, exitCode: job.exitCode, ...output(job) })
+
+  const timeoutOf = (requested: number | undefined, fallback: number | undefined) => {
+    const timeout = requested ?? fallback
+    return timeout === undefined ? undefined : Math.min(timeout, limits.shellMaxTimeoutMs)
+  }
+
+  const runShell = contribute(shellRun).impl({
+    name: 'run',
+    strength: 'default',
+    run: input =>
+      Effect.gen(function* () {
+        const cwd = (yield* resolve(input.cwd ?? '.')).absolute
+        const tails = { stdout: makeTail(limits.shellOutputBytes), stderr: makeTail(limits.shellOutputBytes) }
+        if (input.background !== true) {
+          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) })
+          return { _tag: 'Completed', ...outcome, ...output(tails) } as const
+        }
+        const job: Job = {
+          id: registry.nextId(),
+          command: input.command,
+          thread: (yield* CurrentInvocation).scope.thread ?? null,
+          ...tails,
+          status: 'running',
+          exitCode: null,
+          done: yield* Deferred.make<void>(),
+          fiber: undefined,
+        }
+        const startedAt = yield* Clock.currentTimeMillis
+        // Who asked for it: the ledger is what names this job once that thread is archived or that person's CLI is gone.
+        yield* recordJob({ id: job.id, startedAt, command: input.command, cwd })
+        const ownership = jobOwnershipId({ id: job.id, startedAt })
+        const spawned = yield* Deferred.make<void>()
+        let failure: ShellFailure | undefined
+        job.fiber = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined), spawned }).pipe(
+          Effect.matchEffect({
+            onSuccess: outcome =>
+              Effect.sync(() => {
+                job.status = outcome.status
+                job.exitCode = outcome.exitCode
+              }),
+            onFailure: error =>
+              Effect.sync(() => {
+                failure = error
+                job.status = 'exited'
+                job.stderr.push(new TextEncoder().encode(`\n${error.message}\n`))
+              }),
+          }),
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              job.status = 'killed'
+            }),
+          ),
+          Effect.ensuring(Effect.all([Deferred.succeed(job.done, undefined), forgetJob(ownership)], { discard: true })),
+          Effect.forkIn(registry.scope),
+        )
+        // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
+        yield* Effect.raceFirst(Deferred.await(spawned), Deferred.await(job.done))
+        if (failure !== undefined && !(yield* Deferred.isDone(spawned))) return yield* failure
+
+        registry.jobs.set(job.id, job)
+        return { _tag: 'Started', jobId: job.id } as const
+      }),
+  })
+
+  /**
+   * A job belongs to the thread whose agent started it: its output is a build or a deploy log and its process is that
+   * thread's server. Another thread's agent gets the answer a missing id gets, so a job's existence never crosses
+   * threads; a person reaches every job, and a job started outside a thread belongs to nobody in particular.
+   */
+  const findJob = (call: { readonly jobId: string; readonly invocation: Invocation }) =>
+    Effect.suspend(() => {
+      const job = registry.jobs.get(call.jobId)
+      const hidden = job !== undefined && job.thread !== null && call.invocation.participant.kind !== 'human' && call.invocation.scope.thread !== job.thread
+      return job === undefined || hidden
+        ? Effect.fail(
+            new JobNotFound({ jobId: call.jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }),
+          )
+        : Effect.succeed(job)
+    })
+
+  const readOutput = contribute(shellOutput).impl({
+    name: 'output',
+    strength: 'default',
+    run: input =>
+      Effect.gen(function* () {
+        const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
+        if (input.wait === true) yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0))
+
+        return snapshot(job)
+      }),
+  })
+
+  const kill = contribute(shellKill).impl({
+    name: 'kill',
+    strength: 'default',
+    run: input =>
+      Effect.gen(function* () {
+        const job = yield* findJob({ jobId: input.jobId, invocation: yield* CurrentInvocation })
+        if (job.fiber !== undefined) yield* Fiber.interrupt(job.fiber)
+        // A fiber interrupted before its first step runs no handlers: settle the job here too.
+        if (job.status === 'running') job.status = 'killed'
+        yield* Deferred.succeed(job.done, undefined)
+
+        return snapshot(job)
+      }),
+  })
+
+  return [runShell, readOutput, kill]
+})

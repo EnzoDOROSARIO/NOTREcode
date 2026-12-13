@@ -155,66 +155,64 @@ interface SelectedTool {
  * The marked exposures (plus `include`) resolved against the unary operations this generation serves: what `tools.list`
  * and `tools.ids` both start from, without building a JSON Schema.
  */
-const selectTools = (input: ToolsListInput) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const registry = new Map((yield* kernel.operations).map(operation => [operation.id, operation]))
-    const marked = yield* kernel.invoke(toolsExposed, {})
+const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) {
+  const kernel = yield* Kernel
+  const registry = new Map((yield* kernel.operations).map(operation => [operation.id, operation]))
+  const marked = yield* kernel.invoke(toolsExposed, {})
 
-    const excluded = (id: string) => (input.exclude ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id))
-    const wanted = (id: string) => (input.operations === undefined || input.operations.includes(id)) && !excluded(id)
-    // Two entries for one operation merge, the later one's fields winning: a plugin may add a `render` to a default entry.
-    const markedTools = new Map<string, ToolExposure>()
-    for (const entry of marked) if (entry._tag === 'Tool') markedTools.set(entry.operation, { ...markedTools.get(entry.operation), ...entry })
-    const ids =
-      input.scope === 'all'
-        ? [...registry.keys()]
-        : [...markedTools.keys(), ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id)))]
-    const entries = [...new Set(ids)]
-      .filter(wanted)
-      .sort()
-      .flatMap((id): ReadonlyArray<SelectedTool> => {
-        const operation = registry.get(id)
-        return operation === undefined || !isUnaryOperation(operation) ? [] : [{ operation, exposure: markedTools.get(id) }]
-      })
-    const resources = marked.flatMap((entry): ReadonlyArray<ResourceDescriptor> => {
-      if (entry._tag !== 'Resource') return []
-      const read = registry.get(entry.read)
-      if (read === undefined || !isUnaryOperation(read) || excluded(entry.read)) return []
-      const watch = entry.watch === undefined ? undefined : registry.get(entry.watch)
-      return [
-        {
-          uri: entry.uri,
-          name: entry.name,
-          description: entry.description ?? read.description ?? entry.name,
-          read: entry.read,
-          readInput: entry.readInput ?? {},
-          watch: watch === undefined || watch.kind !== 'subscription' ? null : watch.id,
-          watchInput: entry.watchInput ?? {},
-        },
-      ]
+  const excluded = (id: string) => (input.exclude ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id))
+  const wanted = (id: string) => (input.operations === undefined || input.operations.includes(id)) && !excluded(id)
+  // Two entries for one operation merge, the later one's fields winning: a plugin may add a `render` to a default entry.
+  const markedTools = new Map<string, ToolExposure>()
+  for (const entry of marked) if (entry._tag === 'Tool') markedTools.set(entry.operation, { ...markedTools.get(entry.operation), ...entry })
+  const ids =
+    input.scope === 'all'
+      ? [...registry.keys()]
+      : [...markedTools.keys(), ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id)))]
+  const entries = [...new Set(ids)]
+    .filter(wanted)
+    .sort()
+    .flatMap((id): ReadonlyArray<SelectedTool> => {
+      const operation = registry.get(id)
+      return operation === undefined || !isUnaryOperation(operation) ? [] : [{ operation, exposure: markedTools.get(id) }]
     })
-    return { entries, resources }
+  const resources = marked.flatMap((entry): ReadonlyArray<ResourceDescriptor> => {
+    if (entry._tag !== 'Resource') return []
+    const read = registry.get(entry.read)
+    if (read === undefined || !isUnaryOperation(read) || excluded(entry.read)) return []
+    const watch = entry.watch === undefined ? undefined : registry.get(entry.watch)
+    return [
+      {
+        uri: entry.uri,
+        name: entry.name,
+        description: entry.description ?? read.description ?? entry.name,
+        read: entry.read,
+        readInput: entry.readInput ?? {},
+        watch: watch === undefined || watch.kind !== 'subscription' ? null : watch.id,
+        watchInput: entry.watchInput ?? {},
+      },
+    ]
   })
+  return { entries, resources }
+})
 
 /**
  * `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. Its JSON
  * Schemas are built here and nowhere earlier: a command that serves no MCP never describes a tool.
  */
-export const listTools = (input: ToolsListInput) =>
-  Effect.gen(function* () {
-    const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
-    const selected = yield* selectTools(input)
+export const listTools = Effect.fn('tools list')(function* (input: ToolsListInput) {
+  const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
+  const selected = yield* selectTools(input)
 
-    return {
-      // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
-      tools: selected.entries.map(entry => {
-        const described = describeTool(entry.operation, entry.exposure, describes)
-        return described.title === undefined ? { ...described, title: TextKit.toolName(entry.operation.description ?? entry.operation.id) } : described
-      }),
-      resources: selected.resources,
-    }
-  })
+  return {
+    // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
+    tools: selected.entries.map(entry => {
+      const described = describeTool(entry.operation, entry.exposure, describes)
+      return described.title === undefined ? { ...described, title: TextKit.toolName(entry.operation.description ?? entry.operation.id) } : described
+    }),
+    resources: selected.resources,
+  }
+})
 
 /** `tools.ids`: the same selection, keeping only the ids: no JSON Schema is built. */
 const listToolIds = Effect.fn('tool ids list')(function* (input: ToolsListInput) {

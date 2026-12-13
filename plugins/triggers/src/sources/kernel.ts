@@ -23,20 +23,19 @@ const RunConfig = Schema.Struct({
 })
 type RunConfig = typeof RunConfig.Type
 
-const runData = (runId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const run = yield* kernel.invoke(runsGet, { runId })
+const runData = Effect.fn('data run')(function* (runId: string) {
+  const kernel = yield* Kernel
+  const run = yield* kernel.invoke(runsGet, { runId })
 
-    return {
-      runId: run.runId,
-      kind: run.kind,
-      threadId: run.threadId,
-      state: run.state,
-      reason: run.reason,
-      output: Template.bounded(run.output ?? null, 2_000),
-    }
-  })
+  return {
+    runId: run.runId,
+    kind: run.kind,
+    threadId: run.threadId,
+    state: run.state,
+    reason: run.reason,
+    output: Template.bounded(run.output ?? null, 2_000),
+  }
+})
 
 /** What a run event carries: one run, or every listed run of a batched "all done" event. */
 const RunEventData = Schema.Struct({
@@ -410,20 +409,19 @@ const outcomePlugins = (outcome: ReloadOutcome): ReadonlyArray<string> => [
  * for a reload that happened before it was created. `plugins.history` (whose entries carry `at`) is the only timestamp
  * available: an outcome naming an old entry, or naming none while nothing at all happened since, is history.
  */
-const historyBefore = (createdAt: number) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const entries = yield* kernel.invokeEncoded('plugins.history', {}).pipe(
-      Effect.flatMap(encoded => decodedHistory(encoded)),
-      // A kernel without the plugin host has no outcomes either: the stream below is where that shows.
-      Effect.orElseSucceed((): ReadonlyArray<{ readonly id: number; readonly at: number }> => []),
-    )
+const historyBefore = Effect.fn('history before')(function* (createdAt: number) {
+  const kernel = yield* Kernel
+  const entries = yield* kernel.invokeEncoded('plugins.history', {}).pipe(
+    Effect.flatMap(encoded => decodedHistory(encoded)),
+    // A kernel without the plugin host has no outcomes either: the stream below is where that shows.
+    Effect.orElseSucceed((): ReadonlyArray<{ readonly id: number; readonly at: number }> => []),
+  )
 
-    return {
-      old: new Set(entries.filter(entry => entry.at < createdAt).map(entry => entry.id)),
-      quiet: entries.every(entry => entry.at < createdAt),
-    }
-  })
+  return {
+    old: new Set(entries.filter(entry => entry.at < createdAt).map(entry => entry.id)),
+    quiet: entries.every(entry => entry.at < createdAt),
+  }
+})
 
 const pluginSummary = (outcome: ReloadOutcome) => {
   const named = outcomePlugins(outcome)

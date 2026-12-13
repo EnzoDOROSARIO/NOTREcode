@@ -145,15 +145,14 @@ type DocumentFields = { -readonly [Key in keyof PackDocument]: PackDocument[Key]
 type PackOrigin = NonNullable<PackDocument['origin']>
 type OriginFields = { -readonly [Key in keyof PackOrigin]: PackOrigin[Key] }
 
-const isClaudePlugin = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (yield* fs.exists(path.join(root, '.claude-plugin', 'plugin.json'))) return true
-    for (const each of ['commands', 'agents', 'skills', path.join('hooks', 'hooks.json'), '.mcp.json']) if (yield* fs.exists(path.join(root, each))) return true
+const isClaudePlugin = Effect.fn('is claude plugin')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (yield* fs.exists(path.join(root, '.claude-plugin', 'plugin.json'))) return true
+  for (const each of ['commands', 'agents', 'skills', path.join('hooks', 'hooks.json'), '.mcp.json']) if (yield* fs.exists(path.join(root, each))) return true
 
-    return false
-  })
+  return false
+})
 
 /**
  * Reads the plugin at `root`. `filesRoot` is where the plugin folder will live once installed: `${CLAUDE_PLUGIN_ROOT}`

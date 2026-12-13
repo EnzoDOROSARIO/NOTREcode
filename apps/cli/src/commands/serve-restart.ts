@@ -55,15 +55,19 @@ type ServiceRestartReceipt =
 type ServiceRunner<R = never> = (argv: ReadonlyArray<string>) => Effect.Effect<{ readonly code: number; readonly output: string }, never, R>
 
 /** The unit file this machine actually has, or `null`: a directory without the file is a machine with no unit. */
-const locate = (input: { readonly platform: string; readonly userHome: string; readonly xdgConfigHome: string | undefined; readonly file?: string }) =>
-  Effect.gen(function* () {
-    const unit = managedUnit(input)
-    if (unit === null) return null
-    const fs = yield* FileSystem.FileSystem
-    const found = yield* fs.exists(unit.file).pipe(Effect.orElseSucceed(() => false))
+const locate = Effect.fn('cli locate')(function* (input: {
+  readonly platform: string
+  readonly userHome: string
+  readonly xdgConfigHome: string | undefined
+  readonly file?: string
+}) {
+  const unit = managedUnit(input)
+  if (unit === null) return null
+  const fs = yield* FileSystem.FileSystem
+  const found = yield* fs.exists(unit.file).pipe(Effect.orElseSucceed(() => false))
 
-    return found ? unit : null
-  })
+  return found ? unit : null
+})
 
 const journalCommand = 'journalctl --user -u notrecode-serve.service -n 50 --no-pager'
 

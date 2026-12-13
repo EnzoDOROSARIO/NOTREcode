@@ -61,12 +61,11 @@ const repoRoot = Effect.gen(function* () {
 })
 
 /** Where the generated scoped tsconfigs and the incremental state live: ignored with `node_modules`, never committed. */
-const storeOf = (root: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
+const storeOf = Effect.fn('store of')(function* (root: string) {
+  const path = yield* Path.Path
 
-    return path.join(root, 'node_modules', '.cache', 'notrecode-typecheck')
-  })
+  return path.join(root, 'node_modules', '.cache', 'notrecode-typecheck')
+})
 
 /** A command's stdout, or `None` when it exits non-zero: a repository this cannot read is a run that covers everything. */
 const capture = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string }) =>
@@ -84,49 +83,46 @@ const capture = (options: { readonly command: string; readonly args: ReadonlyArr
   )
 
 /** The revision the changed files are read against: the configured base, `origin/main`, then `main`. */
-const baseOf = (options: { readonly root: string; readonly configured: string | undefined }) =>
-  Effect.gen(function* () {
-    const candidates = [options.configured, 'origin/main', 'main'].filter((candidate): candidate is string => candidate !== undefined && candidate !== '')
-    for (const candidate of candidates) {
-      const merged = yield* capture({ command: 'git', args: ['merge-base', 'HEAD', candidate], cwd: options.root })
-      if (Option.isSome(merged) && merged.value.trim() !== '') return Option.some(merged.value.trim())
-    }
+const baseOf = Effect.fn('base of')(function* (options: { readonly root: string; readonly configured: string | undefined }) {
+  const candidates = [options.configured, 'origin/main', 'main'].filter((candidate): candidate is string => candidate !== undefined && candidate !== '')
+  for (const candidate of candidates) {
+    const merged = yield* capture({ command: 'git', args: ['merge-base', 'HEAD', candidate], cwd: options.root })
+    if (Option.isSome(merged) && merged.value.trim() !== '') return Option.some(merged.value.trim())
+  }
 
-    return Option.none<string>()
-  })
+  return Option.none<string>()
+})
 
 /**
  * The changed files against a base commit: everything tracked that differs from it, plus every untracked file. A
  * deleted path counts: deleting a module breaks the imports of it, and the packages that import it are its dependents.
  */
-const changedFilesOf = (options: { readonly root: string; readonly base: string }) =>
-  Effect.gen(function* () {
-    const tracked = yield* capture({ command: 'git', args: ['diff', '--name-only', '--no-renames', '-z', options.base], cwd: options.root })
-    const untracked = yield* capture({ command: 'git', args: ['ls-files', '--others', '--exclude-standard', '-z'], cwd: options.root })
+const changedFilesOf = Effect.fn('changed files of')(function* (options: { readonly root: string; readonly base: string }) {
+  const tracked = yield* capture({ command: 'git', args: ['diff', '--name-only', '--no-renames', '-z', options.base], cwd: options.root })
+  const untracked = yield* capture({ command: 'git', args: ['ls-files', '--others', '--exclude-standard', '-z'], cwd: options.root })
 
-    const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
-    return [...new Set(names.filter(name => name !== ''))].toSorted()
-  })
+  const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
+  return [...new Set(names.filter(name => name !== ''))].toSorted()
+})
 
 /** The workspace packages, their repo-relative directories and their workspace dependencies. */
-const packageScopesOf = (root: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const manifests = yield* WorkspaceGraph.load(root)
+const packageScopesOf = Effect.fn('package scopes of')(function* (root: string) {
+  const path = yield* Path.Path
+  const manifests = yield* WorkspaceGraph.load(root)
 
-    const edges = WorkspaceGraph.edges(manifests)
-    return manifests.flatMap(manifest =>
-      manifest.name === undefined
-        ? []
-        : [
-            {
-              name: manifest.name,
-              directory: path.relative(root, manifest.directory).split(path.sep).join('/'),
-              dependencies: edges.filter(edge => edge.from === manifest.name).map(edge => edge.to),
-            },
-          ],
-    )
-  })
+  const edges = WorkspaceGraph.edges(manifests)
+  return manifests.flatMap(manifest =>
+    manifest.name === undefined
+      ? []
+      : [
+          {
+            name: manifest.name,
+            directory: path.relative(root, manifest.directory).split(path.sep).join('/'),
+            dependencies: edges.filter(edge => edge.from === manifest.name).map(edge => edge.to),
+          },
+        ],
+  )
+})
 
 /** A short stable name for one scope: the generated config and its incremental state are named after it. */
 const scopeNameOf = (include: ReadonlyArray<string>) =>
@@ -144,29 +140,28 @@ const scopeNameOf = (include: ReadonlyArray<string>) =>
  * (every `.d.ts` under the root include directories) rides along: an affected package reaches another package's module through an import, but never
  * that package's ambient `declare module` file, which the whole-repository check does see.
  */
-const writeScopedConfig = (options: {
+const writeScopedConfig = Effect.fn('scoped config write')(function* (options: {
   readonly root: string
   readonly include: ReadonlyArray<string>
   readonly ambient: ReadonlyArray<string>
   readonly name: string
-}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const store = yield* storeOf(options.root)
-    const file = path.join(store, `tsconfig-${options.name}.json`)
-    const body = {
-      extends: path.join(options.root, 'tsconfig.base.json'),
-      include: [
-        ...options.include.map(directory => path.join(options.root, directory)),
-        ...options.ambient.filter(entry => !entry.endsWith('.ts')).map(directory => path.join(options.root, directory, '**', '*.d.ts')),
-      ],
-    }
-    yield* fs.makeDirectory(store, { recursive: true })
-    yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const store = yield* storeOf(options.root)
+  const file = path.join(store, `tsconfig-${options.name}.json`)
+  const body = {
+    extends: path.join(options.root, 'tsconfig.base.json'),
+    include: [
+      ...options.include.map(directory => path.join(options.root, directory)),
+      ...options.ambient.filter(entry => !entry.endsWith('.ts')).map(directory => path.join(options.root, directory, '**', '*.d.ts')),
+    ],
+  }
+  yield* fs.makeDirectory(store, { recursive: true })
+  yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
 
-    return file
-  })
+  return file
+})
 
 /** tsrs over one config, with the checker bound and the incremental state it keeps between runs. */
 const tsrs = (options: {

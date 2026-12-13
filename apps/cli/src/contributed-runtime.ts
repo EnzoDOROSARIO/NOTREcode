@@ -62,23 +62,22 @@ interface BootOptions {
  * called `invokeServer` itself. The contribution's target is the default, so `server.invoke(operation, input)` reaches
  * the server its own flags named without the module naming one: a command declares no address flag of its own.
  */
-const serverService = (target: RemoteTarget) =>
-  Effect.gen(function* () {
-    const runtime = yield* Runtime
-    const secrets = yield* Secrets
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+const serverService = Effect.fn('server service')(function* (target: RemoteTarget) {
+  const runtime = yield* Runtime
+  const secrets = yield* Secrets
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
-    const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
-    return {
-      invoke: (operation, input, at = named) =>
-        serverTarget(at).pipe(
-          Effect.provideService(Runtime, runtime),
-          Effect.provideService(Secrets, secrets),
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.flatMap(server => invokeServer(server, operation, input)),
-        ),
-    } satisfies ServerShape
-  })
+  const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
+  return {
+    invoke: (operation, input, at = named) =>
+      serverTarget(at).pipe(
+        Effect.provideService(Runtime, runtime),
+        Effect.provideService(Secrets, secrets),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.flatMap(server => invokeServer(server, operation, input)),
+      ),
+  } satisfies ServerShape
+})
 
 /** What a `boot: 'none'` command gets instead of a kernel and a server: it declared it needs neither, so reaching one is its bug. */
 const noProfile = () =>
@@ -108,35 +107,34 @@ const bootlessServer: ServerShape = { invoke: () => Effect.fail(noProfile()) }
  * the two effects need (the kernel whose generation owns the manifest, the platform it is written through) are captured
  * here, so a command calls them without declaring a service of its own.
  */
-const installationHere = (options: { readonly remote: boolean }) =>
-  Effect.gen(function* () {
-    const runtime = yield* Runtime
-    const context = yield* Effect.context<CliEnvironment>()
+const installationHere = Effect.fn('installation here')(function* (options: { readonly remote: boolean }) {
+  const runtime = yield* Runtime
+  const context = yield* Effect.context<CliEnvironment>()
 
-    return {
-      home: runtime.config.home,
-      refreshManifest: (options.remote
-        ? Effect.void
-        : Effect.flatMap(Kernel, kernel =>
-            exposedManifest
-              .refresh(kernel)
-              .pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause))),
-          )
-      ).pipe(Effect.provideContext(context)),
-      manifestDiagnostics: (ids: ReadonlyArray<string>) =>
-        Effect.flatMap(Kernel, kernel =>
-          exposedManifest.write(kernel).pipe(
-            Effect.orElseSucceed(() => []),
-            Effect.map(operations =>
-              exposedPlan
-                .dropped({ operations })
-                .filter(each => ids.includes(each.operation))
-                .map(each => `notre ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
-            ),
+  return {
+    home: runtime.config.home,
+    refreshManifest: (options.remote
+      ? Effect.void
+      : Effect.flatMap(Kernel, kernel =>
+          exposedManifest
+            .refresh(kernel)
+            .pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next command rebuilds it', cause))),
+        )
+    ).pipe(Effect.provideContext(context)),
+    manifestDiagnostics: (ids: ReadonlyArray<string>) =>
+      Effect.flatMap(Kernel, kernel =>
+        exposedManifest.write(kernel).pipe(
+          Effect.orElseSucceed(() => []),
+          Effect.map(operations =>
+            exposedPlan
+              .dropped({ operations })
+              .filter(each => ids.includes(each.operation))
+              .map(each => `notre ${each.path} (${each.operation}${each.alias ? ', alias' : ''}) dropped: ${each.reason}; run it with ${each.fallback}`),
           ),
-        ).pipe(Effect.provideContext(context)),
-    } satisfies CliInstallationShape
-  })
+        ),
+      ).pipe(Effect.provideContext(context)),
+  } satisfies CliInstallationShape
+})
 
 /**
  * A command whose plugin this installation has off, run with nothing booted. Its own module answers in its own words

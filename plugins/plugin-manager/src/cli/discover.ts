@@ -125,62 +125,64 @@ const sourceNotes = (sources: ReadonlyArray<MarketSourceStatus>): ReadonlyArray<
   })
 }
 
-const listing = (options: { readonly query: string; readonly sources: ReadonlyArray<MarketSourceStatus>; readonly entries: ReadonlyArray<DiscoverRow> }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* render(
-      { query: options.query, sources: sourceLinesOf(options.sources), entries: options.entries },
-      Effect.gen(function* () {
-        const notes = sourceNotes(options.sources)
-        if (options.entries.length === 0) {
-          yield* out.line(options.query.trim() === '' ? 'the catalog lists no plugin' : `no plugin matches ${JSON.stringify(options.query)}`)
-          for (const note of notes) yield* out.line(note)
-          return yield* out.status('every plugin: notre plugins discover; a plugin by its source: notre plugins add <source>')
-        }
-        const width = yield* frame
-        const idWidth = Math.max(...options.entries.map(row => cellWidth(row.id))) + 2
-        for (const row of options.entries) for (const line of rowLines(row, idWidth, width)) yield* out.line(line)
+const listing = Effect.fn('plugin-manager listing')(function* (options: {
+  readonly query: string
+  readonly sources: ReadonlyArray<MarketSourceStatus>
+  readonly entries: ReadonlyArray<DiscoverRow>
+}) {
+  const out = yield* Output
+  yield* render(
+    { query: options.query, sources: sourceLinesOf(options.sources), entries: options.entries },
+    Effect.gen(function* () {
+      const notes = sourceNotes(options.sources)
+      if (options.entries.length === 0) {
+        yield* out.line(options.query.trim() === '' ? 'the catalog lists no plugin' : `no plugin matches ${JSON.stringify(options.query)}`)
         for (const note of notes) yield* out.line(note)
-        const on = options.entries.filter(row => row.state === 'on').length
-        const available = options.entries.filter(row => row.state === 'available').length
-        const local = options.entries.length - available
-        const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the catalogs`])].join(', ')
-        yield* out.status(`${counts}; \`notre plugins discover <id>\` for its features and next command`)
-      }),
-    )
-  })
+        return yield* out.status('every plugin: notre plugins discover; a plugin by its source: notre plugins add <source>')
+      }
+      const width = yield* frame
+      const idWidth = Math.max(...options.entries.map(row => cellWidth(row.id))) + 2
+      for (const row of options.entries) for (const line of rowLines(row, idWidth, width)) yield* out.line(line)
+      for (const note of notes) yield* out.line(note)
+      const on = options.entries.filter(row => row.state === 'on').length
+      const available = options.entries.filter(row => row.state === 'available').length
+      const local = options.entries.length - available
+      const counts = [...(local === 0 ? [] : [`${on} of ${local} on`]), ...(available === 0 ? [] : [`${available} in the catalogs`])].join(', ')
+      yield* out.status(`${counts}; \`notre plugins discover <id>\` for its features and next command`)
+    }),
+  )
+})
 
-const detail = (options: { readonly sources: ReadonlyArray<MarketSourceStatus>; readonly entry: DiscoverDetail }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    yield* render(
-      { sources: sourceLinesOf(options.sources), entry: options.entry },
-      Effect.gen(function* () {
-        const entry = options.entry
-        const width = yield* frame
-        const title = entry.name.toLowerCase() === entry.id.toLowerCase() ? entry.id : `${entry.name} (${entry.id})`
-        yield* out.line(`${glyphs[entry.state]} ${title}${entry.version === null ? '' : ` ${entry.version}`} · ${stateWords[entry.state]}`)
-        yield* out.line(entry.pitch)
-        yield* out.line(`source    ${entry.kind === 'builtin' ? 'built in' : entry.source}`)
-        if (entry.listedBy !== null) yield* out.line(`catalog   ${entry.listedBy}`)
-        if (entry.signature !== null) yield* out.line(`signature ${signatureWords[entry.signature]}${entry.signer === null ? '' : ` by ${entry.signer}`}`)
-        if (entry.declaredFeatures.length > 0) {
-          yield* out.line(`features (${entry.declaredFeatures.length})`)
-          const idWidth = Math.max(...entry.declaredFeatures.map(feature => cellWidth(feature.id))) + 2
-          // One line each, cut at the frame: `--json` carries every summary whole.
-          for (const feature of entry.declaredFeatures)
-            yield* out.line(truncateToWidth(`  ${padToWidth(feature.id, idWidth, 'left')}${feature.title}: ${feature.summary}`, width))
-        }
-        if (entry.useCases.length > 0) {
-          yield* out.line('use cases')
-          for (const useCase of entry.useCases) yield* out.line(`  ${useCase.replaceAll('**', '')}`)
-        }
-        if (entry.screenshots > 0) yield* out.line(`screens   ${entry.screenshots} (the web Discover page shows them)`)
-        yield* out.line(`next      ${entry.next.command}`)
-        yield* out.status(entry.next.why)
-      }),
-    )
-  })
+const detail = Effect.fn('plugin-manager detail')(function* (options: { readonly sources: ReadonlyArray<MarketSourceStatus>; readonly entry: DiscoverDetail }) {
+  const out = yield* Output
+  yield* render(
+    { sources: sourceLinesOf(options.sources), entry: options.entry },
+    Effect.gen(function* () {
+      const entry = options.entry
+      const width = yield* frame
+      const title = entry.name.toLowerCase() === entry.id.toLowerCase() ? entry.id : `${entry.name} (${entry.id})`
+      yield* out.line(`${glyphs[entry.state]} ${title}${entry.version === null ? '' : ` ${entry.version}`} · ${stateWords[entry.state]}`)
+      yield* out.line(entry.pitch)
+      yield* out.line(`source    ${entry.kind === 'builtin' ? 'built in' : entry.source}`)
+      if (entry.listedBy !== null) yield* out.line(`catalog   ${entry.listedBy}`)
+      if (entry.signature !== null) yield* out.line(`signature ${signatureWords[entry.signature]}${entry.signer === null ? '' : ` by ${entry.signer}`}`)
+      if (entry.declaredFeatures.length > 0) {
+        yield* out.line(`features (${entry.declaredFeatures.length})`)
+        const idWidth = Math.max(...entry.declaredFeatures.map(feature => cellWidth(feature.id))) + 2
+        // One line each, cut at the frame: `--json` carries every summary whole.
+        for (const feature of entry.declaredFeatures)
+          yield* out.line(truncateToWidth(`  ${padToWidth(feature.id, idWidth, 'left')}${feature.title}: ${feature.summary}`, width))
+      }
+      if (entry.useCases.length > 0) {
+        yield* out.line('use cases')
+        for (const useCase of entry.useCases) yield* out.line(`  ${useCase.replaceAll('**', '')}`)
+      }
+      if (entry.screenshots > 0) yield* out.line(`screens   ${entry.screenshots} (the web Discover page shows them)`)
+      yield* out.line(`next      ${entry.next.command}`)
+      yield* out.status(entry.next.why)
+    }),
+  )
+})
 
 /**
  * `notre plugins discover [query]`: every plugin with its pitch and state; a query filters by name, pitch, feature and

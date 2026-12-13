@@ -16,28 +16,27 @@ const optionalVariable = (name: string) => Effect.map(Config.option(Config.Strin
  * `VIBE_HOME`, the XDG data directory) and the one resolver for what is left. OpenCode's storage is a platform data
  * directory, not a dotfolder, so it follows the OS layout. Paths only: nothing is read.
  */
-const defaultProfiles = (path: Path.Path) =>
-  Effect.gen(function* () {
-    const home = yield* Config.String('HOME')
-    const env = {
-      HOME: home,
-      CLAUDE_CONFIG_DIR: yield* optionalVariable('CLAUDE_CONFIG_DIR'),
-      CODEX_HOME: yield* optionalVariable('CODEX_HOME'),
-      COPILOT_HOME: yield* optionalVariable('COPILOT_HOME'),
-      VIBE_HOME: yield* optionalVariable('VIBE_HOME'),
-      XDG_DATA_HOME: yield* optionalVariable('XDG_DATA_HOME'),
-    }
-    const homes = InstallationDirectories.harnessesOf({ env, platform: (yield* Host).platform, path })
-    const at = (value: string | undefined, fallback: string) => value ?? path.join(home, fallback)
+const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path) {
+  const home = yield* Config.String('HOME')
+  const env = {
+    HOME: home,
+    CLAUDE_CONFIG_DIR: yield* optionalVariable('CLAUDE_CONFIG_DIR'),
+    CODEX_HOME: yield* optionalVariable('CODEX_HOME'),
+    COPILOT_HOME: yield* optionalVariable('COPILOT_HOME'),
+    VIBE_HOME: yield* optionalVariable('VIBE_HOME'),
+    XDG_DATA_HOME: yield* optionalVariable('XDG_DATA_HOME'),
+  }
+  const homes = InstallationDirectories.harnessesOf({ env, platform: (yield* Host).platform, path })
+  const at = (value: string | undefined, fallback: string) => value ?? path.join(home, fallback)
 
-    return {
-      claude: at(homes.claude, '.claude'),
-      codex: at(homes.codex, '.codex'),
-      opencode: at(homes.opencode, path.join('.local', 'share', 'opencode')),
-      copilot: at(homes.copilot, '.copilot'),
-      vibe: at(homes.vibe, '.vibe'),
-    } satisfies DefaultProfiles
-  })
+  return {
+    claude: at(homes.claude, '.claude'),
+    codex: at(homes.codex, '.codex'),
+    opencode: at(homes.opencode, path.join('.local', 'share', 'opencode')),
+    copilot: at(homes.copilot, '.copilot'),
+    vibe: at(homes.vibe, '.vibe'),
+  } satisfies DefaultProfiles
+})
 
 /**
  * An account on a CLI's default profile runs the CLI without the variable that would move its home: Claude Code keys

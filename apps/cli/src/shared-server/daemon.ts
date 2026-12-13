@@ -21,19 +21,18 @@ const ServerLock = Schema.Struct({ pid: Schema.Int })
 const decodeServerLock = Schema.fromJsonString(ServerLock)
 
 /** A whole daemon that died leaves its lock; a lock names a live pid only while that daemon runs. */
-const readServerLock = (paths: SlotPaths) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(paths.serverLock).pipe(
-      Effect.catchIf(
-        error => error.reason._tag === 'NotFound',
-        () => Effect.succeed(undefined),
-      ),
-    )
+const readServerLock = Effect.fn('server lock read')(function* (paths: SlotPaths) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(paths.serverLock).pipe(
+    Effect.catchIf(
+      error => error.reason._tag === 'NotFound',
+      () => Effect.succeed(undefined),
+    ),
+  )
 
-    if (text === undefined) return Option.none<number>()
-    return Option.map(Schema.decodeUnknownOption(decodeServerLock)(text), lock => lock.pid)
-  })
+  if (text === undefined) return Option.none<number>()
+  return Option.map(Schema.decodeUnknownOption(decodeServerLock)(text), lock => lock.pid)
+})
 
 const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === 'NotFound'
 const alreadyExists = (error: PlatformError.PlatformError) => error.reason._tag === 'AlreadyExists'
@@ -42,19 +41,18 @@ const alreadyExists = (error: PlatformError.PlatformError) => error.reason._tag 
  * Claims the slot for this process. A lock a live daemon holds means another one already serves this home, build and
  * secret set: this process exits 0 without touching anything. A lock left by a dead pid is removed and claimed.
  */
-const claimServer = (paths: SlotPaths) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const host = yield* Host
-    yield* fs.makeDirectory(paths.directory, { recursive: true, mode: 0o700 })
-    const held = yield* readServerLock(paths)
-    if (Option.isSome(held) && (yield* host.isAlive(held.value))) return false
-    if (Option.isSome(held)) yield* fs.remove(paths.serverLock, { force: true })
-    return yield* fs.writeFileString(paths.serverLock, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
-      Effect.as(true),
-      Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
-    )
-  })
+const claimServer = Effect.fn('claim server')(function* (paths: SlotPaths) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  yield* fs.makeDirectory(paths.directory, { recursive: true, mode: 0o700 })
+  const held = yield* readServerLock(paths)
+  if (Option.isSome(held) && (yield* host.isAlive(held.value))) return false
+  if (Option.isSome(held)) yield* fs.remove(paths.serverLock, { force: true })
+  return yield* fs.writeFileString(paths.serverLock, JSON.stringify({ pid: host.pid }), { flag: 'wx', mode: 0o600 }).pipe(
+    Effect.as(true),
+    Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
+  )
+})
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
@@ -109,28 +107,26 @@ const ledgerFileOf = (path: Path.Path, home: string) => path.join(home, 'leftove
  * The ledger's rows, whole. A file that is absent is an empty ledger; one that cannot be read or decoded fails, because
  * writing an empty ledger over it would erase every record another starter wrote.
  */
-const readLedger = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(file).pipe(Effect.catchIf(isMissing, () => Effect.succeed('[]')))
-    const rows = decodeLedger(text)
-    if (Option.isSome(rows)) return rows.value
-    return yield* new LedgerUnreadable({
-      message: `the ownership ledger ${file} is not a ledger`,
-      hint: `Move ${file} aside, then start the shared server again: it records itself once the file is a ledger.`,
-    })
+const readLedger = Effect.fn('ledger read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(file).pipe(Effect.catchIf(isMissing, () => Effect.succeed('[]')))
+  const rows = decodeLedger(text)
+  if (Option.isSome(rows)) return rows.value
+  return yield* new LedgerUnreadable({
+    message: `the ownership ledger ${file} is not a ledger`,
+    hint: `Move ${file} aside, then start the shared server again: it records itself once the file is a ledger.`,
   })
+})
 
 /** Whole-file replacement through a temporary neighbour and a rename, like the ledger's own writes: no reader sees half. */
-const writeLedger = (file: string, entries: ReadonlyArray<typeof LedgerRow.Type>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-    const temporary = `${file}.${hex(SecureRandom.randomBytesUnsafe(8))}.tmp`
-    yield* fs.writeFileString(temporary, `${JSON.stringify(entries, null, 2)}\n`)
-    yield* fs.rename(temporary, file).pipe(Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)))
-  })
+const writeLedger = Effect.fn('ledger write')(function* (file: string, entries: ReadonlyArray<typeof LedgerRow.Type>) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+  const temporary = `${file}.${hex(SecureRandom.randomBytesUnsafe(8))}.tmp`
+  yield* fs.writeFileString(temporary, `${JSON.stringify(entries, null, 2)}\n`)
+  yield* fs.rename(temporary, file).pipe(Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)))
+})
 
 /**
  * Who started this daemon: the person whose terminal ran the command, named by the login its environment holds (`USER`,
@@ -221,19 +217,18 @@ const defaults: SharedServerSettings = { idleMs: 5 * 60_000, projectIdleMs: 10 *
  * `NOTRECODE_SHARED_SERVER_IDLE_MS` / `_PROJECT_IDLE_MS` / `_GRACE_MS` for tests (the settings apply on restart, so a
  * running daemon keeps its own values). An unreadable config is not fatal: the defaults run, like a plain `notre`.
  */
-const readSettings = (options: { readonly home: string; readonly env: Readonly<Record<string, string | undefined>> }) =>
-  Effect.gen(function* () {
-    const read = yield* readFileSettings({ home: options.home })
+const readSettings = Effect.fn('settings read')(function* (options: { readonly home: string; readonly env: Readonly<Record<string, string | undefined>> }) {
+  const read = yield* readFileSettings({ home: options.home })
 
-    const cli = read.settings.cli
-    const minutes = (value: number | undefined, fallback: number) => (value === undefined ? fallback : value * 60_000)
-    return {
-      idleMs: millisOf(options.env['NOTRECODE_SHARED_SERVER_IDLE_MS']) ?? minutes(cli?.sharedServerIdleMinutes, defaults.idleMs),
-      projectIdleMs: millisOf(options.env['NOTRECODE_SHARED_SERVER_PROJECT_IDLE_MS']) ?? minutes(cli?.sharedServerProjectIdleMinutes, defaults.projectIdleMs),
-      maxProjects: cli?.sharedServerMaxProjects ?? defaults.maxProjects,
-      graceMs: millisOf(options.env['NOTRECODE_SHARED_SERVER_GRACE_MS']) ?? defaults.graceMs,
-    } satisfies SharedServerSettings
-  })
+  const cli = read.settings.cli
+  const minutes = (value: number | undefined, fallback: number) => (value === undefined ? fallback : value * 60_000)
+  return {
+    idleMs: millisOf(options.env['NOTRECODE_SHARED_SERVER_IDLE_MS']) ?? minutes(cli?.sharedServerIdleMinutes, defaults.idleMs),
+    projectIdleMs: millisOf(options.env['NOTRECODE_SHARED_SERVER_PROJECT_IDLE_MS']) ?? minutes(cli?.sharedServerProjectIdleMinutes, defaults.projectIdleMs),
+    maxProjects: cli?.sharedServerMaxProjects ?? defaults.maxProjects,
+    graceMs: millisOf(options.env['NOTRECODE_SHARED_SERVER_GRACE_MS']) ?? defaults.graceMs,
+  } satisfies SharedServerSettings
+})
 
 /** How often the maintenance tick runs: five seconds, or half the shortest idle window when a test shrinks one. */
 const tickIntervalOf = (settings: SharedServerSettings) =>

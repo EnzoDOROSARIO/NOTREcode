@@ -18,28 +18,27 @@ const nameOf = (file: globalThis.File) => (file.name === '' ? 'pasted' : file.na
  * Reads files into pending attachments; files over the limit are reported by name instead, and so is each one whose read
  * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach.
  */
-export const readFiles = (files: ReadonlyArray<globalThis.File>) =>
-  Effect.gen(function* () {
-    const fitting = files.filter(file => file.size <= maxBytes)
-    const tooLarge = files.filter(file => file.size > maxBytes).map(file => file.name)
-    const read = yield* Effect.forEach(fitting, file =>
-      HtmlFiles.readAsDataUrl(file).pipe(
-        Effect.match({
-          onFailure: () => ({ _tag: 'Unreadable' as const, name: nameOf(file) }),
-          onSuccess: dataUrl => ({
-            _tag: 'Read' as const,
-            item: { name: nameOf(file), mediaType: file.type === '' ? 'application/octet-stream' : file.type, size: file.size, dataUrl },
-          }),
+export const readFiles = Effect.fn('files read')(function* (files: ReadonlyArray<globalThis.File>) {
+  const fitting = files.filter(file => file.size <= maxBytes)
+  const tooLarge = files.filter(file => file.size > maxBytes).map(file => file.name)
+  const read = yield* Effect.forEach(fitting, file =>
+    HtmlFiles.readAsDataUrl(file).pipe(
+      Effect.match({
+        onFailure: () => ({ _tag: 'Unreadable' as const, name: nameOf(file) }),
+        onSuccess: dataUrl => ({
+          _tag: 'Read' as const,
+          item: { name: nameOf(file), mediaType: file.type === '' ? 'application/octet-stream' : file.type, size: file.size, dataUrl },
         }),
-      ),
-    )
+      }),
+    ),
+  )
 
-    return {
-      items: read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
-      tooLarge,
-      unreadable: read.flatMap(entry => (entry._tag === 'Unreadable' ? [entry.name] : [])),
-    }
-  })
+  return {
+    items: read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
+    tooLarge,
+    unreadable: read.flatMap(entry => (entry._tag === 'Unreadable' ? [entry.name] : [])),
+  }
+})
 
 /**
  * Where the page draws one picture or video from, through the same operations agents and the CLI use: an `artifact:` uri

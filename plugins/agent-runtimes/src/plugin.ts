@@ -132,21 +132,20 @@ const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: b
   return undefined
 }
 
-const activeRun = (threadId: string, agent: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const runs = yield* kernel
-      .invoke(runsList, { kind: externalTurnKindOf(agent), threadId, states: [...activeStates], limit: 10 })
-      .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-    for (const run of runs) {
-      const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-      const input = decodeTurnInput(detail.input)
-      if (input._tag === 'Some' && input.value.agent === agent)
-        return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
-    }
+const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
+  const kernel = yield* Kernel
+  const runs = yield* kernel
+    .invoke(runsList, { kind: externalTurnKindOf(agent), threadId, states: [...activeStates], limit: 10 })
+    .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+  for (const run of runs) {
+    const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+    const input = decodeTurnInput(detail.input)
+    if (input._tag === 'Some' && input.value.agent === agent)
+      return { runId: run.runId, state: run.state, execution: input.value.execution } satisfies JoinedTurn
+  }
 
-    return null
-  })
+  return null
+})
 
 /**
  * Whether a caller naming `asked` joins `recorded`: the same worker, the same account and the same requested model. An

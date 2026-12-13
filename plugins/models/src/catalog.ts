@@ -159,45 +159,43 @@ const createTable = (sql: SqlClient.SqlClient) =>
  * What the last refresh stored. The table is created on the first read or refresh, never at boot: an installation that
  * never asks about a model writes nothing.
  */
-const storedRows = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    yield* createTable(sql)
-    const rows = yield* sql<StoredRow>`SELECT id, context_window, max_output, input_pm, output_pm, cached_pm FROM models_catalog`
+const storedRows = Effect.fn('stored rows')(function* (sql: SqlClient.SqlClient) {
+  yield* createTable(sql)
+  const rows = yield* sql<StoredRow>`SELECT id, context_window, max_output, input_pm, output_pm, cached_pm FROM models_catalog`
 
-    const catalog = new Map<string, CatalogRow>()
-    for (const raw of rows) {
-      const row = Schema.decodeUnknownOption(StoredRow)(raw)
-      if (Option.isNone(row)) continue
-      const contextWindow = positiveInteger(row.value.context_window)
-      if (contextWindow === null) continue
-      catalog.set(row.value.id, {
-        id: row.value.id,
-        limits: { contextWindow, maxOutputTokens: positiveInteger(row.value.max_output ?? undefined) },
-        price:
-          row.value.input_pm === null || row.value.output_pm === null
-            ? null
-            : row.value.cached_pm === null
-              ? { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm }
-              : { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm, cachedInputPerMillion: row.value.cached_pm },
-      })
-    }
-    return catalog
-  })
+  const catalog = new Map<string, CatalogRow>()
+  for (const raw of rows) {
+    const row = Schema.decodeUnknownOption(StoredRow)(raw)
+    if (Option.isNone(row)) continue
+    const contextWindow = positiveInteger(row.value.context_window)
+    if (contextWindow === null) continue
+    catalog.set(row.value.id, {
+      id: row.value.id,
+      limits: { contextWindow, maxOutputTokens: positiveInteger(row.value.max_output ?? undefined) },
+      price:
+        row.value.input_pm === null || row.value.output_pm === null
+          ? null
+          : row.value.cached_pm === null
+            ? { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm }
+            : { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm, cachedInputPerMillion: row.value.cached_pm },
+    })
+  }
+  return catalog
+})
 
-const storeRows = (sql: SqlClient.SqlClient, rows: ReadonlyArray<CatalogRow>, fetchedAt: number) =>
-  Effect.gen(function* () {
-    yield* createTable(sql)
-    yield* Effect.forEach(
-      rows,
-      row =>
-        sql`INSERT INTO models_catalog (id, context_window, max_output, input_pm, output_pm, cached_pm, fetched_at)
+const storeRows = Effect.fn('store rows')(function* (sql: SqlClient.SqlClient, rows: ReadonlyArray<CatalogRow>, fetchedAt: number) {
+  yield* createTable(sql)
+  yield* Effect.forEach(
+    rows,
+    row =>
+      sql`INSERT INTO models_catalog (id, context_window, max_output, input_pm, output_pm, cached_pm, fetched_at)
           VALUES (${row.id}, ${row.limits.contextWindow}, ${row.limits.maxOutputTokens}, ${row.price?.inputPerMillion ?? null},
             ${row.price?.outputPerMillion ?? null}, ${row.price?.cachedInputPerMillion ?? null}, ${fetchedAt})
           ON CONFLICT(id) DO UPDATE SET context_window = excluded.context_window, max_output = excluded.max_output,
             input_pm = excluded.input_pm, output_pm = excluded.output_pm, cached_pm = excluded.cached_pm, fetched_at = excluded.fetched_at`,
-      { discard: true },
-    )
-  })
+    { discard: true },
+  )
+})
 
 interface CatalogShape {
   /** Every model the snapshot or the last refresh knows; the two reads happen once, then the map is kept. */
@@ -220,66 +218,65 @@ const corruptStoreHint = 'Check that the database under NOTRECODE_HOME is writab
  * Neither read happens in setup (golden rule 10): the snapshot module loads on first use, the table is created on the
  * first read or refresh.
  */
-const create = (options: CatalogOptions) =>
-  Effect.gen(function* () {
-    const load = yield* Effect.cached(
-      Effect.gen(function* () {
-        const generated = (yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot.rows
-        // A published row fills a model models.dev misses; a snapshot row for the same id wins over it.
-        const snapshot = rowsOfSnapshot([...publishedRows, ...generated])
-        if (Option.isNone(options.sql)) return snapshot
-        const stored = yield* storedRows(options.sql.value)
+const create = Effect.fn('models create')(function* (options: CatalogOptions) {
+  const load = yield* Effect.cached(
+    Effect.gen(function* () {
+      const generated = (yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot.rows
+      // A published row fills a model models.dev misses; a snapshot row for the same id wins over it.
+      const snapshot = rowsOfSnapshot([...publishedRows, ...generated])
+      if (Option.isNone(options.sql)) return snapshot
+      const stored = yield* storedRows(options.sql.value)
 
-        return stored.size === 0 ? snapshot : new Map([...snapshot, ...stored])
-      }),
+      return stored.size === 0 ? snapshot : new Map([...snapshot, ...stored])
+    }),
+  )
+  const cache = yield* Ref.make(load)
+
+  const refresh = Effect.gen(function* () {
+    const http = options.http
+    if (Option.isNone(http)) {
+      return yield* new CatalogRefreshFailed({
+        message: `no HTTP client is available to read ${options.url}`,
+        hint: 'Provide an HttpClient (the CLI and web profiles do).',
+      })
+    }
+    const unreachable = (error: unknown) =>
+      new CatalogRefreshFailed({
+        message: `could not read ${options.url}: ${String(error)}`,
+        hint: 'Check models.catalog.url, or keep using the bundled snapshot.',
+      })
+    const fetched = yield* Effect.gen(function* () {
+      const response = yield* HttpClient.filterStatusOk(http.value).get(options.url)
+      return yield* HttpClientResponse.schemaBodyJson(ModelsDevDocument)(response)
+    }).pipe(
+      Effect.catchTag('HttpClientError', error => Effect.fail(unreachable(error.reason._tag))),
+      Effect.catchTag('SchemaError', error => Effect.fail(unreachable(error.message))),
     )
-    const cache = yield* Ref.make(load)
-
-    const refresh = Effect.gen(function* () {
-      const http = options.http
-      if (Option.isNone(http)) {
-        return yield* new CatalogRefreshFailed({
-          message: `no HTTP client is available to read ${options.url}`,
-          hint: 'Provide an HttpClient (the CLI and web profiles do).',
-        })
-      }
-      const unreachable = (error: unknown) =>
-        new CatalogRefreshFailed({
-          message: `could not read ${options.url}: ${String(error)}`,
-          hint: 'Check models.catalog.url, or keep using the bundled snapshot.',
-        })
-      const fetched = yield* Effect.gen(function* () {
-        const response = yield* HttpClient.filterStatusOk(http.value).get(options.url)
-        return yield* HttpClientResponse.schemaBodyJson(ModelsDevDocument)(response)
-      }).pipe(
-        Effect.catchTag('HttpClientError', error => Effect.fail(unreachable(error.reason._tag))),
-        Effect.catchTag('SchemaError', error => Effect.fail(unreachable(error.message))),
+    const decoded = fromModelsDev({ document: fetched, providers: ModelCatalog.knownProviderIds })
+    const fetchedAt = yield* Clock.currentTimeMillis
+    if (Option.isSome(options.sql)) {
+      yield* storeRows(options.sql.value, decoded.rows, fetchedAt).pipe(
+        Effect.catchTag('SqlError', error =>
+          Effect.fail(new CatalogRefreshFailed({ message: `could not store the catalog: ${error.message}`, hint: corruptStoreHint })),
+        ),
       )
-      const decoded = fromModelsDev({ document: fetched, providers: ModelCatalog.knownProviderIds })
-      const fetchedAt = yield* Clock.currentTimeMillis
-      if (Option.isSome(options.sql)) {
-        yield* storeRows(options.sql.value, decoded.rows, fetchedAt).pipe(
-          Effect.catchTag('SqlError', error =>
-            Effect.fail(new CatalogRefreshFailed({ message: `could not store the catalog: ${error.message}`, hint: corruptStoreHint })),
-          ),
-        )
-        // The next read merges the stored rows over the snapshot again, so a second refresh never stacks.
-        yield* Ref.set(cache, load)
-      }
-
-      return {
-        models: decoded.rows.length,
-        skipped: decoded.skipped,
-        fetchedAt,
-        source: Option.isNone(options.sql) ? 'models.dev (memory only)' : 'models.dev (sqlite)',
-      } satisfies CatalogRefresh
-    })
+      // The next read merges the stored rows over the snapshot again, so a second refresh never stacks.
+      yield* Ref.set(cache, load)
+    }
 
     return {
-      rows: Effect.flatMap(Ref.get(cache), load => load),
-      refresh,
-    } satisfies CatalogShape
+      models: decoded.rows.length,
+      skipped: decoded.skipped,
+      fetchedAt,
+      source: Option.isNone(options.sql) ? 'models.dev (memory only)' : 'models.dev (sqlite)',
+    } satisfies CatalogRefresh
   })
+
+  return {
+    rows: Effect.flatMap(Ref.get(cache), load => load),
+    refresh,
+  } satisfies CatalogShape
+})
 
 /**
  * The model catalog of an installation: the bundled models.dev snapshot, overridden by whatever the last

@@ -107,74 +107,72 @@ const linkedPackages = ['effect', '@notrecode/kernel', 'vitest', '@effect/vitest
  */
 const providerLinkedPackages = [...linkedPackages, ...providerTemplatePackages]
 
-const packageDirectory = (name: string, anchors: ReadonlyArray<string> = []) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const exists = (directory: string) => fs.exists(path.join(directory, 'package.json')).pipe(Effect.orElseSucceed(() => false))
-    const resolved = yield* Effect.try(() => import.meta.resolve(`${name}/package.json`)).pipe(
-      Effect.catch(() => Effect.try(() => import.meta.resolve(name))),
-      Effect.option,
-    )
-    if (Option.isSome(resolved)) {
-      let directory = path.dirname(yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.orDie))
-      // `effect` resolves to a file under dist/: walk up to the directory that holds its package.json.
-      while (!(yield* exists(directory))) {
-        const parent = path.dirname(directory)
-        if (parent === directory) return Option.none<string>()
-        directory = parent
-      }
-      return Option.some(directory)
+const packageDirectory = Effect.fn('package directory')(function* (name: string, anchors: ReadonlyArray<string> = []) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const exists = (directory: string) => fs.exists(path.join(directory, 'package.json')).pipe(Effect.orElseSucceed(() => false))
+  const resolved = yield* Effect.try(() => import.meta.resolve(`${name}/package.json`)).pipe(
+    Effect.catch(() => Effect.try(() => import.meta.resolve(name))),
+    Effect.option,
+  )
+  if (Option.isSome(resolved)) {
+    let directory = path.dirname(yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.orDie))
+    // `effect` resolves to a file under dist/: walk up to the directory that holds its package.json.
+    while (!(yield* exists(directory))) {
+      const parent = path.dirname(directory)
+      if (parent === directory) return Option.none<string>()
+      directory = parent
     }
-    // Not a dependency of this plugin: a sibling of one it does have, by the unscoped name (`@notrecode/x` → `x`).
-    for (const anchor of anchors) {
-      const sibling = path.join(anchor, name.slice(name.indexOf('/') + 1))
-      if (yield* exists(sibling)) return Option.some(sibling)
-    }
+    return Option.some(directory)
+  }
+  // Not a dependency of this plugin: a sibling of one it does have, by the unscoped name (`@notrecode/x` → `x`).
+  for (const anchor of anchors) {
+    const sibling = path.join(anchor, name.slice(name.indexOf('/') + 1))
+    if (yield* exists(sibling)) return Option.some(sibling)
+  }
 
-    return Option.none<string>()
-  })
+  return Option.none<string>()
+})
 
 const failed = (message: string, hint: string) => new PluginOperationFailed({ message, hint })
 
 const outputTail = 4000
 
 /** Runs the scaffold's tests with the vitest this notrecode resolves, on the runtime running notrecode. Bounded by `timeout`. */
-const runTests = (options: { readonly directory: string; readonly timeout: Duration.Input }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const host = yield* Host
-    const vitest = yield* packageDirectory('vitest')
-    if (Option.isNone(vitest)) return Option.none<CreateResult['tests']>()
-    const args = [path.join(vitest.value, 'vitest.mjs'), 'run', '--root', options.directory, '--reporter', 'dot']
-    const run = Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(
-          ChildProcess.make(host.execPath, args, { cwd: options.directory, extendEnv: true, env: { CI: '1', NO_COLOR: '1' }, stdin: 'ignore' }),
-        )
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-          { concurrency: 'unbounded' },
-        )
+const runTests = Effect.fn('tests run')(function* (options: { readonly directory: string; readonly timeout: Duration.Input }) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const path = yield* Path.Path
+  const host = yield* Host
+  const vitest = yield* packageDirectory('vitest')
+  if (Option.isNone(vitest)) return Option.none<CreateResult['tests']>()
+  const args = [path.join(vitest.value, 'vitest.mjs'), 'run', '--root', options.directory, '--reporter', 'dot']
+  const run = Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(host.execPath, args, { cwd: options.directory, extendEnv: true, env: { CI: '1', NO_COLOR: '1' }, stdin: 'ignore' }),
+      )
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+        { concurrency: 'unbounded' },
+      )
 
-        return { exitCode: Number(exitCode), output: `${stdout}${stderr}` }
-      }),
-    )
-    const result = yield* run.pipe(
-      Effect.timeoutOption(options.timeout),
-      Effect.map(Option.getOrElse(() => ({ exitCode: -1, output: `timed out after ${Duration.format(Duration.fromInputUnsafe(options.timeout))}` }))),
-      Effect.catch(error => Effect.succeed({ exitCode: -1, output: String(error) })),
-      Effect.withSpan('plugin scaffold test', { attributes: { directory: options.directory } }),
-    )
+      return { exitCode: Number(exitCode), output: `${stdout}${stderr}` }
+    }),
+  )
+  const result = yield* run.pipe(
+    Effect.timeoutOption(options.timeout),
+    Effect.map(Option.getOrElse(() => ({ exitCode: -1, output: `timed out after ${Duration.format(Duration.fromInputUnsafe(options.timeout))}` }))),
+    Effect.catch(error => Effect.succeed({ exitCode: -1, output: String(error) })),
+    Effect.withSpan('plugin scaffold test', { attributes: { directory: options.directory } }),
+  )
 
-    return Option.some({
-      passed: result.exitCode === 0,
-      exitCode: result.exitCode,
-      command: [host.execPath, ...args],
-      output: result.output.length > outputTail ? `…${result.output.slice(-outputTail)}` : result.output,
-    })
+  return Option.some({
+    passed: result.exitCode === 0,
+    exitCode: result.exitCode,
+    command: [host.execPath, ...args],
+    output: result.output.length > outputTail ? `…${result.output.slice(-outputTail)}` : result.output,
   })
+})
 
 /** Writes the scaffold, links its dependencies and runs its tests. Activation is the caller's (`plugins.install`). */
 export const scaffold = Effect.fn('plugin scaffold')(function* (options: {

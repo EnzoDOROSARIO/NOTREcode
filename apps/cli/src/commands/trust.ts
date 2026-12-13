@@ -11,17 +11,16 @@ import type { RemoteTarget } from '../remote-flags.ts'
 const core = { capabilities: [] } as const
 
 /** What trusting the project would load: the config keys, the `.notrecode/` files and the plugin directories. */
-const describeLoads = (report: TrustReport) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const loads = report.loads
-    if (loads.config !== null) yield* out.line(`config  ${loads.config.path} (${loads.config.keys.length === 0 ? 'no keys' : loads.config.keys.join(', ')})`)
-    for (const file of loads.files) yield* out.line(`file    .notrecode/${file}`)
-    for (const file of loads.large) yield* out.line(`large   .notrecode/${file} (fingerprinted by size, mtime and its first and last 64 KiB)`)
-    for (const plugin of loads.plugins) yield* out.line(`plugin  ${plugin}`)
-    for (const file of loads.hooks) yield* out.line(`hooks   ${file} (each still needs notre hooks approve)`)
-    for (const directory of loads.directories) yield* out.line(`plugins ${directory.directory}${directory.exists ? '' : ' (missing)'}`)
-  })
+const describeLoads = Effect.fn('describe loads')(function* (report: TrustReport) {
+  const out = yield* Output
+  const loads = report.loads
+  if (loads.config !== null) yield* out.line(`config  ${loads.config.path} (${loads.config.keys.length === 0 ? 'no keys' : loads.config.keys.join(', ')})`)
+  for (const file of loads.files) yield* out.line(`file    .notrecode/${file}`)
+  for (const file of loads.large) yield* out.line(`large   .notrecode/${file} (fingerprinted by size, mtime and its first and last 64 KiB)`)
+  for (const plugin of loads.plugins) yield* out.line(`plugin  ${plugin}`)
+  for (const file of loads.hooks) yield* out.line(`hooks   ${file} (each still needs notre hooks approve)`)
+  for (const directory of loads.directories) yield* out.line(`plugins ${directory.directory}${directory.exists ? '' : ' (missing)'}`)
+})
 
 const summary = (report: TrustReport) => `${report.status}\t${report.source}\t${report.project}`
 

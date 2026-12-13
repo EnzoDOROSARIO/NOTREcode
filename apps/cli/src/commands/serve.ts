@@ -88,16 +88,15 @@ const serveTitle = (url: string) => {
  * editor task), get the link itself: the owner token was minted here anyway. Any other pipe or log gets the address and
  * the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
  */
-const minted = (kernel: KernelShape) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    return yield* kernel.invoke(webLogin, {}).pipe(
-      Effect.map(Option.some<LoginLink>),
-      // The built-in is off (`plugins.builtin.web-app.enabled: false`) or an older installation lacks it: nothing to announce.
-      Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.succeed(Option.none<LoginLink>()) : Effect.fail(error))),
-      Effect.catchTag('WebFailure', failure => Effect.as(out.status(`web UI: no login link: ${failure.message} ${failure.hint}`), Option.none<LoginLink>())),
-    )
-  })
+const minted = Effect.fn('cli minted')(function* (kernel: KernelShape) {
+  const out = yield* Output
+  return yield* kernel.invoke(webLogin, {}).pipe(
+    Effect.map(Option.some<LoginLink>),
+    // The built-in is off (`plugins.builtin.web-app.enabled: false`) or an older installation lacks it: nothing to announce.
+    Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.succeed(Option.none<LoginLink>()) : Effect.fail(error))),
+    Effect.catchTag('WebFailure', failure => Effect.as(out.status(`web UI: no login link: ${failure.message} ${failure.hint}`), Option.none<LoginLink>())),
+  )
+})
 
 /** A bind only this machine reaches: printing its one-use link into a redirected stdout does not hand it to anyone else. */
 const loopbackUrl = (url: string) => {
@@ -110,18 +109,17 @@ const loopbackUrl = (url: string) => {
  * one line, because a server prints once and a reader following the output takes a record per line), a terminal gets both
  * endpoints named, and any other pipe keeps the bare URLs scripts already parse.
  */
-const announceEndpoints = (options: { readonly out: OutputShape; readonly url: string; readonly wsUrl: string }) =>
-  Effect.gen(function* () {
-    const settings = yield* CliSettings
-    if (settings.json) return yield* options.out.line(JSON.stringify({ url: options.url, wsUrl: options.wsUrl }))
-    const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
-    if (!terminal) {
-      yield* options.out.line(options.url)
-      return yield* options.out.line(options.wsUrl)
-    }
-    yield* options.out.line(`http    ${options.url}`)
-    yield* options.out.line(`ws      ${options.wsUrl}`)
-  })
+const announceEndpoints = Effect.fn('announce endpoints')(function* (options: { readonly out: OutputShape; readonly url: string; readonly wsUrl: string }) {
+  const settings = yield* CliSettings
+  if (settings.json) return yield* options.out.line(JSON.stringify({ url: options.url, wsUrl: options.wsUrl }))
+  const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
+  if (!terminal) {
+    yield* options.out.line(options.url)
+    return yield* options.out.line(options.wsUrl)
+  }
+  yield* options.out.line(`http    ${options.url}`)
+  yield* options.out.line(`ws      ${options.wsUrl}`)
+})
 
 /** The setup page's link, printed and opened from a terminal, in place of the app's: what `notre setup --web` serves. */
 const announceSetup = Effect.fn('serve setup announce')(function* (options: {
@@ -144,7 +142,7 @@ const printLink = Effect.fn('serve link print')(function* (options: { readonly o
 })
 
 /** Prints the way in: a scannable link in a terminal (or a loopback bind), the address and the command everywhere else. */
-const announce = (options: {
+const announce = Effect.fn('cli announce')(function* (options: {
   readonly kernel: KernelShape
   readonly runtime: RuntimeShape
   readonly url: string
@@ -152,45 +150,44 @@ const announce = (options: {
   readonly page: 'app' | 'setup'
   readonly open: boolean
   readonly opener: BrowserOpener
-}) =>
-  Effect.gen(function* () {
-    const settings = yield* CliSettings
-    // Nobody signs in on this machine: the address is the way in, and there is no link to keep out of a log.
-    if (LocalSignIn.off(options.runtime.config)) {
-      if (options.page === 'setup') return yield* announceSetup({ out: options.out, link: options.url, open: options.open, opener: options.opener })
-      yield* options.out.line(`web UI: ${options.url}  (this machine only; sign-in is off)`)
-      if (options.open) yield* options.opener({ url: options.url, asked: true }).pipe(Effect.asVoid)
-      return
-    }
-    const servedUi = uiServed(options.runtime)
-    const shown = options.page === 'setup' ? setupLink.url(options.url) : options.url
-    const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
-    // A machine stream carries data, not a credential: no link, no QR, and the command that mints one as a diagnostic.
-    // `--open` is a person asking for the browser, so it mints and opens one without printing it into the stream.
-    if (settings.json && !options.open) {
-      yield* options.out.status(`web UI: ${shown} — sign in with: notre web login`)
-      if (!servedUi) yield* options.out.status(uiExposureHint)
-      return
-    }
-    if (!settings.json && !terminal && !loopbackUrl(options.url) && !options.open) {
-      yield* options.out.line(`web UI: ${shown} — sign in with: notre web login`)
-      if (!servedUi) yield* options.out.status(uiExposureHint)
-      return
-    }
-    const link = yield* minted(options.kernel)
-    if (Option.isNone(link)) {
-      if (!servedUi) yield* options.out.status(uiExposureHint)
-      if (options.page === 'setup') yield* announceSetup({ ...options, link: options.url })
-      if (options.open) yield* options.opener({ url: shown, asked: true }).pipe(Effect.asVoid)
-      return
-    }
-    if (options.page === 'setup') {
-      for (const warning of link.value.warnings) yield* options.out.status(warning)
-      return yield* announceSetup({ ...options, link: link.value.link })
-    }
-    if (!settings.json) yield* printLink({ out: options.out, link: link.value, qr: terminal })
-    if (options.open) yield* options.opener({ url: link.value.link, asked: true }).pipe(Effect.asVoid)
-  })
+}) {
+  const settings = yield* CliSettings
+  // Nobody signs in on this machine: the address is the way in, and there is no link to keep out of a log.
+  if (LocalSignIn.off(options.runtime.config)) {
+    if (options.page === 'setup') return yield* announceSetup({ out: options.out, link: options.url, open: options.open, opener: options.opener })
+    yield* options.out.line(`web UI: ${options.url}  (this machine only; sign-in is off)`)
+    if (options.open) yield* options.opener({ url: options.url, asked: true }).pipe(Effect.asVoid)
+    return
+  }
+  const servedUi = uiServed(options.runtime)
+  const shown = options.page === 'setup' ? setupLink.url(options.url) : options.url
+  const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
+  // A machine stream carries data, not a credential: no link, no QR, and the command that mints one as a diagnostic.
+  // `--open` is a person asking for the browser, so it mints and opens one without printing it into the stream.
+  if (settings.json && !options.open) {
+    yield* options.out.status(`web UI: ${shown} — sign in with: notre web login`)
+    if (!servedUi) yield* options.out.status(uiExposureHint)
+    return
+  }
+  if (!settings.json && !terminal && !loopbackUrl(options.url) && !options.open) {
+    yield* options.out.line(`web UI: ${shown} — sign in with: notre web login`)
+    if (!servedUi) yield* options.out.status(uiExposureHint)
+    return
+  }
+  const link = yield* minted(options.kernel)
+  if (Option.isNone(link)) {
+    if (!servedUi) yield* options.out.status(uiExposureHint)
+    if (options.page === 'setup') yield* announceSetup({ ...options, link: options.url })
+    if (options.open) yield* options.opener({ url: shown, asked: true }).pipe(Effect.asVoid)
+    return
+  }
+  if (options.page === 'setup') {
+    for (const warning of link.value.warnings) yield* options.out.status(warning)
+    return yield* announceSetup({ ...options, link: link.value.link })
+  }
+  if (!settings.json) yield* printLink({ out: options.out, link: link.value, qr: terminal })
+  if (options.open) yield* options.opener({ url: link.value.link, asked: true }).pipe(Effect.asVoid)
+})
 
 /**
  * One stdout line per sign-in request: a headless server's owner reads its log (journald, launchd), not an inbox, and the
@@ -376,175 +373,172 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  * a one-use link and exits 0, and any other build (or any build with `--restart`) is replaced by a successor on this CLI's
  * build that takes the port over while the old one finishes its turns, then the version change and a link are printed.
  */
-export const runServe = (options: ServeOptions) =>
-  Effect.gen(function* () {
-    const opener = options.opener ?? browserOpen.open
-    const home = yield* served.home
-    const live = yield* served.liveServer(home)
-    const build = yield* buildKey
-    const mineCommit = Option.isSome(live) && build.startsWith('source-') ? yield* checkoutCommit : undefined
-    const relation = Option.map(live, server =>
-      relationOf({ mine: build, theirs: server.build, mineCommit, theirsCommit: /\(source ([\da-f]+)\)/u.exec(server.version ?? '')?.[1] }),
-    )
-    const current = Option.getOrElse(relation, (): BuildRelation => 'different')
-    const pipeLoss = yield* ownerPipeLoss
-    // One server per home: opening or replacing it boots no kernel here. Two runtimes on one home would run its triggers
-    // and schedules twice, and the running server already holds the store the login code belongs in.
-    if (Option.isSome(live) && options.successor !== true) {
-      if (servingDecision({ relation: current, restart: options.restart === true }) === 'open')
-        return yield* announceRunning({ ...options, live: live.value, open: options.open === true, opener })
-      return yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).replaceServe({
-        live: live.value,
-        open: options.open === true,
-        opener,
-        ownerPipe: Option.isSome(pipeLoss),
-        hot: options.hot === true || live.value.hot,
-      })
-    }
-    const takeover = options.successor === true
-    // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
-    const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
-    const ownerLoss = Array.isReadonlyArrayEmpty(losses) ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
-    const serving = Effect.gen(function* () {
-      // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
-      const prepared = yield* prepareServe(options)
-      // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting. A
-      // takeover claims it from the live holder instead, and binds that server's port once its own kernel is up.
-      const notreCommand = yield* notreCommandFor({ home: prepared.home })
-      const previous = yield* served.claim({ home: prepared.home, notreCommand, takeover })
-      const previousRecord = Option.isSome(previous) ? yield* served.recorded(prepared.home) : Option.none<ServedAddress>()
-      const port =
-        options.port ??
-        Option.getOrUndefined(
-          Option.map(
-            Option.filter(previousRecord, record => Option.contains(previous, record.pid)),
-            record => Number(new URL(record.url).port),
-          ),
-        )
-      const announcer = accessRequestAnnouncer({ out: yield* Output, notreCommand })
-      const address = yield* Deferred.make<string>()
-      // Whether this process bound the port: a takeover that failed before that puts the home's claim back on the server
-      // it displaced, which never stopped serving. After the bind the old server drains, so the claim is this one's.
-      const bound = yield* Ref.make(false)
-      const why: string = { same: 'the same build', older: 'an older build', newer: 'a newer build', different: 'a different build' }[current]
-      const draining = yield* Ref.make(false)
-      const servingAgain = yield* PubSub.unbounded<void>()
-      const restart = yield* serveHandoff.restartWith({
-        home: prepared.home,
-        address,
-        ownerPipe: Option.isSome(pipeLoss),
-        hot: options.hot === true,
-        draining,
-        servingAgain,
-      })
-      const handoff = Option.isSome(previous) ? serveHandoff.handoffTo(previous.value) : undefined
-      /** The scope this server's background fibers live in: a boot recovery pass rides an adopted run to its end. */
-      const servingScope = yield* Effect.scope
-      return yield* withCliRuntime(
-        ({ kernel }) =>
-          Effect.gen(function* () {
-            // Each hot reload rewrites the generated-command manifest, so the next `notre --help` shows what changed.
-            yield* Effect.forkChild(exposedManifest.follow(kernel))
-            // Under --hot the web UI is rebuilt on save, by the server holding the address only: a handed-off one stops its
-            // watcher, so two builds never write the served directory at once.
-            if (options.hot === true)
-              yield* Effect.forkChild(
-                Effect.raceFirst(
-                  (yield* Effect.promise(() => import('../hot-web.ts'))).watchHotWeb({ kernel, report: line => Effect.logWarning(line) }),
-                  Ref.get(draining).pipe(Effect.repeat({ until: handedOff => handedOff, schedule: Schedule.spaced('200 millis') })),
-                ),
-              )
-            const out = yield* Output
-            const runtime = yield* Runtime
-            const running = Option.getOrNull(runtime.server)
-            if (running === null)
-              return yield* cliErrors.failure(
-                'the server profile did not bind an address',
-                'Set server.port with `notre config set server.port <n>`, or pass --port to bind another port.',
-              )
-            yield* Deferred.succeed(address, running.url)
-            yield* Ref.set(bound, true)
-            // One line per server: a stop signal may end the process without draining the scope (a bundle exited with the
-            // record still in place on 2026-12-07), so the signal branch writes it, and the finalizer covers a clean end.
-            const announced = yield* Ref.make(false)
-            const announceStopped = Effect.gen(function* () {
-              const host = yield* Host
-              const already = yield* Ref.getAndSet(announced, true)
-              if (already) return
-              yield* out.status(`stopped ${running.url} (pid ${String(host.pid)})`)
-            })
-            // A stop signal ends the server at once; a successor's SIGUSR2 ends it once its runs finished (or its cap).
-            yield* Effect.forkChild(
-              Effect.gen(function* () {
-                const host = yield* Host
-                yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
-                  Stream.take(1),
-                  Stream.runForEach(() => announceStopped),
-                )
-              }),
-            )
-            if (Option.isSome(previous)) {
-              yield* out.status(`took ${running.url} over from pid ${String(previous.value)} (${why}), which finishes its runs and exits`)
-              yield* Effect.forkChild(serveHandoff.startBackgroundWhenTrusted({ runtime, previous: previous.value }))
-            }
-            // Runs no project claims are adopted on every boot, take-over or plain stop: a run started over HTTP records no
-            // project, and a warm session's keeper outlives the server that drove it, so its run is `running` with nobody
-            // driving it until this pass. Past a take-over it waits for the replaced pid to leave first.
-            yield* Effect.forkChild(serveHandoff.recoverUnclaimed({ kernel, previous: Option.getOrUndefined(previous), scope: servingScope }))
-            // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
-            // the printed URL must find where the page answers.
-            const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
-            yield* served.record({ home: runtime.config.home, url: running.url, hot: options.hot === true, version: servedVersion })
-            yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
-            // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
-            titleProcess(serveTitle(running.url))
-            // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
-            // stops it, so "kill the pid notre serve printed" is not the advice somebody follows into a second runtime.
-            for (const other of yield* served.otherServers(runtime.config.home))
-              yield* out.status(
-                `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
-              )
-            yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
-            // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
-            // working under their keepers, and the next server adopts them and posts what they produced meanwhile.
-            const stopWhenAsked = Effect.gen(function* () {
-              yield* whenStopped
-              yield* serveHandoff.handOver(kernel, { warmOnly: true }).pipe(Effect.ignore)
-            })
-            return yield* Effect.raceFirst(
-              Effect.scoped(stopWhenAsked),
-              Effect.scoped(
-                serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot: options.hot === true, version: servedVersion }),
-              ),
-            ).pipe(
-              Effect.ensuring(
-                Effect.gen(function* () {
-                  // The log's last line: after a stop signal, a handoff drain or a clean exit, `serve.log` says how this
-                  // server ended. A SIGKILL writes nothing, so a missing line is itself the evidence.
-                  yield* announceStopped
-                  yield* served.forget(runtime.config.home)
-                }),
-              ),
-            )
-          }),
-        {
-          mode: 'server',
-          pluginLoad: 'config',
-          hot: options.hot === true,
-          plugins: [announcer, serveHandoff.drainGate(draining)],
-          server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain) },
-        },
-      ).pipe(
-        // Rollback: a takeover that failed before it bound the port never stopped the server it displaced, so the
-        // home's claim goes back to it instead of leaving the home unlocked under a running server.
-        Effect.onExit(exit =>
-          Exit.isSuccess(exit) || Option.isNone(previous)
-            ? Effect.void
-            : Ref.get(bound).pipe(Effect.flatMap(done => (done ? Effect.void : served.returnLock({ home: prepared.home, previous: previous.value })))),
+export const runServe = Effect.fn('serve run')(function* (options: ServeOptions) {
+  const opener = options.opener ?? browserOpen.open
+  const home = yield* served.home
+  const live = yield* served.liveServer(home)
+  const build = yield* buildKey
+  const mineCommit = Option.isSome(live) && build.startsWith('source-') ? yield* checkoutCommit : undefined
+  const relation = Option.map(live, server =>
+    relationOf({ mine: build, theirs: server.build, mineCommit, theirsCommit: /\(source ([\da-f]+)\)/u.exec(server.version ?? '')?.[1] }),
+  )
+  const current = Option.getOrElse(relation, (): BuildRelation => 'different')
+  const pipeLoss = yield* ownerPipeLoss
+  // One server per home: opening or replacing it boots no kernel here. Two runtimes on one home would run its triggers
+  // and schedules twice, and the running server already holds the store the login code belongs in.
+  if (Option.isSome(live) && options.successor !== true) {
+    if (servingDecision({ relation: current, restart: options.restart === true }) === 'open')
+      return yield* announceRunning({ ...options, live: live.value, open: options.open === true, opener })
+    return yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).replaceServe({
+      live: live.value,
+      open: options.open === true,
+      opener,
+      ownerPipe: Option.isSome(pipeLoss),
+      hot: options.hot === true || live.value.hot,
+    })
+  }
+  const takeover = options.successor === true
+  // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
+  const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
+  const ownerLoss = Array.isReadonlyArrayEmpty(losses) ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
+  const serving = Effect.gen(function* () {
+    // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
+    const prepared = yield* prepareServe(options)
+    // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting. A
+    // takeover claims it from the live holder instead, and binds that server's port once its own kernel is up.
+    const notreCommand = yield* notreCommandFor({ home: prepared.home })
+    const previous = yield* served.claim({ home: prepared.home, notreCommand, takeover })
+    const previousRecord = Option.isSome(previous) ? yield* served.recorded(prepared.home) : Option.none<ServedAddress>()
+    const port =
+      options.port ??
+      Option.getOrUndefined(
+        Option.map(
+          Option.filter(previousRecord, record => Option.contains(previous, record.pid)),
+          record => Number(new URL(record.url).port),
         ),
       )
-    }).pipe(Effect.scoped)
-    // The race covers the whole scope, readiness included: a launcher that dies while its server still boots leaves no
-    // listener, no claim and no record behind, and the losing side is interrupted through those same finalizers.
-    return yield* Option.match(ownerLoss, { onNone: () => serving, onSome: loss => Effect.raceFirst(serving, loss) })
-  })
+    const announcer = accessRequestAnnouncer({ out: yield* Output, notreCommand })
+    const address = yield* Deferred.make<string>()
+    // Whether this process bound the port: a takeover that failed before that puts the home's claim back on the server
+    // it displaced, which never stopped serving. After the bind the old server drains, so the claim is this one's.
+    const bound = yield* Ref.make(false)
+    const why: string = { same: 'the same build', older: 'an older build', newer: 'a newer build', different: 'a different build' }[current]
+    const draining = yield* Ref.make(false)
+    const servingAgain = yield* PubSub.unbounded<void>()
+    const restart = yield* serveHandoff.restartWith({
+      home: prepared.home,
+      address,
+      ownerPipe: Option.isSome(pipeLoss),
+      hot: options.hot === true,
+      draining,
+      servingAgain,
+    })
+    const handoff = Option.isSome(previous) ? serveHandoff.handoffTo(previous.value) : undefined
+    /** The scope this server's background fibers live in: a boot recovery pass rides an adopted run to its end. */
+    const servingScope = yield* Effect.scope
+    return yield* withCliRuntime(
+      ({ kernel }) =>
+        Effect.gen(function* () {
+          // Each hot reload rewrites the generated-command manifest, so the next `notre --help` shows what changed.
+          yield* Effect.forkChild(exposedManifest.follow(kernel))
+          // Under --hot the web UI is rebuilt on save, by the server holding the address only: a handed-off one stops its
+          // watcher, so two builds never write the served directory at once.
+          if (options.hot === true)
+            yield* Effect.forkChild(
+              Effect.raceFirst(
+                (yield* Effect.promise(() => import('../hot-web.ts'))).watchHotWeb({ kernel, report: line => Effect.logWarning(line) }),
+                Ref.get(draining).pipe(Effect.repeat({ until: handedOff => handedOff, schedule: Schedule.spaced('200 millis') })),
+              ),
+            )
+          const out = yield* Output
+          const runtime = yield* Runtime
+          const running = Option.getOrNull(runtime.server)
+          if (running === null)
+            return yield* cliErrors.failure(
+              'the server profile did not bind an address',
+              'Set server.port with `notre config set server.port <n>`, or pass --port to bind another port.',
+            )
+          yield* Deferred.succeed(address, running.url)
+          yield* Ref.set(bound, true)
+          // One line per server: a stop signal may end the process without draining the scope (a bundle exited with the
+          // record still in place on 2026-12-07), so the signal branch writes it, and the finalizer covers a clean end.
+          const announced = yield* Ref.make(false)
+          const announceStopped = Effect.gen(function* () {
+            const host = yield* Host
+            const already = yield* Ref.getAndSet(announced, true)
+            if (already) return
+            yield* out.status(`stopped ${running.url} (pid ${String(host.pid)})`)
+          })
+          // A stop signal ends the server at once; a successor's SIGUSR2 ends it once its runs finished (or its cap).
+          yield* Effect.forkChild(
+            Effect.gen(function* () {
+              const host = yield* Host
+              yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
+                Stream.take(1),
+                Stream.runForEach(() => announceStopped),
+              )
+            }),
+          )
+          if (Option.isSome(previous)) {
+            yield* out.status(`took ${running.url} over from pid ${String(previous.value)} (${why}), which finishes its runs and exits`)
+            yield* Effect.forkChild(serveHandoff.startBackgroundWhenTrusted({ runtime, previous: previous.value }))
+          }
+          // Runs no project claims are adopted on every boot, take-over or plain stop: a run started over HTTP records no
+          // project, and a warm session's keeper outlives the server that drove it, so its run is `running` with nobody
+          // driving it until this pass. Past a take-over it waits for the replaced pid to leave first.
+          yield* Effect.forkChild(serveHandoff.recoverUnclaimed({ kernel, previous: Option.getOrUndefined(previous), scope: servingScope }))
+          // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
+          // the printed URL must find where the page answers.
+          const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
+          yield* served.record({ home: runtime.config.home, url: running.url, hot: options.hot === true, version: servedVersion })
+          yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
+          // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
+          titleProcess(serveTitle(running.url))
+          // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
+          // stops it, so "kill the pid notre serve printed" is not the advice somebody follows into a second runtime.
+          for (const other of yield* served.otherServers(runtime.config.home))
+            yield* out.status(
+              `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
+            )
+          yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
+          // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
+          // working under their keepers, and the next server adopts them and posts what they produced meanwhile.
+          const stopWhenAsked = Effect.gen(function* () {
+            yield* whenStopped
+            yield* serveHandoff.handOver(kernel, { warmOnly: true }).pipe(Effect.ignore)
+          })
+          return yield* Effect.raceFirst(
+            Effect.scoped(stopWhenAsked),
+            Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot: options.hot === true, version: servedVersion })),
+          ).pipe(
+            Effect.ensuring(
+              Effect.gen(function* () {
+                // The log's last line: after a stop signal, a handoff drain or a clean exit, `serve.log` says how this
+                // server ended. A SIGKILL writes nothing, so a missing line is itself the evidence.
+                yield* announceStopped
+                yield* served.forget(runtime.config.home)
+              }),
+            ),
+          )
+        }),
+      {
+        mode: 'server',
+        pluginLoad: 'config',
+        hot: options.hot === true,
+        plugins: [announcer, serveHandoff.drainGate(draining)],
+        server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain) },
+      },
+    ).pipe(
+      // Rollback: a takeover that failed before it bound the port never stopped the server it displaced, so the
+      // home's claim goes back to it instead of leaving the home unlocked under a running server.
+      Effect.onExit(exit =>
+        Exit.isSuccess(exit) || Option.isNone(previous)
+          ? Effect.void
+          : Ref.get(bound).pipe(Effect.flatMap(done => (done ? Effect.void : served.returnLock({ home: prepared.home, previous: previous.value })))),
+      ),
+    )
+  }).pipe(Effect.scoped)
+  // The race covers the whole scope, readiness included: a launcher that dies while its server still boots leaves no
+  // listener, no claim and no record behind, and the losing side is interrupted through those same finalizers.
+  return yield* Option.match(ownerLoss, { onNone: () => serving, onSome: loss => Effect.raceFirst(serving, loss) })
+})

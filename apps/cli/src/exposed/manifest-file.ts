@@ -64,53 +64,52 @@ const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Liter
  * used to be stat-ed — this module itself and every sibling of `@notrecode/runtime-contracts/render` — which put 41 stats
  * and 41 probes on every boot, in front of the 168 and 167 unit files that boot a CLI (`test-select --advise`).
  */
-const signature = (where: { readonly home: string; readonly project: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const stamp = (file: string) =>
-      fs.stat(file).pipe(
-        Effect.map(
-          info =>
-            `${file}:${Option.getOrElse(
-              Option.map(info.mtime, date => date.getTime()),
-              () => 0,
-            )}:${String(info.size)}`,
-        ),
-        Effect.orElseSucceed(() => `${file}:-`),
-      )
-    const listing = (directory: string) =>
-      fs.readDirectory(directory).pipe(
-        Effect.flatMap(names =>
-          Effect.forEach(names.filter(name => !name.startsWith('.')).sort(), name => stamp(path.join(directory, name)), { concurrency: 16 }),
-        ),
-        Effect.orElseSucceed((): ReadonlyArray<string> => []),
-      )
-    const files = yield* Effect.forEach(
-      [
-        path.join(where.home, 'config.json'),
-        path.join(where.home, 'trust.json'),
-        path.join(where.home, 'plugins.lock.json'),
-        path.join(where.project, '.notrecode', 'config.json'),
-      ],
-      stamp,
-      { concurrency: 'unbounded' },
+const signature = Effect.fn('cli signature')(function* (where: { readonly home: string; readonly project: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const stamp = (file: string) =>
+    fs.stat(file).pipe(
+      Effect.map(
+        info =>
+          `${file}:${Option.getOrElse(
+            Option.map(info.mtime, date => date.getTime()),
+            () => 0,
+          )}:${String(info.size)}`,
+      ),
+      Effect.orElseSucceed(() => `${file}:-`),
     )
-    // A user profile switches built-ins on or off, so the profiles and the one this invocation asks for change the set too.
-    const directories = yield* Effect.forEach(
-      [
-        path.join(where.home, 'plugins'),
-        path.join(where.project, '.notrecode', 'plugins'),
-        path.join(where.home, 'profiles'),
-        path.join(where.project, '.notrecode', 'profiles'),
-      ],
-      listing,
-      { concurrency: 'unbounded' },
+  const listing = (directory: string) =>
+    fs.readDirectory(directory).pipe(
+      Effect.flatMap(names =>
+        Effect.forEach(names.filter(name => !name.startsWith('.')).sort(), name => stamp(path.join(directory, name)), { concurrency: 16 }),
+      ),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
     )
-    const profile = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
+  const files = yield* Effect.forEach(
+    [
+      path.join(where.home, 'config.json'),
+      path.join(where.home, 'trust.json'),
+      path.join(where.home, 'plugins.lock.json'),
+      path.join(where.project, '.notrecode', 'config.json'),
+    ],
+    stamp,
+    { concurrency: 'unbounded' },
+  )
+  // A user profile switches built-ins on or off, so the profiles and the one this invocation asks for change the set too.
+  const directories = yield* Effect.forEach(
+    [
+      path.join(where.home, 'plugins'),
+      path.join(where.project, '.notrecode', 'plugins'),
+      path.join(where.home, 'profiles'),
+      path.join(where.project, '.notrecode', 'profiles'),
+    ],
+    listing,
+    { concurrency: 'unbounded' },
+  )
+  const profile = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
 
-    return [...files, ...directories.flat(), `build:${yield* buildKey}`, `profile:${profile}`].join('\n')
-  })
+  return [...files, ...directories.flat(), `build:${yield* buildKey}`, `profile:${profile}`].join('\n')
+})
 
 const read = (file: string) =>
   Effect.gen(function* () {

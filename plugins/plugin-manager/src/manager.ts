@@ -102,1459 +102,1451 @@ export interface ManagerOptions {
   readonly cwd: string
 }
 
-export const makeManager = (options: ManagerOptions) =>
-  Effect.gen(function* () {
-    const control: PluginControlShape = yield* PluginControl
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const pluginsDirectory = path.join(control.home, 'plugins')
-    const lockFile = path.join(control.home, 'plugins.lock.json')
-    const packsDirectory = path.join(control.home, 'packs')
-    const stagingDirectory = path.join(control.home, '.plugin-staging')
-    /** Operation ids per plugin id, computed once per generation through `explain`. */
-    const exposures = yield* Ref.make<
-      Option.Option<{
-        readonly generation: number
-        readonly byPlugin: ReadonlyMap<string, ReadonlyArray<string>>
-        /** Each plugin's contributions to operations it does not implement, by phase. */
-        readonly stepsByPlugin: ReadonlyMap<string, ReadonlyArray<{ readonly operation: string; readonly phase: string }>>
-      }>
-    >(Option.none())
-    const manifests = new Map<string, Manifest>()
+export const makeManager = Effect.fn('manager make')(function* (options: ManagerOptions) {
+  const control: PluginControlShape = yield* PluginControl
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const pluginsDirectory = path.join(control.home, 'plugins')
+  const lockFile = path.join(control.home, 'plugins.lock.json')
+  const packsDirectory = path.join(control.home, 'packs')
+  const stagingDirectory = path.join(control.home, '.plugin-staging')
+  /** Operation ids per plugin id, computed once per generation through `explain`. */
+  const exposures = yield* Ref.make<
+    Option.Option<{
+      readonly generation: number
+      readonly byPlugin: ReadonlyMap<string, ReadonlyArray<string>>
+      /** Each plugin's contributions to operations it does not implement, by phase. */
+      readonly stepsByPlugin: ReadonlyMap<string, ReadonlyArray<{ readonly operation: string; readonly phase: string }>>
+    }>
+  >(Option.none())
+  const manifests = new Map<string, Manifest>()
 
-    const registryOf = (kernel: KernelShape) =>
-      Effect.gen(function* () {
-        const generation = yield* kernel.generation
-        const cached = yield* Ref.get(exposures)
-        if (Option.isSome(cached) && cached.value.generation === generation.id) return cached.value
-        const byPlugin = new Map<string, Array<string>>()
-        const stepsByPlugin = new Map<string, Array<{ readonly operation: string; readonly phase: string }>>()
-        for (const operation of yield* kernel.operations) {
-          // An operation with a match key may not explain without an input; it is then attributed to nobody.
-          const plan = yield* Effect.exit(kernel.explain(operation))
-          if (plan._tag === 'Failure') continue
-          const winner = plan.value.impl.winner
-          const plugin = winner.slice(0, winner.lastIndexOf('/'))
-          byPlugin.set(plugin, [...(byPlugin.get(plugin) ?? []), operation.id])
-          for (const step of plan.value.steps)
-            if (step.plugin !== plugin)
-              stepsByPlugin.set(step.plugin, [...(stepsByPlugin.get(step.plugin) ?? []), { operation: operation.id, phase: step.phase }])
-        }
-        const registry = { generation: generation.id, byPlugin, stepsByPlugin }
-        yield* Ref.set(exposures, Option.some(registry))
-
-        return registry
-      })
-
-    const exposedBy = (kernel: KernelShape) => Effect.map(registryOf(kernel), registry => registry.byPlugin)
-
-    const contentRoot = (id: string, entry: LockEntry) => path.join(pluginsDirectory, id, Store.contentDirectory(entry.integrity))
-
-    const installedManifest = (id: string, entry: LockEntry) =>
-      Effect.gen(function* () {
-        const cached = manifests.get(entry.integrity)
-        if (cached !== undefined) return cached
-        const read = yield* Effect.option(Sources.readManifest(contentRoot(id, entry)))
-
-        const manifest: Manifest = Option.getOrElse(read, () => ({ entry: entry.entry }))
-        manifests.set(entry.integrity, manifest)
-        return manifest
-      })
-
-    const collect = Effect.gen(function* () {
-      const kernel = yield* Kernel
-      const config = yield* control.read
-      const active = yield* control.active
+  const registryOf = (kernel: KernelShape) =>
+    Effect.gen(function* () {
       const generation = yield* kernel.generation
-      const lock = yield* Store.readLock(lockFile)
-      const loadedIds = new Set(generation.plugins.map(plugin => plugin.id))
-      const builtins: Array<Known> = control.catalog.map(entry => ({
-        id: entry.id,
-        kind: 'builtin',
-        manifest: entry.manifest ?? {},
-        description: entry.description,
-        source: 'builtin',
-        builtin: entry,
-        lock: undefined,
-        configured: isBuiltinEnabled(entry, config),
-        members: active.members[entry.id] ?? [],
-      }))
-      const installedIds = [...new Set([...Object.keys(lock.plugins), ...Object.keys(config.plugins.installed)])].sort()
-      const installed = yield* Effect.forEach(installedIds, id =>
-        Effect.gen(function* () {
-          const entry = lock.plugins[id]
-          const manifest: Manifest = entry === undefined ? {} : yield* installedManifest(id, entry)
+      const cached = yield* Ref.get(exposures)
+      if (Option.isSome(cached) && cached.value.generation === generation.id) return cached.value
+      const byPlugin = new Map<string, Array<string>>()
+      const stepsByPlugin = new Map<string, Array<{ readonly operation: string; readonly phase: string }>>()
+      for (const operation of yield* kernel.operations) {
+        // An operation with a match key may not explain without an input; it is then attributed to nobody.
+        const plan = yield* Effect.exit(kernel.explain(operation))
+        if (plan._tag === 'Failure') continue
+        const winner = plan.value.impl.winner
+        const plugin = winner.slice(0, winner.lastIndexOf('/'))
+        byPlugin.set(plugin, [...(byPlugin.get(plugin) ?? []), operation.id])
+        for (const step of plan.value.steps)
+          if (step.plugin !== plugin)
+            stepsByPlugin.set(step.plugin, [...(stepsByPlugin.get(step.plugin) ?? []), { operation: operation.id, phase: step.phase }])
+      }
+      const registry = { generation: generation.id, byPlugin, stepsByPlugin }
+      yield* Ref.set(exposures, Option.some(registry))
 
-          return {
-            id,
-            kind: 'installed',
-            manifest,
-            description: manifest.description ?? '',
-            source: entry === undefined ? 'not in plugins.lock.json' : Sources.describeSource(entry.source),
-            builtin: undefined,
-            lock: entry,
-            configured: config.plugins.installed[id]?.enabled !== false,
-            members: [id],
-          } satisfies Known
-        }),
-      )
-      const accounted = new Set([...builtins.flatMap(each => each.members), ...installedIds, ...active.base, 'plugin-host'])
-      const hot: Array<Known> = generation.plugins
-        .filter(plugin => !accounted.has(plugin.id))
-        .map(plugin => ({
-          id: plugin.id,
-          kind: 'hot',
-          manifest: {},
-          description: 'A plugin file in a plugin directory.',
-          source: 'plugin file',
+      return registry
+    })
+
+  const exposedBy = (kernel: KernelShape) => Effect.map(registryOf(kernel), registry => registry.byPlugin)
+
+  const contentRoot = (id: string, entry: LockEntry) => path.join(pluginsDirectory, id, Store.contentDirectory(entry.integrity))
+
+  const installedManifest = (id: string, entry: LockEntry) =>
+    Effect.gen(function* () {
+      const cached = manifests.get(entry.integrity)
+      if (cached !== undefined) return cached
+      const read = yield* Effect.option(Sources.readManifest(contentRoot(id, entry)))
+
+      const manifest: Manifest = Option.getOrElse(read, () => ({ entry: entry.entry }))
+      manifests.set(entry.integrity, manifest)
+      return manifest
+    })
+
+  const collect = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const config = yield* control.read
+    const active = yield* control.active
+    const generation = yield* kernel.generation
+    const lock = yield* Store.readLock(lockFile)
+    const loadedIds = new Set(generation.plugins.map(plugin => plugin.id))
+    const builtins: Array<Known> = control.catalog.map(entry => ({
+      id: entry.id,
+      kind: 'builtin',
+      manifest: entry.manifest ?? {},
+      description: entry.description,
+      source: 'builtin',
+      builtin: entry,
+      lock: undefined,
+      configured: isBuiltinEnabled(entry, config),
+      members: active.members[entry.id] ?? [],
+    }))
+    const installedIds = [...new Set([...Object.keys(lock.plugins), ...Object.keys(config.plugins.installed)])].sort()
+    const installed = yield* Effect.forEach(installedIds, id =>
+      Effect.gen(function* () {
+        const entry = lock.plugins[id]
+        const manifest: Manifest = entry === undefined ? {} : yield* installedManifest(id, entry)
+
+        return {
+          id,
+          kind: 'installed',
+          manifest,
+          description: manifest.description ?? '',
+          source: entry === undefined ? 'not in plugins.lock.json' : Sources.describeSource(entry.source),
           builtin: undefined,
-          lock: undefined,
-          configured: true,
-          members: [plugin.id],
-        }))
-      const registered = new Set((yield* kernel.operations).map(operation => operation.id))
+          lock: entry,
+          configured: config.plugins.installed[id]?.enabled !== false,
+          members: [id],
+        } satisfies Known
+      }),
+    )
+    const accounted = new Set([...builtins.flatMap(each => each.members), ...installedIds, ...active.base, 'plugin-host'])
+    const hot: Array<Known> = generation.plugins
+      .filter(plugin => !accounted.has(plugin.id))
+      .map(plugin => ({
+        id: plugin.id,
+        kind: 'hot',
+        manifest: {},
+        description: 'A plugin file in a plugin directory.',
+        source: 'plugin file',
+        builtin: undefined,
+        lock: undefined,
+        configured: true,
+        members: [plugin.id],
+      }))
+    const registered = new Set((yield* kernel.operations).map(operation => operation.id))
 
-      return { kernel, config, active, generation, lock, loadedIds, registered, known: [...builtins, ...installed, ...hot] }
-    }).pipe(Effect.withSpan('plugins collect'))
+    return { kernel, config, active, generation, lock, loadedIds, registered, known: [...builtins, ...installed, ...hot] }
+  }).pipe(Effect.withSpan('plugins collect'))
 
-    type Collected = Effect.Success<typeof collect>
+  type Collected = Effect.Success<typeof collect>
 
-    /**
-     * The collect of the call in progress, for the reads its onboarding checks make: `plugins.recommended` lists every
-     * plugin again inside `onboarding.status`, and would otherwise collect the installation a second time.
-     */
-    const CollectedNow = Context.Reference<Collected | undefined>('plugin-manager/CollectedNow', { defaultValue: () => undefined })
-    const collectShared = Effect.flatMap(CollectedNow, shared => (shared === undefined ? collect : Effect.succeed(shared)))
+  /**
+   * The collect of the call in progress, for the reads its onboarding checks make: `plugins.recommended` lists every
+   * plugin again inside `onboarding.status`, and would otherwise collect the installation a second time.
+   */
+  const CollectedNow = Context.Reference<Collected | undefined>('plugin-manager/CollectedNow', { defaultValue: () => undefined })
+  const collectShared = Effect.flatMap(CollectedNow, shared => (shared === undefined ? collect : Effect.succeed(shared)))
 
-    const find = (collected: Collected, id: string) =>
-      Option.match(Option.fromNullishOr(collected.known.find(each => each.id === id)), {
-        onNone: () =>
-          Effect.fail(
-            new PluginNotFound({
-              id,
-              message: `no plugin named ${id}`,
-              hint: `\`notre plugins list\` shows every plugin; install one with \`notre plugins install <directory | git URL | npm:package>\`.`,
-            }),
-          ),
-        onSome: Effect.succeed,
-      })
+  const find = (collected: Collected, id: string) =>
+    Option.match(Option.fromNullishOr(collected.known.find(each => each.id === id)), {
+      onNone: () =>
+        Effect.fail(
+          new PluginNotFound({
+            id,
+            message: `no plugin named ${id}`,
+            hint: `\`notre plugins list\` shows every plugin; install one with \`notre plugins install <directory | git URL | npm:package>\`.`,
+          }),
+        ),
+      onSome: Effect.succeed,
+    })
 
-    const statusOf = (collected: Collected, known: Known): PluginStatus => {
-      if (!known.configured) return 'disabled'
-      if (known.kind === 'installed' && !collected.active.hosting) return 'pending'
-      // A built-in entry that resolves no plugin holds settings only (its config). It loads no code, so it cannot fail.
-      if (known.kind === 'builtin' && known.members.length === 0) return 'settings-only'
-      const loaded = known.members.length > 0 && known.members.every(member => collected.loadedIds.has(member))
-      return loaded ? 'enabled' : 'failed'
-    }
+  const statusOf = (collected: Collected, known: Known): PluginStatus => {
+    if (!known.configured) return 'disabled'
+    if (known.kind === 'installed' && !collected.active.hosting) return 'pending'
+    // A built-in entry that resolves no plugin holds settings only (its config). It loads no code, so it cannot fail.
+    if (known.kind === 'builtin' && known.members.length === 0) return 'settings-only'
+    const loaded = known.members.length > 0 && known.members.every(member => collected.loadedIds.has(member))
+    return loaded ? 'enabled' : 'failed'
+  }
 
-    /** The version this installation has of `known`: its lock entry, its manifest, else what the generation loaded. */
-    const versionOf = (collected: Collected, known: Known): string | undefined =>
-      known.lock?.version ?? known.manifest.version ?? collected.generation.plugins.find(plugin => known.members.includes(plugin.id))?.version
+  /** The version this installation has of `known`: its lock entry, its manifest, else what the generation loaded. */
+  const versionOf = (collected: Collected, known: Known): string | undefined =>
+    known.lock?.version ?? known.manifest.version ?? collected.generation.plugins.find(plugin => known.members.includes(plugin.id))?.version
 
-    /** Requirements of `known` that are not met when `enabledIds` are the plugins configured on. */
-    const missingOf = (collected: Collected, known: Known, enabledIds: ReadonlySet<string>): ReadonlyArray<Requirement> => {
-      const requires = known.manifest.requires
-      const declared = collected.known.filter(each => enabledIds.has(each.id)).flatMap(each => each.manifest.capabilities?.operations ?? [])
-      const operations = (requires?.operations ?? []).filter(id => !collected.registered.has(id) && !declared.some(pattern => matchesOperation(pattern, id)))
-      const runtime: ReadonlyArray<Requirement> =
-        requires?.notrecode === undefined || satisfiesRange({ version: pluginApiVersion, range: requires.notrecode })
-          ? []
-          : [
-              {
-                kind: 'runtime',
-                id: 'notrecode',
-                wanted: requires.notrecode,
-                found: pluginApiVersion,
-                fix: `update notrecode, or install a release of ${known.id} written for plugin API ${pluginApiVersion}`,
-              },
-            ]
-      return [
-        ...requiredPlugins(known.manifest).flatMap((each): ReadonlyArray<Requirement> => {
-          const target = collected.known.find(other => other.id === each.id)
-          if (!enabledIds.has(each.id))
-            return [
-              {
-                kind: 'plugin',
-                id: each.id,
-                fix: target === undefined ? `install it: notre plugins install <source of ${each.id}>` : `enable it: notre plugins enable ${each.id}`,
-              },
-            ]
-          if (each.range === undefined) return []
-          const found = target === undefined ? undefined : versionOf(collected, target)
-          if (found !== undefined && satisfiesRange({ version: found, range: each.range })) return []
+  /** Requirements of `known` that are not met when `enabledIds` are the plugins configured on. */
+  const missingOf = (collected: Collected, known: Known, enabledIds: ReadonlySet<string>): ReadonlyArray<Requirement> => {
+    const requires = known.manifest.requires
+    const declared = collected.known.filter(each => enabledIds.has(each.id)).flatMap(each => each.manifest.capabilities?.operations ?? [])
+    const operations = (requires?.operations ?? []).filter(id => !collected.registered.has(id) && !declared.some(pattern => matchesOperation(pattern, id)))
+    const runtime: ReadonlyArray<Requirement> =
+      requires?.notrecode === undefined || satisfiesRange({ version: pluginApiVersion, range: requires.notrecode })
+        ? []
+        : [
+            {
+              kind: 'runtime',
+              id: 'notrecode',
+              wanted: requires.notrecode,
+              found: pluginApiVersion,
+              fix: `update notrecode, or install a release of ${known.id} written for plugin API ${pluginApiVersion}`,
+            },
+          ]
+    return [
+      ...requiredPlugins(known.manifest).flatMap((each): ReadonlyArray<Requirement> => {
+        const target = collected.known.find(other => other.id === each.id)
+        if (!enabledIds.has(each.id))
           return [
             {
               kind: 'plugin',
               id: each.id,
-              wanted: each.range,
-              found: found ?? 'unknown',
-              fix:
-                target?.kind === 'builtin'
-                  ? `this notrecode ships ${each.id} ${found ?? 'unknown'}; update notrecode or ask the author of ${known.id} to widen the range`
-                  : `update it: notre plugins update ${each.id} (or install a version matching ${each.range})`,
+              fix: target === undefined ? `install it: notre plugins install <source of ${each.id}>` : `enable it: notre plugins enable ${each.id}`,
             },
           ]
-        }),
-        ...runtime,
-        ...operations.map((id): Requirement => {
-          const provider = collected.known.find(each => (each.manifest.capabilities?.operations ?? []).some(pattern => matchesOperation(pattern, id)))
-          return {
-            kind: 'operation',
-            id,
-            fix:
-              provider === undefined
-                ? `install a plugin that serves ${id} (notre plugins list shows what each one exposes)`
-                : `enable ${provider.id}: notre plugins enable ${provider.id}`,
-          }
-        }),
-      ]
-    }
-
-    /**
-     * What the machine must provide for `manifest`: binaries on `PATH`, environment variables set, physical memory. No
-     * span of its own: one pass per plugin is bookkeeping the listing operation's span already covers, and a span here
-     * runs outside that operation (boot plumbing calls `plugins.list`), so each became a root trace of its own and buried
-     * the work in `traces.list`.
-     */
-    const resourcesMissing = (manifest: Manifest) =>
-      Effect.gen(function* () {
-        const resources = manifest.requires?.resources
-        if (resources === undefined) return []
-        const path = yield* Path.Path
-        const files = yield* FileSystem.FileSystem
-        const host = yield* Host
-        const pathValue = yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>())
-        const directories = Option.getOrElse(pathValue, () => '')
-          .split(host.platform === 'win32' ? ';' : ':')
-          .filter(directory => directory !== '')
-        const onPath = (name: string) =>
-          path.isAbsolute(name)
-            ? Effect.orElseSucceed(files.exists(name), () => false)
-            : Effect.forEach(directories, directory => Effect.orElseSucceed(files.exists(path.join(directory, name)), () => false), { concurrency: 1 }).pipe(
-                Effect.map(results => results.some(Boolean)),
-              )
-        const binaries = yield* Effect.forEach(resources.binaries ?? [], name => Effect.map(onPath(name), present => ({ name, present })), { concurrency: 2 })
-        const variables = yield* Effect.forEach(
-          resources.env ?? [],
-          name =>
-            Effect.map(
-              Effect.orElseSucceed(Config.option(Config.String(name)), () => Option.none<string>()),
-              value => ({ name, set: Option.exists(value, each => each !== '') }),
-            ),
-          { concurrency: 2 },
-        )
-        const totalBytes = yield* host.totalMemory
-
-        const availableMb = totalBytes === 0 ? undefined : Math.floor(totalBytes / 1_048_576)
-        const memory: ReadonlyArray<Requirement> =
-          resources.memoryMb === undefined || availableMb === undefined || availableMb >= resources.memoryMb
-            ? []
-            : [
-                {
-                  kind: 'resource',
-                  id: 'memory',
-                  wanted: `${resources.memoryMb} MB`,
-                  found: `${availableMb} MB`,
-                  fix: `run it on a machine with at least ${resources.memoryMb} MB, or ask its author to lower requires.resources.memoryMb`,
-                },
-              ]
+        if (each.range === undefined) return []
+        const found = target === undefined ? undefined : versionOf(collected, target)
+        if (found !== undefined && satisfiesRange({ version: found, range: each.range })) return []
         return [
-          ...binaries
-            .filter(binary => !binary.present)
-            .map((binary): Requirement => ({
-              kind: 'resource',
-              id: `binary:${binary.name}`,
-              wanted: 'on PATH',
-              found: 'missing',
-              fix: `install ${binary.name} and put it on the PATH notrecode starts with`,
-            })),
-          ...variables
-            .filter(variable => !variable.set)
-            .map((variable): Requirement => ({
-              kind: 'resource',
-              id: `env:${variable.name}`,
-              wanted: 'set',
-              found: 'not set',
-              fix: `set ${variable.name} in the environment notrecode starts from (or in the shell that runs notre serve)`,
-            })),
-          ...memory,
+          {
+            kind: 'plugin',
+            id: each.id,
+            wanted: each.range,
+            found: found ?? 'unknown',
+            fix:
+              target?.kind === 'builtin'
+                ? `this notrecode ships ${each.id} ${found ?? 'unknown'}; update notrecode or ask the author of ${known.id} to widen the range`
+                : `update it: notre plugins update ${each.id} (or install a version matching ${each.range})`,
+          },
         ]
-      })
-
-    /** Every requirement of `known` that is not met: declared dependencies, the plugin API, then machine resources. */
-    const unmet = (
-      collected: Collected,
-      known: Known,
-      enabledIds: ReadonlySet<string>,
-    ): Effect.Effect<ReadonlyArray<Requirement>, never, FileSystem.FileSystem | Path.Path> =>
-      Effect.flatMap(resourcesMissing(known.manifest), resources => Effect.succeed([...missingOf(collected, known, enabledIds), ...resources]))
-
-    /** The unmet dependents that would be left behind if `wantedId` moved from `previousVersion` to `newVersion`. */
-    const brokenDependents = (collected: Collected, wantedId: string, previousVersion: string, newVersion: string): ReadonlyArray<Requirement> =>
-      collected.known.flatMap(dependent => {
-        if (!dependent.configured || dependent.id === wantedId) return []
-        return requiredPlugins(dependent.manifest).flatMap((range): ReadonlyArray<Requirement> => {
-          const wanted = range.range
-          if (range.id !== wantedId || wanted === undefined || satisfiesRange({ version: newVersion, range: wanted })) return []
-          return [
-            { kind: 'plugin', id: dependent.id, wanted, found: newVersion, fix: `update ${dependent.id} first, or keep ${wantedId} at ${previousVersion}` },
-          ]
-        })
-      })
-
-    /** The one refusal every call site builds from unmet requirements. */
-    const requirementsRefusal = (id: string, missing: ReadonlyArray<Requirement>, detail?: string) =>
-      new PluginRequirementsMissing({
-        id,
-        missing,
-        message: `${id} needs ${missing.map(each => (each.wanted === undefined ? each.id : `${each.id} ${each.wanted}`)).join(', ')}${detail ?? ''}`,
-        hint: missing.map(each => each.fix).join('; '),
-      })
-
-    const enabledSet = (collected: Collected) => new Set(collected.known.filter(each => each.configured).map(each => each.id))
-
-    const stepsOf = (known: Known): ReadonlyArray<OnboardingStep> => known.manifest.onboarding ?? []
-
-    const onboardingFile = path.join(control.home, 'onboarding.json')
-    /**
-     * `skipped`: steps the person left; `decided`: steps whose question the person answered (the recommended plugins);
-     * `place`: where they left setup unfinished (`onboarding.place`).
-     */
-    const OnboardingState = Schema.Struct({
-      skipped: Schema.Array(Schema.String),
-      decided: Schema.optionalKey(Schema.Array(Schema.String)),
-      place: Schema.optionalKey(Schema.NullOr(SetupPlace)),
-    })
-    interface OnboardingStateValue {
-      readonly skipped: ReadonlySet<string>
-      readonly decided: ReadonlySet<string>
-      readonly place: typeof SetupPlace.Type | null
-    }
-    const onboardingState = Effect.map(Store.readJsonObject(onboardingFile), (read): OnboardingStateValue =>
-      Option.match(Option.flatMap(read, Schema.decodeUnknownOption(OnboardingState)), {
-        onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>(), place: null }),
-        onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []), place: state.place ?? null }),
       }),
-    )
-    /** The onboarding state of the call in progress, so its checks (the recommended plugins) do not read the file again. */
-    const OnboardingNow = Context.Reference<OnboardingStateValue | undefined>('plugin-manager/OnboardingNow', { defaultValue: () => undefined })
-    const onboardingShared = Effect.flatMap(OnboardingNow, shared => (shared === undefined ? onboardingState : Effect.succeed(shared)))
-    const writeOnboardingState = (state: OnboardingStateValue) =>
-      Store.writeJson(onboardingFile, { skipped: [...state.skipped].toSorted(), decided: [...state.decided].toSorted(), place: state.place })
-
-    /** One plugin's steps, with the collect and the onboarding state its caller read once for the whole call. */
-    const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>, state: OnboardingStateValue) =>
-      Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered, state.skipped), { concurrency: 'unbounded' }).pipe(
-        Effect.provideService(CollectedNow, collected),
-        Effect.provideService(OnboardingNow, state),
-      )
-
-    const configSchemaOf = (known: Known) =>
-      Effect.gen(function* () {
-        if (known.builtin !== undefined) return Option.fromNullishOr(known.builtin.configSchema)
-        const exportName = known.manifest.config
-        if (known.lock === undefined || exportName === undefined) return Option.none<Schema.Top>()
-        // The entry imports the public API through the shims beside it, and those resolve through this process's module
-        // registry: registering it here is what the host does before it loads the file, and a disabled plugin was never
-        // loaded. Without it a Schema read of an installed plugin this process did not load fails as an unprovided module.
-        // Best effort, like the host's own preparation: a host that registered nothing still reads the entry when the
-        // packages resolve beside it, and the import error names what it could not find.
-        const directory = contentRoot(known.id, known.lock)
-        yield* control
-          .prepareSource(directory)
-          .pipe(
-            Effect.catchTag('PluginApiShimFailed', error =>
-              Effect.logDebug(`the plugin API shims for ${known.id} were not written, so its entry must resolve the packages beside it: ${error.reason}`),
-            ),
-          )
-        const url = yield* path.toFileUrl(path.join(directory, known.lock.entry))
-        const module = yield* Effect.tryPromise({
-          try: () => import(url.href),
-          catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: notre plugins update ${known.id}.`),
-        })
-
-        // The export is external data: `Schema.isSchema` is the boundary that decides it is a schema.
-        const value: Schema.Json = module[exportName]
-        return Schema.isSchema(value) ? Option.some(value) : Option.none<Schema.Top>()
-      })
-
-    const effectiveConfig = (collected: Collected, known: Known): Schema.Json | null =>
-      (known.kind === 'builtin' ? collected.config.plugins.builtin[known.id]?.config : collected.config.plugins.installed[known.id]?.config) ?? null
-
-    /**
-     * `required`: only the steps the summary counts. An optional step never changes `onboarding`, and its check can be slow
-     * (ai-accounts' `accounts.detect` runs each official CLI's status: 530–790 ms on every `notre plugins list`).
-     */
-    const summarize = (
-      collected: Collected,
-      known: Known,
-      byPlugin: ReadonlyMap<string, ReadonlyArray<string>>,
-      state: OnboardingStateValue,
-      checked: 'all' | 'required',
-    ) =>
-      Effect.gen(function* () {
-        const status = statusOf(collected, known)
-        const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
-        const exposes = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
-        const calls = Grants.callsOf({
-          tier: Grants.tierOf({ kind: known.kind, granted: known.lock?.grant }),
-          declared: known.manifest.capabilities?.access?.operations ?? [],
-          granted: known.lock?.grant ?? [],
-        })
-        const versions = collected.generation.plugins.filter(plugin => known.members.includes(plugin.id)).map(plugin => plugin.version)
-        const placement = known.lock?.placement ?? known.manifest.placement ?? 'local'
-        const loadingDiagnostics =
-          status === 'failed'
-            ? [
-                known.members.length === 0
-                  ? `${known.id} is enabled but serves nothing`
-                  : `${known.members.join(', ')} ${known.members.length === 1 ? 'is' : 'are'} enabled but not serving`,
-                ...collected.generation.diagnostics.filter(line => known.members.some(member => line.includes(member))),
-                known.kind === 'builtin'
-                  ? `run \`notre plugins info ${known.id}\` for its setup steps, or \`notre plugins disable ${known.id}\` to stop it loading`
-                  : `run \`notre plugins history\` to see why its file did not load, then \`notre plugins revert\` to serve the version that did`,
-              ]
-            : status === 'pending'
-              ? ['this process does not load plugin files (plugins.load is off); it loads in `notre serve` and plugin commands']
-              : []
-        // Only `local` has a loader today (plans/14 K6): a non-local declaration is shown, never refused.
-        const revertedNote = collected.active.reverted[known.id]
-        const placed =
-          placement === 'local' || status !== 'enabled'
-            ? loadingDiagnostics
-            : [...loadingDiagnostics, `declares placement ${placement}; this notrecode runs it local (no ${placement} loader yet: plans/14 K6)`]
-        const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
-        const wanted = checked === 'all' ? stepsOf(known) : stepsOf(known).filter(step => step.optional !== true)
-        const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, wanted, state) : []
-        const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
-
-        const summary: PluginSummary = {
-          id: known.id,
-          name: known.manifest.name ?? known.id,
-          description: known.description,
-          kind: known.kind,
-          status,
-          version: known.lock?.version ?? known.manifest.version ?? versions[0] ?? null,
-          source: known.source,
-          exposes,
-          calls,
-          permissions: known.manifest.capabilities?.permissions ?? [],
-          missing,
-          placement,
-          configurable:
-            known.builtin === undefined
-              ? known.manifest.config !== undefined
-              : known.builtin.configSchema !== undefined && !isEmptyStruct(known.builtin.configSchema),
-          area: known.manifest.area ?? null,
-          tags: known.manifest.tags ?? [],
-          icon: known.manifest.icon ?? null,
-          screenshots: known.manifest.screenshots?.length ?? 0,
-          core: known.manifest.core === true,
-          hosts: known.manifest.hosts ?? [],
-          onboarding: steps.filter(step => step.status === 'todo' && !step.optional).length,
-          diagnostics,
+      ...runtime,
+      ...operations.map((id): Requirement => {
+        const provider = collected.known.find(each => (each.manifest.capabilities?.operations ?? []).some(pattern => matchesOperation(pattern, id)))
+        return {
+          kind: 'operation',
+          id,
+          fix:
+            provider === undefined
+              ? `install a plugin that serves ${id} (notre plugins list shows what each one exposes)`
+              : `enable ${provider.id}: notre plugins enable ${provider.id}`,
         }
-        return { summary, steps }
-      })
+      }),
+    ]
+  }
 
-    const list = (input: { readonly query?: string | undefined; readonly onboarding?: boolean | undefined }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const byPlugin = yield* exposedBy(collected.kernel)
-        const state = yield* onboardingShared
-        const query = input.query?.trim().toLowerCase() ?? ''
-        const known =
-          query === ''
-            ? collected.known
-            : collected.known.filter(each => `${each.id} ${each.manifest.name ?? ''} ${each.description}`.toLowerCase().includes(query))
-        // Each plugin's onboarding checks are kernel reads: four plugins at a time, the answer in `known` order.
-        // `onboarding: false` reads as a check does: the steps are left out, so no plugin's check runs.
-        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state, 'required'), result => result.summary), {
-          concurrency: 4,
-        }).pipe(Effect.provideService(CheckingOnboarding, input.onboarding === false || (yield* CheckingOnboarding)))
-      })
-
-    /** The UI every loaded plugin adds, as `ui.contributions` lists it; none when no plugin serves that operation. */
-    const uiOf = (kernel: KernelShape) =>
-      Effect.map(Effect.option(kernel.invoke(uiContributions, {})), contributions =>
-        Option.getOrElse(contributions, (): ReadonlyArray<never> => []).map(Anatomy.uiReachOf),
+  /**
+   * What the machine must provide for `manifest`: binaries on `PATH`, environment variables set, physical memory. No
+   * span of its own: one pass per plugin is bookkeeping the listing operation's span already covers, and a span here
+   * runs outside that operation (boot plumbing calls `plugins.list`), so each became a root trace of its own and buried
+   * the work in `traces.list`.
+   */
+  const resourcesMissing = (manifest: Manifest) =>
+    Effect.gen(function* () {
+      const resources = manifest.requires?.resources
+      if (resources === undefined) return []
+      const path = yield* Path.Path
+      const files = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const pathValue = yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>())
+      const directories = Option.getOrElse(pathValue, () => '')
+        .split(host.platform === 'win32' ? ';' : ':')
+        .filter(directory => directory !== '')
+      const onPath = (name: string) =>
+        path.isAbsolute(name)
+          ? Effect.orElseSucceed(files.exists(name), () => false)
+          : Effect.forEach(directories, directory => Effect.orElseSucceed(files.exists(path.join(directory, name)), () => false), { concurrency: 1 }).pipe(
+              Effect.map(results => results.some(Boolean)),
+            )
+      const binaries = yield* Effect.forEach(resources.binaries ?? [], name => Effect.map(onPath(name), present => ({ name, present })), { concurrency: 2 })
+      const variables = yield* Effect.forEach(
+        resources.env ?? [],
+        name =>
+          Effect.map(
+            Effect.orElseSucceed(Config.option(Config.String(name)), () => Option.none<string>()),
+            value => ({ name, set: Option.exists(value, each => each !== '') }),
+          ),
+        { concurrency: 2 },
       )
+      const totalBytes = yield* host.totalMemory
 
-    /** The served operations of `known`, and who depends on it among the plugins turned on. */
-    const reachOf = (collected: Collected, known: Known, byPlugin: ReadonlyMap<string, ReadonlyArray<string>>) => {
+      const availableMb = totalBytes === 0 ? undefined : Math.floor(totalBytes / 1_048_576)
+      const memory: ReadonlyArray<Requirement> =
+        resources.memoryMb === undefined || availableMb === undefined || availableMb >= resources.memoryMb
+          ? []
+          : [
+              {
+                kind: 'resource',
+                id: 'memory',
+                wanted: `${resources.memoryMb} MB`,
+                found: `${availableMb} MB`,
+                fix: `run it on a machine with at least ${resources.memoryMb} MB, or ask its author to lower requires.resources.memoryMb`,
+              },
+            ]
+      return [
+        ...binaries
+          .filter(binary => !binary.present)
+          .map((binary): Requirement => ({
+            kind: 'resource',
+            id: `binary:${binary.name}`,
+            wanted: 'on PATH',
+            found: 'missing',
+            fix: `install ${binary.name} and put it on the PATH notrecode starts with`,
+          })),
+        ...variables
+          .filter(variable => !variable.set)
+          .map((variable): Requirement => ({
+            kind: 'resource',
+            id: `env:${variable.name}`,
+            wanted: 'set',
+            found: 'not set',
+            fix: `set ${variable.name} in the environment notrecode starts from (or in the shell that runs notre serve)`,
+          })),
+        ...memory,
+      ]
+    })
+
+  /** Every requirement of `known` that is not met: declared dependencies, the plugin API, then machine resources. */
+  const unmet = (
+    collected: Collected,
+    known: Known,
+    enabledIds: ReadonlySet<string>,
+  ): Effect.Effect<ReadonlyArray<Requirement>, never, FileSystem.FileSystem | Path.Path> =>
+    Effect.flatMap(resourcesMissing(known.manifest), resources => Effect.succeed([...missingOf(collected, known, enabledIds), ...resources]))
+
+  /** The unmet dependents that would be left behind if `wantedId` moved from `previousVersion` to `newVersion`. */
+  const brokenDependents = (collected: Collected, wantedId: string, previousVersion: string, newVersion: string): ReadonlyArray<Requirement> =>
+    collected.known.flatMap(dependent => {
+      if (!dependent.configured || dependent.id === wantedId) return []
+      return requiredPlugins(dependent.manifest).flatMap((range): ReadonlyArray<Requirement> => {
+        const wanted = range.range
+        if (range.id !== wantedId || wanted === undefined || satisfiesRange({ version: newVersion, range: wanted })) return []
+        return [{ kind: 'plugin', id: dependent.id, wanted, found: newVersion, fix: `update ${dependent.id} first, or keep ${wantedId} at ${previousVersion}` }]
+      })
+    })
+
+  /** The one refusal every call site builds from unmet requirements. */
+  const requirementsRefusal = (id: string, missing: ReadonlyArray<Requirement>, detail?: string) =>
+    new PluginRequirementsMissing({
+      id,
+      missing,
+      message: `${id} needs ${missing.map(each => (each.wanted === undefined ? each.id : `${each.id} ${each.wanted}`)).join(', ')}${detail ?? ''}`,
+      hint: missing.map(each => each.fix).join('; '),
+    })
+
+  const enabledSet = (collected: Collected) => new Set(collected.known.filter(each => each.configured).map(each => each.id))
+
+  const stepsOf = (known: Known): ReadonlyArray<OnboardingStep> => known.manifest.onboarding ?? []
+
+  const onboardingFile = path.join(control.home, 'onboarding.json')
+  /**
+   * `skipped`: steps the person left; `decided`: steps whose question the person answered (the recommended plugins);
+   * `place`: where they left setup unfinished (`onboarding.place`).
+   */
+  const OnboardingState = Schema.Struct({
+    skipped: Schema.Array(Schema.String),
+    decided: Schema.optionalKey(Schema.Array(Schema.String)),
+    place: Schema.optionalKey(Schema.NullOr(SetupPlace)),
+  })
+  interface OnboardingStateValue {
+    readonly skipped: ReadonlySet<string>
+    readonly decided: ReadonlySet<string>
+    readonly place: typeof SetupPlace.Type | null
+  }
+  const onboardingState = Effect.map(Store.readJsonObject(onboardingFile), (read): OnboardingStateValue =>
+    Option.match(Option.flatMap(read, Schema.decodeUnknownOption(OnboardingState)), {
+      onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>(), place: null }),
+      onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []), place: state.place ?? null }),
+    }),
+  )
+  /** The onboarding state of the call in progress, so its checks (the recommended plugins) do not read the file again. */
+  const OnboardingNow = Context.Reference<OnboardingStateValue | undefined>('plugin-manager/OnboardingNow', { defaultValue: () => undefined })
+  const onboardingShared = Effect.flatMap(OnboardingNow, shared => (shared === undefined ? onboardingState : Effect.succeed(shared)))
+  const writeOnboardingState = (state: OnboardingStateValue) =>
+    Store.writeJson(onboardingFile, { skipped: [...state.skipped].toSorted(), decided: [...state.decided].toSorted(), place: state.place })
+
+  /** One plugin's steps, with the collect and the onboarding state its caller read once for the whole call. */
+  const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>, state: OnboardingStateValue) =>
+    Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered, state.skipped), { concurrency: 'unbounded' }).pipe(
+      Effect.provideService(CollectedNow, collected),
+      Effect.provideService(OnboardingNow, state),
+    )
+
+  const configSchemaOf = (known: Known) =>
+    Effect.gen(function* () {
+      if (known.builtin !== undefined) return Option.fromNullishOr(known.builtin.configSchema)
+      const exportName = known.manifest.config
+      if (known.lock === undefined || exportName === undefined) return Option.none<Schema.Top>()
+      // The entry imports the public API through the shims beside it, and those resolve through this process's module
+      // registry: registering it here is what the host does before it loads the file, and a disabled plugin was never
+      // loaded. Without it a Schema read of an installed plugin this process did not load fails as an unprovided module.
+      // Best effort, like the host's own preparation: a host that registered nothing still reads the entry when the
+      // packages resolve beside it, and the import error names what it could not find.
+      const directory = contentRoot(known.id, known.lock)
+      yield* control
+        .prepareSource(directory)
+        .pipe(
+          Effect.catchTag('PluginApiShimFailed', error =>
+            Effect.logDebug(`the plugin API shims for ${known.id} were not written, so its entry must resolve the packages beside it: ${error.reason}`),
+          ),
+        )
+      const url = yield* path.toFileUrl(path.join(directory, known.lock.entry))
+      const module = yield* Effect.tryPromise({
+        try: () => import(url.href),
+        catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: notre plugins update ${known.id}.`),
+      })
+
+      // The export is external data: `Schema.isSchema` is the boundary that decides it is a schema.
+      const value: Schema.Json = module[exportName]
+      return Schema.isSchema(value) ? Option.some(value) : Option.none<Schema.Top>()
+    })
+
+  const effectiveConfig = (collected: Collected, known: Known): Schema.Json | null =>
+    (known.kind === 'builtin' ? collected.config.plugins.builtin[known.id]?.config : collected.config.plugins.installed[known.id]?.config) ?? null
+
+  /**
+   * `required`: only the steps the summary counts. An optional step never changes `onboarding`, and its check can be slow
+   * (ai-accounts' `accounts.detect` runs each official CLI's status: 530–790 ms on every `notre plugins list`).
+   */
+  const summarize = (
+    collected: Collected,
+    known: Known,
+    byPlugin: ReadonlyMap<string, ReadonlyArray<string>>,
+    state: OnboardingStateValue,
+    checked: 'all' | 'required',
+  ) =>
+    Effect.gen(function* () {
+      const status = statusOf(collected, known)
       const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
-      const operations = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
+      const exposes = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
+      const calls = Grants.callsOf({
+        tier: Grants.tierOf({ kind: known.kind, granted: known.lock?.grant }),
+        declared: known.manifest.capabilities?.access?.operations ?? [],
+        granted: known.lock?.grant ?? [],
+      })
+      const versions = collected.generation.plugins.filter(plugin => known.members.includes(plugin.id)).map(plugin => plugin.version)
+      const placement = known.lock?.placement ?? known.manifest.placement ?? 'local'
+      const loadingDiagnostics =
+        status === 'failed'
+          ? [
+              known.members.length === 0
+                ? `${known.id} is enabled but serves nothing`
+                : `${known.members.join(', ')} ${known.members.length === 1 ? 'is' : 'are'} enabled but not serving`,
+              ...collected.generation.diagnostics.filter(line => known.members.some(member => line.includes(member))),
+              known.kind === 'builtin'
+                ? `run \`notre plugins info ${known.id}\` for its setup steps, or \`notre plugins disable ${known.id}\` to stop it loading`
+                : `run \`notre plugins history\` to see why its file did not load, then \`notre plugins revert\` to serve the version that did`,
+            ]
+          : status === 'pending'
+            ? ['this process does not load plugin files (plugins.load is off); it loads in `notre serve` and plugin commands']
+            : []
+      // Only `local` has a loader today (plans/14 K6): a non-local declaration is shown, never refused.
+      const revertedNote = collected.active.reverted[known.id]
+      const placed =
+        placement === 'local' || status !== 'enabled'
+          ? loadingDiagnostics
+          : [...loadingDiagnostics, `declares placement ${placement}; this notrecode runs it local (no ${placement} loader yet: plans/14 K6)`]
+      const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
+      const wanted = checked === 'all' ? stepsOf(known) : stepsOf(known).filter(step => step.optional !== true)
+      const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, wanted, state) : []
+      const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
+
+      const summary: PluginSummary = {
+        id: known.id,
+        name: known.manifest.name ?? known.id,
+        description: known.description,
+        kind: known.kind,
+        status,
+        version: known.lock?.version ?? known.manifest.version ?? versions[0] ?? null,
+        source: known.source,
+        exposes,
+        calls,
+        permissions: known.manifest.capabilities?.permissions ?? [],
+        missing,
+        placement,
+        configurable:
+          known.builtin === undefined
+            ? known.manifest.config !== undefined
+            : known.builtin.configSchema !== undefined && !isEmptyStruct(known.builtin.configSchema),
+        area: known.manifest.area ?? null,
+        tags: known.manifest.tags ?? [],
+        icon: known.manifest.icon ?? null,
+        screenshots: known.manifest.screenshots?.length ?? 0,
+        core: known.manifest.core === true,
+        hosts: known.manifest.hosts ?? [],
+        onboarding: steps.filter(step => step.status === 'todo' && !step.optional).length,
+        diagnostics,
+      }
+      return { summary, steps }
+    })
+
+  const list = (input: { readonly query?: string | undefined; readonly onboarding?: boolean | undefined }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const byPlugin = yield* exposedBy(collected.kernel)
+      const state = yield* onboardingShared
+      const query = input.query?.trim().toLowerCase() ?? ''
+      const known =
+        query === ''
+          ? collected.known
+          : collected.known.filter(each => `${each.id} ${each.manifest.name ?? ''} ${each.description}`.toLowerCase().includes(query))
+      // Each plugin's onboarding checks are kernel reads: four plugins at a time, the answer in `known` order.
+      // `onboarding: false` reads as a check does: the steps are left out, so no plugin's check runs.
+      return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state, 'required'), result => result.summary), {
+        concurrency: 4,
+      }).pipe(Effect.provideService(CheckingOnboarding, input.onboarding === false || (yield* CheckingOnboarding)))
+    })
+
+  /** The UI every loaded plugin adds, as `ui.contributions` lists it; none when no plugin serves that operation. */
+  const uiOf = (kernel: KernelShape) =>
+    Effect.map(Effect.option(kernel.invoke(uiContributions, {})), contributions =>
+      Option.getOrElse(contributions, (): ReadonlyArray<never> => []).map(Anatomy.uiReachOf),
+    )
+
+  /** The served operations of `known`, and who depends on it among the plugins turned on. */
+  const reachOf = (collected: Collected, known: Known, byPlugin: ReadonlyMap<string, ReadonlyArray<string>>) => {
+    const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
+    const operations = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
+    const nodes = collected.known.map(each => ({
+      id: each.id,
+      configured: each.configured,
+      requires: requiredPlugins(each.manifest).map(required => required.id),
+      calls: [
+        ...(each.manifest.capabilities?.access?.operations ?? []),
+        ...(each.lock?.grant ?? []).flatMap(token => (token.startsWith('operation:') ? [token.slice(10)] : [])),
+        ...(each.manifest.requires?.operations ?? []),
+      ],
+    }))
+    return { operations, dependents: Anatomy.dependentsOf({ id: known.id, served: operations, nodes }) }
+  }
+
+  const anatomy = (input: { readonly id: string }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const known = yield* find(collected, input.id)
+      const registry = yield* registryOf(collected.kernel)
+      const { summary } = yield* summarize(collected, known, registry.byPlugin, yield* onboardingShared, 'required')
+      const reach = reachOf(collected, known, registry.byPlugin)
+      const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
+      const schema = yield* configSchemaOf(known)
+
+      const properties = Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf })
+      const settings =
+        isJsonObject(properties) && isJsonObject(properties['properties']) ? Object.keys(properties['properties']).map(key => `${known.id}.${key}`) : []
+      const result: PluginAnatomy = {
+        id: known.id,
+        name: summary.name,
+        area: summary.area,
+        status: summary.status,
+        operations: reach.operations,
+        contributions: known.members.flatMap(member => registry.stepsByPlugin.get(member) ?? []),
+        ui,
+        cli: (known.manifest.cli ?? []).map(command => ({ command: `notre ${command.path.join(' ')}`, summary: command.summary })),
+        tui: (known.manifest.tui ?? []).map(screen => ({ screen: screen.screen, title: screen.title })),
+        settings,
+        requires: requiredPlugins(known.manifest).map(required => {
+          const found = collected.known.find(each => each.id === required.id)
+          const version =
+            found === undefined
+              ? undefined
+              : (found.lock?.version ?? found.manifest.version ?? collected.generation.plugins.find(plugin => plugin.id === required.id)?.version)
+          return { id: required.id, range: required.range ?? null, found: version ?? null, on: found?.configured ?? false }
+        }),
+        calls: summary.calls,
+        dependents: reach.dependents,
+      }
+      return result
+    })
+
+  const impact = (input: { readonly id: string }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const known = yield* find(collected, input.id)
+      const registry = yield* registryOf(collected.kernel)
+      const reach = reachOf(collected, known, registry.byPlugin)
+      const leaving = new Set([
+        known.id,
+        ...known.members,
+        ...reach.dependents.turnsOff.flatMap(id => [id, ...(collected.known.find(each => each.id === id)?.members ?? [])]),
+      ])
+      const result: PluginImpact = {
+        id: known.id,
+        core: known.manifest.core === true,
+        turnsOff: reach.dependents.turnsOff,
+        degrades: reach.dependents.degrades,
+        ui: (yield* uiOf(collected.kernel)).filter(each => leaving.has(each.plugin)),
+      }
+
+      return result
+    })
+
+  /** The largest screenshot `plugins.asset` reads: a 2000×1250 PNG is well under it. */
+  const assetBytes = 2 * 1024 * 1024
+  const mediaTypes = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' } as const
+
+  /**
+   * One declared screenshot of an installed plugin: the file must be listed in its manifest exactly as asked, and its
+   * real path, links followed, must stay inside the plugin's content directory. A built-in's screenshots are the ones
+   * its catalog line names, read from the checkout (`marketplace.ts`).
+   */
+  const assetPath = (known: Known, file: string) =>
+    Effect.gen(function* () {
+      if (known.kind === 'builtin') return yield* Marketplace.builtinScreenshot({ id: known.id, file })
+      const declared = (known.manifest.screenshots ?? []).some(each => each.file === file)
+      if (!declared)
+        return yield* Store.failed(
+          `${file} is not a screenshot ${known.id} declares`,
+          `Ask for one of the files \`notre plugins info ${known.id} --json\` lists under its manifest's screenshots.`,
+        )
+      if (known.lock === undefined)
+        return yield* Store.failed(
+          `${known.id} is a plugin file: only an installed plugin's screenshots are served`,
+          `Its Overview draws its generated anatomy instead: notre plugins anatomy ${known.id}.`,
+        )
+      const root = yield* fs.realPath(contentRoot(known.id, known.lock))
+      const real = yield* fs.realPath(path.join(root, file))
+      if (!real.startsWith(`${root}${path.sep}`))
+        return yield* Store.failed(
+          `${file} of ${known.id} leads outside its package`,
+          `Reinstall the plugin from its source (notre plugins update ${known.id}); a screenshot must be a file inside the package.`,
+        )
+
+      return real
+    })
+
+  const asset = (input: { readonly id: string; readonly file: string }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const known = yield* find(collected, input.id)
+      const real = yield* assetPath(known, input.file)
+      const extension = real.slice(real.lastIndexOf('.') + 1).toLowerCase()
+      const mediaType = extension === 'png' || extension === 'webp' || extension === 'jpg' || extension === 'jpeg' ? mediaTypes[extension] : undefined
+      if (mediaType === undefined) return yield* Store.failed(`${input.file} of ${known.id} is not a PNG, WebP or JPEG image`, 'Declare an image file.')
+      const info = yield* fs.stat(real)
+      if (Number(info.size) > assetBytes)
+        return yield* Store.failed(`${input.file} of ${known.id} is over 2 MB`, 'Ask its author for a smaller screenshot (2000×1250 PNG fits).')
+      const bytes = yield* fs.readFile(real)
+
+      const result: PluginAsset = { id: known.id, file: input.file, mediaType, base64: Base64.encode(bytes), size: bytes.length }
+      return result
+    })
+
+  const readScopeFile = (file: string | null) => (file === null ? Effect.succeedNone : Store.readJsonObject(file))
+
+  const info = (input: { readonly id: string }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const known = yield* find(collected, input.id)
+      const byPlugin = yield* exposedBy(collected.kernel)
+      const { summary, steps } = yield* summarize(collected, known, byPlugin, yield* onboardingShared, 'all')
+      const schema = yield* configSchemaOf(known)
+      const section = known.kind === 'builtin' ? 'builtin' : 'installed'
+      const scopeSettings = (file: Option.Option<JsonObject>) => {
+        const settings: JsonObject = Option.match(file, { onNone: () => ({}), onSome: value => Store.pluginSettings(value, section, known.id) })
+        const enabled = settings['enabled']
+        return { enabled: typeof enabled === 'boolean' ? enabled : null, config: settings['config'] ?? null }
+      }
+      const trusted = yield* control.projectTrusted
+      // The build's catalog line: a build without the marketplace data still answers, with no pitch and no use cases.
+      const line = (yield* Marketplace.data.pipe(Effect.orElseSucceed(() => new Map<string, never>()))).get(known.id)
+      const detail: PluginDetail = {
+        ...summary,
+        config: effectiveConfig(collected, known),
+        configSchema: Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf }),
+        settings: {
+          installation: scopeSettings(yield* Store.readJsonObject(control.files.installation)),
+          project: control.files.project === null || !trusted ? null : scopeSettings(yield* readScopeFile(control.files.project)),
+        },
+        requires: [
+          ...requiredPlugins(known.manifest).map(each => (each.range === undefined ? each.id : `${each.id}@${each.range}`)),
+          ...(known.manifest.requires?.operations ?? []),
+        ],
+        lock: known.lock ?? null,
+        steps,
+        gallery: known.manifest.screenshots ?? [],
+        pitch: line?.pitch ?? null,
+        useCases: line?.useCases ?? [],
+      }
+
+      return detail
+    })
+
+  const scopeFile = (scope: ConfigScope | undefined) =>
+    Effect.gen(function* () {
+      if (scope !== 'project') return control.files.installation
+      if (control.files.project === null)
+        return yield* Store.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
+      if (!(yield* control.projectTrusted))
+        return yield* Store.failed(
+          'this project is not trusted, so its .notrecode/config.json is not read',
+          'Trust it first: notre trust (or the trust.grant operation).',
+        )
+
+      return control.files.project
+    })
+
+  /**
+   * Where a switch is written, as the edit that writes it: a config file, or the active user profile's own file, whose
+   * settings sit under `config`. A built-in profile, or none, is refused with how to make one.
+   */
+  const switchEdit = (scope: SwitchScope | undefined) =>
+    Effect.gen(function* () {
+      if (scope !== 'profile') {
+        const file = yield* scopeFile(scope)
+        return (edit: (file: string) => Edit) => edit(file)
+      }
+      const active = (yield* control.read).profile
+      if (active?.source === 'builtin')
+        return yield* Store.failed(
+          `${active.name} is a built-in profile and cannot be edited`,
+          `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then try again.`,
+        )
+      if (active === undefined || active.source === 'missing' || active.file === null)
+        return yield* Store.failed(
+          'no profile is active, so there is no profile to save the switch to',
+          'Create one and use it (`notre profiles create <name>`, then `notre profiles use <name>`), or save it for this machine (drop --scope).',
+        )
+
+      const file = active.file
+      return (edit: (file: string) => Edit): Edit => {
+        const inner = edit(file)
+        return {
+          file,
+          change: `config.${inner.change}`,
+          update: document => {
+            const config = document['config']
+            return { ...document, config: inner.update(isJsonObject(config) ? config : {}) }
+          },
+        }
+      }
+    })
+
+  /**
+   * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
+   * the files never describe plugins that are not serving.
+   */
+  const transact = (options: {
+    readonly edits: ReadonlyArray<Edit>
+    readonly extra?: ReadonlyArray<{ readonly file: string; readonly previous: Option.Option<string> }>
+  }) =>
+    Effect.gen(function* () {
+      const previous = yield* Effect.forEach([...new Set(options.edits.map(edit => edit.file))], file =>
+        Effect.map(Store.snapshot(file), text => ({ file, previous: text })),
+      )
+      const rollback = Effect.forEach([...previous, ...(options.extra ?? [])], each => Store.restore(each.file, each.previous), {
+        discard: true,
+      })
+      const written = Effect.gen(function* () {
+        for (const edit of options.edits) {
+          const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
+          yield* Store.writeJson(edit.file, edit.update(current))
+        }
+        return yield* control.apply.pipe(Effect.mapError(error => Store.failed(error.message, error.hint)))
+      })
+      const info = yield* withRollback(written, rollback)
+      yield* Ref.set(exposures, Option.none())
+
+      const files: Array<FileChange> = options.edits.map(edit => Store.describeChange(edit.file, edit.change))
+      return { info, files }
+    })
+
+  const settingEdit = (options: {
+    readonly file: string
+    readonly known: Known
+    readonly key: 'enabled' | 'config'
+    readonly value: Schema.Json | undefined
+  }): Edit => ({
+    file: options.file,
+    change: `plugins.${options.known.kind === 'builtin' ? 'builtin' : 'installed'}.${options.known.id}.${options.key} ${options.value === undefined ? 'removed' : `= ${JSON.stringify(options.value)}`}`,
+    update: config =>
+      Store.withPluginSetting({
+        config,
+        section: options.known.kind === 'builtin' ? 'builtin' : 'installed',
+        id: options.known.id,
+        key: options.key,
+        value: options.value,
+      }),
+  })
+
+  const toggleable = (known: Known) =>
+    known.kind === 'hot'
+      ? Effect.fail(
+          Store.failed(
+            `${known.id} is a plugin file, not a built-in or installed plugin`,
+            'Move its *.plugin.ts file out of the plugin directory to unload it, or plugins.revert to an earlier version.',
+          ),
+        )
+      : Effect.void
+
+  const setEnabled = (input: {
+    readonly id: string
+    readonly scope?: SwitchScope | undefined
+    readonly enabled: boolean
+    readonly grant?: ReadonlyArray<string> | undefined
+    readonly withDependents?: boolean | undefined
+  }) =>
+    Effect.gen(function* () {
+      const collected = yield* collect
+      const known = yield* find(collected, input.id)
+      yield* toggleable(known)
+      if (!input.enabled && known.manifest.core === true)
+        return yield* Store.failed(
+          known.id === managerId
+            ? 'the plugin manager cannot disable itself: nothing would be left to enable it again'
+            : `${known.id} is a core plugin: notrecode cannot run without it`,
+          `Set plugins.builtin.${known.id}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
+        )
+      const enabled = enabledSet(collected)
+      if (input.enabled) {
+        enabled.add(known.id)
+        const missing = yield* unmet(collected, known, enabled)
+        if (missing.length > 0) return yield* requirementsRefusal(known.id, missing)
+      } else {
+        enabled.delete(known.id)
+        const dependents = collected.known.filter(
+          other => other.configured && other.id !== known.id && requiredPlugins(other.manifest).some(each => each.id === known.id),
+        )
+        if (dependents.length > 0 && input.withDependents !== true)
+          return yield* new PluginRequirementsMissing({
+            id: known.id,
+            missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: notre plugins disable ${other.id}` })),
+            message: `${dependents.map(other => other.id).join(', ')} require ${known.id}`,
+            hint: `\`notre plugins disable ${known.id} --with-dependents\` turns them off together (\`notre plugins impact ${known.id}\` lists them), or turn each off first: ${dependents.map(other => `notre plugins disable ${other.id}`).join('; ')}`,
+          })
+        if (dependents.length > 0) return yield* disableWithDependents(collected, known, input.scope)
+      }
+      if (input.enabled) {
+        // A plugin whose defaults are not a valid config (budgets needs its budgets) is configured first.
+        const issues = yield* configIssues(known, effectiveConfig(collected, known) ?? {})
+        if (issues !== undefined && issues.length > 0)
+          return yield* new PluginConfigInvalid({
+            id: known.id,
+            issues,
+            message: `${known.id} needs a config before it can be enabled: ${describeIssues(issues)}`,
+            hint: `Configure it first (notre plugins configure ${known.id} '<json>'; notre plugins info ${known.id} --json shows the Schema), then enable it.`,
+          })
+      }
+      // An installed plugin loads with what the user granted: enabling needs every requested permission, and `grant` adds to it.
+      const lock = known.lock
+      const granted = Grants.merge(lock?.grant, input.grant)
+      if (input.enabled && lock !== undefined) yield* checkGrant({ id: known.id, manifest: known.manifest, granted, retry: `notre plugins enable ${known.id}` })
+      const regrant = lock !== undefined && !sameTokens(lock.grant, granted)
+      const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
+      const target = yield* switchEdit(input.scope)
+      const result = yield* transact({ edits: [target(file => settingEdit({ file, known, key: 'enabled', value: input.enabled }))], extra })
+
+      const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
+      return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
+    })
+
+  /**
+   * Turns `known` off with every turned-on plugin that requires it, directly or transitively, as one generation: one
+   * config edit per plugin, applied together, so nothing is ever left on without what it needs.
+   */
+  const disableWithDependents = (collected: Collected, known: Known, scope: SwitchScope | undefined) =>
+    Effect.gen(function* () {
+      const registry = yield* registryOf(collected.kernel)
+      const reach = reachOf(collected, known, registry.byPlugin)
+      const going = [known, ...reach.dependents.turnsOff.flatMap(id => collected.known.filter(each => each.id === id))]
+      yield* Effect.forEach(going, toggleable, { discard: true })
+      const target = yield* switchEdit(scope)
+      const result = yield* transact({ edits: going.map(each => target(file => settingEdit({ file, known: each, key: 'enabled', value: false }))) })
+
       const nodes = collected.known.map(each => ({
         id: each.id,
         configured: each.configured,
         requires: requiredPlugins(each.manifest).map(required => required.id),
-        calls: [
-          ...(each.manifest.capabilities?.access?.operations ?? []),
-          ...(each.lock?.grant ?? []).flatMap(token => (token.startsWith('operation:') ? [token.slice(10)] : [])),
-          ...(each.manifest.requires?.operations ?? []),
-        ],
+        calls: [],
       }))
-      return { operations, dependents: Anatomy.dependentsOf({ id: known.id, served: operations, nodes }) }
-    }
-
-    const anatomy = (input: { readonly id: string }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const known = yield* find(collected, input.id)
-        const registry = yield* registryOf(collected.kernel)
-        const { summary } = yield* summarize(collected, known, registry.byPlugin, yield* onboardingShared, 'required')
-        const reach = reachOf(collected, known, registry.byPlugin)
-        const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
-        const schema = yield* configSchemaOf(known)
-
-        const properties = Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf })
-        const settings =
-          isJsonObject(properties) && isJsonObject(properties['properties']) ? Object.keys(properties['properties']).map(key => `${known.id}.${key}`) : []
-        const result: PluginAnatomy = {
-          id: known.id,
-          name: summary.name,
-          area: summary.area,
-          status: summary.status,
-          operations: reach.operations,
-          contributions: known.members.flatMap(member => registry.stepsByPlugin.get(member) ?? []),
-          ui,
-          cli: (known.manifest.cli ?? []).map(command => ({ command: `notre ${command.path.join(' ')}`, summary: command.summary })),
-          tui: (known.manifest.tui ?? []).map(screen => ({ screen: screen.screen, title: screen.title })),
-          settings,
-          requires: requiredPlugins(known.manifest).map(required => {
-            const found = collected.known.find(each => each.id === required.id)
-            const version =
-              found === undefined
-                ? undefined
-                : (found.lock?.version ?? found.manifest.version ?? collected.generation.plugins.find(plugin => plugin.id === required.id)?.version)
-            return { id: required.id, range: required.range ?? null, found: version ?? null, on: found?.configured ?? false }
-          }),
-          calls: summary.calls,
-          dependents: reach.dependents,
-        }
-        return result
-      })
-
-    const impact = (input: { readonly id: string }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const known = yield* find(collected, input.id)
-        const registry = yield* registryOf(collected.kernel)
-        const reach = reachOf(collected, known, registry.byPlugin)
-        const leaving = new Set([
-          known.id,
-          ...known.members,
-          ...reach.dependents.turnsOff.flatMap(id => [id, ...(collected.known.find(each => each.id === id)?.members ?? [])]),
-        ])
-        const result: PluginImpact = {
-          id: known.id,
-          core: known.manifest.core === true,
-          turnsOff: reach.dependents.turnsOff,
-          degrades: reach.dependents.degrades,
-          ui: (yield* uiOf(collected.kernel)).filter(each => leaving.has(each.plugin)),
-        }
-
-        return result
-      })
-
-    /** The largest screenshot `plugins.asset` reads: a 2000×1250 PNG is well under it. */
-    const assetBytes = 2 * 1024 * 1024
-    const mediaTypes = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' } as const
-
-    /**
-     * One declared screenshot of an installed plugin: the file must be listed in its manifest exactly as asked, and its
-     * real path, links followed, must stay inside the plugin's content directory. A built-in's screenshots are the ones
-     * its catalog line names, read from the checkout (`marketplace.ts`).
-     */
-    const assetPath = (known: Known, file: string) =>
-      Effect.gen(function* () {
-        if (known.kind === 'builtin') return yield* Marketplace.builtinScreenshot({ id: known.id, file })
-        const declared = (known.manifest.screenshots ?? []).some(each => each.file === file)
-        if (!declared)
-          return yield* Store.failed(
-            `${file} is not a screenshot ${known.id} declares`,
-            `Ask for one of the files \`notre plugins info ${known.id} --json\` lists under its manifest's screenshots.`,
-          )
-        if (known.lock === undefined)
-          return yield* Store.failed(
-            `${known.id} is a plugin file: only an installed plugin's screenshots are served`,
-            `Its Overview draws its generated anatomy instead: notre plugins anatomy ${known.id}.`,
-          )
-        const root = yield* fs.realPath(contentRoot(known.id, known.lock))
-        const real = yield* fs.realPath(path.join(root, file))
-        if (!real.startsWith(`${root}${path.sep}`))
-          return yield* Store.failed(
-            `${file} of ${known.id} leads outside its package`,
-            `Reinstall the plugin from its source (notre plugins update ${known.id}); a screenshot must be a file inside the package.`,
-          )
-
-        return real
-      })
-
-    const asset = (input: { readonly id: string; readonly file: string }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const known = yield* find(collected, input.id)
-        const real = yield* assetPath(known, input.file)
-        const extension = real.slice(real.lastIndexOf('.') + 1).toLowerCase()
-        const mediaType = extension === 'png' || extension === 'webp' || extension === 'jpg' || extension === 'jpeg' ? mediaTypes[extension] : undefined
-        if (mediaType === undefined) return yield* Store.failed(`${input.file} of ${known.id} is not a PNG, WebP or JPEG image`, 'Declare an image file.')
-        const info = yield* fs.stat(real)
-        if (Number(info.size) > assetBytes)
-          return yield* Store.failed(`${input.file} of ${known.id} is over 2 MB`, 'Ask its author for a smaller screenshot (2000×1250 PNG fits).')
-        const bytes = yield* fs.readFile(real)
-
-        const result: PluginAsset = { id: known.id, file: input.file, mediaType, base64: Base64.encode(bytes), size: bytes.length }
-        return result
-      })
-
-    const readScopeFile = (file: string | null) => (file === null ? Effect.succeedNone : Store.readJsonObject(file))
-
-    const info = (input: { readonly id: string }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const known = yield* find(collected, input.id)
-        const byPlugin = yield* exposedBy(collected.kernel)
-        const { summary, steps } = yield* summarize(collected, known, byPlugin, yield* onboardingShared, 'all')
-        const schema = yield* configSchemaOf(known)
-        const section = known.kind === 'builtin' ? 'builtin' : 'installed'
-        const scopeSettings = (file: Option.Option<JsonObject>) => {
-          const settings: JsonObject = Option.match(file, { onNone: () => ({}), onSome: value => Store.pluginSettings(value, section, known.id) })
-          const enabled = settings['enabled']
-          return { enabled: typeof enabled === 'boolean' ? enabled : null, config: settings['config'] ?? null }
-        }
-        const trusted = yield* control.projectTrusted
-        // The build's catalog line: a build without the marketplace data still answers, with no pitch and no use cases.
-        const line = (yield* Marketplace.data.pipe(Effect.orElseSucceed(() => new Map<string, never>()))).get(known.id)
-        const detail: PluginDetail = {
-          ...summary,
-          config: effectiveConfig(collected, known),
-          configSchema: Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf }),
-          settings: {
-            installation: scopeSettings(yield* Store.readJsonObject(control.files.installation)),
-            project: control.files.project === null || !trusted ? null : scopeSettings(yield* readScopeFile(control.files.project)),
-          },
-          requires: [
-            ...requiredPlugins(known.manifest).map(each => (each.range === undefined ? each.id : `${each.id}@${each.range}`)),
-            ...(known.manifest.requires?.operations ?? []),
-          ],
-          lock: known.lock ?? null,
-          steps,
-          gallery: known.manifest.screenshots ?? [],
-          pitch: line?.pitch ?? null,
-          useCases: line?.useCases ?? [],
-        }
-
-        return detail
-      })
-
-    const scopeFile = (scope: ConfigScope | undefined) =>
-      Effect.gen(function* () {
-        if (scope !== 'project') return control.files.installation
-        if (control.files.project === null)
-          return yield* Store.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
-        if (!(yield* control.projectTrusted))
-          return yield* Store.failed(
-            'this project is not trusted, so its .notrecode/config.json is not read',
-            'Trust it first: notre trust (or the trust.grant operation).',
-          )
-
-        return control.files.project
-      })
-
-    /**
-     * Where a switch is written, as the edit that writes it: a config file, or the active user profile's own file, whose
-     * settings sit under `config`. A built-in profile, or none, is refused with how to make one.
-     */
-    const switchEdit = (scope: SwitchScope | undefined) =>
-      Effect.gen(function* () {
-        if (scope !== 'profile') {
-          const file = yield* scopeFile(scope)
-          return (edit: (file: string) => Edit) => edit(file)
-        }
-        const active = (yield* control.read).profile
-        if (active?.source === 'builtin')
-          return yield* Store.failed(
-            `${active.name} is a built-in profile and cannot be edited`,
-            `Create your own from it and use it (\`notre profiles create <name> --extends ${active.name}\`, then \`notre profiles use <name>\`), then try again.`,
-          )
-        if (active === undefined || active.source === 'missing' || active.file === null)
-          return yield* Store.failed(
-            'no profile is active, so there is no profile to save the switch to',
-            'Create one and use it (`notre profiles create <name>`, then `notre profiles use <name>`), or save it for this machine (drop --scope).',
-          )
-
-        const file = active.file
-        return (edit: (file: string) => Edit): Edit => {
-          const inner = edit(file)
-          return {
-            file,
-            change: `config.${inner.change}`,
-            update: document => {
-              const config = document['config']
-              return { ...document, config: inner.update(isJsonObject(config) ? config : {}) }
-            },
-          }
-        }
-      })
-
-    /**
-     * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
-     * the files never describe plugins that are not serving.
-     */
-    const transact = (options: {
-      readonly edits: ReadonlyArray<Edit>
-      readonly extra?: ReadonlyArray<{ readonly file: string; readonly previous: Option.Option<string> }>
-    }) =>
-      Effect.gen(function* () {
-        const previous = yield* Effect.forEach([...new Set(options.edits.map(edit => edit.file))], file =>
-          Effect.map(Store.snapshot(file), text => ({ file, previous: text })),
-        )
-        const rollback = Effect.forEach([...previous, ...(options.extra ?? [])], each => Store.restore(each.file, each.previous), {
-          discard: true,
-        })
-        const written = Effect.gen(function* () {
-          for (const edit of options.edits) {
-            const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
-            yield* Store.writeJson(edit.file, edit.update(current))
-          }
-          return yield* control.apply.pipe(Effect.mapError(error => Store.failed(error.message, error.hint)))
-        })
-        const info = yield* withRollback(written, rollback)
-        yield* Ref.set(exposures, Option.none())
-
-        const files: Array<FileChange> = options.edits.map(edit => Store.describeChange(edit.file, edit.change))
-        return { info, files }
-      })
-
-    const settingEdit = (options: {
-      readonly file: string
-      readonly known: Known
-      readonly key: 'enabled' | 'config'
-      readonly value: Schema.Json | undefined
-    }): Edit => ({
-      file: options.file,
-      change: `plugins.${options.known.kind === 'builtin' ? 'builtin' : 'installed'}.${options.known.id}.${options.key} ${options.value === undefined ? 'removed' : `= ${JSON.stringify(options.value)}`}`,
-      update: config =>
-        Store.withPluginSetting({
-          config,
-          section: options.known.kind === 'builtin' ? 'builtin' : 'installed',
-          id: options.known.id,
-          key: options.key,
-          value: options.value,
-        }),
+      return {
+        id: known.id,
+        files: result.files,
+        generation: changeOf(result.info),
+        turnedOff: Anatomy.enablingOrder({ ids: going.map(each => each.id), nodes }),
+      }
     })
 
-    const toggleable = (known: Known) =>
-      known.kind === 'hot'
-        ? Effect.fail(
-            Store.failed(
-              `${known.id} is a plugin file, not a built-in or installed plugin`,
-              'Move its *.plugin.ts file out of the plugin directory to unload it, or plugins.revert to an earlier version.',
-            ),
-          )
-        : Effect.void
+  /** The issues `config` has against the plugin's Schema; `undefined` when the plugin takes no configuration. */
+  const configIssues = (known: Known, config: Schema.Json) =>
+    Effect.gen(function* () {
+      const schema = yield* configSchemaOf(known)
 
-    const setEnabled = (input: {
-      readonly id: string
-      readonly scope?: SwitchScope | undefined
-      readonly enabled: boolean
-      readonly grant?: ReadonlyArray<string> | undefined
-      readonly withDependents?: boolean | undefined
-    }) =>
-      Effect.gen(function* () {
-        const collected = yield* collect
-        const known = yield* find(collected, input.id)
-        yield* toggleable(known)
-        if (!input.enabled && known.manifest.core === true)
-          return yield* Store.failed(
-            known.id === managerId
-              ? 'the plugin manager cannot disable itself: nothing would be left to enable it again'
-              : `${known.id} is a core plugin: notrecode cannot run without it`,
-            `Set plugins.builtin.${known.id}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
-          )
-        const enabled = enabledSet(collected)
-        if (input.enabled) {
-          enabled.add(known.id)
-          const missing = yield* unmet(collected, known, enabled)
-          if (missing.length > 0) return yield* requirementsRefusal(known.id, missing)
-        } else {
-          enabled.delete(known.id)
-          const dependents = collected.known.filter(
-            other => other.configured && other.id !== known.id && requiredPlugins(other.manifest).some(each => each.id === known.id),
-          )
-          if (dependents.length > 0 && input.withDependents !== true)
-            return yield* new PluginRequirementsMissing({
-              id: known.id,
-              missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: notre plugins disable ${other.id}` })),
-              message: `${dependents.map(other => other.id).join(', ')} require ${known.id}`,
-              hint: `\`notre plugins disable ${known.id} --with-dependents\` turns them off together (\`notre plugins impact ${known.id}\` lists them), or turn each off first: ${dependents.map(other => `notre plugins disable ${other.id}`).join('; ')}`,
-            })
-          if (dependents.length > 0) return yield* disableWithDependents(collected, known, input.scope)
-        }
-        if (input.enabled) {
-          // A plugin whose defaults are not a valid config (budgets needs its budgets) is configured first.
-          const issues = yield* configIssues(known, effectiveConfig(collected, known) ?? {})
-          if (issues !== undefined && issues.length > 0)
-            return yield* new PluginConfigInvalid({
-              id: known.id,
-              issues,
-              message: `${known.id} needs a config before it can be enabled: ${describeIssues(issues)}`,
-              hint: `Configure it first (notre plugins configure ${known.id} '<json>'; notre plugins info ${known.id} --json shows the Schema), then enable it.`,
-            })
-        }
-        // An installed plugin loads with what the user granted: enabling needs every requested permission, and `grant` adds to it.
-        const lock = known.lock
-        const granted = Grants.merge(lock?.grant, input.grant)
-        if (input.enabled && lock !== undefined)
-          yield* checkGrant({ id: known.id, manifest: known.manifest, granted, retry: `notre plugins enable ${known.id}` })
-        const regrant = lock !== undefined && !sameTokens(lock.grant, granted)
-        const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
-        const target = yield* switchEdit(input.scope)
-        const result = yield* transact({ edits: [target(file => settingEdit({ file, known, key: 'enabled', value: input.enabled }))], extra })
+      if (Option.isNone(schema) || isEmptyStruct(schema.value)) return undefined
+      const codec = Schema.make<Schema.Codec<unknown, unknown>>(schema.value.ast)
+      const decoded = Schema.decodeUnknownExit(codec)(config, { onExcessProperty: 'error', errors: 'all' })
+      if (decoded._tag === 'Success') return []
+      const error = decoded.cause.reasons.find(reason => reason._tag === 'Fail')
+      return error !== undefined && Schema.isSchemaError(error.error) ? issuesOf(error.error.issue) : [{ path: '', message: 'invalid' }]
+    })
 
-        const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
-        return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
-      })
+  const describeIssues = (issues: ReadonlyArray<ConfigIssue>) =>
+    issues.map(issue => (issue.path === '' ? issue.message : `${issue.path}: ${issue.message}`)).join('; ')
 
-    /**
-     * Turns `known` off with every turned-on plugin that requires it, directly or transitively, as one generation: one
-     * config edit per plugin, applied together, so nothing is ever left on without what it needs.
-     */
-    const disableWithDependents = (collected: Collected, known: Known, scope: SwitchScope | undefined) =>
-      Effect.gen(function* () {
-        const registry = yield* registryOf(collected.kernel)
-        const reach = reachOf(collected, known, registry.byPlugin)
-        const going = [known, ...reach.dependents.turnsOff.flatMap(id => collected.known.filter(each => each.id === id))]
-        yield* Effect.forEach(going, toggleable, { discard: true })
-        const target = yield* switchEdit(scope)
-        const result = yield* transact({ edits: going.map(each => target(file => settingEdit({ file, known: each, key: 'enabled', value: false }))) })
-
-        const nodes = collected.known.map(each => ({
-          id: each.id,
-          configured: each.configured,
-          requires: requiredPlugins(each.manifest).map(required => required.id),
-          calls: [],
-        }))
-        return {
-          id: known.id,
-          files: result.files,
-          generation: changeOf(result.info),
-          turnedOff: Anatomy.enablingOrder({ ids: going.map(each => each.id), nodes }),
-        }
-      })
-
-    /** The issues `config` has against the plugin's Schema; `undefined` when the plugin takes no configuration. */
-    const configIssues = (known: Known, config: Schema.Json) =>
-      Effect.gen(function* () {
-        const schema = yield* configSchemaOf(known)
-
-        if (Option.isNone(schema) || isEmptyStruct(schema.value)) return undefined
-        const codec = Schema.make<Schema.Codec<unknown, unknown>>(schema.value.ast)
-        const decoded = Schema.decodeUnknownExit(codec)(config, { onExcessProperty: 'error', errors: 'all' })
-        if (decoded._tag === 'Success') return []
-        const error = decoded.cause.reasons.find(reason => reason._tag === 'Fail')
-        return error !== undefined && Schema.isSchemaError(error.error) ? issuesOf(error.error.issue) : [{ path: '', message: 'invalid' }]
-      })
-
-    const describeIssues = (issues: ReadonlyArray<ConfigIssue>) =>
-      issues.map(issue => (issue.path === '' ? issue.message : `${issue.path}: ${issue.message}`)).join('; ')
-
-    const validateConfig = (known: Known, config: Schema.Json) =>
-      Effect.gen(function* () {
-        const issues = yield* configIssues(known, config)
-        if (issues === undefined)
-          return yield* new PluginConfigInvalid({
-            id: known.id,
-            issues: [],
-            message: `${known.id} takes no configuration`,
-            hint: `Enable or disable it instead: notre plugins enable ${known.id}.`,
-          })
-        if (issues.length === 0) return
+  const validateConfig = (known: Known, config: Schema.Json) =>
+    Effect.gen(function* () {
+      const issues = yield* configIssues(known, config)
+      if (issues === undefined)
         return yield* new PluginConfigInvalid({
           id: known.id,
-          issues,
-          message: `the config of ${known.id} is invalid: ${describeIssues(issues)}`,
-          hint: `\`notre plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and try again.`,
+          issues: [],
+          message: `${known.id} takes no configuration`,
+          hint: `Enable or disable it instead: notre plugins enable ${known.id}.`,
         })
+      if (issues.length === 0) return
+      return yield* new PluginConfigInvalid({
+        id: known.id,
+        issues,
+        message: `the config of ${known.id} is invalid: ${describeIssues(issues)}`,
+        hint: `\`notre plugins info ${known.id} --json\` shows its configSchema; fix the reported keys and try again.`,
       })
-
-    const configure = (input: { readonly id: string; readonly config: Schema.Json | null; readonly scope?: ConfigScope | undefined }) =>
-      Effect.gen(function* () {
-        const collected = yield* collect
-        const known = yield* find(collected, input.id)
-        yield* toggleable(known)
-        if (input.config !== null) yield* validateConfig(known, input.config)
-        const file = yield* scopeFile(input.scope)
-        const result = yield* transact({ edits: [settingEdit({ file, known, key: 'config', value: input.config ?? undefined })] })
-
-        return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }
-      })
-
-    /** Fetches a source, copies its content to its content-addressed directory and returns the lock entry and shim. */
-    const parse = (request: {
-      readonly source: string
-      readonly path?: string | undefined
-      /** `install`'s: the lockfile read that turns a bare word naming an installed plugin id into the command that acts on it. */
-      readonly installedHint?: ((id: string) => Effect.Effect<boolean, PluginOperationFailed, FileSystem.FileSystem>) | undefined
-    }) => Sources.parseSource({ source: request.source, path: request.path, cwd: options.cwd, installedHint: request.installedHint })
-
-    /** Reads the lockfile only when `parse` asks, and matches the id as an own key: nothing inherited, nothing fuzzy. */
-    const installedIdHint = (id: string) =>
-      Store.orFail('Check the permissions of the NOTREcode home directory and that plugins.lock.json is readable.')(
-        Effect.map(Store.readLock(lockFile), lock => Object.hasOwn(lock.plugins, id)),
-      )
-
-    const stage = (request: { readonly source: PluginSource; readonly pin?: LockEntry | undefined }) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* fs.makeDirectory(stagingDirectory, { recursive: true })
-          const staging = yield* fs.makeTempDirectoryScoped({ directory: stagingDirectory })
-          const parsed = request.source
-          const fetched = yield* Sources.fetchSource({ source: parsed, stage: staging, pin: request.pin?.resolved })
-          const manifest = yield* Sources.readManifest(fetched.root)
-          const integrity = yield* Store.contentHash(fetched.root)
-          if (request.pin !== undefined && request.pin.integrity !== integrity)
-            return yield* Store.failed(
-              `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
-              'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `notre plugins update` to accept the new content.',
-            )
-          const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
-          const declared: LockEntryFields = {
-            source: parsed,
-            resolved: fetched.resolved,
-            integrity,
-            version: manifest.version ?? '0.0.0',
-            entry: manifest.entry,
-          }
-          if (foreign !== undefined) declared.kind = foreign
-          if (foreign === 'stdio') declared.command = manifest.command ?? [manifest.entry]
-          // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
-          const placement = manifest.placement
-          const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }
-          const target = path.join(pluginsDirectory, manifest.id, Store.contentDirectory(integrity))
-          if (!(yield* fs.exists(target))) {
-            const partial = `${target}.partial`
-            yield* fs.remove(partial, { recursive: true, force: true })
-            yield* Store.copyTree({ from: fetched.root, to: partial })
-            yield* fs.rename(partial, target)
-          }
-
-          manifests.set(integrity, manifest)
-          return { manifest, entry }
-        }),
-      ).pipe(
-        Store.orFail('Check the source and the permissions of the NOTREcode home directory.'),
-        Effect.withSpan('plugin stage', { attributes: { source: request.source._tag } }),
-      )
-
-    const shimFile = (id: string) => path.join(pluginsDirectory, id, `${id}.plugin.ts`)
-
-    const dataDirectory = (id: string) => path.join(pluginsDirectory, id, 'data')
-
-    /** A trusted plugin's shim imports it in-process; any other runs isolated with exactly what `entry.grant` lists. */
-    const writeShim = (id: string, entry: LockEntry) =>
-      Effect.gen(function* () {
-        const granted = entry.grant ?? []
-        if (Grants.usesData(granted)) yield* fs.makeDirectory(dataDirectory(id), { recursive: true })
-        const source = Sources.describeSource(entry.source)
-        const text = Grants.isTrusted(granted)
-          ? Store.shimText({ id, entry, source })
-          : Store.shimText({ id, entry, source, isolation: Grants.isolationGrantOf({ granted, dataDirectory: dataDirectory(id) }) })
-        yield* fs.writeFileString(shimFile(id), text)
-      })
-
-    /** `plugins.conformance`: the suite's code loads only when someone asks for a run. */
-    const conformance = (input: { readonly plugin: string }) =>
-      Effect.gen(function* () {
-        const collected = yield* collect
-        const known = yield* find(collected, input.plugin)
-        const suite = yield* Effect.promise(() => import('./conformance.ts'))
-        const result = (reports: ReadonlyArray<ConformanceReport>, method: string): ConformanceResult => ({
-          plugin: known.id,
-          kind: known.kind,
-          passed: reports.every(report => report.checks.every(check => check.status !== 'fail')),
-          reports,
-          method,
-        })
-        if (known.builtin !== undefined) {
-          const reports = yield* suite.builtinConformance({ catalog: control.catalog, entry: known.builtin, config: effectiveConfig(collected, known) })
-          return result(reports, 'Loaded in a scratch runtime on a temporary home, beside the plugins of its entry and the entries it requires.')
-        }
-        const byPlugin = yield* exposedBy(collected.kernel)
-        const served = new Set(known.members.flatMap(member => byPlugin.get(member) ?? []))
-        if (served.size === 0)
-          return yield* new PluginOperationFailed({
-            message: `${known.id} serves no operation in this generation, so there is nothing to check`,
-            hint: `Enable it first (notre plugins enable ${known.id}); notre plugins info ${known.id} shows why it is not serving.`,
-          })
-        const operations = (yield* collected.kernel.operations).filter(operation => served.has(operation.id))
-        const version = collected.generation.plugins.find(plugin => plugin.id === known.id)?.version ?? known.lock?.version ?? '0.0.0'
-        const isolation =
-          known.lock === undefined
-            ? undefined
-            : {
-                directory: contentRoot(known.id, known.lock),
-                entry: known.lock.entry,
-                grant: Grants.isolationGrantOf({ granted: Grants.requestedOf(known.manifest), dataDirectory: dataDirectory(known.id) }),
-              }
-        const reports = yield* suite.servedConformance({ id: known.id, version, operations, kernel: collected.kernel, isolation })
-
-        return result(
-          reports,
-          isolation === undefined
-            ? 'Checked from the operations it serves now; setup and hot reload are not re-run in this process.'
-            : 'Checked from the operations it serves now and loaded once more isolated with exactly the permissions its manifest requests; setup and hot reload are not re-run in this process.',
-        )
-      })
-
-    /** Fails with what to grant when `granted` does not cover what the manifest requests. */
-    const checkGrant = (request: { readonly id: string; readonly manifest: Manifest; readonly granted: ReadonlyArray<string>; readonly retry: string }) => {
-      const requested = Grants.requestedOf(request.manifest)
-      const missing = Grants.missingOf(requested, request.granted)
-      if (missing.length === 0) return Effect.void
-      return Effect.fail(
-        new PluginPermissionsMissing({
-          id: request.id,
-          requested,
-          missing,
-          message: `${request.id} asks for permissions that are not granted: ${missing.join(', ')}`,
-          hint: `Review them (notre plugins permissions ${request.id}), then grant them: ${request.retry} ${missing.map(token => `--grant '${token}'`).join(' ')}; the CLI asks for them, --yes accepts them, and every channel takes "grant": [...].`,
-        }),
-      )
-    }
-
-    /** Puts staged plugins in place (shim + lock) and returns what to put back on failure. */
-    const place = (staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry }>) =>
-      Effect.gen(function* () {
-        const previous = [
-          { file: lockFile, previous: yield* Store.snapshot(lockFile) },
-          ...(yield* Effect.forEach(staged, each => Effect.map(Store.snapshot(shimFile(each.id)), text => ({ file: shimFile(each.id), previous: text })))),
-        ]
-        const lock: Lockfile = yield* Store.readLock(lockFile)
-        yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: { ...lock.plugins, ...Object.fromEntries(staged.map(each => [each.id, each.entry])) } })
-        for (const each of staged) yield* writeShim(each.id, each.entry)
-
-        return previous
-      })
-
-    const builtinIds = new Set(control.catalog.map(entry => entry.id))
-
-    const installEdits = (staged: ReadonlyArray<{ readonly id: string }>, enable: boolean) =>
-      staged.map((each): Edit => ({
-        file: control.files.installation,
-        change: `plugins.installed.${each.id}.enabled = ${enable}`,
-        update: config => Store.withPluginSetting({ config, section: 'installed', id: each.id, key: 'enabled', value: enable }),
-      }))
-
-    const install = (input: {
-      readonly source: string
-      readonly path?: string | undefined
-      readonly enable?: boolean | undefined
-      readonly grant?: ReadonlyArray<string> | undefined
-    }) =>
-      Effect.gen(function* () {
-        const staged = yield* stage({ source: yield* parse({ source: input.source, path: input.path, installedHint: installedIdHint }) })
-        const id = staged.manifest.id
-        if (builtinIds.has(id))
-          return yield* Store.failed(
-            `${id} is a built-in plugin id`,
-            `Rename the plugin (the "id" of its manifest), or enable the built-in: notre plugins enable ${id}.`,
-          )
-        const collected = yield* collect
-        const clash = collected.known.find(each => each.id === id && each.kind === 'hot')
-        if (clash !== undefined) return yield* Store.failed(`a plugin file already defines ${id}`, 'Remove that *.plugin.ts file first, or rename the plugin.')
-        const enable = input.enable ?? true
-        // A reinstall brings the grant it already had, so `notre plugins install <dir>` never silently drops `trusted`.
-        const previous = collected.known.find(each => each.id === id && each.kind === 'installed')?.lock
-        const granted = Grants.merge(previous?.grant, input.grant)
-        if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins install ${input.source}` })
-        const entry: LockEntry = { ...staged.entry, grant: granted }
-        if (enable) {
-          const missing = yield* unmet(
-            collected,
-            {
-              id,
-              kind: 'installed',
-              manifest: staged.manifest,
-              description: '',
-              source: '',
-              builtin: undefined,
-              lock: staged.entry,
-              configured: true,
-              members: [id],
-            },
-            new Set([...enabledSet(collected), id]),
-          )
-          if (missing.length > 0) return yield* requirementsRefusal(id, missing, '; or install it disabled (enable: false) and enable it once they are there')
-        }
-        const extra = yield* place([{ id, entry }])
-        const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
-        const after = yield* collect
-        const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? [], yield* onboardingState) : []
-
-        // A reinstall whose grant moved says so: the receipt otherwise reads the same as a first install.
-        const regrant =
-          previous !== undefined && !sameTokens(previous.grant, granted)
-            ? [Store.describeChange(lockFile, `${id}: grant ${Grants.merge(previous.grant).join(', ') || '(none)'} → ${granted.join(', ') || '(none)'}`)]
-            : []
-        return {
-          id,
-          version: entry.version,
-          lock: entry,
-          files: [Store.describeChange(lockFile, `${id}: ${entry.integrity}`), ...regrant, Store.describeChange(shimFile(id), 'written'), ...result.files],
-          generation: changeOf(result.info),
-          onboarding,
-        }
-      })
-
-    const installedEntries = (id: string | undefined) =>
-      Effect.gen(function* () {
-        const lock = yield* Store.readLock(lockFile)
-        if (id === undefined) return Object.entries(lock.plugins)
-        const entry = lock.plugins[id]
-        if (entry === undefined)
-          return yield* new PluginNotFound({
-            id,
-            message: `${id} is not an installed plugin`,
-            hint: '`notre plugins list` shows the installed plugins (kind: installed).',
-          })
-
-        return [[id, entry] as const]
-      })
-
-    const update = (input: { readonly id?: string | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
-      Effect.gen(function* () {
-        const entries = yield* installedEntries(input.id)
-        const collected = yield* collect
-        const results = yield* Effect.forEach(
-          entries,
-          ([id, entry]) =>
-            Effect.gen(function* () {
-              const staged = yield* stage({ source: entry.source })
-              const granted = Grants.merge(entry.grant, input.grant)
-              // A new version that asks for more is not loaded until the user grants it again.
-              if (collected.known.some(each => each.id === id && each.configured))
-                yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins update ${id}` })
-
-              return {
-                id,
-                from: entry.integrity,
-                to: staged.entry.integrity,
-                changed: staged.entry.integrity !== entry.integrity || !sameTokens(entry.grant, granted),
-                entry: { ...staged.entry, grant: granted },
-                manifest: staged.manifest,
-                previousVersion: entry.version,
-              }
-            }),
-          { concurrency: 4 },
-        )
-        const changed = results.filter(each => each.changed)
-        if (changed.length > 0) {
-          // A new version is refused when its own requirements are unmet or it leaves a dependent behind, before anything is written.
-          const enabled = enabledSet(collected)
-          for (const each of changed) {
-            const known = collected.known.find(other => other.id === each.id)
-            if (known === undefined || !known.configured) continue
-            const unmetAfter = yield* unmet(collected, { ...known, manifest: each.manifest, lock: each.entry }, enabled)
-            if (unmetAfter.length > 0) return yield* requirementsRefusal(each.id, unmetAfter, `; plugins.lock.json still has ${each.previousVersion}`)
-            const broken = brokenDependents(collected, each.id, each.previousVersion, each.entry.version)
-            if (broken.length > 0) return yield* requirementsRefusal(each.id, broken)
-          }
-          const extra = yield* place(changed.map(each => ({ id: each.id, entry: each.entry })))
-          yield* transact({ edits: [], extra })
-        }
-
-        return results.map(each => ({ id: each.id, from: each.from, to: each.to, changed: each.changed }))
-      })
-
-    const sync = Effect.gen(function* () {
-      const lock = yield* Store.readLock(lockFile)
-      const results: Array<{ readonly id: string; readonly integrity: string; readonly fetched: boolean }> = []
-      for (const [id, entry] of Object.entries(lock.plugins)) {
-        const present =
-          (yield* fs.exists(contentRoot(id, entry))) &&
-          (yield* Store.orFail('Check the plugin directory.')(Store.contentHash(contentRoot(id, entry)))) === entry.integrity
-        if (!present) yield* stage({ source: entry.source, pin: entry })
-        yield* writeShim(id, entry)
-        results.push({ id, integrity: entry.integrity, fetched: !present })
-      }
-      const config = Option.getOrElse(yield* Store.readJsonObject(control.files.installation), (): JsonObject => ({}))
-      const unknown = Object.keys(lock.plugins).filter(id => Object.keys(Store.pluginSettings(config, 'installed', id)).length === 0)
-      yield* transact({
-        edits: installEdits(
-          unknown.map(id => ({ id })),
-          true,
-        ),
-      })
-
-      return results
     })
 
-    const remove = (input: { readonly id: string }) =>
-      Effect.gen(function* () {
-        const lock = yield* Store.readLock(lockFile)
-        const collected = yield* collect
-        const known = collected.known.find(each => each.id === input.id && each.kind === 'installed')
-        if (known === undefined || (lock.plugins[input.id] === undefined && collected.config.plugins.installed[input.id] === undefined))
-          return yield* new PluginNotFound({
-            id: input.id,
-            // A built-in answers with what it is and what to do instead: `tracing is not an installed plugin` beside a hint
-            // about built-ins read like two different refusals (QA 2026-11-28, 17).
-            message: builtinIds.has(input.id) ? `${input.id} is a built-in plugin, so it cannot be removed` : `${input.id} is not an installed plugin`,
-            hint: builtinIds.has(input.id)
-              ? `Disable it instead: notre plugins disable ${input.id}; \`notre plugins list\` shows it as a builtin.`
-              : '`notre plugins list` shows the installed plugins.',
-          })
-        const dependents = collected.known.filter(other => other.configured && requiredPlugins(other.manifest).some(each => each.id === input.id))
-        if (dependents.length > 0)
-          return yield* new PluginRequirementsMissing({
-            id: input.id,
-            missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: notre plugins disable ${other.id}` })),
-            message: `${dependents.map(other => other.id).join(', ')} require ${input.id}`,
-            hint: dependents.map(other => `notre plugins disable ${other.id}`).join('; '),
-          })
-        const { [input.id]: _removed, ...rest } = lock.plugins
-        const extra = [{ file: lockFile, previous: yield* Store.snapshot(lockFile) }]
-        yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: rest })
-        const edits: Array<Edit> = [
-          { file: control.files.installation, change: `plugins.installed.${input.id} removed`, update: config => Store.withoutInstalled(config, input.id) },
-        ]
-        const projectFile = control.files.project
-        if (projectFile !== null && (yield* control.projectTrusted) && (yield* fs.exists(projectFile)))
-          edits.push({ file: projectFile, change: `plugins.installed.${input.id} removed`, update: config => Store.withoutInstalled(config, input.id) })
-        const result = yield* transact({ edits, extra })
-        yield* fs.remove(path.join(pluginsDirectory, input.id), { recursive: true, force: true })
+  const configure = (input: { readonly id: string; readonly config: Schema.Json | null; readonly scope?: ConfigScope | undefined }) =>
+    Effect.gen(function* () {
+      const collected = yield* collect
+      const known = yield* find(collected, input.id)
+      yield* toggleable(known)
+      if (input.config !== null) yield* validateConfig(known, input.config)
+      const file = yield* scopeFile(input.scope)
+      const result = yield* transact({ edits: [settingEdit({ file, known, key: 'config', value: input.config ?? undefined })] })
 
-        return {
-          id: input.id,
-          files: [
-            Store.describeChange(lockFile, `${input.id} removed`),
-            Store.describeChange(path.join(pluginsDirectory, input.id), 'deleted'),
-            ...result.files,
-          ],
-          generation: changeOf(result.info),
-        }
-      })
-
-    const onboarding = (input: { readonly plugin?: string | undefined }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const groups: Array<{ readonly plugin: string; readonly steps: ReadonlyArray<OnboardingStep> }> = [
-          { plugin: 'harness', steps: harnessSteps.lead },
-          ...collected.known.filter(each => statusOf(collected, each) === 'enabled').map(each => ({ plugin: each.id, steps: stepsOf(each) })),
-          { plugin: 'harness', steps: harnessSteps.tail },
-        ]
-        if (input.plugin !== undefined && input.plugin !== 'harness') yield* find(collected, input.plugin)
-        // The first run asks only what a new installation can answer; a plugin's own setup asks all of its steps.
-        const selected =
-          input.plugin === undefined
-            ? groups.map(group => ({ ...group, steps: group.steps.filter(step => step.firstRun !== false) }))
-            : groups.filter(group => group.plugin === input.plugin)
-        const state = yield* onboardingShared
-        const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
-          (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
-        )
-
-        const place = input.plugin === undefined ? state.place : null
-        const report = { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
-        return place === null ? report : { ...report, resume: place }
-      })
-
-    const skipStep = (input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean | undefined }) =>
-      Effect.gen(function* () {
-        const known = (yield* onboarding({ plugin: input.plugin })).steps.some(step => step.plugin === input.plugin && step.id === input.id)
-        if (!known)
-          return yield* Store.failed(
-            `there is no setup step ${input.plugin}/${input.id}`,
-            'List the steps with `notre setup --json` (or onboarding.status) and pass a plugin and id from it.',
-          )
-        const skipped = input.skipped ?? true
-        const key = Onboarding.stepKey(input.plugin, input.id)
-        const current = yield* onboardingState
-        const next = skipped ? new Set([...current.skipped, key]) : new Set([...current.skipped].filter(each => each !== key))
-        yield* writeOnboardingState({ ...current, skipped: next })
-
-        return { plugin: input.plugin, id: input.id, skipped }
-      })
-
-    /** Where the person is in setup; an empty screen means finished, which forgets the place. */
-    const placeSetup = (input: { readonly screen: string }) =>
-      Effect.gen(function* () {
-        const current = yield* onboardingState
-        const savedAt = input.screen === '' ? null : yield* Clock.currentTimeMillis
-        yield* writeOnboardingState({ ...current, place: savedAt === null ? null : { screen: input.screen, savedAt } })
-
-        return { screen: input.screen, savedAt }
-      })
-
-    /** Whether the person answered a setup question (`<plugin>/<step>`), whatever they picked. */
-    const decided = (key: string) => Effect.map(onboardingShared, state => state.decided.has(key))
-
-    /** Records that the person answered a setup question, so its step is done even when they picked nothing. */
-    const decide = (key: string) => Effect.flatMap(onboardingState, state => writeOnboardingState({ ...state, decided: new Set([...state.decided, key]) }))
-
-    /** Is the network-deny wrapper there, and which isolated plugins without `net` does its absence refuse? */
-    const isolation = Effect.gen(function* () {
-      const collected = yield* collectShared
-      const network = collected.config.plugins.isolationNetwork
-      const host = yield* Host
-      const resolved = network.denyWrapper === null ? yield* resolveNetworkWrapper(host.platform) : { _tag: 'Wrapped' as const, prefix: network.denyWrapper }
-      const wrapper = resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>()
-      const program = Option.getOrElse(wrapper, (): ReadonlyArray<string> => [])[0]
-      const present = program !== undefined && (!path.isAbsolute(program) || (yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
-
-      const lacking = collected.known.filter(known => {
-        if (known.kind !== 'installed' || !known.configured) return false
-        const granted = Grants.merge(known.lock?.grant)
-        return !Grants.isTrusted(granted) && !granted.includes('net')
-      })
-      const refused = present || network.allowUnenforced ? [] : lacking.map(known => known.id)
-      const ok = refused.length === 0
-      const isolationHint = () => {
-        if (present) return 'Plugins not granted net run without the network.'
-        if (network.allowUnenforced) return 'No sandbox: plugins not granted net still have the network (plugins.isolationNetwork.allowUnenforced is set).'
-        if (refused.length === 0)
-          return 'No sandbox, but no installed plugin needs one yet; a plugin installed without net will be refused until you grant it or set allowUnenforced.'
-        return `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (notre plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`
-      }
-      return {
-        sandbox: present ? 'available' : 'unavailable',
-        detail: present
-          ? wrapper.pipe(Option.getOrElse((): ReadonlyArray<string> => [])).join(' ')
-          : resolved._tag === 'Refused' && !network.allowUnenforced
-            ? resolved.refusal.reason
-            : `no network sandbox was found for ${host.platform}`,
-        allowUnenforced: network.allowUnenforced,
-        refused,
-        ok,
-        choices: ok ? [] : [...refused, 'allowUnenforced'],
-        hint: resolved._tag === 'Refused' && !network.allowUnenforced ? `${resolved.refusal.hint} ${isolationHint()}` : isolationHint(),
-      } satisfies IsolationStatus
+      return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }
     })
 
-    const allowNetwork = (input: { readonly target: string }) =>
+  /** Fetches a source, copies its content to its content-addressed directory and returns the lock entry and shim. */
+  const parse = (request: {
+    readonly source: string
+    readonly path?: string | undefined
+    /** `install`'s: the lockfile read that turns a bare word naming an installed plugin id into the command that acts on it. */
+    readonly installedHint?: ((id: string) => Effect.Effect<boolean, PluginOperationFailed, FileSystem.FileSystem>) | undefined
+  }) => Sources.parseSource({ source: request.source, path: request.path, cwd: options.cwd, installedHint: request.installedHint })
+
+  /** Reads the lockfile only when `parse` asks, and matches the id as an own key: nothing inherited, nothing fuzzy. */
+  const installedIdHint = (id: string) =>
+    Store.orFail('Check the permissions of the NOTREcode home directory and that plugins.lock.json is readable.')(
+      Effect.map(Store.readLock(lockFile), lock => Object.hasOwn(lock.plugins, id)),
+    )
+
+  const stage = (request: { readonly source: PluginSource; readonly pin?: LockEntry | undefined }) =>
+    Effect.scoped(
       Effect.gen(function* () {
-        if (input.target === 'allowUnenforced') {
-          const file = control.files.installation
-          const result = yield* transact({
-            edits: [
-              {
-                file,
-                change: 'plugins.isolationNetwork.allowUnenforced = true',
-                update: config => {
-                  const plugins = isJsonObject(config['plugins']) ? config['plugins'] : {}
-                  const network = isJsonObject(plugins['isolationNetwork']) ? plugins['isolationNetwork'] : {}
-                  return { ...config, plugins: { ...plugins, isolationNetwork: { ...network, allowUnenforced: true } } }
-                },
-              },
-            ],
-          })
-          return { target: input.target, files: result.files, restartRequired: true }
+        yield* fs.makeDirectory(stagingDirectory, { recursive: true })
+        const staging = yield* fs.makeTempDirectoryScoped({ directory: stagingDirectory })
+        const parsed = request.source
+        const fetched = yield* Sources.fetchSource({ source: parsed, stage: staging, pin: request.pin?.resolved })
+        const manifest = yield* Sources.readManifest(fetched.root)
+        const integrity = yield* Store.contentHash(fetched.root)
+        if (request.pin !== undefined && request.pin.integrity !== integrity)
+          return yield* Store.failed(
+            `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
+            'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `notre plugins update` to accept the new content.',
+          )
+        const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
+        const declared: LockEntryFields = {
+          source: parsed,
+          resolved: fetched.resolved,
+          integrity,
+          version: manifest.version ?? '0.0.0',
+          entry: manifest.entry,
         }
-        const result = yield* setEnabled({ id: input.target, enabled: true, grant: ['net'] })
+        if (foreign !== undefined) declared.kind = foreign
+        if (foreign === 'stdio') declared.command = manifest.command ?? [manifest.entry]
+        // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
+        const placement = manifest.placement
+        const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }
+        const target = path.join(pluginsDirectory, manifest.id, Store.contentDirectory(integrity))
+        if (!(yield* fs.exists(target))) {
+          const partial = `${target}.partial`
+          yield* fs.remove(partial, { recursive: true, force: true })
+          yield* Store.copyTree({ from: fetched.root, to: partial })
+          yield* fs.rename(partial, target)
+        }
 
-        return { target: input.target, files: result.files, restartRequired: false }
+        manifests.set(integrity, manifest)
+        return { manifest, entry }
+      }),
+    ).pipe(
+      Store.orFail('Check the source and the permissions of the NOTREcode home directory.'),
+      Effect.withSpan('plugin stage', { attributes: { source: request.source._tag } }),
+    )
+
+  const shimFile = (id: string) => path.join(pluginsDirectory, id, `${id}.plugin.ts`)
+
+  const dataDirectory = (id: string) => path.join(pluginsDirectory, id, 'data')
+
+  /** A trusted plugin's shim imports it in-process; any other runs isolated with exactly what `entry.grant` lists. */
+  const writeShim = (id: string, entry: LockEntry) =>
+    Effect.gen(function* () {
+      const granted = entry.grant ?? []
+      if (Grants.usesData(granted)) yield* fs.makeDirectory(dataDirectory(id), { recursive: true })
+      const source = Sources.describeSource(entry.source)
+      const text = Grants.isTrusted(granted)
+        ? Store.shimText({ id, entry, source })
+        : Store.shimText({ id, entry, source, isolation: Grants.isolationGrantOf({ granted, dataDirectory: dataDirectory(id) }) })
+      yield* fs.writeFileString(shimFile(id), text)
+    })
+
+  /** `plugins.conformance`: the suite's code loads only when someone asks for a run. */
+  const conformance = (input: { readonly plugin: string }) =>
+    Effect.gen(function* () {
+      const collected = yield* collect
+      const known = yield* find(collected, input.plugin)
+      const suite = yield* Effect.promise(() => import('./conformance.ts'))
+      const result = (reports: ReadonlyArray<ConformanceReport>, method: string): ConformanceResult => ({
+        plugin: known.id,
+        kind: known.kind,
+        passed: reports.every(report => report.checks.every(check => check.status !== 'fail')),
+        reports,
+        method,
       })
-
-    /** Each plugin's trust tier and its requested, granted and missing permissions. */
-    const permissions = (input: { readonly id?: string | undefined }) =>
-      Effect.gen(function* () {
-        const collected = yield* collectShared
-        const selected = input.id === undefined ? collected.known : [yield* find(collected, input.id)]
-
-        return selected.map((known): PluginPermissions => {
-          const requested = Grants.requestedOf(known.manifest)
-          if (known.kind !== 'installed')
-            return {
-              id: known.id,
-              kind: known.kind,
-              tier: 'in-process',
-              requested,
-              granted: [],
-              missing: [],
-              note:
-                known.kind === 'builtin'
-                  ? 'a built-in: part of NOTREcode, runs in-process'
-                  : 'a plugin file in a trusted source: runs in-process like code you wrote; install it as a plugin to isolate it',
+      if (known.builtin !== undefined) {
+        const reports = yield* suite.builtinConformance({ catalog: control.catalog, entry: known.builtin, config: effectiveConfig(collected, known) })
+        return result(reports, 'Loaded in a scratch runtime on a temporary home, beside the plugins of its entry and the entries it requires.')
+      }
+      const byPlugin = yield* exposedBy(collected.kernel)
+      const served = new Set(known.members.flatMap(member => byPlugin.get(member) ?? []))
+      if (served.size === 0)
+        return yield* new PluginOperationFailed({
+          message: `${known.id} serves no operation in this generation, so there is nothing to check`,
+          hint: `Enable it first (notre plugins enable ${known.id}); notre plugins info ${known.id} shows why it is not serving.`,
+        })
+      const operations = (yield* collected.kernel.operations).filter(operation => served.has(operation.id))
+      const version = collected.generation.plugins.find(plugin => plugin.id === known.id)?.version ?? known.lock?.version ?? '0.0.0'
+      const isolation =
+        known.lock === undefined
+          ? undefined
+          : {
+              directory: contentRoot(known.id, known.lock),
+              entry: known.lock.entry,
+              grant: Grants.isolationGrantOf({ granted: Grants.requestedOf(known.manifest), dataDirectory: dataDirectory(known.id) }),
             }
-          const granted = Grants.merge(known.lock?.grant)
+      const reports = yield* suite.servedConformance({ id: known.id, version, operations, kernel: collected.kernel, isolation })
+
+      return result(
+        reports,
+        isolation === undefined
+          ? 'Checked from the operations it serves now; setup and hot reload are not re-run in this process.'
+          : 'Checked from the operations it serves now and loaded once more isolated with exactly the permissions its manifest requests; setup and hot reload are not re-run in this process.',
+      )
+    })
+
+  /** Fails with what to grant when `granted` does not cover what the manifest requests. */
+  const checkGrant = (request: { readonly id: string; readonly manifest: Manifest; readonly granted: ReadonlyArray<string>; readonly retry: string }) => {
+    const requested = Grants.requestedOf(request.manifest)
+    const missing = Grants.missingOf(requested, request.granted)
+    if (missing.length === 0) return Effect.void
+    return Effect.fail(
+      new PluginPermissionsMissing({
+        id: request.id,
+        requested,
+        missing,
+        message: `${request.id} asks for permissions that are not granted: ${missing.join(', ')}`,
+        hint: `Review them (notre plugins permissions ${request.id}), then grant them: ${request.retry} ${missing.map(token => `--grant '${token}'`).join(' ')}; the CLI asks for them, --yes accepts them, and every channel takes "grant": [...].`,
+      }),
+    )
+  }
+
+  /** Puts staged plugins in place (shim + lock) and returns what to put back on failure. */
+  const place = (staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry }>) =>
+    Effect.gen(function* () {
+      const previous = [
+        { file: lockFile, previous: yield* Store.snapshot(lockFile) },
+        ...(yield* Effect.forEach(staged, each => Effect.map(Store.snapshot(shimFile(each.id)), text => ({ file: shimFile(each.id), previous: text })))),
+      ]
+      const lock: Lockfile = yield* Store.readLock(lockFile)
+      yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: { ...lock.plugins, ...Object.fromEntries(staged.map(each => [each.id, each.entry])) } })
+      for (const each of staged) yield* writeShim(each.id, each.entry)
+
+      return previous
+    })
+
+  const builtinIds = new Set(control.catalog.map(entry => entry.id))
+
+  const installEdits = (staged: ReadonlyArray<{ readonly id: string }>, enable: boolean) =>
+    staged.map((each): Edit => ({
+      file: control.files.installation,
+      change: `plugins.installed.${each.id}.enabled = ${enable}`,
+      update: config => Store.withPluginSetting({ config, section: 'installed', id: each.id, key: 'enabled', value: enable }),
+    }))
+
+  const install = (input: {
+    readonly source: string
+    readonly path?: string | undefined
+    readonly enable?: boolean | undefined
+    readonly grant?: ReadonlyArray<string> | undefined
+  }) =>
+    Effect.gen(function* () {
+      const staged = yield* stage({ source: yield* parse({ source: input.source, path: input.path, installedHint: installedIdHint }) })
+      const id = staged.manifest.id
+      if (builtinIds.has(id))
+        return yield* Store.failed(
+          `${id} is a built-in plugin id`,
+          `Rename the plugin (the "id" of its manifest), or enable the built-in: notre plugins enable ${id}.`,
+        )
+      const collected = yield* collect
+      const clash = collected.known.find(each => each.id === id && each.kind === 'hot')
+      if (clash !== undefined) return yield* Store.failed(`a plugin file already defines ${id}`, 'Remove that *.plugin.ts file first, or rename the plugin.')
+      const enable = input.enable ?? true
+      // A reinstall brings the grant it already had, so `notre plugins install <dir>` never silently drops `trusted`.
+      const previous = collected.known.find(each => each.id === id && each.kind === 'installed')?.lock
+      const granted = Grants.merge(previous?.grant, input.grant)
+      if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins install ${input.source}` })
+      const entry: LockEntry = { ...staged.entry, grant: granted }
+      if (enable) {
+        const missing = yield* unmet(
+          collected,
+          {
+            id,
+            kind: 'installed',
+            manifest: staged.manifest,
+            description: '',
+            source: '',
+            builtin: undefined,
+            lock: staged.entry,
+            configured: true,
+            members: [id],
+          },
+          new Set([...enabledSet(collected), id]),
+        )
+        if (missing.length > 0) return yield* requirementsRefusal(id, missing, '; or install it disabled (enable: false) and enable it once they are there')
+      }
+      const extra = yield* place([{ id, entry }])
+      const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
+      const after = yield* collect
+      const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? [], yield* onboardingState) : []
+
+      // A reinstall whose grant moved says so: the receipt otherwise reads the same as a first install.
+      const regrant =
+        previous !== undefined && !sameTokens(previous.grant, granted)
+          ? [Store.describeChange(lockFile, `${id}: grant ${Grants.merge(previous.grant).join(', ') || '(none)'} → ${granted.join(', ') || '(none)'}`)]
+          : []
+      return {
+        id,
+        version: entry.version,
+        lock: entry,
+        files: [Store.describeChange(lockFile, `${id}: ${entry.integrity}`), ...regrant, Store.describeChange(shimFile(id), 'written'), ...result.files],
+        generation: changeOf(result.info),
+        onboarding,
+      }
+    })
+
+  const installedEntries = (id: string | undefined) =>
+    Effect.gen(function* () {
+      const lock = yield* Store.readLock(lockFile)
+      if (id === undefined) return Object.entries(lock.plugins)
+      const entry = lock.plugins[id]
+      if (entry === undefined)
+        return yield* new PluginNotFound({
+          id,
+          message: `${id} is not an installed plugin`,
+          hint: '`notre plugins list` shows the installed plugins (kind: installed).',
+        })
+
+      return [[id, entry] as const]
+    })
+
+  const update = (input: { readonly id?: string | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
+    Effect.gen(function* () {
+      const entries = yield* installedEntries(input.id)
+      const collected = yield* collect
+      const results = yield* Effect.forEach(
+        entries,
+        ([id, entry]) =>
+          Effect.gen(function* () {
+            const staged = yield* stage({ source: entry.source })
+            const granted = Grants.merge(entry.grant, input.grant)
+            // A new version that asks for more is not loaded until the user grants it again.
+            if (collected.known.some(each => each.id === id && each.configured))
+              yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `notre plugins update ${id}` })
+
+            return {
+              id,
+              from: entry.integrity,
+              to: staged.entry.integrity,
+              changed: staged.entry.integrity !== entry.integrity || !sameTokens(entry.grant, granted),
+              entry: { ...staged.entry, grant: granted },
+              manifest: staged.manifest,
+              previousVersion: entry.version,
+            }
+          }),
+        { concurrency: 4 },
+      )
+      const changed = results.filter(each => each.changed)
+      if (changed.length > 0) {
+        // A new version is refused when its own requirements are unmet or it leaves a dependent behind, before anything is written.
+        const enabled = enabledSet(collected)
+        for (const each of changed) {
+          const known = collected.known.find(other => other.id === each.id)
+          if (known === undefined || !known.configured) continue
+          const unmetAfter = yield* unmet(collected, { ...known, manifest: each.manifest, lock: each.entry }, enabled)
+          if (unmetAfter.length > 0) return yield* requirementsRefusal(each.id, unmetAfter, `; plugins.lock.json still has ${each.previousVersion}`)
+          const broken = brokenDependents(collected, each.id, each.previousVersion, each.entry.version)
+          if (broken.length > 0) return yield* requirementsRefusal(each.id, broken)
+        }
+        const extra = yield* place(changed.map(each => ({ id: each.id, entry: each.entry })))
+        yield* transact({ edits: [], extra })
+      }
+
+      return results.map(each => ({ id: each.id, from: each.from, to: each.to, changed: each.changed }))
+    })
+
+  const sync = Effect.gen(function* () {
+    const lock = yield* Store.readLock(lockFile)
+    const results: Array<{ readonly id: string; readonly integrity: string; readonly fetched: boolean }> = []
+    for (const [id, entry] of Object.entries(lock.plugins)) {
+      const present =
+        (yield* fs.exists(contentRoot(id, entry))) &&
+        (yield* Store.orFail('Check the plugin directory.')(Store.contentHash(contentRoot(id, entry)))) === entry.integrity
+      if (!present) yield* stage({ source: entry.source, pin: entry })
+      yield* writeShim(id, entry)
+      results.push({ id, integrity: entry.integrity, fetched: !present })
+    }
+    const config = Option.getOrElse(yield* Store.readJsonObject(control.files.installation), (): JsonObject => ({}))
+    const unknown = Object.keys(lock.plugins).filter(id => Object.keys(Store.pluginSettings(config, 'installed', id)).length === 0)
+    yield* transact({
+      edits: installEdits(
+        unknown.map(id => ({ id })),
+        true,
+      ),
+    })
+
+    return results
+  })
+
+  const remove = (input: { readonly id: string }) =>
+    Effect.gen(function* () {
+      const lock = yield* Store.readLock(lockFile)
+      const collected = yield* collect
+      const known = collected.known.find(each => each.id === input.id && each.kind === 'installed')
+      if (known === undefined || (lock.plugins[input.id] === undefined && collected.config.plugins.installed[input.id] === undefined))
+        return yield* new PluginNotFound({
+          id: input.id,
+          // A built-in answers with what it is and what to do instead: `tracing is not an installed plugin` beside a hint
+          // about built-ins read like two different refusals (QA 2026-11-28, 17).
+          message: builtinIds.has(input.id) ? `${input.id} is a built-in plugin, so it cannot be removed` : `${input.id} is not an installed plugin`,
+          hint: builtinIds.has(input.id)
+            ? `Disable it instead: notre plugins disable ${input.id}; \`notre plugins list\` shows it as a builtin.`
+            : '`notre plugins list` shows the installed plugins.',
+        })
+      const dependents = collected.known.filter(other => other.configured && requiredPlugins(other.manifest).some(each => each.id === input.id))
+      if (dependents.length > 0)
+        return yield* new PluginRequirementsMissing({
+          id: input.id,
+          missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: notre plugins disable ${other.id}` })),
+          message: `${dependents.map(other => other.id).join(', ')} require ${input.id}`,
+          hint: dependents.map(other => `notre plugins disable ${other.id}`).join('; '),
+        })
+      const { [input.id]: _removed, ...rest } = lock.plugins
+      const extra = [{ file: lockFile, previous: yield* Store.snapshot(lockFile) }]
+      yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins: rest })
+      const edits: Array<Edit> = [
+        { file: control.files.installation, change: `plugins.installed.${input.id} removed`, update: config => Store.withoutInstalled(config, input.id) },
+      ]
+      const projectFile = control.files.project
+      if (projectFile !== null && (yield* control.projectTrusted) && (yield* fs.exists(projectFile)))
+        edits.push({ file: projectFile, change: `plugins.installed.${input.id} removed`, update: config => Store.withoutInstalled(config, input.id) })
+      const result = yield* transact({ edits, extra })
+      yield* fs.remove(path.join(pluginsDirectory, input.id), { recursive: true, force: true })
+
+      return {
+        id: input.id,
+        files: [Store.describeChange(lockFile, `${input.id} removed`), Store.describeChange(path.join(pluginsDirectory, input.id), 'deleted'), ...result.files],
+        generation: changeOf(result.info),
+      }
+    })
+
+  const onboarding = (input: { readonly plugin?: string | undefined }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const groups: Array<{ readonly plugin: string; readonly steps: ReadonlyArray<OnboardingStep> }> = [
+        { plugin: 'harness', steps: harnessSteps.lead },
+        ...collected.known.filter(each => statusOf(collected, each) === 'enabled').map(each => ({ plugin: each.id, steps: stepsOf(each) })),
+        { plugin: 'harness', steps: harnessSteps.tail },
+      ]
+      if (input.plugin !== undefined && input.plugin !== 'harness') yield* find(collected, input.plugin)
+      // The first run asks only what a new installation can answer; a plugin's own setup asks all of its steps.
+      const selected =
+        input.plugin === undefined
+          ? groups.map(group => ({ ...group, steps: group.steps.filter(step => step.firstRun !== false) }))
+          : groups.filter(group => group.plugin === input.plugin)
+      const state = yield* onboardingShared
+      const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
+        (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
+      )
+
+      const place = input.plugin === undefined ? state.place : null
+      const report = { complete: steps.every(step => step.optional || step.status !== 'todo'), steps }
+      return place === null ? report : { ...report, resume: place }
+    })
+
+  const skipStep = (input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean | undefined }) =>
+    Effect.gen(function* () {
+      const known = (yield* onboarding({ plugin: input.plugin })).steps.some(step => step.plugin === input.plugin && step.id === input.id)
+      if (!known)
+        return yield* Store.failed(
+          `there is no setup step ${input.plugin}/${input.id}`,
+          'List the steps with `notre setup --json` (or onboarding.status) and pass a plugin and id from it.',
+        )
+      const skipped = input.skipped ?? true
+      const key = Onboarding.stepKey(input.plugin, input.id)
+      const current = yield* onboardingState
+      const next = skipped ? new Set([...current.skipped, key]) : new Set([...current.skipped].filter(each => each !== key))
+      yield* writeOnboardingState({ ...current, skipped: next })
+
+      return { plugin: input.plugin, id: input.id, skipped }
+    })
+
+  /** Where the person is in setup; an empty screen means finished, which forgets the place. */
+  const placeSetup = (input: { readonly screen: string }) =>
+    Effect.gen(function* () {
+      const current = yield* onboardingState
+      const savedAt = input.screen === '' ? null : yield* Clock.currentTimeMillis
+      yield* writeOnboardingState({ ...current, place: savedAt === null ? null : { screen: input.screen, savedAt } })
+
+      return { screen: input.screen, savedAt }
+    })
+
+  /** Whether the person answered a setup question (`<plugin>/<step>`), whatever they picked. */
+  const decided = (key: string) => Effect.map(onboardingShared, state => state.decided.has(key))
+
+  /** Records that the person answered a setup question, so its step is done even when they picked nothing. */
+  const decide = (key: string) => Effect.flatMap(onboardingState, state => writeOnboardingState({ ...state, decided: new Set([...state.decided, key]) }))
+
+  /** Is the network-deny wrapper there, and which isolated plugins without `net` does its absence refuse? */
+  const isolation = Effect.gen(function* () {
+    const collected = yield* collectShared
+    const network = collected.config.plugins.isolationNetwork
+    const host = yield* Host
+    const resolved = network.denyWrapper === null ? yield* resolveNetworkWrapper(host.platform) : { _tag: 'Wrapped' as const, prefix: network.denyWrapper }
+    const wrapper = resolved._tag === 'Wrapped' ? Option.some(resolved.prefix) : Option.none<ReadonlyArray<string>>()
+    const program = Option.getOrElse(wrapper, (): ReadonlyArray<string> => [])[0]
+    const present = program !== undefined && (!path.isAbsolute(program) || (yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
+
+    const lacking = collected.known.filter(known => {
+      if (known.kind !== 'installed' || !known.configured) return false
+      const granted = Grants.merge(known.lock?.grant)
+      return !Grants.isTrusted(granted) && !granted.includes('net')
+    })
+    const refused = present || network.allowUnenforced ? [] : lacking.map(known => known.id)
+    const ok = refused.length === 0
+    const isolationHint = () => {
+      if (present) return 'Plugins not granted net run without the network.'
+      if (network.allowUnenforced) return 'No sandbox: plugins not granted net still have the network (plugins.isolationNetwork.allowUnenforced is set).'
+      if (refused.length === 0)
+        return 'No sandbox, but no installed plugin needs one yet; a plugin installed without net will be refused until you grant it or set allowUnenforced.'
+      return `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (notre plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`
+    }
+    return {
+      sandbox: present ? 'available' : 'unavailable',
+      detail: present
+        ? wrapper.pipe(Option.getOrElse((): ReadonlyArray<string> => [])).join(' ')
+        : resolved._tag === 'Refused' && !network.allowUnenforced
+          ? resolved.refusal.reason
+          : `no network sandbox was found for ${host.platform}`,
+      allowUnenforced: network.allowUnenforced,
+      refused,
+      ok,
+      choices: ok ? [] : [...refused, 'allowUnenforced'],
+      hint: resolved._tag === 'Refused' && !network.allowUnenforced ? `${resolved.refusal.hint} ${isolationHint()}` : isolationHint(),
+    } satisfies IsolationStatus
+  })
+
+  const allowNetwork = (input: { readonly target: string }) =>
+    Effect.gen(function* () {
+      if (input.target === 'allowUnenforced') {
+        const file = control.files.installation
+        const result = yield* transact({
+          edits: [
+            {
+              file,
+              change: 'plugins.isolationNetwork.allowUnenforced = true',
+              update: config => {
+                const plugins = isJsonObject(config['plugins']) ? config['plugins'] : {}
+                const network = isJsonObject(plugins['isolationNetwork']) ? plugins['isolationNetwork'] : {}
+                return { ...config, plugins: { ...plugins, isolationNetwork: { ...network, allowUnenforced: true } } }
+              },
+            },
+          ],
+        })
+        return { target: input.target, files: result.files, restartRequired: true }
+      }
+      const result = yield* setEnabled({ id: input.target, enabled: true, grant: ['net'] })
+
+      return { target: input.target, files: result.files, restartRequired: false }
+    })
+
+  /** Each plugin's trust tier and its requested, granted and missing permissions. */
+  const permissions = (input: { readonly id?: string | undefined }) =>
+    Effect.gen(function* () {
+      const collected = yield* collectShared
+      const selected = input.id === undefined ? collected.known : [yield* find(collected, input.id)]
+
+      return selected.map((known): PluginPermissions => {
+        const requested = Grants.requestedOf(known.manifest)
+        if (known.kind !== 'installed')
           return {
             id: known.id,
             kind: known.kind,
-            tier: Grants.tierOf({ kind: known.kind, granted }),
+            tier: 'in-process',
             requested,
-            granted,
-            missing: Grants.missingOf(requested, granted),
-            note: Grants.isTrusted(granted)
-              ? `granted trusted: runs in-process with full access; to isolate it, reinstall it without --grant trusted`
-              : `runs in its own process with only what is granted; to run it in-process: notre plugins enable ${known.id} --grant trusted`,
+            granted: [],
+            missing: [],
+            note:
+              known.kind === 'builtin'
+                ? 'a built-in: part of NOTREcode, runs in-process'
+                : 'a plugin file in a trusted source: runs in-process like code you wrote; install it as a plugin to isolate it',
           }
-        })
+        const granted = Grants.merge(known.lock?.grant)
+        return {
+          id: known.id,
+          kind: known.kind,
+          tier: Grants.tierOf({ kind: known.kind, granted }),
+          requested,
+          granted,
+          missing: Grants.missingOf(requested, granted),
+          note: Grants.isTrusted(granted)
+            ? `granted trusted: runs in-process with full access; to isolate it, reinstall it without --grant trusted`
+            : `runs in its own process with only what is granted; to run it in-process: notre plugins enable ${known.id} --grant trusted`,
+        }
       })
-
-    const packs = makePacks({
-      control,
-      cwd: options.cwd,
-      packsDirectory,
-      lockFile,
-      pluginsDirectory,
-      stagingDirectory,
-      collect,
-      effectiveConfig,
-      settingEdit,
-      transact,
-      stage,
-      place,
-      parse,
-      validateConfig,
-      scopeFile,
-      changeOf,
-      checkGrant,
     })
 
-    const presets = makePresets({
-      preview: packs.packsPreview,
-      previewDocument: packs.packsPreview,
-      install: packs.packsInstall,
-      remove: input => packs.packsRemove(input),
-      installed: () => packs.packsInstalled,
-      applied: name => Effect.map(packs.packsList, listed => listed.find(pack => pack.name === name)?.applied ?? false),
-    })
-
-    return {
-      list,
-      info,
-      anatomy,
-      impact,
-      asset,
-      install,
-      update,
-      sync,
-      remove,
-      permissions,
-      enable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
-        setEnabled({ ...input, enabled: true }),
-      disable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly withDependents?: boolean | undefined }) =>
-        setEnabled({ ...input, enabled: false }),
-      configure,
-      ...packs,
-      presetsList: presets.list,
-      presetsPreview: presets.preview,
-      presetsApply: presets.apply,
-      presetsInstallPreview: presets.installPreview,
-      presetsInstall: presets.install,
-      onboarding,
-      skipStep,
-      placeSetup,
-      decided,
-      decide,
-      isolation,
-      allowNetwork,
-      conformance,
-    }
+  const packs = makePacks({
+    control,
+    cwd: options.cwd,
+    packsDirectory,
+    lockFile,
+    pluginsDirectory,
+    stagingDirectory,
+    collect,
+    effectiveConfig,
+    settingEdit,
+    transact,
+    stage,
+    place,
+    parse,
+    validateConfig,
+    scopeFile,
+    changeOf,
+    checkGrant,
   })
+
+  const presets = makePresets({
+    preview: packs.packsPreview,
+    previewDocument: packs.packsPreview,
+    install: packs.packsInstall,
+    remove: input => packs.packsRemove(input),
+    installed: () => packs.packsInstalled,
+    applied: name => Effect.map(packs.packsList, listed => listed.find(pack => pack.name === name)?.applied ?? false),
+  })
+
+  return {
+    list,
+    info,
+    anatomy,
+    impact,
+    asset,
+    install,
+    update,
+    sync,
+    remove,
+    permissions,
+    enable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
+      setEnabled({ ...input, enabled: true }),
+    disable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly withDependents?: boolean | undefined }) =>
+      setEnabled({ ...input, enabled: false }),
+    configure,
+    ...packs,
+    presetsList: presets.list,
+    presetsPreview: presets.preview,
+    presetsApply: presets.apply,
+    presetsInstallPreview: presets.installPreview,
+    presetsInstall: presets.install,
+    onboarding,
+    skipStep,
+    placeSetup,
+    decided,
+    decide,
+    isolation,
+    allowNetwork,
+    conformance,
+  }
+})
 
 const sameTokens = (left: ReadonlyArray<string> | undefined, right: ReadonlyArray<string> | undefined) =>
   Grants.merge(left).join('\n') === Grants.merge(right).join('\n')

@@ -49,15 +49,14 @@ const defaultGuardedOperations = ['models.invoke', 'agent.run', 'codemode.run', 
 const quotaReadings = new Set(['accounts.quota', 'accounts.observeRateLimits'])
 const quotaLists = new Set(['accounts.list', 'accounts.refresh'])
 
-const humansOnly = (what: string) =>
-  Effect.gen(function* () {
-    const invocation = yield* CurrentInvocation
-    if (invocation.participant.kind === 'human') return
-    return yield* new BudgetsRefused({
-      message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-      hint: 'Ask the user to run `notre budgets …` or change it in Settings › Budgets.',
-    })
+const humansOnly = Effect.fn('humans only')(function* (what: string) {
+  const invocation = yield* CurrentInvocation
+  if (invocation.participant.kind === 'human') return
+  return yield* new BudgetsRefused({
+    message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
+    hint: 'Ask the user to run `notre budgets …` or change it in Settings › Budgets.',
   })
+})
 
 const notFound = (id: string) => new BudgetNotFound({ id, hint: 'List budgets with `notre budgets list` (budgets.list), or create it with budgets.set.' })
 

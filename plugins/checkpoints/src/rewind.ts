@@ -83,11 +83,10 @@ const messagePages = 20
 const pageLimit = 500
 
 /** Messages posted after the checkpoint's seq, in order, one page. */
-const messagesAfter = (threadId: string, seq: number) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    return yield* kernel.invoke(messagesList, { thread: threadId, cursor: seq, order: 'asc', limit: pageLimit })
-  })
+const messagesAfter = Effect.fn('messages after')(function* (threadId: string, seq: number) {
+  const kernel = yield* Kernel
+  return yield* kernel.invoke(messagesList, { thread: threadId, cursor: seq, order: 'asc', limit: pageLimit })
+})
 
 /** Existence check with the plugin's error type: a raw `PlatformError` never leaks out of a checkpoint operation. */
 const fileExists = (deps: Pick<BlobDeps, 'fs'>, absolute: string) =>

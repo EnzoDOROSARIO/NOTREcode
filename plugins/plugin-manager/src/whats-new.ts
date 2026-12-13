@@ -59,33 +59,32 @@ const invalid = (file: string, message: string) => new PluginOperationFailed({ m
  * section holds at least one `- ` line. Anything else in the file is an error naming the line, so a typo fails here
  * instead of showing a note with no text or a section with no version.
  */
-export const parseChangeNotes = (options: { readonly plugin: string; readonly file: string; readonly text: string }) =>
-  Effect.gen(function* () {
-    const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/u.exec(options.text)
-    if (front === null) return yield* invalid(options.file, 'has no `---` front matter')
-    const declared = /^plugin:\s*(\S+)\s*$/mu.exec(front[1] ?? '')
-    if (declared === null) return yield* invalid(options.file, 'front matter names no `plugin:`')
-    if (declared[1] !== options.plugin) return yield* invalid(options.file, `describes ${declared[1] ?? ''}, but the file is named for ${options.plugin}`)
-    const sections: Array<{ readonly plugin: string; readonly version: string; readonly date: string; readonly lines: Array<string> }> = []
-    for (const raw of options.text.slice(front[0].length).split('\n')) {
-      const line = raw.trim()
-      if (line === '') continue
-      const heading = headingOf.exec(line)
-      if (heading !== null) {
-        sections.push({ plugin: options.plugin, version: heading[1] ?? '', date: heading[2] ?? '', lines: [] })
-        continue
-      }
-      const bullet = bulletOf.exec(line)
-      const current = sections.at(-1)
-      if (bullet !== null && current !== undefined) {
-        current.lines.push(bullet[1] ?? '')
-        continue
-      }
-      return yield* invalid(options.file, `“${line}” is neither a “## <version> — <date>” heading nor a “- ” line`)
+export const parseChangeNotes = Effect.fn('change notes parse')(function* (options: { readonly plugin: string; readonly file: string; readonly text: string }) {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/u.exec(options.text)
+  if (front === null) return yield* invalid(options.file, 'has no `---` front matter')
+  const declared = /^plugin:\s*(\S+)\s*$/mu.exec(front[1] ?? '')
+  if (declared === null) return yield* invalid(options.file, 'front matter names no `plugin:`')
+  if (declared[1] !== options.plugin) return yield* invalid(options.file, `describes ${declared[1] ?? ''}, but the file is named for ${options.plugin}`)
+  const sections: Array<{ readonly plugin: string; readonly version: string; readonly date: string; readonly lines: Array<string> }> = []
+  for (const raw of options.text.slice(front[0].length).split('\n')) {
+    const line = raw.trim()
+    if (line === '') continue
+    const heading = headingOf.exec(line)
+    if (heading !== null) {
+      sections.push({ plugin: options.plugin, version: heading[1] ?? '', date: heading[2] ?? '', lines: [] })
+      continue
     }
-    if (sections.length === 0) return yield* invalid(options.file, 'holds no release section')
-    return yield* Schema.decodeUnknownEffect(Schema.Array(ChangeNote))(sections).pipe(Effect.mapError(issue => invalid(options.file, issue.message)))
-  })
+    const bullet = bulletOf.exec(line)
+    const current = sections.at(-1)
+    if (bullet !== null && current !== undefined) {
+      current.lines.push(bullet[1] ?? '')
+      continue
+    }
+    return yield* invalid(options.file, `“${line}” is neither a “## <version> — <date>” heading nor a “- ” line`)
+  }
+  if (sections.length === 0) return yield* invalid(options.file, 'holds no release section')
+  return yield* Schema.decodeUnknownEffect(Schema.Array(ChangeNote))(sections).pipe(Effect.mapError(issue => invalid(options.file, issue.message)))
+})
 
 /** Whether `version` is a released version: the only case in which comparing a note against an install means anything. */
 const isRelease = (version: string) => satisfiesRange({ version, range: version })
@@ -137,41 +136,39 @@ const notesDirectory = Effect.gen(function* () {
 })
 
 /** Every note file, keyed by plugin id; a missing directory answers none. */
-const readNotes = (directory: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (!(yield* fs.exists(directory))) return new Map<string, ReadonlyArray<ChangeNote>>()
-    const files = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.md') && name !== 'README.md').sort()
-    const parsed = yield* Effect.forEach(files, name =>
-      Effect.gen(function* () {
-        const plugin = name.slice(0, -'.md'.length)
-        const file = path.join(directory, name)
-        return [plugin, yield* parseChangeNotes({ plugin, file, text: yield* fs.readFileString(file) })] as const
-      }),
-    )
+const readNotes = Effect.fn('notes read')(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (!(yield* fs.exists(directory))) return new Map<string, ReadonlyArray<ChangeNote>>()
+  const files = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.md') && name !== 'README.md').sort()
+  const parsed = yield* Effect.forEach(files, name =>
+    Effect.gen(function* () {
+      const plugin = name.slice(0, -'.md'.length)
+      const file = path.join(directory, name)
+      return [plugin, yield* parseChangeNotes({ plugin, file, text: yield* fs.readFileString(file) })] as const
+    }),
+  )
 
-    return new Map(parsed)
-  })
+  return new Map(parsed)
+})
 
 /**
  * The read cursors. A file this version cannot read fails with the fix rather than silently re-showing every note: the
  * file holds nothing but cursor positions, so deleting it costs a repeated note and no setting.
  */
-const readCursors = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(file))) return emptyCursors
-    return yield* Schema.decodeUnknownEffect(CursorFile)(yield* fs.readFileString(file)).pipe(
-      Effect.mapError(
-        issue =>
-          new PluginOperationFailed({
-            message: `${file}: ${issue.message}`,
-            hint: 'Delete `whats-new.json` from the NOTREcode home to start the read cursors over: it holds only which notes were read, so the notes show once more.',
-          }),
-      ),
-    )
-  })
+const readCursors = Effect.fn('cursors read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(file))) return emptyCursors
+  return yield* Schema.decodeUnknownEffect(CursorFile)(yield* fs.readFileString(file)).pipe(
+    Effect.mapError(
+      issue =>
+        new PluginOperationFailed({
+          message: `${file}: ${issue.message}`,
+          hint: 'Delete `whats-new.json` from the NOTREcode home to start the read cursors over: it holds only which notes were read, so the notes show once more.',
+        }),
+    ),
+  )
+})
 
 const writeCursors = (file: string, cursors: Cursors) => Store.writeJson(file, cursors)
 

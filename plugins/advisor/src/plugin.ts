@@ -57,34 +57,33 @@ const estimateOf = (message: Message): number => message.parts.reduce((total, pa
  * review and stops at the first message that would not fit in full: the advisor never sees half a message. Tool results
  * are named from the `ToolCall` parts of the same window; one whose call fell outside it stays a plain `[tool result]`.
  */
-const excerptOf = (kernel: KernelShape, thread: string, maxChars: number) =>
-  Effect.gen(function* () {
-    const gathered: Array<Message> = []
-    let estimate = 0
-    let cursor: number | undefined = undefined
-    while (estimate < maxChars) {
-      const query = cursor === undefined ? { thread, order: 'desc' as const } : { thread, order: 'desc' as const, cursor }
-      const page: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* kernel.invoke(messagesList, query)
-      gathered.push(...page.messages)
-      estimate += page.messages.reduce((total, message) => total + estimateOf(message), 0)
-      if (page.next === null) break
-      cursor = page.next
-    }
+const excerptOf = Effect.fn('excerpt of')(function* (kernel: KernelShape, thread: string, maxChars: number) {
+  const gathered: Array<Message> = []
+  let estimate = 0
+  let cursor: number | undefined = undefined
+  while (estimate < maxChars) {
+    const query = cursor === undefined ? { thread, order: 'desc' as const } : { thread, order: 'desc' as const, cursor }
+    const page: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* kernel.invoke(messagesList, query)
+    gathered.push(...page.messages)
+    estimate += page.messages.reduce((total, message) => total + estimateOf(message), 0)
+    if (page.next === null) break
+    cursor = page.next
+  }
 
-    const tools = new Map<string, string>()
-    for (const message of gathered) for (const part of message.parts) if (part._tag === 'ToolCall') tools.set(part.callId, part.tool)
+  const tools = new Map<string, string>()
+  for (const message of gathered) for (const part of message.parts) if (part._tag === 'ToolCall') tools.set(part.callId, part.tool)
 
-    const quoted: Array<string> = []
-    let used = 0
-    for (const message of gathered) {
-      const line = renderMessage(message, tools)
-      if (line === '') continue
-      if (used + line.length > maxChars) break
-      quoted.push(line)
-      used += line.length
-    }
-    return { text: quoted.toReversed().join('\n\n'), messages: quoted.length }
-  })
+  const quoted: Array<string> = []
+  let used = 0
+  for (const message of gathered) {
+    const line = renderMessage(message, tools)
+    if (line === '') continue
+    if (used + line.length > maxChars) break
+    quoted.push(line)
+    used += line.length
+  }
+  return { text: quoted.toReversed().join('\n\n'), messages: quoted.length }
+})
 
 const ask = (options: AdvisorOptions) => (input: typeof advisorAsk.input.Type) => {
   const model = input.model ?? options.model

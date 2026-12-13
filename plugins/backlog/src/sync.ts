@@ -222,26 +222,25 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
     Effect.withSpan('backlog sync', { attributes: { source: source.id, kind: source.kind } }),
   )
 
-const remoteComments = (backlog: Backlog, item: Item, issue: TrackerIssue, source: TrackerSource) =>
-  Effect.gen(function* () {
-    const known = new Set((yield* backlog.store.comments(item.id)).flatMap(comment => (comment.externalId === null ? [] : [comment.externalId])))
-    const fresh = issue.comments.filter(comment => !known.has(comment.id))
-    yield* Effect.forEach(
-      fresh,
-      remote =>
-        backlog.store.addComment({
-          id: WallClock.randomId(),
-          item: item.id,
-          author: { id: `${source.kind}:${remote.author}`, kind: 'external' },
-          body: remote.body,
-          at: remote.at,
-          externalId: remote.id,
-        } satisfies Comment),
-      { discard: true },
-    )
+const remoteComments = Effect.fn('remote comments')(function* (backlog: Backlog, item: Item, issue: TrackerIssue, source: TrackerSource) {
+  const known = new Set((yield* backlog.store.comments(item.id)).flatMap(comment => (comment.externalId === null ? [] : [comment.externalId])))
+  const fresh = issue.comments.filter(comment => !known.has(comment.id))
+  yield* Effect.forEach(
+    fresh,
+    remote =>
+      backlog.store.addComment({
+        id: WallClock.randomId(),
+        item: item.id,
+        author: { id: `${source.kind}:${remote.author}`, kind: 'external' },
+        body: remote.body,
+        at: remote.at,
+        externalId: remote.id,
+      } satisfies Comment),
+    { discard: true },
+  )
 
-    return fresh.length
-  })
+  return fresh.length
+})
 
 const importIssue = (backlog: Backlog, source: TrackerSource, issue: TrackerIssue, actor: Principal) =>
   backlog.serialized(

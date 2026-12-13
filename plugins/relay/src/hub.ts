@@ -129,20 +129,19 @@ export interface RelayHub {
 }
 
 /** One token per frame, refilled at `messagesPerSecond` and capped at `burst`; waits for the next token instead of dropping. */
-const waitForTurn = (bucket: Bucket, limits: RelayLimits) =>
-  Effect.gen(function* () {
-    const rate = Math.max(1, limits.messagesPerSecond)
-    for (;;) {
-      const now = yield* Clock.currentTimeMillis
-      bucket.tokens = Math.min(limits.burst, bucket.tokens + ((now - bucket.at) / 1_000) * rate)
-      bucket.at = now
-      if (bucket.tokens >= 1) {
-        bucket.tokens -= 1
-        return
-      }
-      yield* Effect.sleep(Duration.millis(Math.max(1, Math.ceil(((1 - bucket.tokens) / rate) * 1_000))))
+const waitForTurn = Effect.fn('for turn wait')(function* (bucket: Bucket, limits: RelayLimits) {
+  const rate = Math.max(1, limits.messagesPerSecond)
+  for (;;) {
+    const now = yield* Clock.currentTimeMillis
+    bucket.tokens = Math.min(limits.burst, bucket.tokens + ((now - bucket.at) / 1_000) * rate)
+    bucket.at = now
+    if (bucket.tokens >= 1) {
+      bucket.tokens -= 1
+      return
     }
-  })
+    yield* Effect.sleep(Duration.millis(Math.max(1, Math.ceil(((1 - bucket.tokens) / rate) * 1_000))))
+  }
+})
 
 /**
  * The relay state for one process (Node) or one Durable Object (a single room). Not tied to a socket library: an

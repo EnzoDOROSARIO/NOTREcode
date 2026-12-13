@@ -631,13 +631,12 @@ export const loadInstallation = Effect.fn('runtime installation config')(functio
 })
 
 /** Every profile name the home, the project (when it loads) and the built-ins offer, sorted. */
-const profileNames = (options: { readonly store: ConfigStoreShape; readonly project: string | null }) =>
-  Effect.gen(function* () {
-    const home = yield* options.store.listProfiles({ project: null })
-    const project = options.project === null ? [] : yield* options.store.listProfiles({ project: options.project })
+const profileNames = Effect.fn('profile names')(function* (options: { readonly store: ConfigStoreShape; readonly project: string | null }) {
+  const home = yield* options.store.listProfiles({ project: null })
+  const project = options.project === null ? [] : yield* options.store.listProfiles({ project: options.project })
 
-    return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
-  })
+  return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
+})
 
 /** What a refused shared profile says at boot, by kind: the message names the setting it found. */
 const sharedProfileProblemText = (problem: SharedProfileProblem) => {
@@ -673,49 +672,48 @@ const sharedProfileProblemHint = (problem: SharedProfileProblem, name: string) =
  * profile is shared with every collaborator, so it carries settings only, never a person's accounts, secrets, models or
  * machine paths (`sharedProfileProblem`).
  */
-const readProfile = (options: {
+const readProfile = Effect.fn('profile read')(function* (options: {
   readonly store: ConfigStoreShape
   readonly where: 'home' | 'project'
   readonly project: string | null
   readonly name: string
-}) =>
-  Effect.gen(function* () {
-    if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
-    const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
-    const file = options.store.location(target)
-    const raw = yield* options.store.read(target).pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint })))
-    if (Option.isNone(raw)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
-    // The envelope first: a version this build cannot read is a named problem with a next step, not an unknown-key error.
-    const envelope = Option.getOrUndefined(Schema.decodeUnknownOption(ProfileEnvelope)(raw.value))
-    if (envelope !== undefined && envelope.version !== 1)
-      return yield* new ProfileVersionUnsupported({
-        file,
-        version: String(envelope.version),
-        message: `${file} is a version ${envelope.version} notrecode.profile; this notrecode reads version 1`,
-        hint: 'Update NOTREcode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
-      })
-    if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
-      return yield* new ProfileVersionUnsupported({
-        file,
-        version: JSON.stringify(raw.value['format']),
-        message: `${file} is not a notrecode.profile document`,
-        hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `notre profiles import`.',
-      })
-    const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
-    if (decoded.name !== options.name)
-      return yield* invalidConfig({
-        file,
-        problem: `it is stored as ${options.name} but names itself ${decoded.name}`,
-        hint: `Rename the file or set "name": "${options.name}".`,
-      })
-    if (options.where === 'project') {
-      const problem = sharedProfileProblem({ document: decoded, project: options.project })
-      if (problem !== undefined)
-        return yield* invalidConfig({ file, problem: sharedProfileProblemText(problem), hint: sharedProfileProblemHint(problem, options.name) })
-    }
+}) {
+  if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+  const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
+  const file = options.store.location(target)
+  const raw = yield* options.store.read(target).pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint })))
+  if (Option.isNone(raw)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+  // The envelope first: a version this build cannot read is a named problem with a next step, not an unknown-key error.
+  const envelope = Option.getOrUndefined(Schema.decodeUnknownOption(ProfileEnvelope)(raw.value))
+  if (envelope !== undefined && envelope.version !== 1)
+    return yield* new ProfileVersionUnsupported({
+      file,
+      version: String(envelope.version),
+      message: `${file} is a version ${envelope.version} notrecode.profile; this notrecode reads version 1`,
+      hint: 'Update NOTREcode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
+    })
+  if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
+    return yield* new ProfileVersionUnsupported({
+      file,
+      version: JSON.stringify(raw.value['format']),
+      message: `${file} is not a notrecode.profile document`,
+      hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `notre profiles import`.',
+    })
+  const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
+  if (decoded.name !== options.name)
+    return yield* invalidConfig({
+      file,
+      problem: `it is stored as ${options.name} but names itself ${decoded.name}`,
+      hint: `Rename the file or set "name": "${options.name}".`,
+    })
+  if (options.where === 'project') {
+    const problem = sharedProfileProblem({ document: decoded, project: options.project })
+    if (problem !== undefined)
+      return yield* invalidConfig({ file, problem: sharedProfileProblemText(problem), hint: sharedProfileProblemHint(problem, options.name) })
+  }
 
-    return Option.some({ document: decoded, file })
-  })
+  return Option.some({ document: decoded, file })
+})
 
 /**
  * The user profile this load applies (`UserProfiles.select`), with its `extends` chain: `--profile` / `NOTRECODE_PROFILE`

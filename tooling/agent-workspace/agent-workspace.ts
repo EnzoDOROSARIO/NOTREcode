@@ -97,13 +97,12 @@ const validateName = (name: string) =>
       )
 
 /** The current workspace's root and the directory agent workspaces are created in (its parent). */
-const locate = (context: Context) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const root = (yield* jj(context, ['workspace', 'root'])).trim()
+const locate = Effect.fn('agent-workspace locate')(function* (context: Context) {
+  const path = yield* Path.Path
+  const root = (yield* jj(context, ['workspace', 'root'])).trim()
 
-    return { root, parent: path.dirname(root) }
-  })
+  return { root, parent: path.dirname(root) }
+})
 
 const fieldSeparator = '\u001f'
 
@@ -130,53 +129,50 @@ const revsetExists = (context: Context, revset: string) =>
  * The base every new workspace is created on: `main@origin` when that bookmark exists, else jj's `trunk()`, else the
  * `--base` revset. Resolved before the workspace exists, so its change id and description can be printed.
  */
-const resolveBase = (input: { readonly context: Context; readonly base?: string | undefined }) =>
-  Effect.gen(function* () {
-    const revision = input.base ?? ((yield* revsetExists(input.context, trunkBookmark)) ? trunkBookmark : fallbackBase)
-    const lines = parseLines(yield* jjRead(input.context, ['log', '--no-graph', '-r', revision, '-T', heldTemplate]))
-    if (lines.length !== 1) {
-      return yield* new AgentWorkspaceError({
-        message: `The base revset \`${revision}\` matched ${lines.length} commits; it must match exactly one.`,
-        hint: 'Pass a single revision, for example `--base main@origin` or `--base <change id>`.',
-      })
-    }
+const resolveBase = Effect.fn('base resolve')(function* (input: { readonly context: Context; readonly base?: string | undefined }) {
+  const revision = input.base ?? ((yield* revsetExists(input.context, trunkBookmark)) ? trunkBookmark : fallbackBase)
+  const lines = parseLines(yield* jjRead(input.context, ['log', '--no-graph', '-r', revision, '-T', heldTemplate]))
+  if (lines.length !== 1) {
+    return yield* new AgentWorkspaceError({
+      message: `The base revset \`${revision}\` matched ${lines.length} commits; it must match exactly one.`,
+      hint: 'Pass a single revision, for example `--base main@origin` or `--base <change id>`.',
+    })
+  }
 
-    const [changeId = '', commitId = '', description = ''] = lines[0] ?? []
-    return { revision, changeId, commitId, description }
-  })
+  const [changeId = '', commitId = '', description = ''] = lines[0] ?? []
+  return { revision, changeId, commitId, description }
+})
 
 /**
  * Snapshots the workspace (a jj command run inside it records its files), then lists the non-empty commits that would
  * become unreachable work if the workspace were forgotten: nothing but its `@` keeps them.
  */
-const heldChanges = (context: Context, input: { readonly name: string; readonly root: string; readonly changeId: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const revset = `(::${input.name}@ ~ ::(bookmarks() | remote_bookmarks() | (working_copies() ~ ${input.name}@))) ~ empty()`
-    // A folder deleted by hand cannot be snapshotted: read its last recorded state from the caller's workspace.
-    const cwd = (yield* fs.exists(input.root)) ? input.root : undefined
-    const output = yield* jj(context, ['log', '--no-graph', '-r', revset, '-T', heldTemplate], cwd)
+const heldChanges = Effect.fn('held changes')(function* (context: Context, input: { readonly name: string; readonly root: string; readonly changeId: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const revset = `(::${input.name}@ ~ ::(bookmarks() | remote_bookmarks() | (working_copies() ~ ${input.name}@))) ~ empty()`
+  // A folder deleted by hand cannot be snapshotted: read its last recorded state from the caller's workspace.
+  const cwd = (yield* fs.exists(input.root)) ? input.root : undefined
+  const output = yield* jj(context, ['log', '--no-graph', '-r', revset, '-T', heldTemplate], cwd)
 
-    return parseLines(output).map(([changeId = '', commitId = '', description = '']): HeldChange => ({
-      changeId,
-      commitId,
-      description,
-      workingCopy: changeId === input.changeId,
-    }))
-  })
+  return parseLines(output).map(([changeId = '', commitId = '', description = '']): HeldChange => ({
+    changeId,
+    commitId,
+    description,
+    workingCopy: changeId === input.changeId,
+  }))
+})
 
 const describeHeld = (held: ReadonlyArray<HeldChange>) =>
   held
     .map(change => `${change.changeId} ${change.description || '(no description)'}${change.workingCopy ? ' [uncommitted, in @]' : ' [not on any bookmark]'}`)
     .join('; ')
 
-const list = (context: Context) =>
-  Effect.gen(function* () {
-    const workspaces = parseLines(yield* jjRead(context, ['workspace', 'list', '-T', listTemplate])).filter(([name = '']) => name.startsWith(workspacePrefix))
-    return yield* Effect.forEach(workspaces, ([name = '', root = '', changeId = '']) =>
-      Effect.map(heldChanges(context, { name, root, changeId }), (held): AgentWorkspace => ({ name, root, changeId, held })),
-    )
-  })
+const list = Effect.fn('agent-workspace list')(function* (context: Context) {
+  const workspaces = parseLines(yield* jjRead(context, ['workspace', 'list', '-T', listTemplate])).filter(([name = '']) => name.startsWith(workspacePrefix))
+  return yield* Effect.forEach(workspaces, ([name = '', root = '', changeId = '']) =>
+    Effect.map(heldChanges(context, { name, root, changeId }), (held): AgentWorkspace => ({ name, root, changeId, held })),
+  )
+})
 
 interface Created {
   readonly name: string
@@ -186,31 +182,35 @@ interface Created {
   readonly installMillis: number | undefined
 }
 
-const create = (input: { readonly context: Context; readonly name: string; readonly base?: string | undefined; readonly install: boolean }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const name = `${workspacePrefix}${yield* validateName(input.name)}`
-    const { parent } = yield* locate(input.context)
-    const root = path.join(parent, name)
-    if (yield* fs.exists(root)) {
-      return yield* new AgentWorkspaceError({
-        message: `${root} already exists.`,
-        hint: `Reuse it, pick another name, or run \`pnpm run agent:workspace --remove ${input.name}\` first.`,
-      })
-    }
-    const base = yield* resolveBase({ context: input.context, base: input.base })
-    const [created] = yield* Effect.timed(jj(input.context, ['workspace', 'add', '--name', name, '--revision', base.revision, root]))
-    const installMillis = input.install && (yield* fs.exists(path.join(root, 'pnpm-lock.yaml'))) ? yield* install(input.context, root) : undefined
+const create = Effect.fn('agent-workspace create')(function* (input: {
+  readonly context: Context
+  readonly name: string
+  readonly base?: string | undefined
+  readonly install: boolean
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const name = `${workspacePrefix}${yield* validateName(input.name)}`
+  const { parent } = yield* locate(input.context)
+  const root = path.join(parent, name)
+  if (yield* fs.exists(root)) {
+    return yield* new AgentWorkspaceError({
+      message: `${root} already exists.`,
+      hint: `Reuse it, pick another name, or run \`pnpm run agent:workspace --remove ${input.name}\` first.`,
+    })
+  }
+  const base = yield* resolveBase({ context: input.context, base: input.base })
+  const [created] = yield* Effect.timed(jj(input.context, ['workspace', 'add', '--name', name, '--revision', base.revision, root]))
+  const installMillis = input.install && (yield* fs.exists(path.join(root, 'pnpm-lock.yaml'))) ? yield* install(input.context, root) : undefined
 
-    return {
-      name,
-      root,
-      base,
-      createMillis: Duration.toMillis(created),
-      installMillis,
-    } satisfies Created
-  })
+  return {
+    name,
+    root,
+    base,
+    createMillis: Duration.toMillis(created),
+    installMillis,
+  } satisfies Created
+})
 
 /**
  * The same install the thread setup script runs: pnpm clones every package from the shared store (APFS clonefile with
@@ -221,48 +221,46 @@ const install = (context: Context, root: string) =>
     Duration.toMillis(duration),
   )
 
-const remove = (input: { readonly context: Context; readonly name: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const name = `${workspacePrefix}${yield* validateName(input.name)}`
-    const { parent } = yield* locate(input.context)
-    const workspace = (yield* list(input.context)).find(entry => entry.name === name)
-    if (workspace === undefined) {
-      return yield* new AgentWorkspaceError({
-        message: `No jj workspace named ${name}.`,
-        hint: 'Run `pnpm run agent:workspace --list` to see the agent workspaces of this repository.',
-      })
-    }
-    if (workspace.held.length > 0) {
-      return yield* new AgentWorkspaceError({
-        message: `${name} holds ${workspace.held.length} change(s) nothing else keeps: ${describeHeld(workspace.held)}.`,
-        hint: `Land them first (squash or rebase onto a bookmark, or let another workspace build on them), or abandon them in ${workspace.root}; then remove again.`,
-      })
-    }
-    yield* jj(input.context, ['workspace', 'forget', name])
-    const expected = path.join(parent, name)
-    // Delete only the folder this tool would have created; a workspace added elsewhere by hand is forgotten, not deleted.
-    if (workspace.root === expected || (yield* realPathOrSelf(workspace.root)) === (yield* realPathOrSelf(expected))) {
-      yield* fs
-        .remove(expected, { recursive: true })
-        .pipe(
-          Effect.mapError(
-            error =>
-              new AgentWorkspaceError({ message: `Forgot ${name} but could not delete ${expected}: ${error.message}`, hint: `Delete ${expected} by hand.` }),
-          ),
-        )
-      return { name, root: workspace.root, deleted: true }
-    }
+const remove = Effect.fn('agent-workspace remove')(function* (input: { readonly context: Context; readonly name: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const name = `${workspacePrefix}${yield* validateName(input.name)}`
+  const { parent } = yield* locate(input.context)
+  const workspace = (yield* list(input.context)).find(entry => entry.name === name)
+  if (workspace === undefined) {
+    return yield* new AgentWorkspaceError({
+      message: `No jj workspace named ${name}.`,
+      hint: 'Run `pnpm run agent:workspace --list` to see the agent workspaces of this repository.',
+    })
+  }
+  if (workspace.held.length > 0) {
+    return yield* new AgentWorkspaceError({
+      message: `${name} holds ${workspace.held.length} change(s) nothing else keeps: ${describeHeld(workspace.held)}.`,
+      hint: `Land them first (squash or rebase onto a bookmark, or let another workspace build on them), or abandon them in ${workspace.root}; then remove again.`,
+    })
+  }
+  yield* jj(input.context, ['workspace', 'forget', name])
+  const expected = path.join(parent, name)
+  // Delete only the folder this tool would have created; a workspace added elsewhere by hand is forgotten, not deleted.
+  if (workspace.root === expected || (yield* realPathOrSelf(workspace.root)) === (yield* realPathOrSelf(expected))) {
+    yield* fs
+      .remove(expected, { recursive: true })
+      .pipe(
+        Effect.mapError(
+          error =>
+            new AgentWorkspaceError({ message: `Forgot ${name} but could not delete ${expected}: ${error.message}`, hint: `Delete ${expected} by hand.` }),
+        ),
+      )
+    return { name, root: workspace.root, deleted: true }
+  }
 
-    return { name, root: workspace.root, deleted: false }
-  })
+  return { name, root: workspace.root, deleted: false }
+})
 
-const realPathOrSelf = (target: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target))
-  })
+const realPathOrSelf = Effect.fn('real path or self')(function* (target: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target))
+})
 
 export class AgentWorkspaces {
   static readonly create = create

@@ -17,18 +17,17 @@ import { mentionsBlock } from './mentions.ts'
 import type { ResolvedAgent, ResolvedMemory } from './settings.ts'
 
 /** Every message of a thread, oldest first. */
-export const threadMessages = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const all: Array<Message> = []
-    let cursor: number | undefined
-    while (true) {
-      const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor })
-      all.push(...page.messages)
-      if (page.next === null) return all
-      cursor = page.next
-    }
-  })
+export const threadMessages = Effect.fn('thread messages')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const all: Array<Message> = []
+  let cursor: number | undefined
+  while (true) {
+    const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor })
+    all.push(...page.messages)
+    if (page.next === null) return all
+    cursor = page.next
+  }
+})
 
 /**
  * The instruction files for the thread's workspace. Both operations are optional: without a workspace or instructions
@@ -36,20 +35,19 @@ export const threadMessages = (threadId: string) =>
  * prompt under the run's caller (often scoped to the project only), and `agent.context` under whoever asks, yet both
  * must read the AGENTS.md the thread's tools see.
  */
-const instructionsFor = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
-    const invocation = yield* CurrentInvocation
-    // Thread-scoped like the root, so contributions to instructions.resolve (attached references) know the thread.
-    const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } })
-    // A plain chat has no folder (the threads plugin refuses its root): no instruction files, never the server's own.
-    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread, Effect.option)
-    if (Option.isNone(root)) return []
-    const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root }).pipe(inThread)
+const instructionsFor = Effect.fn('instructions for')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
+  const invocation = yield* CurrentInvocation
+  // Thread-scoped like the root, so contributions to instructions.resolve (attached references) know the thread.
+  const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } })
+  // A plain chat has no folder (the threads plugin refuses its root): no instruction files, never the server's own.
+  const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread, Effect.option)
+  if (Option.isNone(root)) return []
+  const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root }).pipe(inThread)
 
-    return resolved.documents.map(document => ({ path: document.path, content: document.content }))
-  })
+  return resolved.documents.map(document => ({ path: document.path, content: document.content }))
+})
 
 /** The system prompt's pieces, in order: what `agent.context` breaks down and what the frozen prefix is made of. */
 interface SystemParts {
@@ -92,21 +90,20 @@ const compactionEpoch = (messages: ReadonlyArray<Message>, participantId: string
  * The prompt messages with the newest user message's \`@\` mentions resolved under it (\`mentions.ts\`): the token stays
  * where the person typed it and what it points at rides with the message, so the frozen prefix above is untouched.
  */
-const withMentions = (input: { readonly messages: ReadonlyArray<ModelMessage>; readonly threadId: string }) =>
-  Effect.gen(function* () {
-    const last = input.messages.findLastIndex(message => message.role === 'user')
-    const target = input.messages[last]
-    if (target === undefined || target.role !== 'user') return input.messages
-    const block = yield* mentionsBlock({ threadId: input.threadId, text: target.content })
+const withMentions = Effect.fn('with mentions')(function* (input: { readonly messages: ReadonlyArray<ModelMessage>; readonly threadId: string }) {
+  const last = input.messages.findLastIndex(message => message.role === 'user')
+  const target = input.messages[last]
+  if (target === undefined || target.role !== 'user') return input.messages
+  const block = yield* mentionsBlock({ threadId: input.threadId, text: target.content })
 
-    if (block === '') return input.messages
-    return input.messages.map((message, at): ModelMessage =>
-      at === last && message.role === 'user' ? { ...message, content: `${message.content}\n\n${block}` } : message,
-    )
-  })
+  if (block === '') return input.messages
+  return input.messages.map((message, at): ModelMessage =>
+    at === last && message.role === 'user' ? { ...message, content: `${message.content}\n\n${block}` } : message,
+  )
+})
 
 /** What a model call on this thread would send, built fresh from the thread each step around the frozen prefix. */
-export const assemblePrompt = (input: {
+export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   readonly threadId: string
   readonly agent: ResolvedAgent
   readonly model: string
@@ -129,69 +126,68 @@ export const assemblePrompt = (input: {
    * model gets the thread as stored even when the person who started the turn reads its calls redacted (multiplayer D24).
    */
   readonly forModel?: boolean
-}) =>
-  Effect.gen(function* () {
-    const messages = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
-    const instructions = yield* instructionsFor(input.threadId)
-    const readMemory =
-      input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })
-    const memory = !input.memory.enabled
-      ? undefined
-      : input.frozen === undefined
-        ? yield* readMemory
-        : yield* input.frozen.memory({
-            threadId: input.threadId,
-            agentId: input.agent.id,
-            role: input.role,
-            epoch: compactionEpoch(messages, input.agent.participantId),
-            read: readMemory,
-          })
-    const mode = input.mode ?? 'build'
-    const dropped = new Set(input.dropTools ?? [])
-    const { toolset } = yield* DeferredTools.resolve(
-      input.agent,
-      messages,
-      operation => !dropped.has(operation.id) && (mode === 'build' || operation.kind === 'query'),
-      yield* activeGoalTools(input.threadId),
-    )
-    const history = Conversation.of(messages, input.agent.participantId)
-    const lineage = yield* PromptPrefix.lineage(input.threadId)
-    const systemParts: SystemParts = {
-      agent: input.agent.systemPrompt,
-      instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
-      memory: memory?.text,
-      mode: PromptPrefix.modeBlock(mode),
-    }
-    const system = systemPromptOf(systemParts)
-    const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
+}) {
+  const messages = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
+  const instructions = yield* instructionsFor(input.threadId)
+  const readMemory =
+    input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })
+  const memory = !input.memory.enabled
+    ? undefined
+    : input.frozen === undefined
+      ? yield* readMemory
+      : yield* input.frozen.memory({
+          threadId: input.threadId,
+          agentId: input.agent.id,
+          role: input.role,
+          epoch: compactionEpoch(messages, input.agent.participantId),
+          read: readMemory,
+        })
+  const mode = input.mode ?? 'build'
+  const dropped = new Set(input.dropTools ?? [])
+  const { toolset } = yield* DeferredTools.resolve(
+    input.agent,
+    messages,
+    operation => !dropped.has(operation.id) && (mode === 'build' || operation.kind === 'query'),
+    yield* activeGoalTools(input.threadId),
+  )
+  const history = Conversation.of(messages, input.agent.participantId)
+  const lineage = yield* PromptPrefix.lineage(input.threadId)
+  const systemParts: SystemParts = {
+    agent: input.agent.systemPrompt,
+    instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
+    memory: memory?.text,
+    mode: PromptPrefix.modeBlock(mode),
+  }
+  const system = systemPromptOf(systemParts)
+  const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
 
-    const lineageMessage = PromptPrefix.threadsBlock(lineage)
-    // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its
-    // coordinator and pays only these lines uncached. It sits above the thread's first user turn and never moves: a new
-    // user message appends below it, so the prefix a provider cached stays identical from one turn to the next.
-    const promptMessages: ReadonlyArray<ModelMessage> =
-      lineageMessage === undefined
-        ? modelMessages
-        : (() => {
-            const first = modelMessages.findIndex(message => message.role === 'user')
-            const lineageTurn: ModelMessage = { role: 'user', content: lineageMessage }
-            return first === -1 ? [lineageTurn, ...modelMessages] : [...modelMessages.slice(0, first), lineageTurn, ...modelMessages.slice(first)]
-          })()
-    const prompt: Prompt = {
-      agent: input.agent.id,
-      model: input.model,
-      system,
-      messages: promptMessages,
-      tools: toolset.specs,
-      estimatedTokens: Conversation.estimateTokens({ system, messages: promptMessages, tools: toolset.specs }),
-      through: history.through,
-      instructions: instructions.map(document => document.path),
-      memory: memory === undefined ? null : { notes: memory.notes, bytes: memory.bytes, truncated: memory.truncated },
-      mode,
-      history,
-      systemParts,
-      lineage: lineageMessage,
-      ancestors: lineage.length,
-    }
-    return { prompt, toolset, messages }
-  })
+  const lineageMessage = PromptPrefix.threadsBlock(lineage)
+  // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its
+  // coordinator and pays only these lines uncached. It sits above the thread's first user turn and never moves: a new
+  // user message appends below it, so the prefix a provider cached stays identical from one turn to the next.
+  const promptMessages: ReadonlyArray<ModelMessage> =
+    lineageMessage === undefined
+      ? modelMessages
+      : (() => {
+          const first = modelMessages.findIndex(message => message.role === 'user')
+          const lineageTurn: ModelMessage = { role: 'user', content: lineageMessage }
+          return first === -1 ? [lineageTurn, ...modelMessages] : [...modelMessages.slice(0, first), lineageTurn, ...modelMessages.slice(first)]
+        })()
+  const prompt: Prompt = {
+    agent: input.agent.id,
+    model: input.model,
+    system,
+    messages: promptMessages,
+    tools: toolset.specs,
+    estimatedTokens: Conversation.estimateTokens({ system, messages: promptMessages, tools: toolset.specs }),
+    through: history.through,
+    instructions: instructions.map(document => document.path),
+    memory: memory === undefined ? null : { notes: memory.notes, bytes: memory.bytes, truncated: memory.truncated },
+    mode,
+    history,
+    systemParts,
+    lineage: lineageMessage,
+    ancestors: lineage.length,
+  }
+  return { prompt, toolset, messages }
+})

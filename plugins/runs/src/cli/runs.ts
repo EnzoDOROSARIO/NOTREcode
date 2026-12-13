@@ -127,47 +127,46 @@ export const followRun = (subject: Followed) => {
  * Follows a run's journal (or every run's, without an id): one line per step, JSONL with `--json`. The rows are the
  * command's result, so `renderElement` hides the human ones under `--quiet` and never touches the data.
  */
-const watch = (options: { readonly runId: string | undefined; readonly after: number | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    // Failing fast on an unknown id beats a silent stream that waits forever for events that cannot arrive.
-    const detail: RunDetail | undefined = options.runId === undefined ? undefined : yield* caller.invoke(runsGet, { runId: options.runId })
-    const followed = new Map<string, ReturnType<typeof followRun>>()
-    const viewOf = (runId: string) =>
-      Effect.gen(function* () {
-        const known = followed.get(runId)
-        if (known !== undefined) return known
-        // Without an id every run gets a header too: the first event of a run names the kind and the thread it belongs to.
-        const found = detail !== undefined && runId === options.runId ? detail : yield* caller.invoke(runsGet, { runId })
+const watch = Effect.fn('runs watch')(function* (options: { readonly runId: string | undefined; readonly after: number | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  // Failing fast on an unknown id beats a silent stream that waits forever for events that cannot arrive.
+  const detail: RunDetail | undefined = options.runId === undefined ? undefined : yield* caller.invoke(runsGet, { runId: options.runId })
+  const followed = new Map<string, ReturnType<typeof followRun>>()
+  const viewOf = (runId: string) =>
+    Effect.gen(function* () {
+      const known = followed.get(runId)
+      if (known !== undefined) return known
+      // Without an id every run gets a header too: the first event of a run names the kind and the thread it belongs to.
+      const found = detail !== undefined && runId === options.runId ? detail : yield* caller.invoke(runsGet, { runId })
 
-        const view = followRun({ runId, kind: found.kind, threadId: found.threadId, createdAt: found.createdAt })
-        followed.set(runId, view)
-        return view
-      })
-    // A run that already ended replays from the top: a cursor past its last entry would wait for events that cannot come.
-    const ended = detail !== undefined && RunStates.isTerminal(detail.state)
-    yield* caller
-      .stream(runsWatch, {
-        ...(options.runId === undefined ? {} : { runId: options.runId }),
-        ...(ended || options.after === undefined ? {} : { after: options.after }),
-      })
-      .pipe(
-        Stream.takeUntil(entry => options.runId !== undefined && entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-        // The replay of an ended run still honours the cursor: nothing it already printed is printed again. After the
-        // takeUntil, so the entry that ends the run stops the stream even when it is at or before the cursor.
-        Stream.filter(entry => !ended || options.after === undefined || entry.cursor > options.after),
-        Stream.runForEach(entry =>
-          Effect.gen(function* () {
-            const lines = (yield* viewOf(entry.runId)).lines(entry)
-            yield* renderElement(
-              entry,
-              Effect.forEach(lines, text => out.line(text), { discard: true }),
-            )
-          }),
-        ),
-      )
-  })
+      const view = followRun({ runId, kind: found.kind, threadId: found.threadId, createdAt: found.createdAt })
+      followed.set(runId, view)
+      return view
+    })
+  // A run that already ended replays from the top: a cursor past its last entry would wait for events that cannot come.
+  const ended = detail !== undefined && RunStates.isTerminal(detail.state)
+  yield* caller
+    .stream(runsWatch, {
+      ...(options.runId === undefined ? {} : { runId: options.runId }),
+      ...(ended || options.after === undefined ? {} : { after: options.after }),
+    })
+    .pipe(
+      Stream.takeUntil(entry => options.runId !== undefined && entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+      // The replay of an ended run still honours the cursor: nothing it already printed is printed again. After the
+      // takeUntil, so the entry that ends the run stops the stream even when it is at or before the cursor.
+      Stream.filter(entry => !ended || options.after === undefined || entry.cursor > options.after),
+      Stream.runForEach(entry =>
+        Effect.gen(function* () {
+          const lines = (yield* viewOf(entry.runId)).lines(entry)
+          yield* renderElement(
+            entry,
+            Effect.forEach(lines, text => out.line(text), { discard: true }),
+          )
+        }),
+      ),
+    )
+})
 
 export const runsWatchCommand = defineCliCommand({
   args: Schema.Struct({
@@ -185,37 +184,36 @@ export const runsWatchCommand = defineCliCommand({
  * `notre runs watch` replays a journal from its first entry — and so prints `running` for a run that has since parked —
  * this starts where the run is, which is what a person who copied an id out of `notre runs list` is asking for.
  */
-const follow = (options: { readonly after: number | undefined; readonly runId: string }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    // `runs.get` resolves the 8-character prefix a list prints, and fails fast on an id nothing holds.
-    const detail = yield* caller.invoke(runsGet, { runId: options.runId })
-    const view = followRun({ runId: detail.runId, kind: detail.kind, threadId: detail.threadId, createdAt: detail.createdAt, state: detail.state })
-    const opening = view.open()
-    yield* renderElement(
-      detail,
-      Effect.forEach(opening, line => out.line(line), { discard: true }),
-    )
-    // A run that already ended has no changes left to stream: its header said where it stands, and the follow is over.
-    if (RunStates.isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${RunStateIcons.label(detail.state)}`)
-    let ended: RunState = detail.state
-    yield* caller.stream(runsWatch, { runId: detail.runId, ...(options.after === undefined ? { fromNow: true } : { after: options.after }) }).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle'),
-      Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-      Stream.runForEach(entry =>
-        Effect.gen(function* () {
-          if (entry.event._tag === 'Lifecycle') ended = entry.event.state
-          const lines = view.lines(entry)
-          yield* renderElement(
-            entry,
-            Effect.forEach(lines, line => out.line(line), { discard: true }),
-          )
-        }),
-      ),
-    )
-    yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${RunStateIcons.label(ended)}`)
-  })
+const follow = Effect.fn('runs follow')(function* (options: { readonly after: number | undefined; readonly runId: string }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  // `runs.get` resolves the 8-character prefix a list prints, and fails fast on an id nothing holds.
+  const detail = yield* caller.invoke(runsGet, { runId: options.runId })
+  const view = followRun({ runId: detail.runId, kind: detail.kind, threadId: detail.threadId, createdAt: detail.createdAt, state: detail.state })
+  const opening = view.open()
+  yield* renderElement(
+    detail,
+    Effect.forEach(opening, line => out.line(line), { discard: true }),
+  )
+  // A run that already ended has no changes left to stream: its header said where it stands, and the follow is over.
+  if (RunStates.isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${RunStateIcons.label(detail.state)}`)
+  let ended: RunState = detail.state
+  yield* caller.stream(runsWatch, { runId: detail.runId, ...(options.after === undefined ? { fromNow: true } : { after: options.after }) }).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+    Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.runForEach(entry =>
+      Effect.gen(function* () {
+        if (entry.event._tag === 'Lifecycle') ended = entry.event.state
+        const lines = view.lines(entry)
+        yield* renderElement(
+          entry,
+          Effect.forEach(lines, line => out.line(line), { discard: true }),
+        )
+      }),
+    ),
+  )
+  yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${RunStateIcons.label(ended)}`)
+})
 
 export const runsFollowCommand = defineCliCommand({
   args: Schema.Struct({
@@ -232,31 +230,30 @@ export const runsFollowCommand = defineCliCommand({
  * prints first, asks (a person on a terminal, `--yes` otherwise), and answers a run that already settled instead of
  * refusing it: "nothing to stop" is the answer a second run of the same command deserves.
  */
-const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const ask = yield* Confirm
-    const out = yield* Output
-    const detail = yield* caller.invoke(runsGet, { runId: options.runId })
-    const short = detail.runId.slice(0, 8)
-    const answer = (stopped: boolean) => ({ runId: detail.runId, state: detail.state, stopped })
-    if (RunStates.isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${RunStateIcons.label(detail.state)}`))
-    const accepted = yield* ask({
-      yes: options.yes,
-      question: `Stop run ${short} (${detail.kind}, ${detail.state})?`,
-      unattended: {
-        message: `run ${short} is ${detail.state}, and stopping it ends work another process is driving, but nobody can be asked on a pipe`,
-        hint: `Pass --yes to stop it: notre runs stop ${detail.runId} --yes.`,
-      },
-    })
-    if (!accepted)
-      return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
-    const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with notre runs stop' })
-    yield* render(
-      { runId: detail.runId, state: signalled.run.state, stopped: true },
-      out.line(`stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`),
-    )
+const stop = Effect.fn('runs stop')(function* (options: { readonly runId: string; readonly yes: boolean }) {
+  const caller = yield* Caller
+  const ask = yield* Confirm
+  const out = yield* Output
+  const detail = yield* caller.invoke(runsGet, { runId: options.runId })
+  const short = detail.runId.slice(0, 8)
+  const answer = (stopped: boolean) => ({ runId: detail.runId, state: detail.state, stopped })
+  if (RunStates.isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${RunStateIcons.label(detail.state)}`))
+  const accepted = yield* ask({
+    yes: options.yes,
+    question: `Stop run ${short} (${detail.kind}, ${detail.state})?`,
+    unattended: {
+      message: `run ${short} is ${detail.state}, and stopping it ends work another process is driving, but nobody can be asked on a pipe`,
+      hint: `Pass --yes to stop it: notre runs stop ${detail.runId} --yes.`,
+    },
   })
+  if (!accepted)
+    return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
+  const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with notre runs stop' })
+  yield* render(
+    { runId: detail.runId, state: signalled.run.state, stopped: true },
+    out.line(`stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`),
+  )
+})
 
 /** The call an approval is for, as the card draws it above the answers: `fs.write for default in /work/app`. */
 const requestLine = (request: ApprovalRequest) =>

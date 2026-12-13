@@ -294,34 +294,33 @@ interface ChangeCommand {
  * which is why this reads jj's `--summary` rather than `--name-only`: the same one process, with the letter in front of
  * the path. A git checkout needs two commands, because `git diff` cannot see a file no commit holds.
  */
-const changed = (input: { readonly cwd: string; readonly base: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const commands: ReadonlyArray<ChangeCommand> = (yield* fs.exists(path.join(input.cwd, '.jj')))
-      ? [{ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--summary', '--from', input.base], decode: parseJj }]
-      : [
-          { command: 'git', args: ['diff', '--name-status', '-z', '--no-renames', input.base, '--'], decode: parseGit },
-          { command: 'git', args: ['ls-files', '-z', '--others', '--exclude-standard'], decode: parseUntracked },
-        ]
-    // In order, and the first one that cannot name the change is the answer: a later command would only name a
-    // different failure. `Effect.forEach` runs these sequentially and stops at the first error.
-    const outputs = yield* Effect.forEach(commands, ({ command, args, decode }) =>
-      Effect.gen(function* () {
-        const result = yield* runCommand({ command, args, cwd: input.cwd, timeout: '60 seconds' })
-        const spelled = [command, ...args].join(' ')
-        if (result.code !== 0 || result.timedOut)
-          return yield* new TestSelectFailed({
-            message: `\`${spelled}\` could not name the change: ${result.stderr.trim() || `exit ${result.code}`}`,
-            hint: `Run \`${spelled}\` in this checkout; \`--base\` must name a revision the VCS knows (for example \`@-\`, \`origin/main\` or \`HEAD\`).`,
-          })
+const changed = Effect.fn('project-checks changed')(function* (input: { readonly cwd: string; readonly base: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const commands: ReadonlyArray<ChangeCommand> = (yield* fs.exists(path.join(input.cwd, '.jj')))
+    ? [{ command: 'jj', args: ['--no-pager', '--color=never', 'diff', '--summary', '--from', input.base], decode: parseJj }]
+    : [
+        { command: 'git', args: ['diff', '--name-status', '-z', '--no-renames', input.base, '--'], decode: parseGit },
+        { command: 'git', args: ['ls-files', '-z', '--others', '--exclude-standard'], decode: parseUntracked },
+      ]
+  // In order, and the first one that cannot name the change is the answer: a later command would only name a
+  // different failure. `Effect.forEach` runs these sequentially and stops at the first error.
+  const outputs = yield* Effect.forEach(commands, ({ command, args, decode }) =>
+    Effect.gen(function* () {
+      const result = yield* runCommand({ command, args, cwd: input.cwd, timeout: '60 seconds' })
+      const spelled = [command, ...args].join(' ')
+      if (result.code !== 0 || result.timedOut)
+        return yield* new TestSelectFailed({
+          message: `\`${spelled}\` could not name the change: ${result.stderr.trim() || `exit ${result.code}`}`,
+          hint: `Run \`${spelled}\` in this checkout; \`--base\` must name a revision the VCS knows (for example \`@-\`, \`origin/main\` or \`HEAD\`).`,
+        })
 
-        return decode(result.stdout)
-      }),
-    )
+      return decode(result.stdout)
+    }),
+  )
 
-    return outputs.flat()
-  })
+  return outputs.flat()
+})
 
 /**
  * Whether a file decides which files run, or what a test file loads, rather than being loaded by one: editing it forces
@@ -632,17 +631,16 @@ const completeRecord = (record: ProjectRecord): boolean => {
  * it cannot complete would otherwise read as recorded units that nothing selects, and a unit without a valid row runs
  * through the unrecorded-universe path instead, which is the answer a record that cannot be trusted deserves.
  */
-const recordedFiles = (cwd: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(cwd, cacheDir, 'vitest')
-    const entries = yield* Effect.option(fs.readDirectory(directory))
-    if (Option.isNone(entries)) return Option.none<RecordedFiles>()
-    // One record file per run this cache directory has seen: read them all, then fold the ones that decode.
-    const texts = yield* Effect.forEach(entries.value, entry => Effect.option(fs.readFileString(path.join(directory, entry, recordFile))))
-    return yield* foldRecords({ cwd, texts: texts.flatMap(Option.toArray) })
-  })
+const recordedFiles = Effect.fn('recorded files')(function* (cwd: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(cwd, cacheDir, 'vitest')
+  const entries = yield* Effect.option(fs.readDirectory(directory))
+  if (Option.isNone(entries)) return Option.none<RecordedFiles>()
+  // One record file per run this cache directory has seen: read them all, then fold the ones that decode.
+  const texts = yield* Effect.forEach(entries.value, entry => Effect.option(fs.readFileString(path.join(directory, entry, recordFile))))
+  return yield* foldRecords({ cwd, texts: texts.flatMap(Option.toArray) })
+})
 
 /** The `unit` rows of record files' texts, folded; a text that does not decode or holds no complete record is skipped. */
 const foldRecords = Effect.fn('test-select fold records')(function* (input: { readonly cwd: string; readonly texts: ReadonlyArray<string> }) {
@@ -1166,30 +1164,29 @@ const answer = Effect.fn('test-select answer')(function* (input: {
  * when it is in a git checkout. Both print the root, so one answer serves every later step — the VCS commands, the
  * cache directory and `vitest list` all read from it, and the caller may pass any folder of the checkout.
  */
-const checkoutOf = (directory: string) =>
-  Effect.gen(function* () {
-    const commands: ReadonlyArray<ReadonlyArray<string>> = [
-      ['jj', '--no-pager', '--color=never', 'root'],
-      ['git', 'rev-parse', '--show-toplevel'],
-    ]
-    // A tool that is not installed is not an answer: the next one may still name the checkout.
-    const answers = yield* Effect.forEach(commands, ([command = '', ...args]) =>
-      Effect.map(Effect.option(runCommand({ command, args, cwd: directory, timeout: '30 seconds' })), result =>
-        Option.filter(result, result => result.code === 0 && !result.timedOut),
-      ),
-    )
-    const root = answers
-      .flatMap(Option.toArray)
-      .map(answer => answer.stdout.trim())
-      .find(name => name !== '')
-    if (root === undefined)
-      return yield* new TestSelectFailed({
-        message: `${directory} is not inside a jj or git checkout`,
-        hint: 'Run it inside the repository, or pass --directory <a folder of the checkout>.',
-      })
+const checkoutOf = Effect.fn('checkout of')(function* (directory: string) {
+  const commands: ReadonlyArray<ReadonlyArray<string>> = [
+    ['jj', '--no-pager', '--color=never', 'root'],
+    ['git', 'rev-parse', '--show-toplevel'],
+  ]
+  // A tool that is not installed is not an answer: the next one may still name the checkout.
+  const answers = yield* Effect.forEach(commands, ([command = '', ...args]) =>
+    Effect.map(Effect.option(runCommand({ command, args, cwd: directory, timeout: '30 seconds' })), result =>
+      Option.filter(result, result => result.code === 0 && !result.timedOut),
+    ),
+  )
+  const root = answers
+    .flatMap(Option.toArray)
+    .map(answer => answer.stdout.trim())
+    .find(name => name !== '')
+  if (root === undefined)
+    return yield* new TestSelectFailed({
+      message: `${directory} is not inside a jj or git checkout`,
+      hint: 'Run it inside the repository, or pass --directory <a folder of the checkout>.',
+    })
 
-    return root
-  })
+  return root
+})
 
 /**
  * The files a change has to run, or the reason the whole `unit` project runs instead.

@@ -98,59 +98,58 @@ interface Graph {
 }
 
 /** The bundle's own report: the entry chunk, what it imports statically, and every chunk the release ships. */
-const graphOf = (root: string) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const output = yield* Effect.tryPromise({
-      try: () =>
-        build({
-          input: path.join(root, 'apps/cli/src/main.ts'),
-          platform: 'node',
-          external: [...bundleExternals],
-          logLevel: 'silent',
-          output: { format: 'esm', minify: true, codeSplitting: true, entryFileNames: 'notre.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' },
-        }),
-      catch: error =>
-        new InventoryFailed({
-          message: `Building apps/cli/src/main.ts failed: ${error instanceof Error ? error.message : String(error)}`,
-          hint: 'Fix the import or syntax error rolldown names in the message, then rerun node tooling/composition/inventory.ts.',
-        }),
-    })
-
-    const chunks = output.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
-    const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
-    const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length
-    // The entry plus whatever it imports statically: the modules a bare `notre` evaluates before any command is loaded.
-    const eagerChunks = CompositionForge.staticClosure({ chunks: byName, start: [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? ''] })
-    const owners = new Map<string, Owner>()
-    for (const chunk of chunks)
-      for (const [module, info] of Object.entries(chunk.modules)) {
-        const name = ownerOf(root, module)
-        const owner = owners.get(name) ?? { name, modules: 0, bytes: 0 }
-        owner.modules += 1
-        owner.bytes += info.renderedLength ?? 0
-        owners.set(name, owner)
-      }
-    const entryChunk = chunks.find(chunk => chunk.isEntry) ?? chunks[0]
-    return {
-      entry: {
-        chunk: entryChunk?.fileName ?? '',
-        modules: Object.keys(entryChunk?.modules ?? {}).length,
-        bytes: entryChunk === undefined ? 0 : sizeOf(entryChunk),
-      },
-      eager: {
-        chunks: eagerChunks.length,
-        modules: eagerChunks.reduce((total, chunk) => total + Object.keys(chunk.modules).length, 0),
-        bytes: eagerChunks.reduce((total, chunk) => total + sizeOf(chunk), 0),
-      },
-      release: {
-        chunks: chunks.length,
-        modules: [...owners.values()].reduce((total, owner) => total + owner.modules, 0),
-        bytes: chunks.reduce((total, chunk) => total + sizeOf(chunk), 0),
-      },
-      owners: [...owners.values()].sort((left, right) => right.bytes - left.bytes),
-    } satisfies Graph
+const graphOf = Effect.fn('graph of')(function* (root: string) {
+  const path = yield* Path.Path
+  const output = yield* Effect.tryPromise({
+    try: () =>
+      build({
+        input: path.join(root, 'apps/cli/src/main.ts'),
+        platform: 'node',
+        external: [...bundleExternals],
+        logLevel: 'silent',
+        output: { format: 'esm', minify: true, codeSplitting: true, entryFileNames: 'notre.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' },
+      }),
+    catch: error =>
+      new InventoryFailed({
+        message: `Building apps/cli/src/main.ts failed: ${error instanceof Error ? error.message : String(error)}`,
+        hint: 'Fix the import or syntax error rolldown names in the message, then rerun node tooling/composition/inventory.ts.',
+      }),
   })
+
+  const chunks = output.output.flatMap(file => (file.type === 'chunk' ? [file] : []))
+  const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
+  const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length
+  // The entry plus whatever it imports statically: the modules a bare `notre` evaluates before any command is loaded.
+  const eagerChunks = CompositionForge.staticClosure({ chunks: byName, start: [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? ''] })
+  const owners = new Map<string, Owner>()
+  for (const chunk of chunks)
+    for (const [module, info] of Object.entries(chunk.modules)) {
+      const name = ownerOf(root, module)
+      const owner = owners.get(name) ?? { name, modules: 0, bytes: 0 }
+      owner.modules += 1
+      owner.bytes += info.renderedLength ?? 0
+      owners.set(name, owner)
+    }
+  const entryChunk = chunks.find(chunk => chunk.isEntry) ?? chunks[0]
+  return {
+    entry: {
+      chunk: entryChunk?.fileName ?? '',
+      modules: Object.keys(entryChunk?.modules ?? {}).length,
+      bytes: entryChunk === undefined ? 0 : sizeOf(entryChunk),
+    },
+    eager: {
+      chunks: eagerChunks.length,
+      modules: eagerChunks.reduce((total, chunk) => total + Object.keys(chunk.modules).length, 0),
+      bytes: eagerChunks.reduce((total, chunk) => total + sizeOf(chunk), 0),
+    },
+    release: {
+      chunks: chunks.length,
+      modules: [...owners.values()].reduce((total, owner) => total + owner.modules, 0),
+      bytes: chunks.reduce((total, chunk) => total + sizeOf(chunk), 0),
+    },
+    owners: [...owners.values()].sort((left, right) => right.bytes - left.bytes),
+  } satisfies Graph
+})
 
 interface Arguments {
   readonly markdown: boolean

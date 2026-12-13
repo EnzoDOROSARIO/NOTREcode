@@ -75,17 +75,16 @@ const samePrincipal = (left: Authority, right: Authority) =>
   left.owner === right.owner && sameParticipant(left.participant, right.participant) && sameScope(left.scope, right.scope)
 const sameAuthority = (left: Authority, right: Authority) => samePrincipal(left, right) && sameGrant(left.grant, right.grant)
 
-const currentSession = (operation: string) =>
-  Effect.gen(function* () {
-    const session = yield* CallerSession
-    const invocation = yield* CurrentInvocation
-    if (session === undefined) return yield* unavailable('Pairing requires a live authenticated transport session.')
-    const authority = yield* session.check(operation).pipe(Effect.mapError(() => unavailable('This credential no longer grants the requested operation.')))
-    if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
-      return yield* unavailable('The caller is not the principal authenticated on this session.')
+const currentSession = Effect.fn('current session')(function* (operation: string) {
+  const session = yield* CallerSession
+  const invocation = yield* CurrentInvocation
+  if (session === undefined) return yield* unavailable('Pairing requires a live authenticated transport session.')
+  const authority = yield* session.check(operation).pipe(Effect.mapError(() => unavailable('This credential no longer grants the requested operation.')))
+  if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
+    return yield* unavailable('The caller is not the principal authenticated on this session.')
 
-    return { session, authority }
-  })
+  return { session, authority }
+})
 
 interface Pending {
   readonly ticket: string

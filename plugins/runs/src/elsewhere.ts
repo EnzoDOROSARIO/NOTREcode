@@ -112,25 +112,24 @@ export interface ElsewhereOptions {
  * `null` is a source that answered nothing or was not checked — never "nothing runs there". A local read performs zero
  * networking, so a one-shot `notre status` still answers when nothing is reachable.
  */
-const elsewhere = () =>
-  Effect.gen(function* () {
-    const owner = yield* ownerCaller
-    // `harness.peers` is the owner's own inventory: a restricted caller reads `null` rather than an admin answer.
-    const [paired, coordinated, connected, held] = yield* Effect.all([servers, owner ? machines : Effect.succeed(null), workers, cache], {
-      concurrency: 'unbounded',
-    })
-
-    const rows = held === null ? null : cacheRows(held)
-    return {
-      servers: paired,
-      machines: coordinated,
-      workers: connected,
-      shared: rows === null ? null : rows.shared,
-      team: rows === null ? null : rows.team,
-      runs: null,
-      unreachable: [],
-    } satisfies ElsewhereReport
+const elsewhere = Effect.fn('runs elsewhere')(function* () {
+  const owner = yield* ownerCaller
+  // `harness.peers` is the owner's own inventory: a restricted caller reads `null` rather than an admin answer.
+  const [paired, coordinated, connected, held] = yield* Effect.all([servers, owner ? machines : Effect.succeed(null), workers, cache], {
+    concurrency: 'unbounded',
   })
+
+  const rows = held === null ? null : cacheRows(held)
+  return {
+    servers: paired,
+    machines: coordinated,
+    workers: connected,
+    shared: rows === null ? null : rows.shared,
+    team: rows === null ? null : rows.team,
+    runs: null,
+    unreachable: [],
+  } satisfies ElsewhereReport
+})
 
 /**
  * `runs.elsewhere`: the local read above, plus — when the caller asks for a check and is the owner — one bounded host
@@ -140,38 +139,37 @@ const elsewhere = () =>
  * answered keeps its answer, every row the cutoff left unfinished says `pending`, and nothing a caller or a project
  * supplies becomes a destination or a credential.
  */
-export const elsewhereChecked = (input: { readonly probe?: boolean | undefined }, options: ElsewhereOptions = {}) =>
-  Effect.gen(function* () {
-    const local = yield* elsewhere()
-    const owner = yield* ownerCaller
-    if (input.probe !== true || !owner) return local
-    // The scan's clocks start here, before the jobs are collected: collecting a target list is part of the five seconds.
-    const startedAt = yield* Clock.currentTimeMillis
-    const [targets, runtime] = yield* Effect.all([probeTargets, options.probes === undefined ? Effect.succeed([]) : options.probes.jobs], {
-      concurrency: 'unbounded',
-    })
-    const rows = new Map<string, ElsewhereCacheRow>((targets ?? []).map(row => [`shared:${row.owner}:${row.resource}`, row] as const))
-    const jobs = [...(targets ?? []).map(shareProbeJob), ...runtime]
-    const probes = yield* scheduleElsewhereProbes({ jobs, startedAt, budgets: options.budgets })
-
-    // One running row per target the scan found live, joined to the cached row that already named it by its owner and
-    // thread id: the report never lists the same thread twice.
-    const running = [...new Set(jobs.flatMap(job => (probes[job.rowId]?.state === 'running' ? [job.rowId] : [])))]
-      .flatMap(rowId => {
-        const row = rows.get(rowId)
-        return row === undefined || row.team !== null ? [] : [row]
-      })
-      .map(row => ({
-        owner: row.owner,
-        threadId: row.resource,
-        title: row.title,
-        state: 'running' as const,
-        updatedAt: row.fetchedAt,
-      }))
-    return {
-      ...local,
-      // A check has run: `runs` names what it found running, which is an answer even when it found nothing.
-      runs: running,
-      probes,
-    } satisfies ElsewhereReport
+export const elsewhereChecked = Effect.fn('elsewhere checked')(function* (input: { readonly probe?: boolean | undefined }, options: ElsewhereOptions = {}) {
+  const local = yield* elsewhere()
+  const owner = yield* ownerCaller
+  if (input.probe !== true || !owner) return local
+  // The scan's clocks start here, before the jobs are collected: collecting a target list is part of the five seconds.
+  const startedAt = yield* Clock.currentTimeMillis
+  const [targets, runtime] = yield* Effect.all([probeTargets, options.probes === undefined ? Effect.succeed([]) : options.probes.jobs], {
+    concurrency: 'unbounded',
   })
+  const rows = new Map<string, ElsewhereCacheRow>((targets ?? []).map(row => [`shared:${row.owner}:${row.resource}`, row] as const))
+  const jobs = [...(targets ?? []).map(shareProbeJob), ...runtime]
+  const probes = yield* scheduleElsewhereProbes({ jobs, startedAt, budgets: options.budgets })
+
+  // One running row per target the scan found live, joined to the cached row that already named it by its owner and
+  // thread id: the report never lists the same thread twice.
+  const running = [...new Set(jobs.flatMap(job => (probes[job.rowId]?.state === 'running' ? [job.rowId] : [])))]
+    .flatMap(rowId => {
+      const row = rows.get(rowId)
+      return row === undefined || row.team !== null ? [] : [row]
+    })
+    .map(row => ({
+      owner: row.owner,
+      threadId: row.resource,
+      title: row.title,
+      state: 'running' as const,
+      updatedAt: row.fetchedAt,
+    }))
+  return {
+    ...local,
+    // A check has run: `runs` names what it found running, which is an answer even when it found nothing.
+    runs: running,
+    probes,
+  } satisfies ElsewhereReport
+})

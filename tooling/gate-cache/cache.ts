@@ -134,12 +134,11 @@ const directoryOf = Effect.gen(function* () {
   return given === undefined || given === '' ? path.join('node_modules', '.cache', 'notrecode-gates') : given
 })
 
-const entryPath = (scope: GateScope) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
+const entryPath = Effect.fn('entry path')(function* (scope: GateScope) {
+  const path = yield* Path.Path
 
-    return path.join(scope.root, yield* directoryOf, `${slug(scope.gate)}.json`)
-  })
+  return path.join(scope.root, yield* directoryOf, `${slug(scope.gate)}.json`)
+})
 
 /** A cache entry's text, or `undefined` when there is no readable file at that path. */
 const readText = (file: string): Effect.Effect<string | undefined, never, FileSystem.FileSystem> =>

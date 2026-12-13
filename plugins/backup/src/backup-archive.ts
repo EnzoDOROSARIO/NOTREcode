@@ -92,46 +92,45 @@ const longNameOf = (name: Uint8Array, mtime: number): Segment => {
 }
 
 /** The bytes of one entry: its header, its body streamed from the file system, then the padding that rounds it up. */
-const segmentsOf = (options: { readonly entry: ArchiveEntry | ArchiveFile; readonly mtime: number }) =>
-  Effect.gen(function* () {
-    const entry = options.entry
-    const name = encoder.encode(entry.path)
-    const short = decoder.decode(name.subarray(0, 99))
-    const segments: Array<Segment> = name.length >= 100 ? [longNameOf(name, options.mtime)] : []
-    if ('bytes' in entry) {
-      segments.push(
-        Stream.make(header({ name: short, size: entry.bytes.length, type: '0', mtime: options.mtime }), entry.bytes),
-        Stream.make(padding(entry.bytes.length)).pipe(Stream.filter(chunk => chunk.length > 0)),
-      )
-      return segments
-    }
-    const fs = yield* FileSystem.FileSystem
-
-    let read = 0
+const segmentsOf = Effect.fn('segments of')(function* (options: { readonly entry: ArchiveEntry | ArchiveFile; readonly mtime: number }) {
+  const entry = options.entry
+  const name = encoder.encode(entry.path)
+  const short = decoder.decode(name.subarray(0, 99))
+  const segments: Array<Segment> = name.length >= 100 ? [longNameOf(name, options.mtime)] : []
+  if ('bytes' in entry) {
     segments.push(
-      Stream.make(header({ name: short, size: entry.size, type: '0', mtime: options.mtime })),
-      fs.stream(entry.file, { chunkSize }).pipe(
-        Stream.map(chunk => {
-          read += chunk.length
-          return chunk
-        }),
-      ),
-      // The padding is only known once the file ends, and a file that changed size under us would corrupt the tar.
-      Stream.fromEffect(
-        Effect.suspend(() => {
-          if (read !== entry.size)
-            return Effect.fail(
-              new ArchiveInvalid({
-                message: `${entry.path} changed while it was archived (${read} of ${entry.size} bytes)`,
-                hint: 'Nothing was written. Run the backup again when nothing is writing to the home.',
-              }),
-            )
-          return Effect.succeed(padding(entry.size))
-        }),
-      ).pipe(Stream.filter(chunk => chunk.length > 0)),
+      Stream.make(header({ name: short, size: entry.bytes.length, type: '0', mtime: options.mtime }), entry.bytes),
+      Stream.make(padding(entry.bytes.length)).pipe(Stream.filter(chunk => chunk.length > 0)),
     )
     return segments
-  })
+  }
+  const fs = yield* FileSystem.FileSystem
+
+  let read = 0
+  segments.push(
+    Stream.make(header({ name: short, size: entry.size, type: '0', mtime: options.mtime })),
+    fs.stream(entry.file, { chunkSize }).pipe(
+      Stream.map(chunk => {
+        read += chunk.length
+        return chunk
+      }),
+    ),
+    // The padding is only known once the file ends, and a file that changed size under us would corrupt the tar.
+    Stream.fromEffect(
+      Effect.suspend(() => {
+        if (read !== entry.size)
+          return Effect.fail(
+            new ArchiveInvalid({
+              message: `${entry.path} changed while it was archived (${read} of ${entry.size} bytes)`,
+              hint: 'Nothing was written. Run the backup again when nothing is writing to the home.',
+            }),
+          )
+        return Effect.succeed(padding(entry.size))
+      }),
+    ).pipe(Stream.filter(chunk => chunk.length > 0)),
+  )
+  return segments
+})
 
 const text = (bytes: Uint8Array) => {
   const end = bytes.indexOf(0)
@@ -211,19 +210,18 @@ const hash = <E>(source: Stream.Stream<Uint8Array, E>) =>
     return hasher.digestHex()
   })
 
-const readAt = (file: string, offset: number, size: number) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const chunks = yield* Stream.runCollect(fs.stream(file, { offset, bytesToRead: size }))
+const readAt = Effect.fn('at read')(function* (file: string, offset: number, size: number) {
+  const fs = yield* FileSystem.FileSystem
+  const chunks = yield* Stream.runCollect(fs.stream(file, { offset, bytesToRead: size }))
 
-    const out = new Uint8Array(size)
-    let at = 0
-    for (const chunk of chunks) {
-      out.set(chunk, at)
-      at += chunk.length
-    }
-    return at === size ? out : out.subarray(0, at)
-  })
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    out.set(chunk, at)
+    at += chunk.length
+  }
+  return at === size ? out : out.subarray(0, at)
+})
 
 const sizeOf = (info: { readonly size: number | bigint }) => Number(info.size)
 
@@ -231,53 +229,52 @@ const sizeOf = (info: { readonly size: number | bigint }) => Number(info.size)
  * Decompresses `archive` onto a scratch tar, then locates every entry in it: readable one entry at a time. The scratch
  * directory lives in the caller's scope, so a restore can keep reading entries after this returns.
  */
-const open = (archive: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-restore-' })
-    const tar = path.join(scratch, 'archive.tar')
-    const gunzipped = pipeBytes(yield* Stream.toReadableStreamEffect(fs.stream(archive)), new DecompressionStream('gzip'))
-    yield* Stream.fromReadableStream({ evaluate: () => gunzipped.pipeThrough(coalesce()), onError: gzipFailure }).pipe(Stream.run(fs.sink(tar)))
-    const total = sizeOf(yield* fs.stat(tar))
-    const ranges = new Map<string, ArchiveRange>()
-    let longName: string | undefined
-    let offset = 0
-    let closed = false
-    while (offset + block <= total) {
-      const head = yield* readAt(tar, offset, block)
-      if (head.length < block) break
-      if (head.every(byte => byte === 0)) {
-        closed = true
-        break
-      }
-      const size = Number.parseInt(text(head.subarray(124, 136)).trim() || '0', 8)
-      if (!Number.isFinite(size) || offset + block + size > total) return yield* invalid('the archive is truncated')
-      const type = String.fromCharCode(head[156] ?? 0)
-      if (type === 'L') longName = text(yield* readAt(tar, offset + block, size))
-      else if (type === '0' || type === '\0') {
-        const prefix = text(head.subarray(345, 500))
-        const short = text(head.subarray(0, 100))
-        const name = longName ?? (prefix === '' ? short : `${prefix}/${short}`)
-        ranges.set(name, { path: name, offset: offset + block, size })
-        longName = undefined
-      }
-      offset += block + Math.ceil(size / block) * block
+const open = Effect.fn('backup open')(function* (archive: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-restore-' })
+  const tar = path.join(scratch, 'archive.tar')
+  const gunzipped = pipeBytes(yield* Stream.toReadableStreamEffect(fs.stream(archive)), new DecompressionStream('gzip'))
+  yield* Stream.fromReadableStream({ evaluate: () => gunzipped.pipeThrough(coalesce()), onError: gzipFailure }).pipe(Stream.run(fs.sink(tar)))
+  const total = sizeOf(yield* fs.stat(tar))
+  const ranges = new Map<string, ArchiveRange>()
+  let longName: string | undefined
+  let offset = 0
+  let closed = false
+  while (offset + block <= total) {
+    const head = yield* readAt(tar, offset, block)
+    if (head.length < block) break
+    if (head.every(byte => byte === 0)) {
+      closed = true
+      break
     }
-    if (!closed) return yield* invalid('the archive has no end marker')
+    const size = Number.parseInt(text(head.subarray(124, 136)).trim() || '0', 8)
+    if (!Number.isFinite(size) || offset + block + size > total) return yield* invalid('the archive is truncated')
+    const type = String.fromCharCode(head[156] ?? 0)
+    if (type === 'L') longName = text(yield* readAt(tar, offset + block, size))
+    else if (type === '0' || type === '\0') {
+      const prefix = text(head.subarray(345, 500))
+      const short = text(head.subarray(0, 100))
+      const name = longName ?? (prefix === '' ? short : `${prefix}/${short}`)
+      ranges.set(name, { path: name, offset: offset + block, size })
+      longName = undefined
+    }
+    offset += block + Math.ceil(size / block) * block
+  }
+  if (!closed) return yield* invalid('the archive has no end marker')
 
-    const rangeOf = (entryPath: string) => {
-      const range = ranges.get(entryPath)
-      if (range === undefined) return Effect.fail(invalid(`${entryPath} is not in the archive`))
-      return Effect.succeed(range)
-    }
-    return {
-      tar,
-      ranges,
-      bytesOf: (entryPath: string) => Effect.flatMap(rangeOf(entryPath), range => readAt(tar, range.offset, range.size)),
-      streamOf: (entryPath: string) => Effect.map(rangeOf(entryPath), range => fs.stream(tar, { offset: range.offset, bytesToRead: range.size, chunkSize })),
-    } satisfies OpenedArchive
-  })
+  const rangeOf = (entryPath: string) => {
+    const range = ranges.get(entryPath)
+    if (range === undefined) return Effect.fail(invalid(`${entryPath} is not in the archive`))
+    return Effect.succeed(range)
+  }
+  return {
+    tar,
+    ranges,
+    bytesOf: (entryPath: string) => Effect.flatMap(rangeOf(entryPath), range => readAt(tar, range.offset, range.size)),
+    streamOf: (entryPath: string) => Effect.map(rangeOf(entryPath), range => fs.stream(tar, { offset: range.offset, bytesToRead: range.size, chunkSize })),
+  } satisfies OpenedArchive
+})
 
 export class BackupArchive {
   static readonly chunkSize = chunkSize

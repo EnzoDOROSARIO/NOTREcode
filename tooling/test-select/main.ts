@@ -188,26 +188,25 @@ const summary = (selection: Selection) =>
  * selection with no file starts nothing: `vitest run` without a filter is the whole project, which is the one answer an
  * empty selection must never become.
  */
-const run = (input: { readonly root: string; readonly selection: Selection }) =>
-  Effect.gen(function* () {
-    if (input.selection._tag === 'Selected' && input.selection.files.length === 0) return 0
-    const path = yield* Path.Path
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const files = input.selection._tag === 'Selected' ? [...input.selection.files] : []
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(
-            'node',
-            [path.join(input.root, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', '--experimental.recordDependencies', ...files],
-            { cwd: input.root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
-          ),
-        )
+const run = Effect.fn('test-select run')(function* (input: { readonly root: string; readonly selection: Selection }) {
+  if (input.selection._tag === 'Selected' && input.selection.files.length === 0) return 0
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const files = input.selection._tag === 'Selected' ? [...input.selection.files] : []
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(
+          'node',
+          [path.join(input.root, 'node_modules/vitest/vitest.mjs'), 'run', '--project', 'unit', '--experimental.recordDependencies', ...files],
+          { cwd: input.root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
+        ),
+      )
 
-        return Number(yield* handle.exitCode)
-      }),
-    )
-  })
+      return Number(yield* handle.exitCode)
+    }),
+  )
+})
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path

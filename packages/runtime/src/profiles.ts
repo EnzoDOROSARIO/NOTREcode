@@ -276,14 +276,13 @@ const applyFailed = (error: InvalidConfig | { readonly _tag: string; readonly me
       })
 
 /** The file store over this home, with thread documents under the configured data directory. */
-const defaultConfigStore = (paths: { readonly home: string; readonly project: string | null }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const bootstrap = yield* ConfigStores.file({ home: paths.home })
-    const installation = yield* loadInstallation({ home: paths.home, store: bootstrap })
-    const dataDir = path.resolve(paths.home, installation.value.dataDir ?? 'data')
-    return yield* ConfigStores.file({ home: paths.home, dataDir, watchProject: paths.project })
-  })
+const defaultConfigStore = Effect.fn('default config store')(function* (paths: { readonly home: string; readonly project: string | null }) {
+  const path = yield* Path.Path
+  const bootstrap = yield* ConfigStores.file({ home: paths.home })
+  const installation = yield* loadInstallation({ home: paths.home, store: bootstrap })
+  const dataDir = path.resolve(paths.home, installation.value.dataDir ?? 'data')
+  return yield* ConfigStores.file({ home: paths.home, dataDir, watchProject: paths.project })
+})
 
 /** The composition root behind `local`, `server` and `worker`. */
 export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>

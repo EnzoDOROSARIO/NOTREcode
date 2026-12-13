@@ -191,16 +191,15 @@ interface Live {
 
 const lives = new WeakMap<SqlClient.SqlClient, Live>()
 
-const liveFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = lives.get(sql)
-    if (existing) return existing
-    const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1) }
+const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
+  const existing = lives.get(sql)
+  if (existing) return existing
+  const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1) }
 
-    const live = lives.get(sql) ?? created
-    lives.set(sql, live)
-    return live
-  })
+  const live = lives.get(sql) ?? created
+  lives.set(sql, live)
+  return live
+})
 
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,

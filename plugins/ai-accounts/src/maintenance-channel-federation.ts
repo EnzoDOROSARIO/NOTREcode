@@ -76,36 +76,35 @@ const asPeerFacing = (operation: string, error: unknown): PeerFacingError => {
  * The grant check of the peer-facing pair: the caller the peer app authenticated, against the grants this machine holds,
  * for the CLIs it means to touch. A caller no grant covers is refused here, before anything is planned or installed.
  */
-const requireGranted = (input: { readonly providers?: ReadonlyArray<string> | undefined }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const invocation = yield* CurrentInvocation
-    const answered = yield* kernel.invokeEncoded('harness.grants', {}).pipe(Effect.mapError(error => asPeerFacing('harness.grants', error)))
-    const decoded = yield* Schema.decodeUnknownEffect(GrantsAnswer)(answered).pipe(
-      Effect.mapError(
-        () =>
-          new HarnessUpdateUnavailable({
-            message: 'this machine could not read its own maintenance grants, so nothing was planned or updated.',
-            hint: 'Run `notre harness grants` on that machine: a store that cannot answer is not one to act on.',
-          }),
-      ),
-    )
-    const verdict = GrantPolicy.verdict({
-      grants: decoded.grants,
-      recipient: invocation.participant.id,
-      machineId: decoded.machineId,
-      providers: input.providers,
-      now: yield* Clock.currentTimeMillis,
-    })
-    if (verdict === 'valid') return
-    return yield* new MaintenanceRefused({
-      machineId: decoded.machineId,
-      recipient: invocation.participant.id,
-      verdict,
-      message: `no grant on this machine covers ${invocation.participant.id} (${verdict}), so nothing was planned or updated.`,
-      hint: grantHint({ verdict, recipient: invocation.participant.id }),
-    })
+const requireGranted = Effect.fn('granted require')(function* (input: { readonly providers?: ReadonlyArray<string> | undefined }) {
+  const kernel = yield* Kernel
+  const invocation = yield* CurrentInvocation
+  const answered = yield* kernel.invokeEncoded('harness.grants', {}).pipe(Effect.mapError(error => asPeerFacing('harness.grants', error)))
+  const decoded = yield* Schema.decodeUnknownEffect(GrantsAnswer)(answered).pipe(
+    Effect.mapError(
+      () =>
+        new HarnessUpdateUnavailable({
+          message: 'this machine could not read its own maintenance grants, so nothing was planned or updated.',
+          hint: 'Run `notre harness grants` on that machine: a store that cannot answer is not one to act on.',
+        }),
+    ),
+  )
+  const verdict = GrantPolicy.verdict({
+    grants: decoded.grants,
+    recipient: invocation.participant.id,
+    machineId: decoded.machineId,
+    providers: input.providers,
+    now: yield* Clock.currentTimeMillis,
   })
+  if (verdict === 'valid') return
+  return yield* new MaintenanceRefused({
+    machineId: decoded.machineId,
+    recipient: invocation.participant.id,
+    verdict,
+    message: `no grant on this machine covers ${invocation.participant.id} (${verdict}), so nothing was planned or updated.`,
+    hint: grantHint({ verdict, recipient: invocation.participant.id }),
+  })
+})
 
 /** The peer-facing preview: the grant check, then this machine's own `harness.updatePlan`. */
 const harnessFederatedPlan = defineOperation({

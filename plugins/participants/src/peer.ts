@@ -54,17 +54,16 @@ const heldTargets = Effect.gen(function* () {
 })
 
 /** After an edit, the new profile reaches every host that granted this installation a capability. */
-const announceHeld = (profile: Profile) =>
-  Effect.gen(function* () {
-    const targets = yield* Effect.exit(heldTargets)
-    if (Exit.isFailure(targets)) {
-      yield* Effect.annotateCurrentSpan({ host: 'capabilities.list', outcome: 'failed' }).pipe(Effect.withSpan('participants announce'))
-      return
-    }
-    yield* Effect.forEach(targets.value, target => announce({ resource: target.resource, host: target.host, profile: Effect.succeed(profile) }), {
-      concurrency: 1,
-    })
+const announceHeld = Effect.fn('announce held')(function* (profile: Profile) {
+  const targets = yield* Effect.exit(heldTargets)
+  if (Exit.isFailure(targets)) {
+    yield* Effect.annotateCurrentSpan({ host: 'capabilities.list', outcome: 'failed' }).pipe(Effect.withSpan('participants announce'))
+    return
+  }
+  yield* Effect.forEach(targets.value, target => announce({ resource: target.resource, host: target.host, profile: Effect.succeed(profile) }), {
+    concurrency: 1,
   })
+})
 
 /** The peer side of participant profiles: the allowlist entry its hosts check, and the two announcements that feed it. */
 export const participantsPeer: ReadonlyArray<EachContribution> = [

@@ -84,16 +84,15 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
 const failed = (error: unknown) => Effect.succeed(ProfilesMessage.Failed({ message: describeError(error) }))
 
 /** `profiles.list`, then the active profile's `theme` and `layout` (`profiles.get`). */
-const readProfiles = (client: Kernel) =>
-  Effect.gen(function* () {
-    const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}, { readOnly: true }), Schema.decodeUnknownEffect(ProfileList))
-    const active = list.active
-    // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
-    if (active === null || active.source === 'missing') return { list, look: noLook }
-    const detail = yield* Effect.flatMap(client.invokeById('profiles.get', { name: active.name }), Schema.decodeUnknownEffect(ProfileDocument))
+const readProfiles = Effect.fn('profiles read')(function* (client: Kernel) {
+  const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}, { readOnly: true }), Schema.decodeUnknownEffect(ProfileList))
+  const active = list.active
+  // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
+  if (active === null || active.source === 'missing') return { list, look: noLook }
+  const detail = yield* Effect.flatMap(client.invokeById('profiles.get', { name: active.name }), Schema.decodeUnknownEffect(ProfileDocument))
 
-    return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null } }
-  })
+  return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null } }
+})
 
 export const ProfilesMessage = UiSchema.TaggedEnum({
   Loaded: { list: ProfileList, look: ProfileLook },

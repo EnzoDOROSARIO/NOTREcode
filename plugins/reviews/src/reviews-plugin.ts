@@ -128,19 +128,18 @@ export interface ReviewsPluginOptions extends ReviewsSettings {
  * of that plugin is a setting that cannot be read, so it is warned and answered `None` too; a defect is a bug in it and
  * stays a defect, because a gate that quietly falls back to the default mode reviews with rules the user did not pick.
  */
-export const configThreadMode = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const resolved: Option.Option<ResolvedSetting> = yield* Effect.matchEffect(kernel.invoke(configResolve, { key: 'reviews.mode', threadId }), {
-      onFailure: error =>
-        error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
-          ? Effect.succeed(Option.none())
-          : Effect.as(Effect.logWarning(`reviews: config.resolve reviews.mode failed (${error._tag}); using the plugin's own rules`, error), Option.none()),
-      onSuccess: setting => Effect.succeed(Option.some(setting)),
-    })
-
-    return Option.flatMap(resolved, setting => (setting.source === 'thread' ? decodeMode(setting.value) : Option.none()))
+export const configThreadMode = Effect.fn('config thread mode')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const resolved: Option.Option<ResolvedSetting> = yield* Effect.matchEffect(kernel.invoke(configResolve, { key: 'reviews.mode', threadId }), {
+    onFailure: error =>
+      error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+        ? Effect.succeed(Option.none())
+        : Effect.as(Effect.logWarning(`reviews: config.resolve reviews.mode failed (${error._tag}); using the plugin's own rules`, error), Option.none()),
+    onSuccess: setting => Effect.succeed(Option.some(setting)),
   })
+
+  return Option.flatMap(resolved, setting => (setting.source === 'thread' ? decodeMode(setting.value) : Option.none()))
+})
 
 /**
  * Review gates: a run body calls `reviews.open` when its agent stops; unless the resolved mode is `off`, the review

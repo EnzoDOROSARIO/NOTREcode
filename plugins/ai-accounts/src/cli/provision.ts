@@ -97,127 +97,123 @@ const tableWidth = Effect.gen(function* () {
   return measured > 0 ? measured : 80
 })
 
-const plan = (options: {
+const plan = Effect.fn('ai-accounts plan')(function* (options: {
   readonly account: string
   readonly to: string
   readonly as: string | undefined
   readonly transfer: 'sealed' | 'relay'
   readonly ttl: number | undefined
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    if (options.transfer === 'relay' && options.as !== undefined)
-      return yield* failure(
-        `a relayed sign-in lands nowhere, so --as ${options.as} has no secret store to name`,
-        'Drop `--as` (`notre accounts provision plan <account> --to <machine> --transfer relay`): the machine runs its provider’s CLI and signs in there itself.',
-      )
-    if (options.transfer === 'sealed' && options.as === undefined)
-      return yield* failure(
-        'a copied key lands in the target secret store, so it needs the alias it lands under',
-        'Name it (`notre accounts provision plan <account> --to <machine> --as MISTRAL_API_KEY`): the target reads `secret:MISTRAL_API_KEY` from then on.',
-      )
-    const target = { kind: 'device' as const, deviceId: options.to }
-    // An omitted `--ttl` is not the same as a value: the plan then takes the contract's own default.
-    const planned =
-      options.transfer === 'relay'
-        ? { account: options.account, transfer: 'relay' as const, target, destination: { kind: 'cli-login' as const } }
-        : { account: options.account, transfer: 'copy' as const, target, destination: { kind: 'secret-store' as const, alias: options.as ?? '' } }
-    const receipt = yield* caller.invoke(accountsProvisionPlan, options.ttl === undefined ? planned : { ...planned, ttlSeconds: options.ttl })
-    yield* render(
-      receipt,
-      planBlock(receipt).reduce((printing, line) => Effect.andThen(printing, out.line(line)), Effect.void),
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  if (options.transfer === 'relay' && options.as !== undefined)
+    return yield* failure(
+      `a relayed sign-in lands nowhere, so --as ${options.as} has no secret store to name`,
+      'Drop `--as` (`notre accounts provision plan <account> --to <machine> --transfer relay`): the machine runs its provider’s CLI and signs in there itself.',
     )
-  })
+  if (options.transfer === 'sealed' && options.as === undefined)
+    return yield* failure(
+      'a copied key lands in the target secret store, so it needs the alias it lands under',
+      'Name it (`notre accounts provision plan <account> --to <machine> --as MISTRAL_API_KEY`): the target reads `secret:MISTRAL_API_KEY` from then on.',
+    )
+  const target = { kind: 'device' as const, deviceId: options.to }
+  // An omitted `--ttl` is not the same as a value: the plan then takes the contract's own default.
+  const planned =
+    options.transfer === 'relay'
+      ? { account: options.account, transfer: 'relay' as const, target, destination: { kind: 'cli-login' as const } }
+      : { account: options.account, transfer: 'copy' as const, target, destination: { kind: 'secret-store' as const, alias: options.as ?? '' } }
+  const receipt = yield* caller.invoke(accountsProvisionPlan, options.ttl === undefined ? planned : { ...planned, ttlSeconds: options.ttl })
+  yield* render(
+    receipt,
+    planBlock(receipt).reduce((printing, line) => Effect.andThen(printing, out.line(line)), Effect.void),
+  )
+})
 
 /**
  * The owner's one approval. The operation refuses an agent and a caller who is not the owner; the CLI adds the one thing
  * a refusal cannot know — which command the person reading it should run instead.
  */
-const approve = (options: { readonly receipt: string; readonly digest: string }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const approved = yield* caller
-      .invokeTyped(accountsProvisionApprove, options)
-      .pipe(
-        Effect.catchTag('ProvisionFailure', error =>
-          Effect.fail(
-            error.reason === 'agent-refused'
-              ? failure(error.message, `${error.hint} The command is the person’s to run: \`${approveLine(options)}\`.`)
-              : failure(error.message, error.hint),
-          ),
+const approve = Effect.fn('ai-accounts approve')(function* (options: { readonly receipt: string; readonly digest: string }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const approved = yield* caller
+    .invokeTyped(accountsProvisionApprove, options)
+    .pipe(
+      Effect.catchTag('ProvisionFailure', error =>
+        Effect.fail(
+          error.reason === 'agent-refused'
+            ? failure(error.message, `${error.hint} The command is the person’s to run: \`${approveLine(options)}\`.`)
+            : failure(error.message, error.hint),
         ),
-      )
-    const next = nextAfter(approved)
-    yield* render(
-      approved,
-      Effect.gen(function* () {
-        yield* out.line(`approved ${approved.receipt} (digest ${approved.digest})`)
-        if (next !== undefined) yield* out.line(next)
-      }),
+      ),
     )
-  })
+  const next = nextAfter(approved)
+  yield* render(
+    approved,
+    Effect.gen(function* () {
+      yield* out.line(`approved ${approved.receipt} (digest ${approved.digest})`)
+      if (next !== undefined) yield* out.line(next)
+    }),
+  )
+})
 
-const send = (options: { readonly receipt: string }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const sent = yield* caller
-      .invokeTyped(accountsProvisionSend, options)
-      .pipe(
-        Effect.catchTag('ProvisionFailure', error =>
-          Effect.fail(
-            error.reason === 'agent-refused'
-              ? failure(error.message, `${error.hint} The command is the person’s to run: \`notre accounts provision send ${options.receipt}\`.`)
-              : failure(error.message, error.hint),
-          ),
+const send = Effect.fn('ai-accounts send')(function* (options: { readonly receipt: string }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const sent = yield* caller
+    .invokeTyped(accountsProvisionSend, options)
+    .pipe(
+      Effect.catchTag('ProvisionFailure', error =>
+        Effect.fail(
+          error.reason === 'agent-refused'
+            ? failure(error.message, `${error.hint} The command is the person’s to run: \`notre accounts provision send ${options.receipt}\`.`)
+            : failure(error.message, error.hint),
         ),
-      )
-    yield* render(
-      sent,
-      Effect.gen(function* () {
-        yield* out.line(stateLine(sent))
-        const next = nextAfter(sent)
-        if (next !== undefined) yield* out.line(next)
-      }),
+      ),
     )
-  })
+  yield* render(
+    sent,
+    Effect.gen(function* () {
+      yield* out.line(stateLine(sent))
+      const next = nextAfter(sent)
+      if (next !== undefined) yield* out.line(next)
+    }),
+  )
+})
 
-const list = (options: { readonly state: ProvisionReceipt['state'] | undefined; readonly limit: number | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    // Every filter is named or absent: an absent one is the contract's own default, never an empty value that narrows.
-    const read =
-      options.state === undefined
-        ? options.limit === undefined
-          ? {}
-          : { limit: options.limit }
-        : options.limit === undefined
-          ? { state: options.state }
-          : { state: options.state, limit: options.limit }
-    const listed = yield* caller.invoke(accountsProvisionList, read)
-    yield* render(
-      listed,
-      listed.receipts.length === 0
-        ? Effect.gen(function* () {
-            for (const line of presentation.emptyState({
-              subject: 'no provisioning receipts',
-              scope: 'on this installation',
-              next: {
-                command: 'notre accounts provision plan <account> --to <machine> --as <ALIAS>',
-                why: 'you read the plan and its digest before anything leaves this machine',
-              },
-            }))
-              yield* out.line(line)
-          })
-        : Effect.gen(function* () {
-            const width = yield* tableWidth
-            for (const line of receiptsTable(listed.receipts, width)) yield* out.line(line)
-          }),
-    )
-  })
+const list = Effect.fn('ai-accounts list')(function* (options: { readonly state: ProvisionReceipt['state'] | undefined; readonly limit: number | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  // Every filter is named or absent: an absent one is the contract's own default, never an empty value that narrows.
+  const read =
+    options.state === undefined
+      ? options.limit === undefined
+        ? {}
+        : { limit: options.limit }
+      : options.limit === undefined
+        ? { state: options.state }
+        : { state: options.state, limit: options.limit }
+  const listed = yield* caller.invoke(accountsProvisionList, read)
+  yield* render(
+    listed,
+    listed.receipts.length === 0
+      ? Effect.gen(function* () {
+          for (const line of presentation.emptyState({
+            subject: 'no provisioning receipts',
+            scope: 'on this installation',
+            next: {
+              command: 'notre accounts provision plan <account> --to <machine> --as <ALIAS>',
+              why: 'you read the plan and its digest before anything leaves this machine',
+            },
+          }))
+            yield* out.line(line)
+        })
+      : Effect.gen(function* () {
+          const width = yield* tableWidth
+          for (const line of receiptsTable(listed.receipts, width)) yield* out.line(line)
+        }),
+  )
+})
 
 const revoke = (options: { readonly receipt: string; readonly confirm: boolean; readonly reason: string | undefined }) =>
   options.confirm

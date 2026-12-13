@@ -280,55 +280,53 @@ const fetchMain = (context: Context) =>
   }).pipe(Effect.asVoid)
 
 /** `latest(::<workspace>@ ~ empty())`: the newest described commit the agent workspace holds. */
-const tipOf = (context: Context, workspace: string) =>
-  Effect.gen(function* () {
-    const revset = `latest(::${workspace}@ ~ empty())`
-    const found = yield* commits(context, revset).pipe(
-      Effect.catchTag('JjCommandFailed', error =>
-        Effect.fail(
-          new StepRefused({
-            step: 'tip',
-            code: exitCodes.noTip,
-            message: `Cannot resolve ${revset}: ${(error.stderr || error.message).trim()}`,
-            hint: `Run \`jj workspace list\` in ${repositoryOf(context)}: the workspace \`${workspace}\` must exist and hold a described commit.`,
-          }),
-        ),
+const tipOf = Effect.fn('tip of')(function* (context: Context, workspace: string) {
+  const revset = `latest(::${workspace}@ ~ empty())`
+  const found = yield* commits(context, revset).pipe(
+    Effect.catchTag('JjCommandFailed', error =>
+      Effect.fail(
+        new StepRefused({
+          step: 'tip',
+          code: exitCodes.noTip,
+          message: `Cannot resolve ${revset}: ${(error.stderr || error.message).trim()}`,
+          hint: `Run \`jj workspace list\` in ${repositoryOf(context)}: the workspace \`${workspace}\` must exist and hold a described commit.`,
+        }),
       ),
-    )
-    const tip = found[0]
-    if (tip === undefined) {
-      return yield* new StepRefused({
-        step: 'tip',
-        code: exitCodes.noTip,
-        message: `No commit to land: ${revset} is empty.`,
-        hint: `The workspace \`${workspace}\` holds no described commit above its base. Describe its work first, or land another workspace.`,
-      })
-    }
+    ),
+  )
+  const tip = found[0]
+  if (tip === undefined) {
+    return yield* new StepRefused({
+      step: 'tip',
+      code: exitCodes.noTip,
+      message: `No commit to land: ${revset} is empty.`,
+      hint: `The workspace \`${workspace}\` holds no described commit above its base. Describe its work first, or land another workspace.`,
+    })
+  }
 
-    return tip
-  })
+  return tip
+})
 
 const stackOf = (context: Context, tipChangeId: string) => commits(context, `${trunk}..${tipChangeId}`)
 
 const describeList = (found: ReadonlyArray<Commit>) =>
   found.map(commit => `${commit.changeId} ${commit.description === '' ? '(no description)' : commit.description}`).join('\n')
 
-const assertNoDivergence = (context: Context, found: ReadonlyArray<Commit>) =>
-  Effect.gen(function* () {
-    const divergent = yield* commits(context, 'divergent()')
-    const changeIds = new Set(found.map(commit => commit.changeId))
-    const clashes = divergent.filter(commit => changeIds.has(commit.changeId))
-    if (clashes.length === 0) return
-    yield* Effect.fail(
-      new StepRefused({
-        step: 'history',
-        code: exitCodes.badDescription,
-        message: `The stack holds ${clashes.length} divergent change(s); landing one would rewrite the other.`,
-        hint: 'Resolve the divergence first (the jj-recover skill walks through it), then land again.',
-        detail: describeList(clashes),
-      }),
-    )
-  })
+const assertNoDivergence = Effect.fn('assert no divergence')(function* (context: Context, found: ReadonlyArray<Commit>) {
+  const divergent = yield* commits(context, 'divergent()')
+  const changeIds = new Set(found.map(commit => commit.changeId))
+  const clashes = divergent.filter(commit => changeIds.has(commit.changeId))
+  if (clashes.length === 0) return
+  yield* Effect.fail(
+    new StepRefused({
+      step: 'history',
+      code: exitCodes.badDescription,
+      message: `The stack holds ${clashes.length} divergent change(s); landing one would rewrite the other.`,
+      hint: 'Resolve the divergence first (the jj-recover skill walks through it), then land again.',
+      detail: describeList(clashes),
+    }),
+  )
+})
 
 /** `jj describe`, verified: the description was set, and it is neither empty nor `wip`. The shell script trusted this write. */
 const describe = (context: Context, revision: string, message: string) =>
@@ -349,49 +347,51 @@ const describe = (context: Context, revision: string, message: string) =>
   })
 
 /** Every commit needs a Conventional Commit title: `wip`, an empty description or prose refuses the land. */
-const assertDescriptions = (found: ReadonlyArray<Commit>) =>
-  Effect.gen(function* () {
-    const bad = found.filter(commit => commit.description === 'wip' || !conventionalTitle.test(commit.description))
-    if (bad.length === 0) return
-    yield* Effect.fail(
-      new StepRefused({
-        step: 'description',
-        code: exitCodes.badDescription,
-        message: `${bad.length} commit(s) in the stack have no Conventional Commit title.`,
-        hint: 'Describe each one (`jj describe -m "type(scope): what" -r <commit>`), then land again.',
-        detail: bad.map(commit => `${commit.changeId} ${commit.description === '' ? '(no description)' : commit.description}`).join('\n'),
-      }),
-    )
-  })
+const assertDescriptions = Effect.fn('assert descriptions')(function* (found: ReadonlyArray<Commit>) {
+  const bad = found.filter(commit => commit.description === 'wip' || !conventionalTitle.test(commit.description))
+  if (bad.length === 0) return
+  yield* Effect.fail(
+    new StepRefused({
+      step: 'description',
+      code: exitCodes.badDescription,
+      message: `${bad.length} commit(s) in the stack have no Conventional Commit title.`,
+      hint: 'Describe each one (`jj describe -m "type(scope): what" -r <commit>`), then land again.',
+      detail: bad.map(commit => `${commit.changeId} ${commit.description === '' ? '(no description)' : commit.description}`).join('\n'),
+    }),
+  )
+})
 
 /** A commit another workspace holds as `@` is rebuilt in place by `jj restore`; refuse instead of moving its work. */
-const assertNotHeldByOtherWorkspaces = (context: Context, found: ReadonlyArray<Commit>, ownWorkspace: string) =>
-  Effect.gen(function* () {
-    const holders = yield* read(context, ['workspace', 'list', '-T', `name ++ "${fieldSeparator}" ++ target.change_id().shortest(12) ++ "\\n"`])
-    const held = new Map(
-      holders
-        .split('\n')
-        .filter(line => line.length > 0)
-        .map(line => {
-          const [name = '', changeId = ''] = line.split(fieldSeparator)
-          return [changeId, name] as const
-        }),
-    )
-    const clashes = found.flatMap(commit => {
-      const name = held.get(commit.changeId)
-      return name === undefined || name === ownWorkspace ? [] : [`${commit.changeId} is the working copy of workspace \`${name}\``]
-    })
-    if (clashes.length === 0) return
-    yield* Effect.fail(
-      new StepRefused({
-        step: 'workspaces',
-        code: exitCodes.rebase,
-        message: `The stack is checked out in another workspace; rewriting it would move that session's work.`,
-        hint: 'Ask the owner to describe and commit, then land its workspace, or land from a workspace whose commits nothing else holds.',
-        detail: clashes.join('\n'),
+const assertNotHeldByOtherWorkspaces = Effect.fn('assert not held by other workspaces')(function* (
+  context: Context,
+  found: ReadonlyArray<Commit>,
+  ownWorkspace: string,
+) {
+  const holders = yield* read(context, ['workspace', 'list', '-T', `name ++ "${fieldSeparator}" ++ target.change_id().shortest(12) ++ "\\n"`])
+  const held = new Map(
+    holders
+      .split('\n')
+      .filter(line => line.length > 0)
+      .map(line => {
+        const [name = '', changeId = ''] = line.split(fieldSeparator)
+        return [changeId, name] as const
       }),
-    )
+  )
+  const clashes = found.flatMap(commit => {
+    const name = held.get(commit.changeId)
+    return name === undefined || name === ownWorkspace ? [] : [`${commit.changeId} is the working copy of workspace \`${name}\``]
   })
+  if (clashes.length === 0) return
+  yield* Effect.fail(
+    new StepRefused({
+      step: 'workspaces',
+      code: exitCodes.rebase,
+      message: `The stack is checked out in another workspace; rewriting it would move that session's work.`,
+      hint: 'Ask the owner to describe and commit, then land its workspace, or land from a workspace whose commits nothing else holds.',
+      detail: clashes.join('\n'),
+    }),
+  )
+})
 
 /** `roots(main@origin..tip)`: where the stack stops being main's history. */
 const rootsOf = (context: Context, tipChangeId: string) => commits(context, `roots(${trunk}..${tipChangeId})`)
@@ -400,284 +400,275 @@ const rootsOf = (context: Context, tipChangeId: string) => commits(context, `roo
  * Rebase the stack onto `destination` (main@origin) and prove it: the destination must be an ancestor of the tip, and a
  * stack that was not already there must have a new commit id. A rebase that did not happen fails the land.
  */
-const rebaseStack = (
+const rebaseStack = Effect.fn('rebase stack')(function* (
   context: Context,
   input: {
     readonly tip: string
     readonly destination?: string | undefined
     readonly ancestor?: string | undefined
   },
-) =>
-  Effect.gen(function* () {
-    const destination = input.destination ?? trunk
-    const ancestor = input.ancestor ?? trunk
-    const roots = yield* rootsOf(context, input.tip)
-    const before = yield* commits(context, `${ancestor} & ::${input.tip}`)
-    const beforeTip = yield* commitIdOf(context, input.tip)
-    const source = roots[0]?.changeId
-    if (source === undefined) {
-      if (before.length > 0) return
-      return yield* Effect.fail(
-        new StepRefused({
-          step: 'rebase',
-          code: exitCodes.rebase,
-          message: `The stack above ${trunk} is empty and ${ancestor} is not its base: nothing to rebase.`,
-          hint: `Check \`jj log -r '${trunk}..${input.tip}'\`: the workspace base may be stale.`,
-        }),
-      )
-    }
-    yield* write({
-      context,
-      step: `rebase ${source} onto ${destination}`,
-      args: ['rebase', '-s', source, '-d', destination],
-      verify: Effect.gen(function* () {
-        const onDestination = yield* commits(context, `${destination} & ::${input.tip}`)
-        if (onDestination.length === 0) {
-          return yield* new JjWriteNotVerified({
-            message: `after \`jj rebase -s ${source} -d ${destination}\`, ${input.tip} does not sit on ${destination}`,
-            hint: `Read \`jj log -r '${destination}::${input.tip}'\` and rebase again; the stack was not moved.`,
-            observed: `${destination} is not an ancestor of ${input.tip}`,
-          })
-        }
-        const onAncestor = yield* commits(context, `${ancestor} & ::${input.tip}`)
-        if (onAncestor.length === 0) {
-          return yield* new JjWriteNotVerified({
-            message: `after the rebase, ${input.tip} is not on ${ancestor}`,
-            hint: `The stack may have landed on another line. Read \`jj log -r '${trunk}..${input.tip}'\` before landing again.`,
-            observed: `${ancestor} is not an ancestor of ${input.tip}`,
-          })
-        }
-        if (before.length === 0) {
-          const afterTip = yield* commitIdOf(context, input.tip)
-          if (afterTip === beforeTip) {
-            return yield* new JjWriteNotVerified({
-              message: `\`jj rebase\` exited 0 but ${input.tip} kept commit id ${beforeTip}: the rebase did not happen`,
-              hint: 'Read `jj log -r <tip>` and `jj log -r main@origin`: an empty roots() revset points at a stale base.',
-              observed: `tip commit id ${beforeTip} before and after the rebase`,
-            })
-          }
-        }
+) {
+  const destination = input.destination ?? trunk
+  const ancestor = input.ancestor ?? trunk
+  const roots = yield* rootsOf(context, input.tip)
+  const before = yield* commits(context, `${ancestor} & ::${input.tip}`)
+  const beforeTip = yield* commitIdOf(context, input.tip)
+  const source = roots[0]?.changeId
+  if (source === undefined) {
+    if (before.length > 0) return
+    return yield* Effect.fail(
+      new StepRefused({
+        step: 'rebase',
+        code: exitCodes.rebase,
+        message: `The stack above ${trunk} is empty and ${ancestor} is not its base: nothing to rebase.`,
+        hint: `Check \`jj log -r '${trunk}..${input.tip}'\`: the workspace base may be stale.`,
       }),
-    })
+    )
+  }
+  yield* write({
+    context,
+    step: `rebase ${source} onto ${destination}`,
+    args: ['rebase', '-s', source, '-d', destination],
+    verify: Effect.gen(function* () {
+      const onDestination = yield* commits(context, `${destination} & ::${input.tip}`)
+      if (onDestination.length === 0) {
+        return yield* new JjWriteNotVerified({
+          message: `after \`jj rebase -s ${source} -d ${destination}\`, ${input.tip} does not sit on ${destination}`,
+          hint: `Read \`jj log -r '${destination}::${input.tip}'\` and rebase again; the stack was not moved.`,
+          observed: `${destination} is not an ancestor of ${input.tip}`,
+        })
+      }
+      const onAncestor = yield* commits(context, `${ancestor} & ::${input.tip}`)
+      if (onAncestor.length === 0) {
+        return yield* new JjWriteNotVerified({
+          message: `after the rebase, ${input.tip} is not on ${ancestor}`,
+          hint: `The stack may have landed on another line. Read \`jj log -r '${trunk}..${input.tip}'\` before landing again.`,
+          observed: `${ancestor} is not an ancestor of ${input.tip}`,
+        })
+      }
+      if (before.length === 0) {
+        const afterTip = yield* commitIdOf(context, input.tip)
+        if (afterTip === beforeTip) {
+          return yield* new JjWriteNotVerified({
+            message: `\`jj rebase\` exited 0 but ${input.tip} kept commit id ${beforeTip}: the rebase did not happen`,
+            hint: 'Read `jj log -r <tip>` and `jj log -r main@origin`: an empty roots() revset points at a stale base.',
+            observed: `tip commit id ${beforeTip} before and after the rebase`,
+          })
+        }
+      }
+    }),
   })
+})
 
 /** `jj resolve --list -r <rev>`: the conflicted paths of one commit. An expected "no conflicts" is empty, nothing else is. */
-const resolveList = (context: Context, revision: string) =>
-  Effect.gen(function* () {
-    const result = yield* jjRun(context, [...globalArgs, '--ignore-working-copy', 'resolve', '--list', '-r', revision])
-    if (result.code === 0) {
-      return result.stdout
-        .split('\n')
-        .filter(line => line.trim().length > 0)
-        .map(line => line.split(/\s{2,}/u)[0] ?? '')
-        .filter(path => path.length > 0)
-    }
-    // jj reports "No conflicts found at this revision" with a non-zero exit: that is the empty answer, not a failure.
-    if (/No conflicts found at this revision/iu.test(`${result.stderr}${result.stdout}`)) return []
-    return yield* new JjCommandFailed({
-      message: `\`jj resolve --list -r ${revision}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
-      hint: `Read the conflict list by hand: \`jj resolve --list -r ${revision}\` in ${repositoryOf(context)}.`,
-      command: `jj resolve --list -r ${revision}`,
-      code: result.code,
-      stderr: result.stderr,
-    })
+const resolveList = Effect.fn('list resolve')(function* (context: Context, revision: string) {
+  const result = yield* jjRun(context, [...globalArgs, '--ignore-working-copy', 'resolve', '--list', '-r', revision])
+  if (result.code === 0) {
+    return result.stdout
+      .split('\n')
+      .filter(line => line.trim().length > 0)
+      .map(line => line.split(/\s{2,}/u)[0] ?? '')
+      .filter(path => path.length > 0)
+  }
+  // jj reports "No conflicts found at this revision" with a non-zero exit: that is the empty answer, not a failure.
+  if (/No conflicts found at this revision/iu.test(`${result.stderr}${result.stdout}`)) return []
+  return yield* new JjCommandFailed({
+    message: `\`jj resolve --list -r ${revision}\` exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
+    hint: `Read the conflict list by hand: \`jj resolve --list -r ${revision}\` in ${repositoryOf(context)}.`,
+    command: `jj resolve --list -r ${revision}`,
+    code: result.code,
+    stderr: result.stderr,
   })
+})
 
-const conflictedCommits = (context: Context, revset: string) =>
-  Effect.gen(function* () {
-    const found = yield* commits(context, `conflicts() & (${revset})`)
-    return yield* Effect.forEach(
-      found,
-      commit =>
-        Effect.map(resolveList(context, commit.changeId), paths => ({
-          changeId: commit.changeId,
-          description: commit.description,
-          paths,
-        })),
-      { concurrency: 4 },
-    )
-  })
+const conflictedCommits = Effect.fn('conflicted commits')(function* (context: Context, revset: string) {
+  const found = yield* commits(context, `conflicts() & (${revset})`)
+  return yield* Effect.forEach(
+    found,
+    commit =>
+      Effect.map(resolveList(context, commit.changeId), paths => ({
+        changeId: commit.changeId,
+        description: commit.description,
+        paths,
+      })),
+    { concurrency: 4 },
+  )
+})
 
 /**
  * Restore every generated path from `main@origin` in every commit of the stack: generated files never come from a merge,
  * so a stack cannot carry a hand-edited one and cannot conflict on one. Returns the files it restored.
  */
-const restoreGenerated = (context: Context, found: ReadonlyArray<Commit>) =>
-  Effect.gen(function* () {
-    const restored: Array<string> = []
-    for (const commit of found) {
-      const conflicts = yield* conflictedCommits(context, commit.changeId)
-      const generated = (conflicts[0]?.paths ?? []).filter(isGeneratedPath)
-      if (generated.length === 0) continue
-      yield* write({
-        context,
-        step: `restore generated files in ${commit.changeId}`,
-        args: ['restore', '--from', trunk, '--to', commit.changeId, ...generated],
-        verify: Effect.gen(function* () {
-          const left = yield* resolveList(context, commit.changeId)
-          const stillGenerated = left.filter(isGeneratedPath)
-          if (stillGenerated.length > 0) {
-            return yield* new JjWriteNotVerified({
-              message: `after restoring them from ${trunk}, ${commit.changeId} still conflicts on generated files`,
-              hint: 'Regenerate instead of resolving by hand: `node --run regen -- --only <path>`, then land again.',
-              observed: stillGenerated.join(', '),
-            })
-          }
-        }),
-      })
-      restored.push(...generated.filter(path => !restored.includes(path)))
-    }
-
-    return restored
-  })
-
-/** Refuse with the file list when a real (non-generated) conflict remains anywhere in the stack. */
-const assertNoConflicts = (context: Context, tipChangeId: string) =>
-  Effect.gen(function* () {
-    const conflicts = yield* conflictedCommits(context, `${trunk}..${tipChangeId}`)
-    if (conflicts.length === 0) return
-    const paths = [...new Set(conflicts.flatMap(commit => commit.paths))]
-    const detail = conflicts.map(commit => `${commit.changeId} ${commit.description}: ${commit.paths.join(', ')}`).join('\n')
-    yield* Effect.fail(
-      new StepRefused({
-        step: 'conflicts',
-        code: exitCodes.conflicts,
-        message: `${conflicts.length} commit(s) in the stack conflict outside generated files: ${paths.join(', ')}`,
-        hint: 'Resolve them by editing the file or `jj squash` the resolution into the commit the conflict belongs to; never hand-edit a generated file.',
-        detail,
-      }),
-    )
-  })
-
-/** `jj new <tip>`, verified: the working copy is an empty child of the tip, and its checkout really happened. */
-const checkoutTip = (context: Context, tipChangeId: string) =>
-  Effect.gen(function* () {
-    const tipCommit = yield* commitIdOf(context, tipChangeId)
+const restoreGenerated = Effect.fn('generated restore')(function* (context: Context, found: ReadonlyArray<Commit>) {
+  const restored: Array<string> = []
+  for (const commit of found) {
+    const conflicts = yield* conflictedCommits(context, commit.changeId)
+    const generated = (conflicts[0]?.paths ?? []).filter(isGeneratedPath)
+    if (generated.length === 0) continue
     yield* write({
       context,
-      step: `check out ${tipChangeId}`,
-      args: ['new', tipChangeId],
+      step: `restore generated files in ${commit.changeId}`,
+      args: ['restore', '--from', trunk, '--to', commit.changeId, ...generated],
       verify: Effect.gen(function* () {
-        const parent = yield* commitIdOf(context, '@-')
-        const empty = yield* workingCopyDiff(context)
-        if (parent !== tipCommit) {
+        const left = yield* resolveList(context, commit.changeId)
+        const stillGenerated = left.filter(isGeneratedPath)
+        if (stillGenerated.length > 0) {
           return yield* new JjWriteNotVerified({
-            message: `after \`jj new ${tipChangeId}\`, @- is ${parent}, not ${tipCommit}`,
-            hint: 'A failed checkout leaves the old tree on disk: run `jj st` and `jj new <tip>` again, never describe over it.',
-            observed: `@- = ${parent}`,
-          })
-        }
-        if (empty.length > 0) {
-          return yield* new JjWriteNotVerified({
-            message: `after \`jj new ${tipChangeId}\`, the checkout carries uncommitted changes (${empty.join(', ')})`,
-            hint: 'The checkout failed and left the old tree in place. Restore the workspace (`jj restore`) and land again.',
-            observed: empty.join(', '),
+            message: `after restoring them from ${trunk}, ${commit.changeId} still conflicts on generated files`,
+            hint: 'Regenerate instead of resolving by hand: `node --run regen -- --only <path>`, then land again.',
+            observed: stillGenerated.join(', '),
           })
         }
       }),
     })
+    restored.push(...generated.filter(path => !restored.includes(path)))
+  }
+
+  return restored
+})
+
+/** Refuse with the file list when a real (non-generated) conflict remains anywhere in the stack. */
+const assertNoConflicts = Effect.fn('assert no conflicts')(function* (context: Context, tipChangeId: string) {
+  const conflicts = yield* conflictedCommits(context, `${trunk}..${tipChangeId}`)
+  if (conflicts.length === 0) return
+  const paths = [...new Set(conflicts.flatMap(commit => commit.paths))]
+  const detail = conflicts.map(commit => `${commit.changeId} ${commit.description}: ${commit.paths.join(', ')}`).join('\n')
+  yield* Effect.fail(
+    new StepRefused({
+      step: 'conflicts',
+      code: exitCodes.conflicts,
+      message: `${conflicts.length} commit(s) in the stack conflict outside generated files: ${paths.join(', ')}`,
+      hint: 'Resolve them by editing the file or `jj squash` the resolution into the commit the conflict belongs to; never hand-edit a generated file.',
+      detail,
+    }),
+  )
+})
+
+/** `jj new <tip>`, verified: the working copy is an empty child of the tip, and its checkout really happened. */
+const checkoutTip = Effect.fn('checkout tip')(function* (context: Context, tipChangeId: string) {
+  const tipCommit = yield* commitIdOf(context, tipChangeId)
+  yield* write({
+    context,
+    step: `check out ${tipChangeId}`,
+    args: ['new', tipChangeId],
+    verify: Effect.gen(function* () {
+      const parent = yield* commitIdOf(context, '@-')
+      const empty = yield* workingCopyDiff(context)
+      if (parent !== tipCommit) {
+        return yield* new JjWriteNotVerified({
+          message: `after \`jj new ${tipChangeId}\`, @- is ${parent}, not ${tipCommit}`,
+          hint: 'A failed checkout leaves the old tree on disk: run `jj st` and `jj new <tip>` again, never describe over it.',
+          observed: `@- = ${parent}`,
+        })
+      }
+      if (empty.length > 0) {
+        return yield* new JjWriteNotVerified({
+          message: `after \`jj new ${tipChangeId}\`, the checkout carries uncommitted changes (${empty.join(', ')})`,
+          hint: 'The checkout failed and left the old tree in place. Restore the workspace (`jj restore`) and land again.',
+          observed: empty.join(', '),
+        })
+      }
+    }),
   })
+})
 
 // Preserve file names exactly, including whitespace and both sides of a rename.
 const workingCopyPathsTemplate =
   '"[" ++ self.diff().files().map(|file| json(file.path()) ++ if(file.status() == "renamed", "," ++ json(file.source().path()), "")).join(",") ++ "]"'
 const workingCopyPaths = Schema.fromJsonString(Schema.Array(Schema.String))
 
-const workingCopyDiff = (context: Context) =>
-  Effect.gen(function* () {
-    const output = yield* read(context, ['log', '--no-graph', '-r', '@', '-T', workingCopyPathsTemplate], { snapshot: true })
-    return yield* Schema.decodeUnknownEffect(workingCopyPaths)(output).pipe(
-      Effect.mapError(
-        error =>
-          new JjWriteNotVerified({
-            message: 'jj did not report a valid working-copy diff.',
-            hint: 'Run `jj diff -r @` in the land workspace and verify the checkout before retrying.',
-            observed: error.message,
-          }),
-      ),
-    )
-  })
+const workingCopyDiff = Effect.fn('working copy diff')(function* (context: Context) {
+  const output = yield* read(context, ['log', '--no-graph', '-r', '@', '-T', workingCopyPathsTemplate], { snapshot: true })
+  return yield* Schema.decodeUnknownEffect(workingCopyPaths)(output).pipe(
+    Effect.mapError(
+      error =>
+        new JjWriteNotVerified({
+          message: 'jj did not report a valid working-copy diff.',
+          hint: 'Run `jj diff -r @` in the land workspace and verify the checkout before retrying.',
+          observed: error.message,
+        }),
+    ),
+  )
+})
 
 /** Fold the regenerated working copy into the tip: one commit per change, no separate `chore: regenerate`. */
-const foldRegeneratedOutput = (context: Context, tipChangeId: string) =>
-  Effect.gen(function* () {
-    const changed = yield* workingCopyDiff(context)
-    const unexpected = changed.filter(file => !isRegeneratedPath(file))
-    if (unexpected.length > 0) {
-      return yield* new StepRefused({
-        step: 'regen',
-        code: exitCodes.gates,
-        message: 'Regeneration changed paths it does not own; nothing was folded into the tip.',
-        hint: 'Inspect `jj diff -r @` and fix the generator or move the intended source change to the agent stack before retrying.',
-        detail: unexpected.map(file => JSON.stringify(file)).join('\n'),
-      })
-    }
-    if (changed.length === 0) {
-      yield* write({
-        context,
-        step: 'abandon the empty regeneration commit',
-        args: ['abandon', '@'],
-        verify: Effect.gen(function* () {
-          // Abandoning the working-copy commit makes jj start a fresh empty @ on its parent, the tip.
-          const parent = yield* changeIdOf(context, '@-')
-          if (parent !== tipChangeId) {
-            return yield* new JjWriteNotVerified({
-              message: `after \`jj abandon @\`, @ sits on ${parent}, not ${tipChangeId}`,
-              hint: 'The working copy did not return to the tip; check `jj st` in the land workspace.',
-              observed: `@- = ${parent}`,
-            })
-          }
-        }),
-      })
-      return []
-    }
-    const beforeTip = yield* commitIdOf(context, tipChangeId)
+const foldRegeneratedOutput = Effect.fn('fold regenerated output')(function* (context: Context, tipChangeId: string) {
+  const changed = yield* workingCopyDiff(context)
+  const unexpected = changed.filter(file => !isRegeneratedPath(file))
+  if (unexpected.length > 0) {
+    return yield* new StepRefused({
+      step: 'regen',
+      code: exitCodes.gates,
+      message: 'Regeneration changed paths it does not own; nothing was folded into the tip.',
+      hint: 'Inspect `jj diff -r @` and fix the generator or move the intended source change to the agent stack before retrying.',
+      detail: unexpected.map(file => JSON.stringify(file)).join('\n'),
+    })
+  }
+  if (changed.length === 0) {
     yield* write({
       context,
-      step: `fold ${changed.length} regenerated file(s) into ${tipChangeId}`,
-      args: ['squash', '--into', tipChangeId],
+      step: 'abandon the empty regeneration commit',
+      args: ['abandon', '@'],
       verify: Effect.gen(function* () {
-        const left = yield* workingCopyDiff(context)
-        if (left.length > 0) {
+        // Abandoning the working-copy commit makes jj start a fresh empty @ on its parent, the tip.
+        const parent = yield* changeIdOf(context, '@-')
+        if (parent !== tipChangeId) {
           return yield* new JjWriteNotVerified({
-            message: `after \`jj squash --into ${tipChangeId}\`, @ still holds ${left.length} change(s)`,
-            hint: 'Read `jj diff -r @` in the land workspace; the squash did not empty the working copy.',
-            observed: left.join(', '),
-          })
-        }
-        const afterTip = yield* commitIdOf(context, tipChangeId)
-        if (afterTip === beforeTip) {
-          return yield* new JjWriteNotVerified({
-            message: `\`jj squash --into ${tipChangeId}\` exited 0 but the tip kept commit id ${beforeTip}`,
-            hint: 'The regeneration was not folded into the tip; squash again and check `jj log -r <tip>`.',
-            observed: `tip commit id ${beforeTip} before and after the squash`,
+            message: `after \`jj abandon @\`, @ sits on ${parent}, not ${tipChangeId}`,
+            hint: 'The working copy did not return to the tip; check `jj st` in the land workspace.',
+            observed: `@- = ${parent}`,
           })
         }
       }),
     })
-
-    return changed
+    return []
+  }
+  const beforeTip = yield* commitIdOf(context, tipChangeId)
+  yield* write({
+    context,
+    step: `fold ${changed.length} regenerated file(s) into ${tipChangeId}`,
+    args: ['squash', '--into', tipChangeId],
+    verify: Effect.gen(function* () {
+      const left = yield* workingCopyDiff(context)
+      if (left.length > 0) {
+        return yield* new JjWriteNotVerified({
+          message: `after \`jj squash --into ${tipChangeId}\`, @ still holds ${left.length} change(s)`,
+          hint: 'Read `jj diff -r @` in the land workspace; the squash did not empty the working copy.',
+          observed: left.join(', '),
+        })
+      }
+      const afterTip = yield* commitIdOf(context, tipChangeId)
+      if (afterTip === beforeTip) {
+        return yield* new JjWriteNotVerified({
+          message: `\`jj squash --into ${tipChangeId}\` exited 0 but the tip kept commit id ${beforeTip}`,
+          hint: 'The regeneration was not folded into the tip; squash again and check `jj log -r <tip>`.',
+          observed: `tip commit id ${beforeTip} before and after the squash`,
+        })
+      }
+    }),
   })
 
-const setBookmark = (context: Context, name: string, revision: string) =>
-  Effect.gen(function* () {
-    const target = yield* commitIdOf(context, revision)
-    yield* write({
-      context,
-      step: `point bookmark ${name} at ${revision}`,
-      args: ['bookmark', 'set', name, '-r', revision],
-      verify: Effect.gen(function* () {
-        const bookmark = yield* commitIdOf(context, name)
-        if (bookmark !== target) {
-          return yield* new JjWriteNotVerified({
-            message: `after \`jj bookmark set ${name} -r ${revision}\`, ${name} is ${bookmark || 'absent'}, not ${target}`,
-            hint: `Read \`jj bookmark list\` in ${repositoryOf(context)}; the bookmark was not moved.`,
-            observed: `${name} = ${bookmark}`,
-          })
-        }
-      }),
-    })
+  return changed
+})
+
+const setBookmark = Effect.fn('bookmark set')(function* (context: Context, name: string, revision: string) {
+  const target = yield* commitIdOf(context, revision)
+  yield* write({
+    context,
+    step: `point bookmark ${name} at ${revision}`,
+    args: ['bookmark', 'set', name, '-r', revision],
+    verify: Effect.gen(function* () {
+      const bookmark = yield* commitIdOf(context, name)
+      if (bookmark !== target) {
+        return yield* new JjWriteNotVerified({
+          message: `after \`jj bookmark set ${name} -r ${revision}\`, ${name} is ${bookmark || 'absent'}, not ${target}`,
+          hint: `Read \`jj bookmark list\` in ${repositoryOf(context)}; the bookmark was not moved.`,
+          observed: `${name} = ${bookmark}`,
+        })
+      }
+    }),
   })
+})
 
 /** Push the bookmark; a rejected push is not a success, so the caller verifies what the remote now holds. */
 const pushBookmark = (context: Context, name: string) =>
@@ -687,24 +678,23 @@ const pushBookmark = (context: Context, name: string) =>
  * Verify a push: a fresh fetch must show `main@origin` at the tip, and `git ls-remote` must agree. Any mismatch is
  * `PUSH_MISMATCH` with both ids.
  */
-const verifyPushed = (context: Context, input: { readonly tip: string; readonly remote?: string | undefined }) =>
-  Effect.gen(function* () {
-    const remote = input.remote ?? 'origin'
-    yield* fetchMain(context)
-    const local = yield* mainAtOrigin(context)
-    const published = yield* gitRemoteMain(context, remote)
-    const tip = yield* commitIdOf(context, input.tip)
-    if (local === tip && published === tip) return
-    yield* Effect.fail(
-      new StepRefused({
-        step: 'push',
-        code: exitCodes.push,
-        message: `PUSH_MISMATCH: the tip is ${tip}, main@origin is ${local || 'absent'}, ${remote}/main is ${published || 'absent'}`,
-        hint: 'Nobody else landed first: fetch, rebase the stack again and land. If the remote moved, land the new main first.',
-        detail: `tip=${tip} main@origin=${local} ls-remote=${published}`,
-      }),
-    )
-  })
+const verifyPushed = Effect.fn('pushed verify')(function* (context: Context, input: { readonly tip: string; readonly remote?: string | undefined }) {
+  const remote = input.remote ?? 'origin'
+  yield* fetchMain(context)
+  const local = yield* mainAtOrigin(context)
+  const published = yield* gitRemoteMain(context, remote)
+  const tip = yield* commitIdOf(context, input.tip)
+  if (local === tip && published === tip) return
+  yield* Effect.fail(
+    new StepRefused({
+      step: 'push',
+      code: exitCodes.push,
+      message: `PUSH_MISMATCH: the tip is ${tip}, main@origin is ${local || 'absent'}, ${remote}/main is ${published || 'absent'}`,
+      hint: 'Nobody else landed first: fetch, rebase the stack again and land. If the remote moved, land the new main first.',
+      detail: `tip=${tip} main@origin=${local} ls-remote=${published}`,
+    }),
+  )
+})
 
 export interface Prepared {
   readonly tip: Commit
@@ -716,32 +706,31 @@ export interface Prepared {
  * Fetch, resolve the tip, refuse a bad stack, rebase onto main@origin, and resolve generated-only conflicts by taking
  * main's copy in every commit. Leaves the working copy alone: the caller checks the tip out.
  */
-const prepareStack = (context: Context, workspace: string) =>
-  Effect.gen(function* () {
-    yield* assertWorkspace(context, workspace)
-    yield* fetchMain(context)
-    const tip = yield* tipOf(context, workspace)
-    const before = yield* stackOf(context, tip.changeId)
-    if (before.length === 0) {
-      return yield* new StepRefused({
-        step: 'tip',
-        code: exitCodes.noTip,
-        message: `Nothing to land: \`${workspace}@\` holds no commit above ${trunk}.`,
-        hint: 'Describe and commit the workspace work first, then land it; a land with an empty stack would push main unchanged.',
-      })
-    }
-    yield* assertNoDivergence(context, before)
-    yield* assertDescriptions(before)
-    yield* assertNotHeldByOtherWorkspaces(context, before, workspace)
-    yield* rebaseStack(context, { tip: tip.changeId })
-    const stack = yield* stackOf(context, tip.changeId)
-    yield* assertDescriptions(stack)
-    const restored = yield* restoreGenerated(context, stack)
-    yield* assertNoConflicts(context, tip.changeId)
-    yield* assertNoDivergence(context, stack)
+const prepareStack = Effect.fn('stack prepare')(function* (context: Context, workspace: string) {
+  yield* assertWorkspace(context, workspace)
+  yield* fetchMain(context)
+  const tip = yield* tipOf(context, workspace)
+  const before = yield* stackOf(context, tip.changeId)
+  if (before.length === 0) {
+    return yield* new StepRefused({
+      step: 'tip',
+      code: exitCodes.noTip,
+      message: `Nothing to land: \`${workspace}@\` holds no commit above ${trunk}.`,
+      hint: 'Describe and commit the workspace work first, then land it; a land with an empty stack would push main unchanged.',
+    })
+  }
+  yield* assertNoDivergence(context, before)
+  yield* assertDescriptions(before)
+  yield* assertNotHeldByOtherWorkspaces(context, before, workspace)
+  yield* rebaseStack(context, { tip: tip.changeId })
+  const stack = yield* stackOf(context, tip.changeId)
+  yield* assertDescriptions(stack)
+  const restored = yield* restoreGenerated(context, stack)
+  yield* assertNoConflicts(context, tip.changeId)
+  yield* assertNoDivergence(context, stack)
 
-    return { tip, stack: yield* stackOf(context, tip.changeId), restored }
-  })
+  return { tip, stack: yield* stackOf(context, tip.changeId), restored }
+})
 
 const changedPaths = (context: Context, revset: string) =>
   Effect.map(read(context, ['diff', '-r', revset, '--name-only']), output =>
@@ -768,20 +757,19 @@ export interface BaseMove {
  * hand-merged generated file can never reach the tip. Nothing is regenerated here: the caller reruns the regeneration
  * only when the touched paths invalidate it.
  */
-const refetchBase = (context: Context, input: { readonly tip: string; readonly since: string }) =>
-  Effect.gen(function* () {
-    yield* fetchMain(context)
-    const base = yield* mainAtOrigin(context)
-    if (base === input.since) return { moved: false, base, changed: [], restored: [] } satisfies BaseMove
-    const changed = yield* changedPaths(context, `${input.since}..${base}`)
-    yield* rebaseStack(context, { tip: input.tip })
-    const stack = yield* stackOf(context, input.tip)
-    const restored = yield* restoreGenerated(context, stack)
-    yield* assertNoConflicts(context, input.tip)
-    yield* assertNoDivergence(context, stack)
+const refetchBase = Effect.fn('refetch base')(function* (context: Context, input: { readonly tip: string; readonly since: string }) {
+  yield* fetchMain(context)
+  const base = yield* mainAtOrigin(context)
+  if (base === input.since) return { moved: false, base, changed: [], restored: [] } satisfies BaseMove
+  const changed = yield* changedPaths(context, `${input.since}..${base}`)
+  yield* rebaseStack(context, { tip: input.tip })
+  const stack = yield* stackOf(context, input.tip)
+  const restored = yield* restoreGenerated(context, stack)
+  yield* assertNoConflicts(context, input.tip)
+  yield* assertNoDivergence(context, stack)
 
-    return { moved: true, base, changed, restored } satisfies BaseMove
-  })
+  return { moved: true, base, changed, restored } satisfies BaseMove
+})
 
 interface WorkspaceEntry {
   readonly name: string
@@ -830,23 +818,22 @@ const exitCodeOf = (error: unknown): number => {
  * The repository's shared `.jj` directory. A secondary workspace's `.jj/repo` is a pointer file whose target is relative
  * to that `.jj` directory, so the land lock lands in one place per repository, not one per workspace.
  */
-const sharedJjDirectory = (context: Context) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const notAWorkspace = new StepRefused({
-      step: 'setup',
-      code: exitCodes.usage,
-      message: `${context.cwd} is not a jj workspace (no readable .jj/repo).`,
-      hint: 'Run `node --run land -- <workspace>` from a workspace of this repository.',
-    })
-    const pointer = path.join(context.cwd, '.jj', 'repo')
-    const info = yield* fs.stat(pointer).pipe(Effect.catchTag('PlatformError', () => Effect.fail(notAWorkspace)))
-    if (info.type === 'Directory') return path.join(context.cwd, '.jj')
-    const target = yield* fs.readFileString(pointer).pipe(Effect.catchTag('PlatformError', () => Effect.fail(notAWorkspace)))
-
-    return path.dirname(path.resolve(context.cwd, '.jj', target.trim()))
+const sharedJjDirectory = Effect.fn('shared jj directory')(function* (context: Context) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const notAWorkspace = new StepRefused({
+    step: 'setup',
+    code: exitCodes.usage,
+    message: `${context.cwd} is not a jj workspace (no readable .jj/repo).`,
+    hint: 'Run `node --run land -- <workspace>` from a workspace of this repository.',
   })
+  const pointer = path.join(context.cwd, '.jj', 'repo')
+  const info = yield* fs.stat(pointer).pipe(Effect.catchTag('PlatformError', () => Effect.fail(notAWorkspace)))
+  if (info.type === 'Directory') return path.join(context.cwd, '.jj')
+  const target = yield* fs.readFileString(pointer).pipe(Effect.catchTag('PlatformError', () => Effect.fail(notAWorkspace)))
+
+  return path.dirname(path.resolve(context.cwd, '.jj', target.trim()))
+})
 
 /**
  * The workspace root this context runs in, read from jj itself (`jj workspace root`) and not from the shell's idea of a
@@ -877,35 +864,34 @@ const repositoryRoot = (context: Context) =>
  */
 const agentFolder = (workspace: string): string => (workspace.startsWith('agent-') ? workspace : `agent-${workspace}`)
 
-const assertWorkspace = (context: Context, workspace: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const repository = repositoryOf(context)
-    const listed = yield* workspaces(context)
-    const holder = listed.find(entry => entry.name === workspace)
-    if (holder === undefined) {
-      return yield* new StepRefused({
-        step: 'workspace',
-        code: exitCodes.usage,
-        message: `Workspace \`${workspace}\` is not a workspace of ${repository}.`,
-        hint: `Run \`jj -R ${repository} workspace list\` and land the name it shows; the tool refuses to land a workspace of another repository.`,
-        detail: listed.map(entry => `${entry.name} ${entry.root}`).join('\n'),
-      })
-    }
-    // Compare canonical paths: a temp root is /var/folders on macOS while jj reports /private/var/folders.
-    const real = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(directory)))
-    const expected = path.join(path.dirname(repository), agentFolder(workspace))
-    const [actual, wanted] = [path.resolve(yield* real(holder.root)), path.resolve(yield* real(expected))]
-    if (actual !== wanted) {
-      return yield* new StepRefused({
-        step: 'workspace',
-        code: exitCodes.usage,
-        message: `Workspace \`${workspace}\` lives at ${holder.root}, not ${expected}.`,
-        hint: `Land the workspace the agent tooling created under ${path.dirname(repository)}; this tool refuses to rewrite or delete a folder it did not create.`,
-      })
-    }
-  })
+const assertWorkspace = Effect.fn('assert workspace')(function* (context: Context, workspace: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const repository = repositoryOf(context)
+  const listed = yield* workspaces(context)
+  const holder = listed.find(entry => entry.name === workspace)
+  if (holder === undefined) {
+    return yield* new StepRefused({
+      step: 'workspace',
+      code: exitCodes.usage,
+      message: `Workspace \`${workspace}\` is not a workspace of ${repository}.`,
+      hint: `Run \`jj -R ${repository} workspace list\` and land the name it shows; the tool refuses to land a workspace of another repository.`,
+      detail: listed.map(entry => `${entry.name} ${entry.root}`).join('\n'),
+    })
+  }
+  // Compare canonical paths: a temp root is /var/folders on macOS while jj reports /private/var/folders.
+  const real = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(directory)))
+  const expected = path.join(path.dirname(repository), agentFolder(workspace))
+  const [actual, wanted] = [path.resolve(yield* real(holder.root)), path.resolve(yield* real(expected))]
+  if (actual !== wanted) {
+    return yield* new StepRefused({
+      step: 'workspace',
+      code: exitCodes.usage,
+      message: `Workspace \`${workspace}\` lives at ${holder.root}, not ${expected}.`,
+      hint: `Land the workspace the agent tooling created under ${path.dirname(repository)}; this tool refuses to rewrite or delete a folder it did not create.`,
+    })
+  }
+})
 
 /** Every jj read and every stage of the pipeline, in one namespace: `land` has one import for all of it. */
 export const Land = {

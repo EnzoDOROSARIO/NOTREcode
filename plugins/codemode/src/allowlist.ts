@@ -18,23 +18,22 @@ interface AgentTools {
   readonly catalog: ReadonlyArray<string>
 }
 
-const toolsOf = (agentId: string, threadId: string | undefined) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (Option.isSome(yield* Effect.option(kernel.operation(agentTools.id)))) {
-      const resolved = yield* kernel
-        .invoke(agentTools, threadId === undefined ? { agent: agentId, catalog: true } : { agent: agentId, threadId, catalog: true })
-        .pipe(Effect.option)
-      if (Option.isNone(resolved)) return { offered: [], catalog: [] } satisfies AgentTools
-      const info = resolved.value
-      return { offered: [...info.alwaysLoaded, ...info.loaded].map(tool => tool.operationId), catalog: info.catalog.operations ?? [] } satisfies AgentTools
-    }
-    const agent = yield* kernel.invoke(agentsGet, { id: agentId }).pipe(Effect.option)
+const toolsOf = Effect.fn('tools of')(function* (agentId: string, threadId: string | undefined) {
+  const kernel = yield* Kernel
+  if (Option.isSome(yield* Effect.option(kernel.operation(agentTools.id)))) {
+    const resolved = yield* kernel
+      .invoke(agentTools, threadId === undefined ? { agent: agentId, catalog: true } : { agent: agentId, threadId, catalog: true })
+      .pipe(Effect.option)
+    if (Option.isNone(resolved)) return { offered: [], catalog: [] } satisfies AgentTools
+    const info = resolved.value
+    return { offered: [...info.alwaysLoaded, ...info.loaded].map(tool => tool.operationId), catalog: info.catalog.operations ?? [] } satisfies AgentTools
+  }
+  const agent = yield* kernel.invoke(agentsGet, { id: agentId }).pipe(Effect.option)
 
-    const offered = Option.match(agent, { onNone: () => [], onSome: info => info.tools.filter(tool => tool.available).map(tool => tool.operationId) })
-    const tools: AgentTools = { offered, catalog: [] }
-    return tools
-  })
+  const offered = Option.match(agent, { onNone: () => [], onSome: info => info.tools.filter(tool => tool.available).map(tool => tool.operationId) })
+  const tools: AgentTools = { offered, catalog: [] }
+  return tools
+})
 
 interface Allowed {
   /** What a program may call. */
@@ -50,30 +49,29 @@ interface Allowed {
  * agent-loop predates it), then to `requested` when given. Guards still decide every single call; the allowlist only
  * keeps an agent's program to the tools the agent was given.
  */
-export const allowedOperations = (requested: ReadonlyArray<string> | undefined) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const invocation = yield* CurrentInvocation
-    const loaded = (yield* kernel.operations).filter(operation => isUnaryOperation(operation) && !own.has(operation.id))
-    let permitted = loaded
-    let declared = loaded
-    const skipped: Array<{ operationId: string; reason: string }> = []
-    if (invocation.participant.kind === 'agent' && Option.isSome(yield* Effect.option(kernel.operation(agentsGet.id)))) {
-      const tools = yield* toolsOf(agentIdOf(invocation.participant.id), invocation.scope.thread)
-      const offered = new Set(tools.offered)
-      const callable = new Set([...tools.offered, ...tools.catalog])
-      permitted = loaded.filter(operation => callable.has(operation.id))
-      declared = loaded.filter(operation => offered.has(operation.id))
-    }
+export const allowedOperations = Effect.fn('allowed operations')(function* (requested: ReadonlyArray<string> | undefined) {
+  const kernel = yield* Kernel
+  const invocation = yield* CurrentInvocation
+  const loaded = (yield* kernel.operations).filter(operation => isUnaryOperation(operation) && !own.has(operation.id))
+  let permitted = loaded
+  let declared = loaded
+  const skipped: Array<{ operationId: string; reason: string }> = []
+  if (invocation.participant.kind === 'agent' && Option.isSome(yield* Effect.option(kernel.operation(agentsGet.id)))) {
+    const tools = yield* toolsOf(agentIdOf(invocation.participant.id), invocation.scope.thread)
+    const offered = new Set(tools.offered)
+    const callable = new Set([...tools.offered, ...tools.catalog])
+    permitted = loaded.filter(operation => callable.has(operation.id))
+    declared = loaded.filter(operation => offered.has(operation.id))
+  }
 
-    if (requested !== undefined) {
-      const wanted = new Set(requested)
-      for (const operationId of wanted)
-        if (!permitted.some(operation => operation.id === operationId))
-          skipped.push({ operationId, reason: 'not loaded, streaming, or not allowed for this caller' })
-      permitted = permitted.filter(operation => wanted.has(operation.id))
-      declared = permitted
-    }
-    const allowed: Allowed = { operations: permitted, declared, skipped }
-    return allowed
-  })
+  if (requested !== undefined) {
+    const wanted = new Set(requested)
+    for (const operationId of wanted)
+      if (!permitted.some(operation => operation.id === operationId))
+        skipped.push({ operationId, reason: 'not loaded, streaming, or not allowed for this caller' })
+    permitted = permitted.filter(operation => wanted.has(operation.id))
+    declared = permitted
+  }
+  const allowed: Allowed = { operations: permitted, declared, skipped }
+  return allowed
+})

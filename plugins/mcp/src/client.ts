@@ -220,15 +220,14 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
 
 const isSecretRef = (value: string) => value.startsWith('secret:')
 
-const resolveValues = (values: Readonly<Record<string, string>> | undefined) =>
-  Effect.gen(function* () {
-    const secrets = yield* Secrets
-    const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
-      isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
-    )
+const resolveValues = Effect.fn('values resolve')(function* (values: Readonly<Record<string, string>> | undefined) {
+  const secrets = yield* Secrets
+  const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
+    isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
+  )
 
-    return Object.fromEntries(entries)
-  })
+  return Object.fromEntries(entries)
+})
 
 const targetOf = (config: ServerConfig) =>
   config.transport._tag === 'Stdio' ? [config.transport.command, ...(config.transport.args ?? [])].join(' ') : config.transport.url

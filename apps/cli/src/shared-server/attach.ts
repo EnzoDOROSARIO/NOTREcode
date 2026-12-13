@@ -86,15 +86,14 @@ const daemonInfo = (target: DaemonTarget): Effect.Effect<Option.Option<ServerInf
     return Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
   })
 
-const tokenOf = (paths: SlotPaths) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.readFileString(paths.token).pipe(
-      Effect.map(text => text.trim()),
-      Effect.option,
-      Effect.map(Option.filter(token => token.length > 0)),
-    )
-  })
+const tokenOf = Effect.fn('token of')(function* (paths: SlotPaths) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.readFileString(paths.token).pipe(
+    Effect.map(text => text.trim()),
+    Effect.option,
+    Effect.map(Option.filter(token => token.length > 0)),
+  )
+})
 
 /** What a slot looks like right now: attachable, broken (5xx: discard it), or simply not answering. */
 type SlotProbe =
@@ -118,12 +117,11 @@ const probe = (candidate: { readonly server: ServerFile; readonly paths: SlotPat
     return { _tag: 'ready', token: token.value, info: info.value }
   })
 
-const warn = (message: string, hint: string) =>
-  Effect.gen(function* () {
-    const output = yield* Output
-    yield* output.status(`warning: shared server unavailable (${message}); running in-process.`)
-    yield* output.status(`hint: ${hint}`)
-  })
+const warn = Effect.fn('cli warn')(function* (message: string, hint: string) {
+  const output = yield* Output
+  yield* output.status(`warning: shared server unavailable (${message}); running in-process.`)
+  yield* output.status(`hint: ${hint}`)
+})
 
 /** Every slot of a home, whatever its build and secret set: what `notre server status` reads. */
 const allSlots = (
@@ -168,30 +166,28 @@ export const sharedServerSlots = { allSlots, daemonCall, daemonInfo }
  * once the daemon serves it. A `server.json` left by a dead daemon is not that answer — a restart reuses the file's path,
  * so waiting on the file alone hands the caller the poisoned address of the daemon that died (a reconnect after a kill).
  */
-const awaitServing = (options: { readonly home: string; readonly directory: string; readonly deadline: number }) =>
-  Effect.gen(function* () {
-    while (true) {
-      const self = (yield* allSlots(options.home)).find(candidate => candidate.paths.directory === options.directory)
-      if (self !== undefined) {
-        const probed = yield* probe(self)
-        if (probed._tag === 'ready') return { self, token: probed.token }
-        if (probed._tag === 'failed') return { self, token: undefined }
-      }
-      if (WallClock.currentTimeMillis() >= options.deadline) return undefined
-      yield* Effect.sleep(Duration.millis(50))
+const awaitServing = Effect.fn('serving await')(function* (options: { readonly home: string; readonly directory: string; readonly deadline: number }) {
+  while (true) {
+    const self = (yield* allSlots(options.home)).find(candidate => candidate.paths.directory === options.directory)
+    if (self !== undefined) {
+      const probed = yield* probe(self)
+      if (probed._tag === 'ready') return { self, token: probed.token }
+      if (probed._tag === 'failed') return { self, token: undefined }
     }
-  })
+    if (WallClock.currentTimeMillis() >= options.deadline) return undefined
+    yield* Effect.sleep(Duration.millis(50))
+  }
+})
 
 /** Waits for `server.json` to appear (another terminal is starting the daemon), up to the start deadline. */
-const waitForServerFile = (paths: SlotPaths, deadline: number) =>
-  Effect.gen(function* () {
-    while (true) {
-      const readiness = yield* slotReadiness({ paths, now: WallClock.currentTimeMillis() })
-      if (readiness === 'ready') return true
-      if (readiness === 'failed' || WallClock.currentTimeMillis() >= deadline) return false
-      yield* Effect.sleep(Duration.millis(50))
-    }
-  })
+const waitForServerFile = Effect.fn('for server file wait')(function* (paths: SlotPaths, deadline: number) {
+  while (true) {
+    const readiness = yield* slotReadiness({ paths, now: WallClock.currentTimeMillis() })
+    if (readiness === 'ready') return true
+    if (readiness === 'failed' || WallClock.currentTimeMillis() >= deadline) return false
+    yield* Effect.sleep(Duration.millis(50))
+  }
+})
 
 const maxLogBytes = 1024 * 1024
 
@@ -241,39 +237,38 @@ const daemonCommand = Effect.gen(function* () {
  * exit at once, and the hint a later failure prints has to name a file that holds the daemon's own words (shell
  * redirection, not a pipe, so a daemon outliving its starter never writes into a closed pipe).
  */
-const spawnDaemon = (options: {
+const spawnDaemon = Effect.fn('daemon spawn')(function* (options: {
   readonly paths: SlotPaths
   readonly home: string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly daemonEnv: Readonly<Record<string, string>> | undefined
-}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    yield* fs.makeDirectory(options.paths.directory, { recursive: true, mode: 0o700 })
-    yield* capLog(options.paths.log)
-    const words = yield* daemonCommand
-    const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
-    const log = Result.getOrThrow(CommandLine.quote(options.paths.log, { format: 'posix' }))
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(
-          ChildProcess.make(`exec ${command} 2>>${log}`, {
-            shell: '/bin/sh',
-            cwd: options.home,
-            env: { ...daemonEnvironment(options.env), ...options.daemonEnv },
-            extendEnv: false,
-            detached: true,
-            stdin: 'ignore',
-            stdout: 'ignore',
-            windowsHide: true,
-          }),
-        )
-        // `unref`: the daemon outlives this terminal's scope, which is the whole point of the shared server.
-        yield* child.unref
-      }),
-    )
-  })
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  yield* fs.makeDirectory(options.paths.directory, { recursive: true, mode: 0o700 })
+  yield* capLog(options.paths.log)
+  const words = yield* daemonCommand
+  const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
+  const log = Result.getOrThrow(CommandLine.quote(options.paths.log, { format: 'posix' }))
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(`exec ${command} 2>>${log}`, {
+          shell: '/bin/sh',
+          cwd: options.home,
+          env: { ...daemonEnvironment(options.env), ...options.daemonEnv },
+          extendEnv: false,
+          detached: true,
+          stdin: 'ignore',
+          stdout: 'ignore',
+          windowsHide: true,
+        }),
+      )
+      // `unref`: the daemon outlives this terminal's scope, which is the whole point of the shared server.
+      yield* child.unref
+    }),
+  )
+})
 
 /** The URL a terminal connects to: the daemon's address plus the project whose runtime serves it. */
 const projectUrl = (url: string, project: string) => `${url}?project=${encodeURIComponent(project)}`

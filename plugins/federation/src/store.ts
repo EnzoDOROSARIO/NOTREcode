@@ -119,33 +119,29 @@ const failStorage = <A>(effect: Effect.Effect<A, SqlError>) => effect.pipe(Effec
 
 const first = <A>(rows: ReadonlyArray<A>): A | undefined => rows[0]
 
-const decodeSeed = (rows: ReadonlyArray<unknown>) =>
-  Effect.gen(function* () {
-    const row = first(rows)
-    if (row === undefined) return undefined
-    return (yield* Schema.decodeUnknownEffect(SeedRow)(row).pipe(Effect.mapError(rowFailure))).seed
-  })
+const decodeSeed = Effect.fn('seed decode')(function* (rows: ReadonlyArray<unknown>) {
+  const row = first(rows)
+  if (row === undefined) return undefined
+  return (yield* Schema.decodeUnknownEffect(SeedRow)(row).pipe(Effect.mapError(rowFailure))).seed
+})
 
-const decodeSignedHostRecord = (rows: ReadonlyArray<unknown>) =>
-  Effect.gen(function* () {
-    const row = first(rows)
-    if (row === undefined) return undefined
-    const signed = (yield* Schema.decodeUnknownEffect(SignedRow)(row).pipe(Effect.mapError(rowFailure))).signed
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedHostRecord))(signed).pipe(Effect.mapError(signedFailure))
-  })
+const decodeSignedHostRecord = Effect.fn('signed host record decode')(function* (rows: ReadonlyArray<unknown>) {
+  const row = first(rows)
+  if (row === undefined) return undefined
+  const signed = (yield* Schema.decodeUnknownEffect(SignedRow)(row).pipe(Effect.mapError(rowFailure))).signed
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedHostRecord))(signed).pipe(Effect.mapError(signedFailure))
+})
 
-const decodeSignedCapability = (rows: ReadonlyArray<unknown>) =>
-  Effect.gen(function* () {
-    const row = first(rows)
-    if (row === undefined) return undefined
-    return yield* decodeCapabilityRow(row)
-  })
+const decodeSignedCapability = Effect.fn('signed capability decode')(function* (rows: ReadonlyArray<unknown>) {
+  const row = first(rows)
+  if (row === undefined) return undefined
+  return yield* decodeCapabilityRow(row)
+})
 
-const decodeCapabilityRow = (row: unknown) =>
-  Effect.gen(function* () {
-    const signed = (yield* Schema.decodeUnknownEffect(SignedRow)(row).pipe(Effect.mapError(rowFailure))).signed
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedCapability))(signed).pipe(Effect.mapError(signedFailure))
-  })
+const decodeCapabilityRow = Effect.fn('capability row decode')(function* (row: unknown) {
+  const signed = (yield* Schema.decodeUnknownEffect(SignedRow)(row).pipe(Effect.mapError(rowFailure))).signed
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedCapability))(signed).pipe(Effect.mapError(signedFailure))
+})
 
 const encodeHostRecord = Schema.encodeSync(Schema.fromJsonString(SignedHostRecord))
 const encodeCapability = Schema.encodeSync(Schema.fromJsonString(SignedCapability))

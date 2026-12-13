@@ -220,26 +220,25 @@ const storeFailure = (what: string) => () =>
     hint: 'Check that the NOTREcode database is writable and migrated (notre doctor), then retry.',
   })
 
-const fromRow = (row: AccountRow) =>
-  Effect.gen(function* () {
-    const labels = yield* decodeLabels(row.labels)
-    const account = yield* decodeAccount({
-      id: row.id,
-      kind: row.kind,
-      displayName: row.display_name,
-      host: row.host,
-      profileDir: row.profile_dir,
-      secret: row.secret,
-      provider: row.provider,
-      enabled: row.enabled === 1,
-      priority: row.priority,
-      labels,
-      allowExtraUsage: row.allow_extra_usage === 1,
-      createdAt: row.created_at,
-    })
-
-    return { account, profileOwned: row.profile_owned === 1 }
+const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
+  const labels = yield* decodeLabels(row.labels)
+  const account = yield* decodeAccount({
+    id: row.id,
+    kind: row.kind,
+    displayName: row.display_name,
+    host: row.host,
+    profileDir: row.profile_dir,
+    secret: row.secret,
+    provider: row.provider,
+    enabled: row.enabled === 1,
+    priority: row.priority,
+    labels,
+    allowExtraUsage: row.allow_extra_usage === 1,
+    createdAt: row.created_at,
   })
+
+  return { account, profileOwned: row.profile_owned === 1 }
+})
 
 const nullable = <A, E>(value: string | null, decode: (value: string) => Effect.Effect<A, E>) =>
   value === null ? Effect.succeed(null) : Effect.orElseSucceed(decode(value), () => null)

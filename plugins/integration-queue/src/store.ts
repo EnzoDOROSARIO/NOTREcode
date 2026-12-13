@@ -142,36 +142,35 @@ type Row = typeof Row.Type
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
 /** `requested_by`, `conflicts`, `failed_checks` and `phases` are JSON text so a row stays readable; all decode through their Schemas. */
-const toEntry = (row: Row) =>
-  Effect.gen(function* () {
-    const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
-    const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
-    const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
-    const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
+const toEntry = Effect.fn('to entry')(function* (row: Row) {
+  const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
+  const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
+  const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
+  const phases = yield* decodeJson(row.phases).pipe(Effect.flatMap(Schema.decodeUnknownEffect(IntegrationPhases)))
 
-    return {
-      id: row.id,
-      thread: row.thread,
-      project: row.project,
-      base: row.base,
-      target: row.target,
-      status: row.status,
-      attempts: row.attempts,
-      runId: row.run_id,
-      description: row.description,
-      requestedBy,
-      enqueuedAt: row.enqueued_at,
-      startedAt: row.started_at,
-      settledAt: row.settled_at,
-      checkRunId: row.check_run_id,
-      conflicts: [...conflicts],
-      failedChecks: [...failedChecks],
-      note: row.note,
-      phases,
-      expectedSourceCommit: row.expected_source_commit,
-      order: row.queue_order ?? row.enqueued_at,
-    } satisfies IntegrationEntry
-  })
+  return {
+    id: row.id,
+    thread: row.thread,
+    project: row.project,
+    base: row.base,
+    target: row.target,
+    status: row.status,
+    attempts: row.attempts,
+    runId: row.run_id,
+    description: row.description,
+    requestedBy,
+    enqueuedAt: row.enqueued_at,
+    startedAt: row.started_at,
+    settledAt: row.settled_at,
+    checkRunId: row.check_run_id,
+    conflicts: [...conflicts],
+    failedChecks: [...failedChecks],
+    note: row.note,
+    phases,
+    expectedSourceCommit: row.expected_source_commit,
+    order: row.queue_order ?? row.enqueued_at,
+  } satisfies IntegrationEntry
+})
 
 export interface EntryFilter {
   readonly thread?: string | undefined

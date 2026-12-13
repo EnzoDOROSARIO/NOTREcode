@@ -42,48 +42,47 @@ const journalFailure = (error: { readonly message: string }) =>
  * Remembers paused programs so a resumed program does not repeat its completed calls. A re-run of the same program
  * (same participant, correlation and source) answers those calls from the journal, in any order, each at most once.
  */
-export const makeJournal = (options: { readonly retentionMs: number }) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    yield* migrate({
-      plugin: 'codemode',
-      migrations: [
-        {
-          id: '001-paused-programs',
-          run: Effect.asVoid(
-            sql`CREATE TABLE codemode_paused (participant TEXT NOT NULL, correlation TEXT NOT NULL, code TEXT NOT NULL, journal TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (participant, correlation, code))`,
-          ),
-        },
-      ],
-    })
-
-    const load = (key: ProgramKey) =>
-      Effect.gen(function* () {
-        const rows = yield* sql<{
-          readonly journal: string
-        }>`SELECT journal FROM codemode_paused WHERE participant = ${key.participant} AND correlation = ${key.correlation} AND code = ${key.code}`
-
-        const row = rows[0]
-        if (row === undefined) return Option.none<PausedProgram>()
-        return Option.some(yield* decodePaused(row.journal))
-      }).pipe(Effect.mapError(journalFailure))
-
-    const save = (key: ProgramKey, paused: PausedProgram) =>
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis
-        const journal = yield* encodePaused(paused)
-        yield* sql`DELETE FROM codemode_paused WHERE updated_at < ${now - options.retentionMs}`
-        yield* sql`INSERT INTO codemode_paused (participant, correlation, code, journal, updated_at) VALUES (${key.participant}, ${key.correlation}, ${key.code}, ${journal}, ${now}) ON CONFLICT (participant, correlation, code) DO UPDATE SET journal = excluded.journal, updated_at = excluded.updated_at`
-      }).pipe(Effect.mapError(journalFailure))
-
-    const clear = (key: ProgramKey) =>
-      sql`DELETE FROM codemode_paused WHERE participant = ${key.participant} AND correlation = ${key.correlation} AND code = ${key.code}`.pipe(
-        Effect.asVoid,
-        Effect.mapError(journalFailure),
-      )
-
-    return { load, save, clear }
+export const makeJournal = Effect.fn('journal make')(function* (options: { readonly retentionMs: number }) {
+  const sql = yield* SqlClient.SqlClient
+  yield* migrate({
+    plugin: 'codemode',
+    migrations: [
+      {
+        id: '001-paused-programs',
+        run: Effect.asVoid(
+          sql`CREATE TABLE codemode_paused (participant TEXT NOT NULL, correlation TEXT NOT NULL, code TEXT NOT NULL, journal TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (participant, correlation, code))`,
+        ),
+      },
+    ],
   })
+
+  const load = (key: ProgramKey) =>
+    Effect.gen(function* () {
+      const rows = yield* sql<{
+        readonly journal: string
+      }>`SELECT journal FROM codemode_paused WHERE participant = ${key.participant} AND correlation = ${key.correlation} AND code = ${key.code}`
+
+      const row = rows[0]
+      if (row === undefined) return Option.none<PausedProgram>()
+      return Option.some(yield* decodePaused(row.journal))
+    }).pipe(Effect.mapError(journalFailure))
+
+  const save = (key: ProgramKey, paused: PausedProgram) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const journal = yield* encodePaused(paused)
+      yield* sql`DELETE FROM codemode_paused WHERE updated_at < ${now - options.retentionMs}`
+      yield* sql`INSERT INTO codemode_paused (participant, correlation, code, journal, updated_at) VALUES (${key.participant}, ${key.correlation}, ${key.code}, ${journal}, ${now}) ON CONFLICT (participant, correlation, code) DO UPDATE SET journal = excluded.journal, updated_at = excluded.updated_at`
+    }).pipe(Effect.mapError(journalFailure))
+
+  const clear = (key: ProgramKey) =>
+    sql`DELETE FROM codemode_paused WHERE participant = ${key.participant} AND correlation = ${key.correlation} AND code = ${key.code}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(journalFailure),
+    )
+
+  return { load, save, clear }
+})
 
 /** Answers calls a paused run already made: matched by operation and exact input, each entry used once. */
 export const makeReplay = (paused: Option.Option<PausedProgram>) => {

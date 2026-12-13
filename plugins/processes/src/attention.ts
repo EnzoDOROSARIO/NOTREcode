@@ -55,132 +55,131 @@ const bounded = (entries: Record<string, Entry>): Record<string, Entry> => {
   return Object.fromEntries(names.slice(names.length - maxEntries).map(name => [name, entries[name]!]))
 }
 
-export const makeAttention = (options: { readonly home: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const file = path.join(options.home, 'processes', 'attention.json')
-    const lock = yield* Semaphore.make(1)
+export const makeAttention = Effect.fn('attention make')(function* (options: { readonly home: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(options.home, 'processes', 'attention.json')
+  const lock = yield* Semaphore.make(1)
 
-    const read: Effect.Effect<State> = fs.readFileString(file).pipe(
-      Effect.flatMap(decodeState),
-      Effect.orElseSucceed((): State => ({ entries: {} })),
+  const read: Effect.Effect<State> = fs.readFileString(file).pipe(
+    Effect.flatMap(decodeState),
+    Effect.orElseSucceed((): State => ({ entries: {} })),
+  )
+  const write = (state: State) =>
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+      const temporary = `${file}.${WallClock.randomId()}.tmp`
+      yield* fs.writeFileString(temporary, yield* encodeState(state))
+      yield* fs.rename(temporary, file)
+    }).pipe(Effect.catchCause(cause => Effect.logWarning('processes: could not save the notification cursor; a notification may repeat', { cause })))
+
+  const sizeOf = (log: string) =>
+    fs.stat(log).pipe(
+      Effect.map(info => Number(info.size)),
+      Effect.orElseSucceed(() => 0),
     )
-    const write = (state: State) =>
+
+  /** The log's size, or `none` when the log is gone: a process whose log was removed can never notify again. */
+  const sizeOrGone = (log: string) =>
+    fs.stat(log).pipe(
+      Effect.map(info => Option.some(Number(info.size))),
+      Effect.catchIf(
+        error => error.reason._tag === 'NotFound',
+        () => Effect.succeed(Option.none<number>()),
+      ),
+      Effect.orElseSucceed(() => Option.some(0)),
+    )
+
+  const track: Attention['track'] = input =>
+    lock.withPermit(
       Effect.gen(function* () {
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-        const temporary = `${file}.${WallClock.randomId()}.tmp`
-        yield* fs.writeFileString(temporary, yield* encodeState(state))
-        yield* fs.rename(temporary, file)
-      }).pipe(Effect.catchCause(cause => Effect.logWarning('processes: could not save the notification cursor; a notification may repeat', { cause })))
+        const invocation = yield* Effect.serviceOption(CurrentInvocation)
+        const participant = Option.match(invocation, { onNone: () => null, onSome: value => humanBehind(value.participant) })
+        const thread = Option.match(invocation, { onNone: () => null, onSome: value => value.scope.thread ?? null })
+        const state = yield* read
+        const cursor = yield* sizeOf(input.log)
+        yield* write({ entries: bounded({ ...state.entries, [input.name]: { log: input.log, cursor, participant, thread } }) })
+      }),
+    )
 
-    const sizeOf = (log: string) =>
-      fs.stat(log).pipe(
-        Effect.map(info => Number(info.size)),
-        Effect.orElseSucceed(() => 0),
-      )
+  const forget: Attention['forget'] = name =>
+    lock.withPermit(
+      Effect.gen(function* () {
+        const state = yield* read
+        if (!(name in state.entries)) return
+        const entries = { ...state.entries }
+        delete entries[name]
+        yield* write({ entries })
+      }),
+    )
 
-    /** The log's size, or `none` when the log is gone: a process whose log was removed can never notify again. */
-    const sizeOrGone = (log: string) =>
-      fs.stat(log).pipe(
-        Effect.map(info => Option.some(Number(info.size))),
-        Effect.catchIf(
-          error => error.reason._tag === 'NotFound',
-          () => Effect.succeed(Option.none<number>()),
-        ),
-        Effect.orElseSucceed(() => Option.some(0)),
-      )
+  const readFrom = (log: string, from: number, size: number) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* fs.open(log)
+        const chunk = yield* handle.readAlloc(Math.min(size - from, logWindow.maxTailBytes), { position: BigInt(from) })
 
-    const track: Attention['track'] = input =>
-      lock.withPermit(
-        Effect.gen(function* () {
-          const invocation = yield* Effect.serviceOption(CurrentInvocation)
-          const participant = Option.match(invocation, { onNone: () => null, onSome: value => humanBehind(value.participant) })
-          const thread = Option.match(invocation, { onNone: () => null, onSome: value => value.scope.thread ?? null })
-          const state = yield* read
-          const cursor = yield* sizeOf(input.log)
-          yield* write({ entries: bounded({ ...state.entries, [input.name]: { log: input.log, cursor, participant, thread } }) })
-        }),
-      )
+        return Option.getOrElse(chunk, () => new Uint8Array())
+      }),
+    ).pipe(Effect.orElseSucceed(() => new Uint8Array()))
 
-    const forget: Attention['forget'] = name =>
-      lock.withPermit(
+  const scan: Attention['scan'] = handle =>
+    lock
+      .withPermit(
         Effect.gen(function* () {
           const state = yield* read
-          if (!(name in state.entries)) return
+          let sent = 0
+          let changed = false
           const entries = { ...state.entries }
-          delete entries[name]
-          yield* write({ entries })
+          for (const [name, entry] of Object.entries(state.entries)) {
+            const size = yield* sizeOrGone(entry.log)
+            if (Option.isNone(size)) {
+              // Its log is gone, so it can never notify again: drop it instead of stat-ing it on every pass.
+              delete entries[name]
+              changed = true
+              continue
+            }
+            if (size.value === entry.cursor) continue
+            // The log was replaced: start over at its beginning.
+            const from = size.value < entry.cursor ? 0 : entry.cursor
+            const bytes = yield* readFrom(entry.log, from, size.value)
+            // A cut may split a character: leave its remainder for the next pass.
+            const text = decoder.decode(bytes).replace(/\uFFFD+$/u, '')
+            const result = scanOsc(text)
+            const consumed = encoder.encode(text.slice(0, text.length - result.pending.length)).length
+            entries[name] = { ...entry, cursor: from + consumed }
+            changed = true
+            if (result.notifications.length === 0 || entry.participant === null) continue
+            const [first, ...rest] = result.notifications.map(found => ({ title: found.title, body: found.body }))
+            if (first === undefined) continue
+            const kernel = yield* handle.ready
+            // Without the inbox there is nowhere to record it; the escape is still stripped from displayed output.
+            if (Option.isNone(yield* Effect.option(kernel.operation(notificationsTerminal.id)))) continue
+            const call: WritableTerminalCall = {
+              source: { kind: 'process', id: name },
+              participant: entry.participant,
+              notifications: [first, ...rest],
+            }
+            if (entry.thread !== null) call.thread = entry.thread
+            yield* kernel.invoke(notificationsTerminal, call).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  sent += 1 + rest.length
+                }),
+              ),
+              Effect.catchCause(cause => Effect.logWarning(`processes: the notification from ${name} could not be recorded`, { cause: Cause.pretty(cause) })),
+            )
+          }
+          if (changed) yield* write({ entries })
+
+          return sent
         }),
       )
+      .pipe(Effect.withSpan('processes attention scan'))
 
-    const readFrom = (log: string, from: number, size: number) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* fs.open(log)
-          const chunk = yield* handle.readAlloc(Math.min(size - from, logWindow.maxTailBytes), { position: BigInt(from) })
-
-          return Option.getOrElse(chunk, () => new Uint8Array())
-        }),
-      ).pipe(Effect.orElseSucceed(() => new Uint8Array()))
-
-    const scan: Attention['scan'] = handle =>
-      lock
-        .withPermit(
-          Effect.gen(function* () {
-            const state = yield* read
-            let sent = 0
-            let changed = false
-            const entries = { ...state.entries }
-            for (const [name, entry] of Object.entries(state.entries)) {
-              const size = yield* sizeOrGone(entry.log)
-              if (Option.isNone(size)) {
-                // Its log is gone, so it can never notify again: drop it instead of stat-ing it on every pass.
-                delete entries[name]
-                changed = true
-                continue
-              }
-              if (size.value === entry.cursor) continue
-              // The log was replaced: start over at its beginning.
-              const from = size.value < entry.cursor ? 0 : entry.cursor
-              const bytes = yield* readFrom(entry.log, from, size.value)
-              // A cut may split a character: leave its remainder for the next pass.
-              const text = decoder.decode(bytes).replace(/\uFFFD+$/u, '')
-              const result = scanOsc(text)
-              const consumed = encoder.encode(text.slice(0, text.length - result.pending.length)).length
-              entries[name] = { ...entry, cursor: from + consumed }
-              changed = true
-              if (result.notifications.length === 0 || entry.participant === null) continue
-              const [first, ...rest] = result.notifications.map(found => ({ title: found.title, body: found.body }))
-              if (first === undefined) continue
-              const kernel = yield* handle.ready
-              // Without the inbox there is nowhere to record it; the escape is still stripped from displayed output.
-              if (Option.isNone(yield* Effect.option(kernel.operation(notificationsTerminal.id)))) continue
-              const call: WritableTerminalCall = {
-                source: { kind: 'process', id: name },
-                participant: entry.participant,
-                notifications: [first, ...rest],
-              }
-              if (entry.thread !== null) call.thread = entry.thread
-              yield* kernel.invoke(notificationsTerminal, call).pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    sent += 1 + rest.length
-                  }),
-                ),
-                Effect.catchCause(cause => Effect.logWarning(`processes: the notification from ${name} could not be recorded`, { cause: Cause.pretty(cause) })),
-              )
-            }
-            if (changed) yield* write({ entries })
-
-            return sent
-          }),
-        )
-        .pipe(Effect.withSpan('processes attention scan'))
-
-    const attention: Attention = { track, forget, scan }
-    return attention
-  })
+  const attention: Attention = { track, forget, scan }
+  return attention
+})
 
 /** The background pass: sleeps first, so a boot never reads a log. */
 export const pollAttention = (input: { readonly attention: Attention; readonly handle: KernelHandleShape; readonly every: number }) =>

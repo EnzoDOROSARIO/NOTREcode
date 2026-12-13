@@ -37,15 +37,14 @@ const variable = (name: string) =>
  * `quiet` is a command a service manager stops (`notre serve`): no Ctrl-C prompt, since nobody typed it and stdin is not a
  * terminal under systemd.
  */
-const interruptOnSignal = (command: Fiber.Fiber<number>, options: { readonly quiet: boolean }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const interrupt = Effect.forkDetach(Fiber.interrupt(command))
-    yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
-      Stream.take(1),
-      Stream.runForEach(() => (options.quiet ? interrupt : Console.error('interrupting… (Ctrl-C again to quit now)').pipe(Effect.andThen(interrupt)))),
-    )
-  })
+const interruptOnSignal = Effect.fn('interrupt on signal')(function* (command: Fiber.Fiber<number>, options: { readonly quiet: boolean }) {
+  const host = yield* Host
+  const interrupt = Effect.forkDetach(Fiber.interrupt(command))
+  yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
+    Stream.take(1),
+    Stream.runForEach(() => (options.quiet ? interrupt : Console.error('interrupting… (Ctrl-C again to quit now)').pipe(Effect.andThen(interrupt)))),
+  )
+})
 
 /**
  * Commands a service manager stops with SIGTERM/SIGINT: the stop is a successful shutdown, not an interrupt (130). Without
@@ -80,23 +79,22 @@ const boot = Effect.gen(function* () {
   }
 })
 
-const main = (onBootFailure: (error: unknown) => void) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const booted = yield* Effect.exit(BootTrace.phase('cli boot', boot))
-    if (Exit.isFailure(booted)) return onBootFailure(Cause.squash(booted.cause))
-    const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(Effect.forkChild)
-    // A service stop reaches the command as an interrupt either way; `stopsOnSignal` then reports it as success.
-    const stops = stopsOnSignal(booted.value.args)
-    yield* interruptOnSignal(command, { quiet: stops }).pipe(Effect.forkChild({ startImmediately: true }))
-    /** The command itself, including the runtime boot it runs inside; the table above splits that boot up. */
-    const exit = yield* BootTrace.phase('command dispatch', Fiber.await(command))
-    const finish = (code: number) => Effect.andThen(BootTrace.enabled() ? Console.error(BootTrace.report()) : Effect.void, host.setExitCode(code))
-    if (Exit.isSuccess(exit)) return yield* finish(exit.value)
-    if (Cause.hasInterruptsOnly(exit.cause)) return yield* finish(stops ? 0 : errorCodes.cancelled)
-    yield* Console.error(`error: ${Cause.pretty(exit.cause)}`)
-    yield* finish(1)
-  })
+const main = Effect.fn('cli main')(function* (onBootFailure: (error: unknown) => void) {
+  const host = yield* Host
+  const booted = yield* Effect.exit(BootTrace.phase('cli boot', boot))
+  if (Exit.isFailure(booted)) return onBootFailure(Cause.squash(booted.cause))
+  const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(Effect.forkChild)
+  // A service stop reaches the command as an interrupt either way; `stopsOnSignal` then reports it as success.
+  const stops = stopsOnSignal(booted.value.args)
+  yield* interruptOnSignal(command, { quiet: stops }).pipe(Effect.forkChild({ startImmediately: true }))
+  /** The command itself, including the runtime boot it runs inside; the table above splits that boot up. */
+  const exit = yield* BootTrace.phase('command dispatch', Fiber.await(command))
+  const finish = (code: number) => Effect.andThen(BootTrace.enabled() ? Console.error(BootTrace.report()) : Effect.void, host.setExitCode(code))
+  if (Exit.isSuccess(exit)) return yield* finish(exit.value)
+  if (Cause.hasInterruptsOnly(exit.cause)) return yield* finish(stops ? 0 : errorCodes.cancelled)
+  yield* Console.error(`error: ${Cause.pretty(exit.cause)}`)
+  yield* finish(1)
+})
 
 // Compose against the same platform interfaces without evaluating process or terminal code for a non-interactive read.
 const childProcesses = Layer.effect(

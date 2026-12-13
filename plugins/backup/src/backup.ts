@@ -27,34 +27,33 @@ const timestamp = (millis: number) =>
  * followed. The size is what the tar header declares, so a file that grows while it is archived fails the backup instead
  * of corrupting the archive.
  */
-const walk = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const files: Array<{ relative: string; size: number }> = []
-    const skipped: Array<typeof Skipped.Type> = []
-    const visit = (relative: string): Effect.Effect<void, BackupFailed> =>
-      Effect.gen(function* () {
-        const absolute = relative === '' ? root : path.join(root, relative)
-        const info = yield* fs.lstat(absolute)
-        if (info.type === 'SymbolicLink') return skipped.push({ path: absolute, reason: 'symbolic link' })
-        if (info.type === 'File') return files.push({ relative, size: Number(info.size) })
-        if (info.type !== 'Directory') return skipped.push({ path: absolute, reason: `not a regular file (${info.type})` })
-        if (path.basename(absolute) === 'node_modules')
-          return skipped.push({ path: absolute, reason: 'dependencies: reinstall with `notre plugins sync` after restoring' })
-        const names = [...(yield* fs.readDirectory(absolute))].sort()
-        yield* Effect.forEach(names, name => visit(relative === '' ? name : path.join(relative, name)), { discard: true })
-      }).pipe(
-        Effect.mapError(error =>
-          error._tag === 'BackupFailed'
-            ? error
-            : failed(`could not read ${relative || root}: ${error.message}`, 'Check the permissions of the home directory, then retry.'),
-        ),
-      )
-    if (yield* fs.exists(root).pipe(Effect.orElseSucceed(() => false))) yield* visit('')
+const walk = Effect.fn('backup walk')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const files: Array<{ relative: string; size: number }> = []
+  const skipped: Array<typeof Skipped.Type> = []
+  const visit = (relative: string): Effect.Effect<void, BackupFailed> =>
+    Effect.gen(function* () {
+      const absolute = relative === '' ? root : path.join(root, relative)
+      const info = yield* fs.lstat(absolute)
+      if (info.type === 'SymbolicLink') return skipped.push({ path: absolute, reason: 'symbolic link' })
+      if (info.type === 'File') return files.push({ relative, size: Number(info.size) })
+      if (info.type !== 'Directory') return skipped.push({ path: absolute, reason: `not a regular file (${info.type})` })
+      if (path.basename(absolute) === 'node_modules')
+        return skipped.push({ path: absolute, reason: 'dependencies: reinstall with `notre plugins sync` after restoring' })
+      const names = [...(yield* fs.readDirectory(absolute))].sort()
+      yield* Effect.forEach(names, name => visit(relative === '' ? name : path.join(relative, name)), { discard: true })
+    }).pipe(
+      Effect.mapError(error =>
+        error._tag === 'BackupFailed'
+          ? error
+          : failed(`could not read ${relative || root}: ${error.message}`, 'Check the permissions of the home directory, then retry.'),
+      ),
+    )
+  if (yield* fs.exists(root).pipe(Effect.orElseSucceed(() => false))) yield* visit('')
 
-    return { files, skipped }
-  })
+  return { files, skipped }
+})
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(BackupManifest))
 
@@ -172,19 +171,16 @@ const contained = (path: Pick<Path.Path, 'relative' | 'sep' | 'isAbsolute'>, par
 }
 
 /** Where the restored config puts the data directory and the database: the runtime's own defaults (`data/notrecode.sqlite`). */
-const locationsOf = (options: { readonly home: string; readonly config: Uint8Array | undefined }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const parsed =
-      options.config === undefined
-        ? {}
-        : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DataLocation))(new TextDecoder().decode(options.config)).pipe(
-            Effect.orElseSucceed(() => ({})),
-          )
+const locationsOf = Effect.fn('locations of')(function* (options: { readonly home: string; readonly config: Uint8Array | undefined }) {
+  const path = yield* Path.Path
+  const parsed =
+    options.config === undefined
+      ? {}
+      : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DataLocation))(new TextDecoder().decode(options.config)).pipe(Effect.orElseSucceed(() => ({})))
 
-    const dataDir = path.resolve(options.home, parsed.dataDir ?? 'data')
-    return { dataDir, sqlite: path.resolve(dataDir, parsed.sqlite ?? 'notrecode.sqlite') }
-  })
+  const dataDir = path.resolve(options.home, parsed.dataDir ?? 'data')
+  return { dataDir, sqlite: path.resolve(dataDir, parsed.sqlite ?? 'notrecode.sqlite') }
+})
 
 /**
  * Reads and verifies an archive, and works out where each entry lands in `home`. Writes nothing but its own scratch

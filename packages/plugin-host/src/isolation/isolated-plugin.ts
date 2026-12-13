@@ -99,27 +99,31 @@ const permissionArgs = (options: { readonly settings: IsolationSettings; readonl
  * The command one isolated child runs: `node` with its permission flags, under the network-deny wrapper unless the
  * grant includes `net`. Fails closed: no wrapper and no explicit `allowUnenforced` means the plugin does not start.
  */
-const commandFor = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant; readonly plugin: string }) =>
-  Effect.gen(function* () {
-    const node = { command: options.settings.node, args: permissionArgs(options), network: options.grant.net ? 'granted' : 'unenforced' }
-    if (options.grant.net) return node
-    const denial = options.settings.network
-    if (denial._tag === 'Wrapped') {
-      const [program, ...prefix] = denial.prefix
-      return { command: program, args: [...prefix, node.command, ...node.args], network: 'denied' }
-    }
-    if (denial.allowUnenforced) {
-      yield* Effect.logWarning(`isolated plugin ${options.plugin} runs with network access it was not granted: ${denial.reason}`)
-      return node
-    }
-    return yield* new IsolatedPluginFault({
-      plugin: options.plugin,
-      reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
-      hint:
-        denial.hint ??
-        `Grant it the network (notre plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
-    })
+const commandFor = Effect.fn('command for')(function* (options: {
+  readonly settings: IsolationSettings
+  readonly root: string
+  readonly grant: IsolationGrant
+  readonly plugin: string
+}) {
+  const node = { command: options.settings.node, args: permissionArgs(options), network: options.grant.net ? 'granted' : 'unenforced' }
+  if (options.grant.net) return node
+  const denial = options.settings.network
+  if (denial._tag === 'Wrapped') {
+    const [program, ...prefix] = denial.prefix
+    return { command: program, args: [...prefix, node.command, ...node.args], network: 'denied' }
+  }
+  if (denial.allowUnenforced) {
+    yield* Effect.logWarning(`isolated plugin ${options.plugin} runs with network access it was not granted: ${denial.reason}`)
+    return node
+  }
+  return yield* new IsolatedPluginFault({
+    plugin: options.plugin,
+    reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
+    hint:
+      denial.hint ??
+      `Grant it the network (notre plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
   })
+})
 
 /** Any JSON on the host side, described by the child's real JSON Schema when it sent one (the child validates). */
 const describedJson = (jsonSchema: OperationMeta['inputSchema']) =>

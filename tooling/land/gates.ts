@@ -299,21 +299,24 @@ const runCommand = (input: {
   )
 
 /** One gate in its own process: the exit code, and the tail of what it printed when it failed. */
-const runGateOnce = (input: { readonly gate: Gate; readonly cwd: string; readonly env?: Record<string, string | undefined> | undefined }) =>
-  Effect.gen(function* () {
-    const [command = '', ...args] = input.gate.command
-    const started = yield* Clock.currentTimeMillis
-    const result = yield* runCommand({ command, args, cwd: input.cwd, env: input.env, timeout: input.gate.timeout })
-    const millis = (yield* Clock.currentTimeMillis) - started
+const runGateOnce = Effect.fn('gate once run')(function* (input: {
+  readonly gate: Gate
+  readonly cwd: string
+  readonly env?: Record<string, string | undefined> | undefined
+}) {
+  const [command = '', ...args] = input.gate.command
+  const started = yield* Clock.currentTimeMillis
+  const result = yield* runCommand({ command, args, cwd: input.cwd, env: input.env, timeout: input.gate.timeout })
+  const millis = (yield* Clock.currentTimeMillis) - started
 
-    const ok = result.code === 0 && !result.timedOut
-    const detail = ok
-      ? ''
-      : result.timedOut
-        ? `timed out after ${String(input.gate.timeout)}`
-        : limited(result.stderr === '' ? result.stdout : `${result.stdout}\n${result.stderr}`)
-    return { name: input.gate.name, ok, millis, detail } satisfies GateOutcome
-  })
+  const ok = result.code === 0 && !result.timedOut
+  const detail = ok
+    ? ''
+    : result.timedOut
+      ? `timed out after ${String(input.gate.timeout)}`
+      : limited(result.stderr === '' ? result.stdout : `${result.stdout}\n${result.stderr}`)
+  return { name: input.gate.name, ok, millis, detail } satisfies GateOutcome
+})
 
 /** The tree as content ids, or `None` when git cannot read it: a cache that cannot key a gate never skips it. */
 const treeAt = (cwd: string) =>
@@ -329,35 +332,34 @@ const treeAt = (cwd: string) =>
  * a cache this machine cannot use all fall through to the process. A context with `read: false` (`--no-cache`) skips the
  * lookup and still records: forcing one run must not cost the next land the pass it earned.
  */
-const runGate = (input: {
+const runGate = Effect.fn('gate run')(function* (input: {
   readonly gate: Gate
   readonly cwd: string
   readonly env?: Record<string, string | undefined> | undefined
   readonly cache?: CacheContext | undefined
-}) =>
-  Effect.gen(function* () {
-    const cache = input.cache
-    if (cache === undefined || gateTask(input.gate) === undefined) return yield* runGateOnce(input)
-    const before = yield* treeAt(input.cwd)
-    if (Option.isNone(before)) return yield* runGateOnce(input)
-    if (cache.read) {
-      const pass = yield* passFor({ gate: input.gate, tree: before.value, context: cache })
-      if (Option.isSome(pass)) {
-        const line = `cached ${pass.value.key.slice(0, 12)} from ${pass.value.machine}`
-        yield* Console.log(line)
-        return { name: input.gate.name, ok: true, millis: 0, detail: line } satisfies GateOutcome
-      }
+}) {
+  const cache = input.cache
+  if (cache === undefined || gateTask(input.gate) === undefined) return yield* runGateOnce(input)
+  const before = yield* treeAt(input.cwd)
+  if (Option.isNone(before)) return yield* runGateOnce(input)
+  if (cache.read) {
+    const pass = yield* passFor({ gate: input.gate, tree: before.value, context: cache })
+    if (Option.isSome(pass)) {
+      const line = `cached ${pass.value.key.slice(0, 12)} from ${pass.value.machine}`
+      yield* Console.log(line)
+      return { name: input.gate.name, ok: true, millis: 0, detail: line } satisfies GateOutcome
     }
-    const outcome = yield* runGateOnce(input)
-    if (!outcome.ok) return outcome
-    const after = yield* treeAt(input.cwd)
-    if (Option.isNone(after)) return outcome
-    const stable = after.value.size === before.value.size && [...after.value].every(([file, id]) => before.value.get(file) === id)
-    if (!stable) return outcome
-    yield* recordPass({ gate: input.gate, tree: after.value, context: cache, millis: outcome.millis, log: '' })
+  }
+  const outcome = yield* runGateOnce(input)
+  if (!outcome.ok) return outcome
+  const after = yield* treeAt(input.cwd)
+  if (Option.isNone(after)) return outcome
+  const stable = after.value.size === before.value.size && [...after.value].every(([file, id]) => before.value.get(file) === id)
+  if (!stable) return outcome
+  yield* recordPass({ gate: input.gate, tree: after.value, context: cache, millis: outcome.millis, log: '' })
 
-    return outcome
-  })
+  return outcome
+})
 
 const assertionSchema = Schema.Struct({
   fullName: Schema.String,
@@ -617,89 +619,88 @@ const planFor = (input: TestsInput): Effect.Effect<AffectedPlan, GatesFailed, Fi
  * failing file is rerun alone: it passes alone, it is `FLAKY_UNDER_LOAD` and, unless accepted, the land refuses; it fails
  * alone, the land is red. No arm here narrows the `system` or the acceptance suites: those are the heavy gate's.
  */
-const runTests = (input: TestsInput) =>
-  Effect.gen(function* () {
-    const timeout = input.timeout ?? '3600 seconds'
-    // The plan is read before any child runs: every run below carries `--experimental.recordDependencies`, so a batch that
-    // ran first would rewrite the record with the few files it touched and every other file would read as unrecorded.
-    const plan = input.changedFiles.length === 0 && input.recheck !== true ? undefined : yield* planFor(input)
-    const batch = yield* runVitest({
-      cwd: input.cwd,
-      env: input.env,
-      label: input.files.length > 0 ? `lead paths (${input.files.length})` : 'batch',
-      args: testArgs({ mode: 'run', files: [...input.files, ...input.selection.alwaysRun], projects: input.selection.projects, extra: [] }),
-      timeout,
-    })
-    const selected =
-      plan === undefined || plan.kind === 'none'
-        ? undefined
-        : yield* runVitest({
-            cwd: input.cwd,
-            env: input.env,
-            label: plan.kind === 'related' ? 'related' : 'selection',
-            args: testArgs({
-              mode: plan.kind === 'related' ? 'related' : 'run',
-              files: plan.kind === 'full' ? [] : plan.files,
-              projects: input.selection.projects,
-              extra: [],
-            }),
-            timeout,
-          })
-    const failed = [
-      ...new Set([...batch.failedFiles.map(file => relativeTo(input.cwd, file)), ...(selected?.failedFiles ?? []).map(file => relativeTo(input.cwd, file))]),
-    ]
-    const outcomes: Array<GateOutcome> = [
-      { name: 'tests', ok: batch.failedFiles.length === 0, millis: batch.millis, detail: describeReport(batch.report) },
-      ...(plan === undefined
-        ? []
-        : [
-            plan.kind === 'none' || selected === undefined
-              ? ({ name: 'affected', ok: true, millis: 0, detail: `skipped: ${plan.why}` } satisfies GateOutcome)
-              : ({
-                  name: 'affected',
-                  ok: selected.failedFiles.length === 0,
-                  millis: selected.millis,
-                  detail: `${describeReport(selected.report)}, ${selected.report.testResults.length} file(s) ${plan.why}`,
-                } satisfies GateOutcome),
-          ]),
-    ]
-    if (failed.length === 0) return { outcomes, flaky: [] } satisfies TestsOutcome
-    const { flaky, stillFailing } = yield* classifyReruns({
-      failedFiles: failed,
-      rerun: file =>
-        Effect.map(
-          runVitest({
-            cwd: input.cwd,
-            env: input.env,
-            label: `rerun ${file}`,
-            args: testArgs({ mode: 'run', files: [file], projects: input.selection.projects, extra: [] }),
-            timeout,
-          }),
-          rerun => {
-            const failures = runVitestFailures(rerun)
-            return failures
-          },
-        ),
-    })
-    if (stillFailing.length > 0) {
-      return yield* new GatesFailed({
-        message: `${stillFailing.length} test failure(s) reproduce outside the batch load.`,
-        hint: 'Fix them: this is a red land, not a flake. Running the file alone (`pnpm exec vitest run <file>`) shows the same failure.',
-        failures: stillFailing,
-        code: exitCodes.gates,
-      })
-    }
-    if (flaky.length > 0 && !input.acceptFlaky) {
-      return yield* new GatesFailed({
-        message: `FLAKY_UNDER_LOAD: ${flaky.length} file(s) failed in the batch and passed alone.`,
-        hint: 'The commit is not proven under load. Rerun the land on a quieter machine, or pass --accept-flaky to land anyway and record it.',
-        failures: flaky.map(file => `FLAKY_UNDER_LOAD ${file}`),
-        code: exitCodes.gates,
-      })
-    }
-
-    return { outcomes, flaky } satisfies TestsOutcome
+const runTests = Effect.fn('tests run')(function* (input: TestsInput) {
+  const timeout = input.timeout ?? '3600 seconds'
+  // The plan is read before any child runs: every run below carries `--experimental.recordDependencies`, so a batch that
+  // ran first would rewrite the record with the few files it touched and every other file would read as unrecorded.
+  const plan = input.changedFiles.length === 0 && input.recheck !== true ? undefined : yield* planFor(input)
+  const batch = yield* runVitest({
+    cwd: input.cwd,
+    env: input.env,
+    label: input.files.length > 0 ? `lead paths (${input.files.length})` : 'batch',
+    args: testArgs({ mode: 'run', files: [...input.files, ...input.selection.alwaysRun], projects: input.selection.projects, extra: [] }),
+    timeout,
   })
+  const selected =
+    plan === undefined || plan.kind === 'none'
+      ? undefined
+      : yield* runVitest({
+          cwd: input.cwd,
+          env: input.env,
+          label: plan.kind === 'related' ? 'related' : 'selection',
+          args: testArgs({
+            mode: plan.kind === 'related' ? 'related' : 'run',
+            files: plan.kind === 'full' ? [] : plan.files,
+            projects: input.selection.projects,
+            extra: [],
+          }),
+          timeout,
+        })
+  const failed = [
+    ...new Set([...batch.failedFiles.map(file => relativeTo(input.cwd, file)), ...(selected?.failedFiles ?? []).map(file => relativeTo(input.cwd, file))]),
+  ]
+  const outcomes: Array<GateOutcome> = [
+    { name: 'tests', ok: batch.failedFiles.length === 0, millis: batch.millis, detail: describeReport(batch.report) },
+    ...(plan === undefined
+      ? []
+      : [
+          plan.kind === 'none' || selected === undefined
+            ? ({ name: 'affected', ok: true, millis: 0, detail: `skipped: ${plan.why}` } satisfies GateOutcome)
+            : ({
+                name: 'affected',
+                ok: selected.failedFiles.length === 0,
+                millis: selected.millis,
+                detail: `${describeReport(selected.report)}, ${selected.report.testResults.length} file(s) ${plan.why}`,
+              } satisfies GateOutcome),
+        ]),
+  ]
+  if (failed.length === 0) return { outcomes, flaky: [] } satisfies TestsOutcome
+  const { flaky, stillFailing } = yield* classifyReruns({
+    failedFiles: failed,
+    rerun: file =>
+      Effect.map(
+        runVitest({
+          cwd: input.cwd,
+          env: input.env,
+          label: `rerun ${file}`,
+          args: testArgs({ mode: 'run', files: [file], projects: input.selection.projects, extra: [] }),
+          timeout,
+        }),
+        rerun => {
+          const failures = runVitestFailures(rerun)
+          return failures
+        },
+      ),
+  })
+  if (stillFailing.length > 0) {
+    return yield* new GatesFailed({
+      message: `${stillFailing.length} test failure(s) reproduce outside the batch load.`,
+      hint: 'Fix them: this is a red land, not a flake. Running the file alone (`pnpm exec vitest run <file>`) shows the same failure.',
+      failures: stillFailing,
+      code: exitCodes.gates,
+    })
+  }
+  if (flaky.length > 0 && !input.acceptFlaky) {
+    return yield* new GatesFailed({
+      message: `FLAKY_UNDER_LOAD: ${flaky.length} file(s) failed in the batch and passed alone.`,
+      hint: 'The commit is not proven under load. Rerun the land on a quieter machine, or pass --accept-flaky to land anyway and record it.',
+      failures: flaky.map(file => `FLAKY_UNDER_LOAD ${file}`),
+      code: exitCodes.gates,
+    })
+  }
+
+  return { outcomes, flaky } satisfies TestsOutcome
+})
 
 interface GatesInput extends TestsInput {
   readonly regen: boolean
@@ -715,14 +716,13 @@ const cacheEnabled = (args: ReadonlyArray<string>) => !args.includes('--no-cache
  * decode runs cold rather than failing a land over an optimisation. `--no-cache` (or `input.cache: false`) keeps the
  * context and turns only its reads off, so the pass the run earns is still written back for the next land.
  */
-const cacheOf = (input: GatesInput) =>
-  Effect.gen(function* () {
-    const stdio = yield* Stdio.Stdio
-    const read = input.cache !== false && cacheEnabled(yield* stdio.args)
-    const opened = yield* openCache({ cwd: input.cwd })
+const cacheOf = Effect.fn('cache of')(function* (input: GatesInput) {
+  const stdio = yield* Stdio.Stdio
+  const read = input.cache !== false && cacheEnabled(yield* stdio.args)
+  const opened = yield* openCache({ cwd: input.cwd })
 
-    return Option.getOrUndefined(Option.map(opened, cache => ({ ...cache, read: cache.read && read }) satisfies CacheContext))
-  })
+  return Option.getOrUndefined(Option.map(opened, cache => ({ ...cache, read: cache.read && read }) satisfies CacheContext))
+})
 
 interface GatesOutcome {
   readonly outcomes: ReadonlyArray<GateOutcome>
@@ -747,73 +747,73 @@ const heavyGate = (selection: LandSelection): ReadonlyArray<Gate> =>
     : []
 
 /** Every gate, then the tests: static gates run three at a time, their output printed in a fixed order. */
-const runAll = (input: GatesInput) =>
-  Effect.gen(function* () {
-    const gates = gateList(input)
-    const cache = yield* cacheOf(input)
-    if (input.selection.notice !== '') yield* Console.error(input.selection.notice)
-    const outcomes = yield* Effect.forEach(gates, gate => runGate({ gate, cwd: input.cwd, env: input.env, cache }), { concurrency: 3 })
-    const failed = outcomes.filter(outcome => !outcome.ok)
-    if (failed.length > 0) {
-      return yield* new GatesFailed({
-        message: `${failed.length} of ${outcomes.length} gates failed: ${failed.map(outcome => outcome.name).join(', ')}.`,
-        hint: 'Fix each one; the land never pushes a red tree. `--no-push` leaves the work here if you only wanted the report.',
-        failures: failed.map(outcome => `${outcome.name}: ${outcome.detail}`),
-        code: exitCodes.gates,
-      })
-    }
-    const tests = yield* runTests(input)
-    const heavy = yield* Effect.forEach(heavyGate(input.selection), gate => runGate({ gate, cwd: input.cwd, env: input.env }), {
-      concurrency: 1,
+const runAll = Effect.fn('all run')(function* (input: GatesInput) {
+  const gates = gateList(input)
+  const cache = yield* cacheOf(input)
+  if (input.selection.notice !== '') yield* Console.error(input.selection.notice)
+  const outcomes = yield* Effect.forEach(gates, gate => runGate({ gate, cwd: input.cwd, env: input.env, cache }), { concurrency: 3 })
+  const failed = outcomes.filter(outcome => !outcome.ok)
+  if (failed.length > 0) {
+    return yield* new GatesFailed({
+      message: `${failed.length} of ${outcomes.length} gates failed: ${failed.map(outcome => outcome.name).join(', ')}.`,
+      hint: 'Fix each one; the land never pushes a red tree. `--no-push` leaves the work here if you only wanted the report.',
+      failures: failed.map(outcome => `${outcome.name}: ${outcome.detail}`),
+      code: exitCodes.gates,
     })
-    const heavyFailed = heavy.filter(outcome => !outcome.ok)
-    if (heavyFailed.length > 0) {
-      return yield* new GatesFailed({
-        message: `${heavyFailed.map(outcome => outcome.name).join(', ')} failed.`,
-        hint: 'The unit half is green; the system suite is not. Fix it, or rerun with --no-push to keep the work here.',
-        failures: heavyFailed.map(outcome => `${outcome.name}: ${outcome.detail}`),
-        code: exitCodes.gates,
-      })
-    }
-
-    return { outcomes: [...outcomes, ...tests.outcomes, ...heavy], flaky: tests.flaky } satisfies GatesOutcome
+  }
+  const tests = yield* runTests(input)
+  const heavy = yield* Effect.forEach(heavyGate(input.selection), gate => runGate({ gate, cwd: input.cwd, env: input.env }), {
+    concurrency: 1,
   })
+  const heavyFailed = heavy.filter(outcome => !outcome.ok)
+  if (heavyFailed.length > 0) {
+    return yield* new GatesFailed({
+      message: `${heavyFailed.map(outcome => outcome.name).join(', ')} failed.`,
+      hint: 'The unit half is green; the system suite is not. Fix it, or rerun with --no-push to keep the work here.',
+      failures: heavyFailed.map(outcome => `${outcome.name}: ${outcome.detail}`),
+      code: exitCodes.gates,
+    })
+  }
+
+  return { outcomes: [...outcomes, ...tests.outcomes, ...heavy], flaky: tests.flaky } satisfies GatesOutcome
+})
 
 /**
  * What a land runs when main moved during the gates: rerun the gates the move invalidated, keep the results it did not
  * touch, and run the tests again. The tests are the one thing every move invalidates — any file in the tree can be
  * affected by it — so their related set grows by the moved paths instead of being reused.
  */
-const runAgain = (input: GatesInput & { readonly previous: ReadonlyArray<GateOutcome>; readonly movedPaths: ReadonlyArray<string> }) =>
-  Effect.gen(function* () {
-    const gates = gateList(input)
-    const cache = yield* cacheOf(input)
-    const rerun = new Set(reusable({ previous: input.previous, movedPaths: input.movedPaths, declared: gates }).rerun)
-    const earned = yield* Effect.forEach(
-      gates.filter(gate => rerun.has(gate.name)),
-      gate => runGate({ gate, cwd: input.cwd, env: input.env, cache }),
-      {
-        concurrency: 3,
-      },
-    )
-    const failed = earned.filter(outcome => !outcome.ok)
-    if (failed.length > 0) {
-      return yield* new GatesFailed({
-        message: `${failed.length} of ${rerun.size} gate(s) failed once ${input.movedPaths.length} path(s) landed on the base: ${failed.map(outcome => outcome.name).join(', ')}.`,
-        hint: 'Land again once the findings are fixed; the land never pushes a tree it did not prove against the base it pushes onto.',
-        failures: failed.map(outcome => `${outcome.name}: ${outcome.detail}`),
-        code: exitCodes.gates,
-      })
-    }
-    const byName = new Map([...input.previous, ...earned].map(outcome => [outcome.name, outcome] as const))
-    const merged = gates.flatMap(gate => {
-      const outcome = byName.get(gate.name)
-      return outcome === undefined ? [] : [outcome]
+const runAgain = Effect.fn('again run')(function* (
+  input: GatesInput & { readonly previous: ReadonlyArray<GateOutcome>; readonly movedPaths: ReadonlyArray<string> },
+) {
+  const gates = gateList(input)
+  const cache = yield* cacheOf(input)
+  const rerun = new Set(reusable({ previous: input.previous, movedPaths: input.movedPaths, declared: gates }).rerun)
+  const earned = yield* Effect.forEach(
+    gates.filter(gate => rerun.has(gate.name)),
+    gate => runGate({ gate, cwd: input.cwd, env: input.env, cache }),
+    {
+      concurrency: 3,
+    },
+  )
+  const failed = earned.filter(outcome => !outcome.ok)
+  if (failed.length > 0) {
+    return yield* new GatesFailed({
+      message: `${failed.length} of ${rerun.size} gate(s) failed once ${input.movedPaths.length} path(s) landed on the base: ${failed.map(outcome => outcome.name).join(', ')}.`,
+      hint: 'Land again once the findings are fixed; the land never pushes a tree it did not prove against the base it pushes onto.',
+      failures: failed.map(outcome => `${outcome.name}: ${outcome.detail}`),
+      code: exitCodes.gates,
     })
-    const tests = yield* runTests({ ...input, changedFiles: [...new Set([...input.changedFiles, ...input.movedPaths])], recheck: true })
-
-    return { outcomes: [...merged, ...tests.outcomes], flaky: tests.flaky } satisfies GatesOutcome
+  }
+  const byName = new Map([...input.previous, ...earned].map(outcome => [outcome.name, outcome] as const))
+  const merged = gates.flatMap(gate => {
+    const outcome = byName.get(gate.name)
+    return outcome === undefined ? [] : [outcome]
   })
+  const tests = yield* runTests({ ...input, changedFiles: [...new Set([...input.changedFiles, ...input.movedPaths])], recheck: true })
+
+  return { outcomes: [...merged, ...tests.outcomes], flaky: tests.flaky } satisfies GatesOutcome
+})
 
 /** Every gate this tool runs, in one namespace: definitions, the runner, report parsing and flakes. */
 export const Gates = {

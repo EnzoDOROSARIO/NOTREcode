@@ -92,11 +92,10 @@ export const taskKey = Effect.fn('cache task key')(function* (input: { readonly 
   return { key, inputs: inputs.length }
 })
 
-const store = (input: { readonly context: CacheContext; readonly entry: Entry }) =>
-  Effect.gen(function* () {
-    const entry = input.context.signer === undefined ? input.entry : yield* Stores.sign({ entry: input.entry, signer: input.context.signer })
-    yield* Effect.forEach(input.context.stores, target => target.put(entry), { concurrency: 'unbounded', discard: true })
-  })
+const store = Effect.fn('cache store')(function* (input: { readonly context: CacheContext; readonly entry: Entry }) {
+  const entry = input.context.signer === undefined ? input.entry : yield* Stores.sign({ entry: input.entry, signer: input.context.signer })
+  yield* Effect.forEach(input.context.stores, target => target.put(entry), { concurrency: 'unbounded', discard: true })
+})
 
 const tail = (text: string, lines = 40) => text.split('\n').slice(-lines).join('\n')
 

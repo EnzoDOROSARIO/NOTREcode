@@ -47,14 +47,16 @@ const invalidOf = (what: string, error: unknown, fallbackHint: string): Workflow
 }
 
 /** The project the steps run in: the caller's scope, else the calling thread's. */
-const projectOf = (kernel: KernelShape, invocation: { readonly scope: { readonly thread?: string | undefined; readonly project?: string | undefined } }) =>
-  Effect.gen(function* () {
-    if (invocation.scope.project !== undefined) return invocation.scope.project
-    if (invocation.scope.thread === undefined) return undefined
-    const held = yield* Effect.option(kernel.invoke(threadsGet, { thread: invocation.scope.thread }))
+const projectOf = Effect.fn('project of')(function* (
+  kernel: KernelShape,
+  invocation: { readonly scope: { readonly thread?: string | undefined; readonly project?: string | undefined } },
+) {
+  if (invocation.scope.project !== undefined) return invocation.scope.project
+  if (invocation.scope.thread === undefined) return undefined
+  const held = yield* Effect.option(kernel.invoke(threadsGet, { thread: invocation.scope.thread }))
 
-    return Option.match(held, { onNone: () => undefined, onSome: thread => thread.project ?? undefined })
-  })
+  return Option.match(held, { onNone: () => undefined, onSome: thread => thread.project ?? undefined })
+})
 
 /** Waits until a subagent's run reaches a terminal state, or the window closes on it. */
 const waitForRun = (kernel: KernelShape, runId: string, window: Duration.Duration) =>

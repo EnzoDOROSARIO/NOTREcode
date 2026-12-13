@@ -68,15 +68,14 @@ const staged = (text: string) => {
  * the platform's raw permission bits. `-f` because a tracked file can still match `.gitignore`; `git status` never lists an
  * untracked ignored file, so forcing adds nothing that was not already a tracked change or an unignored new file.
  */
-const worktreeIds = (input: { readonly cwd: string; readonly paths: ReadonlyArray<string>; readonly index: string }) =>
-  Effect.gen(function* () {
-    for (let start = 0; start < input.paths.length; start += 200) {
-      const batch = input.paths.slice(start, start + 200)
-      yield* git({ cwd: input.cwd, args: ['add', '-f', '--', ...batch], env: { GIT_INDEX_FILE: input.index, GIT_LITERAL_PATHSPECS: '1' } })
-    }
+const worktreeIds = Effect.fn('worktree ids')(function* (input: { readonly cwd: string; readonly paths: ReadonlyArray<string>; readonly index: string }) {
+  for (let start = 0; start < input.paths.length; start += 200) {
+    const batch = input.paths.slice(start, start + 200)
+    yield* git({ cwd: input.cwd, args: ['add', '-f', '--', ...batch], env: { GIT_INDEX_FILE: input.index, GIT_LITERAL_PATHSPECS: '1' } })
+  }
 
-    return staged(yield* git({ cwd: input.cwd, args: ['ls-files', '-s', '-z'], env: { GIT_INDEX_FILE: input.index } }))
-  })
+  return staged(yield* git({ cwd: input.cwd, args: ['ls-files', '-s', '-z'], env: { GIT_INDEX_FILE: input.index } }))
+})
 
 /**
  * The whole working tree as content ids: what every task key is computed from. The scratch index is a temporary directory

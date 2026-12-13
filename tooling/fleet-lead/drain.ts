@@ -110,86 +110,82 @@ const withoutLanded = (text: string, landed: ReadonlySet<string>) =>
     })
     .join('\n')
 
-const readOptional = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.readFileString(file).pipe(Effect.catch(() => Effect.succeed('')))
-  })
+const readOptional = Effect.fn('optional read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.readFileString(file).pipe(Effect.catch(() => Effect.succeed('')))
+})
 
-const capture = (command: Command, cwd: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const output = yield* spawner.string(ChildProcess.make(command[0], command.slice(1), { cwd, stdin: 'ignore' }))
+const capture = Effect.fn('fleet-lead capture')(function* (command: Command, cwd: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const output = yield* spawner.string(ChildProcess.make(command[0], command.slice(1), { cwd, stdin: 'ignore' }))
 
-    return output.trim()
-  })
+  return output.trim()
+})
 
-const run = (command: Command, extra: ReadonlyArray<string>, cwd: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+const run = Effect.fn('fleet-lead run')(function* (command: Command, extra: ReadonlyArray<string>, cwd: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
-    return Number(yield* spawner.exitCode(ChildProcess.make(command[0], [...command.slice(1), ...extra], { cwd, stdin: 'ignore' })))
-  })
+  return Number(yield* spawner.exitCode(ChildProcess.make(command[0], [...command.slice(1), ...extra], { cwd, stdin: 'ignore' })))
+})
 
 /**
  * The stack's verdicts, then the queue rewritten with whatever did not land. The text is read again here, after the land
  * returned: a `fleet queue add` during those minutes is a line this run must keep, so the rewrite is derived from the
  * file as it is now, never from the copy the stack was planned with.
  */
-const landStack = (options: DrainOptions, planned: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    // The exit code of the land that refused a member alone; the bisection keeps no such record, so the attempt does.
-    const codes = new Map<string, number>()
-    const key = (members: ReadonlyArray<string>) => members.join('\n')
-    const attempted = yield* bisectLanding({
-      members: planned,
-      attempt: (members: ReadonlyArray<string>) =>
-        run(options.land, members, options.cwd).pipe(
-          Effect.map(code => {
-            codes.set(key(members), code)
-            return code === 0 ? ('pushed' as const) : ('failed' as const)
-          }),
-        ),
-    })
-
-    const tip = attempted.some(entry => entry.verdict === 'pushed') ? yield* capture(options.head, options.cwd) : ''
-    const members: Array<DrainMember> = []
-    for (const entry of attempted) {
-      if (entry.verdict === 'pushed') {
-        members.push({ workspace: entry.member, verdict: 'pushed', detail: tip })
-        continue
-      }
-      const code = codes.get(key([entry.member])) ?? 0
-      const verdict = classify(code)
-      let detail = namedStep(code)
-      if (verdict === 'conflicts') detail = options.conflicts === undefined ? 'conflicts()' : yield* capture(options.conflicts, options.cwd)
-      if (verdict === 'no_workspace') detail = ''
-      members.push({ workspace: entry.member, verdict, detail })
-    }
-
-    const landed = new Set(members.filter(member => member.verdict === 'pushed').map(member => member.workspace))
-    // Re-read, not the planned copy: lines queued while this stack landed survive the rewrite.
-    const fresh = yield* readOptional(options.queue)
-    const remaining = FleetQueue.parse(fresh)
-      .entries.map(entry => entry.workspace)
-      .filter(workspace => !landed.has(workspace))
-    const next = withoutLanded(fresh, landed)
-    if (next === fresh) return { planned: [], members, remaining, written: false } satisfies DrainResult
-    yield* fs.writeFileString(options.queue, next).pipe(
-      Effect.catchTag('PlatformError', cause =>
-        Effect.fail(
-          new DrainRefused({
-            message: `Could not rewrite the queue at ${options.queue}: ${cause.message}`,
-            hint: 'Check the path and its permissions; the verdicts above are still true.',
-            code: 4,
-          }),
-        ),
+const landStack = Effect.fn('land stack')(function* (options: DrainOptions, planned: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  // The exit code of the land that refused a member alone; the bisection keeps no such record, so the attempt does.
+  const codes = new Map<string, number>()
+  const key = (members: ReadonlyArray<string>) => members.join('\n')
+  const attempted = yield* bisectLanding({
+    members: planned,
+    attempt: (members: ReadonlyArray<string>) =>
+      run(options.land, members, options.cwd).pipe(
+        Effect.map(code => {
+          codes.set(key(members), code)
+          return code === 0 ? ('pushed' as const) : ('failed' as const)
+        }),
       ),
-    )
-
-    return { planned: [], members, remaining, written: true } satisfies DrainResult
   })
+
+  const tip = attempted.some(entry => entry.verdict === 'pushed') ? yield* capture(options.head, options.cwd) : ''
+  const members: Array<DrainMember> = []
+  for (const entry of attempted) {
+    if (entry.verdict === 'pushed') {
+      members.push({ workspace: entry.member, verdict: 'pushed', detail: tip })
+      continue
+    }
+    const code = codes.get(key([entry.member])) ?? 0
+    const verdict = classify(code)
+    let detail = namedStep(code)
+    if (verdict === 'conflicts') detail = options.conflicts === undefined ? 'conflicts()' : yield* capture(options.conflicts, options.cwd)
+    if (verdict === 'no_workspace') detail = ''
+    members.push({ workspace: entry.member, verdict, detail })
+  }
+
+  const landed = new Set(members.filter(member => member.verdict === 'pushed').map(member => member.workspace))
+  // Re-read, not the planned copy: lines queued while this stack landed survive the rewrite.
+  const fresh = yield* readOptional(options.queue)
+  const remaining = FleetQueue.parse(fresh)
+    .entries.map(entry => entry.workspace)
+    .filter(workspace => !landed.has(workspace))
+  const next = withoutLanded(fresh, landed)
+  if (next === fresh) return { planned: [], members, remaining, written: false } satisfies DrainResult
+  yield* fs.writeFileString(options.queue, next).pipe(
+    Effect.catchTag('PlatformError', cause =>
+      Effect.fail(
+        new DrainRefused({
+          message: `Could not rewrite the queue at ${options.queue}: ${cause.message}`,
+          hint: 'Check the path and its permissions; the verdicts above are still true.',
+          code: 4,
+        }),
+      ),
+    ),
+  )
+
+  return { planned: [], members, remaining, written: true } satisfies DrainResult
+})
 
 const queueProblems = (options: DrainOptions, problems: ReadonlyArray<{ line: number; reason: string }>) => {
   const detail = problems.map(problem => `line ${problem.line}: ${problem.reason}`).join('; ')
@@ -204,46 +200,44 @@ const queueProblems = (options: DrainOptions, problems: ReadonlyArray<{ line: nu
  * The mutating path: read the queue once the lock is held (a drain that reads first plans a stack against a file another
  * drain may still be rewriting), land it, and let `landStack` re-read for the rewrite.
  */
-const drainLocked = (options: DrainOptions) =>
-  Effect.gen(function* () {
+const drainLocked = Effect.fn('locked drain')(function* (options: DrainOptions) {
+  const text = yield* readOptional(options.queue)
+  const { entries, problems } = FleetQueue.parse(text)
+  if (problems.length > 0) return yield* queueProblems(options, problems)
+  const stack = entries.slice(0, options.batch)
+  const queued = entries.map(entry => entry.workspace)
+  if (stack.length === 0) return { planned: [], members: [], remaining: queued, written: false } satisfies DrainResult
+  return yield* landStack(
+    options,
+    stack.map(entry => entry.workspace),
+  )
+})
+
+export const drain = Effect.fn('fleet-lead drain')(function* (options: DrainOptions) {
+  if (!Number.isSafeInteger(options.batch) || options.batch < 1) {
+    return yield* new DrainRefused({
+      message: `--batch must be a positive whole number, got ${options.batch}.`,
+      hint: 'For example: node --run fleet -- drain --batch 6',
+      code: 2,
+    })
+  }
+  // `--dry-run` answers what the stack would be and touches nothing: no lock, no land, no head, no queue write.
+  if (options.dryRun) {
     const text = yield* readOptional(options.queue)
     const { entries, problems } = FleetQueue.parse(text)
     if (problems.length > 0) return yield* queueProblems(options, problems)
-    const stack = entries.slice(0, options.batch)
-    const queued = entries.map(entry => entry.workspace)
-    if (stack.length === 0) return { planned: [], members: [], remaining: queued, written: false } satisfies DrainResult
-    return yield* landStack(
-      options,
-      stack.map(entry => entry.workspace),
-    )
-  })
+    const empty: DrainResult = { planned: [], members: [], remaining: entries.map(entry => entry.workspace), written: false }
+    return { ...empty, planned: entries.slice(0, options.batch).map(entry => entry.workspace) } satisfies DrainResult
+  }
 
-export const drain = (options: DrainOptions) =>
-  Effect.gen(function* () {
-    if (!Number.isSafeInteger(options.batch) || options.batch < 1) {
-      return yield* new DrainRefused({
-        message: `--batch must be a positive whole number, got ${options.batch}.`,
-        hint: 'For example: node --run fleet -- drain --batch 6',
-        code: 2,
-      })
-    }
-    // `--dry-run` answers what the stack would be and touches nothing: no lock, no land, no head, no queue write.
-    if (options.dryRun) {
-      const text = yield* readOptional(options.queue)
-      const { entries, problems } = FleetQueue.parse(text)
-      if (problems.length > 0) return yield* queueProblems(options, problems)
-      const empty: DrainResult = { planned: [], members: [], remaining: entries.map(entry => entry.workspace), written: false }
-      return { ...empty, planned: entries.slice(0, options.batch).map(entry => entry.workspace) } satisfies DrainResult
-    }
-
-    const lock = yield* acquireLock({ lock: options.lock, pid: options.pid, token: options.token, isAlive: options.isAlive })
-    if (lock === null) {
-      return yield* new DrainRefused({
-        message: `Another drain holds ${options.lock}.`,
-        hint: 'Wait for the running drain to finish, or remove the lock only after verifying the pid it names is gone.',
-        code: 4,
-      })
-    }
-    // `onExit`, not `ensuring`: a release that cannot remove its own lock has to surface, not be swallowed.
-    return yield* drainLocked(options).pipe(Effect.onExit(() => lock.release))
-  })
+  const lock = yield* acquireLock({ lock: options.lock, pid: options.pid, token: options.token, isAlive: options.isAlive })
+  if (lock === null) {
+    return yield* new DrainRefused({
+      message: `Another drain holds ${options.lock}.`,
+      hint: 'Wait for the running drain to finish, or remove the lock only after verifying the pid it names is gone.',
+      code: 4,
+    })
+  }
+  // `onExit`, not `ensuring`: a release that cannot remove its own lock has to surface, not be swallowed.
+  return yield* drainLocked(options).pipe(Effect.onExit(() => lock.release))
+})

@@ -316,14 +316,13 @@ const admit = Effect.fn('ci throttle admit')(function* (input: { readonly confir
 })
 
 /** The state the core wrote, or null when the tick held before one existed. */
-const readState = (services: Services, config: Resolved) =>
-  Effect.gen(function* () {
-    const exists = yield* services.fs.exists(config.stateFile).pipe(Effect.orElseSucceed(() => false))
-    if (!exists) return null
-    const text = yield* services.fs.readFileString(config.stateFile).pipe(Effect.orElseSucceed(() => ''))
+const readState = Effect.fn('state read')(function* (services: Services, config: Resolved) {
+  const exists = yield* services.fs.exists(config.stateFile).pipe(Effect.orElseSucceed(() => false))
+  if (!exists) return null
+  const text = yield* services.fs.readFileString(config.stateFile).pipe(Effect.orElseSucceed(() => ''))
 
-    return Option.getOrNull(Schema.decodeUnknownOption(stateJson)(text))
-  })
+  return Option.getOrNull(Schema.decodeUnknownOption(stateJson)(text))
+})
 
 const pendingOf = (state: typeof ThrottleState.Type | null) =>
   state === null || state.inFlight === undefined || state.inFlight === null ? null : state.inFlight

@@ -55,45 +55,43 @@ const parseJson = (options: { readonly text: string; readonly what: string; read
     )
 
 /** `--input`: one JSON object (or `-` for stdin) the flags are applied on top of. */
-const baseInput = (options: { readonly input: string | undefined; readonly operationId: string }) =>
-  Effect.gen(function* () {
-    if (options.input === undefined) return {}
-    const text = yield* readInput(options.input)
-    const parsed = yield* parseJson({ text: text.trim().length === 0 ? '{}' : text, what: '--input', operationId: options.operationId })
-    const object = objectOf(parsed)
-    if (object === undefined)
-      return yield* cliErrors.failure('--input must be a JSON object', `Pass '{"key": "value"}', or use the flags \`--help\` lists.`, 'invalid_value')
+const baseInput = Effect.fn('base input')(function* (options: { readonly input: string | undefined; readonly operationId: string }) {
+  if (options.input === undefined) return {}
+  const text = yield* readInput(options.input)
+  const parsed = yield* parseJson({ text: text.trim().length === 0 ? '{}' : text, what: '--input', operationId: options.operationId })
+  const object = objectOf(parsed)
+  if (object === undefined)
+    return yield* cliErrors.failure('--input must be a JSON object', `Pass '{"key": "value"}', or use the flags \`--help\` lists.`, 'invalid_value')
 
-    return object
-  })
+  return object
+})
 
 /**
  * A positional argument arrives as text; an `integer`, `number` or `boolean` field gets the value its JSON Schema
  * expects (`notre pr-steward watch owner/repo 42` sends `number: 42`), so the kernel's decode sees the same input as a flag.
  */
-const positionalValue = (options: { readonly field: FieldSpec; readonly text: string; readonly usage: string }) =>
-  Effect.gen(function* () {
-    const field = options.field
-    if (field.type === 'integer' || field.type === 'number') {
-      const value = options.text.trim() === '' ? Number.NaN : Number(options.text)
-      if (Number.isFinite(value) && (field.type === 'number' || Number.isInteger(value))) return value
-      return yield* cliErrors.failure(
-        `<${field.flag}> must be ${field.type === 'integer' ? 'a whole number' : 'a number'}, not "${options.text}"`,
-        `Pass a ${field.type === 'integer' ? 'whole number' : 'number'}: \`${options.usage} … <${field.flag}>\`; \`${options.usage} --help\` describes it.`,
-        'invalid_value',
-      )
-    }
-    if (field.type === 'boolean') {
-      if (options.text === 'true' || options.text === 'false') return options.text === 'true'
-      return yield* cliErrors.failure(
-        `<${field.flag}> must be true or false, not "${options.text}"`,
-        `Pass true or false; \`${options.usage} --help\` describes it.`,
-        'invalid_value',
-      )
-    }
+const positionalValue = Effect.fn('positional value')(function* (options: { readonly field: FieldSpec; readonly text: string; readonly usage: string }) {
+  const field = options.field
+  if (field.type === 'integer' || field.type === 'number') {
+    const value = options.text.trim() === '' ? Number.NaN : Number(options.text)
+    if (Number.isFinite(value) && (field.type === 'number' || Number.isInteger(value))) return value
+    return yield* cliErrors.failure(
+      `<${field.flag}> must be ${field.type === 'integer' ? 'a whole number' : 'a number'}, not "${options.text}"`,
+      `Pass a ${field.type === 'integer' ? 'whole number' : 'number'}: \`${options.usage} … <${field.flag}>\`; \`${options.usage} --help\` describes it.`,
+      'invalid_value',
+    )
+  }
+  if (field.type === 'boolean') {
+    if (options.text === 'true' || options.text === 'false') return options.text === 'true'
+    return yield* cliErrors.failure(
+      `<${field.flag}> must be true or false, not "${options.text}"`,
+      `Pass true or false; \`${options.usage} --help\` describes it.`,
+      'invalid_value',
+    )
+  }
 
-    return options.text
-  })
+  return options.text
+})
 
 /**
  * A flag's value as the input wants it: a `json` field's text parsed, and a number or boolean field's text (a REPL slash
@@ -108,43 +106,42 @@ const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; re
 }
 
 /** The input a generated command sends: `--input`, then the flags, then the positional arguments (or their variables). */
-export const generatedInput = (options: {
+export const generatedInput = Effect.fn('generated input')(function* (options: {
   readonly command: GeneratedCommand
   readonly values: ReadonlyArray<unknown>
   readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
   readonly input: string | undefined
-}) =>
-  Effect.gen(function* () {
-    const command = options.command
-    const operationId = command.exposed.operation
-    const usage = `notre ${command.path.join(' ')}`
-    const base = yield* baseInput({ input: options.input, operationId })
-    const withFlags = yield* Effect.reduce(
-      command.fields.map((field, index) => ({ field, raw: options.values[index] })),
-      (): InputObject => base,
-      (input, { field, raw }) =>
-        raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId, usage }), value => setAt(input, field.key, value)),
-    )
-    return yield* Effect.reduce(
-      command.positionals.map((positional, index) => ({ positional, given: options.positionals[index] })),
-      (): InputObject => withFlags,
-      (current, { positional, given }) =>
-        Effect.gen(function* () {
-          const convert = (text: string) => positionalValue({ field: positional.field, text, usage })
-          // An argument wins over the flag; the environment fills only what neither set (`NOTRE_THREAD_ID` in a turn).
-          if (given !== undefined)
-            return setAt(
-              current,
-              positional.field.key,
-              typeof given === 'string' ? (positional.variadic ? [yield* convert(given)] : yield* convert(given)) : yield* Effect.forEach(given, convert),
-            )
-          if (positional.env === undefined || getAt(current, positional.field.key) !== undefined) return current
-          const fromEnv = yield* Config.option(Config.String(positional.env)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+}) {
+  const command = options.command
+  const operationId = command.exposed.operation
+  const usage = `notre ${command.path.join(' ')}`
+  const base = yield* baseInput({ input: options.input, operationId })
+  const withFlags = yield* Effect.reduce(
+    command.fields.map((field, index) => ({ field, raw: options.values[index] })),
+    (): InputObject => base,
+    (input, { field, raw }) =>
+      raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId, usage }), value => setAt(input, field.key, value)),
+  )
+  return yield* Effect.reduce(
+    command.positionals.map((positional, index) => ({ positional, given: options.positionals[index] })),
+    (): InputObject => withFlags,
+    (current, { positional, given }) =>
+      Effect.gen(function* () {
+        const convert = (text: string) => positionalValue({ field: positional.field, text, usage })
+        // An argument wins over the flag; the environment fills only what neither set (`NOTRE_THREAD_ID` in a turn).
+        if (given !== undefined)
+          return setAt(
+            current,
+            positional.field.key,
+            typeof given === 'string' ? (positional.variadic ? [yield* convert(given)] : yield* convert(given)) : yield* Effect.forEach(given, convert),
+          )
+        if (positional.env === undefined || getAt(current, positional.field.key) !== undefined) return current
+        const fromEnv = yield* Config.option(Config.String(positional.env)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
-          return Option.isNone(fromEnv) ? current : setAt(current, positional.field.key, yield* convert(fromEnv.value))
-        }),
-    )
-  })
+        return Option.isNone(fromEnv) ? current : setAt(current, positional.field.key, yield* convert(fromEnv.value))
+      }),
+  )
+})
 
 /** A mutation with a boolean `wait` field the caller left unset: its default depends on who keeps the work alive. */
 const waitIsDefaulted = (command: GeneratedCommand, input: InputObject) =>
@@ -315,190 +312,185 @@ export interface GeneratedCall {
  * kernel validates the input against the operation's Schema exactly as for MCP and agents.
  * It answers the operation's output, which a REPL reads further (a plugin `/` command's `opens`).
  */
-export const callGenerated = (options: GeneratedCall & { readonly target?: CallTarget }) =>
-  Effect.gen(function* () {
-    const command = options.command
-    const operationId = command.exposed.operation
-    const usage = `notre ${command.path.join(' ')}`
-    const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
-    const route = yield* queryRouteOf({ target: owned, command })
-    const daemon = route?._tag === 'Daemon' ? { url: route.url, token: route.token } : undefined
-    const target: CallTarget = daemon === undefined ? owned : { _tag: 'Remote', ...daemon }
-    // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
-    const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
-    // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
-    const returnsAtOnce = target._tag === 'Remote' && waitIsDefaulted(command, input)
-    const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
-    if (missing.length > 0) {
-      const argumentOf = (field: FieldSpec) => command.positionals.find(each => each.field.flag === field.flag)
-      const spelled = (field: FieldSpec) => {
-        const positional = argumentOf(field)
-        return positional === undefined ? `--${field.flag}` : `<${field.flag}${positional.variadic ? '…' : ''}>`
-      }
-      const arguments_ = command.positionals.map(each => `<${each.field.flag}${each.variadic ? '…' : ''}>`).join(' ')
-      const flags = missing.filter(field => argumentOf(field) === undefined).map(field => `--${field.flag} <${field.type}>`)
-      return yield* cliErrors.failure(
-        `${usage} needs ${missing.map(spelled).join(', ')}`,
-        `Run \`${`${usage} ${arguments_}`.trim()}${flags.length === 0 ? '' : ` ${flags.join(' ')}`}\`, or pass the whole input with --input; \`${usage} --help\` lists every flag.`,
-        'missing_required',
-      )
+export const callGenerated = Effect.fn('call generated')(function* (options: GeneratedCall & { readonly target?: CallTarget }) {
+  const command = options.command
+  const operationId = command.exposed.operation
+  const usage = `notre ${command.path.join(' ')}`
+  const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
+  const route = yield* queryRouteOf({ target: owned, command })
+  const daemon = route?._tag === 'Daemon' ? { url: route.url, token: route.token } : undefined
+  const target: CallTarget = daemon === undefined ? owned : { _tag: 'Remote', ...daemon }
+  // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
+  const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
+  // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
+  const returnsAtOnce = target._tag === 'Remote' && waitIsDefaulted(command, input)
+  const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
+  if (missing.length > 0) {
+    const argumentOf = (field: FieldSpec) => command.positionals.find(each => each.field.flag === field.flag)
+    const spelled = (field: FieldSpec) => {
+      const positional = argumentOf(field)
+      return positional === undefined ? `--${field.flag}` : `<${field.flag}${positional.variadic ? '…' : ''}>`
     }
-    // An optional opt-in off a terminal (a pipe, `--json`): the call without it is the preview, answered and rendered as
-    // any call is, and it exits 0 because nothing changed (golden rule 17). A terminal still previews, then asks.
-    const previewOnly =
-      command.previewFirst && !options.yes && ((yield* CliSettings).json || !(yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdinIsTerminal)))
-    if (command.destructive && !previewOnly) {
-      // An optional opt-in: the call without it changes nothing and answers what the confirmed one would do.
-      const preview =
-        command.previewFirst && !options.yes
-          ? target._tag === 'Remote'
-            ? yield* onServer(target, server =>
-                Effect.flatMap(
-                  Effect.promise(() => import('../server-call.ts')),
-                  remote => remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, input),
-                ),
-              )
-            : yield* locally({
-                command,
-                use: kernel => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
-              })
-          : undefined
-      const previewSpec = command.exposed.render
-      const previewText = previewSpec?._tag === 'Text' && preview !== undefined ? renderOutput({ spec: previewSpec, output: preview, input }) : undefined
-      if (previewText !== undefined && previewText.table === undefined)
-        yield* Effect.flatMap(Output, out => Effect.forEach(previewText.lines, line => out.line(line.text), { discard: true }))
-      else if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
-      const accepted = yield* confirm({
-        yes: options.yes,
-        question:
-          preview === undefined ? `${operationId} ${JSON.stringify(input)}: ${command.exposed.description}` : `${operationId}: apply the preview above?`,
-        unattended: { message: `${usage} is destructive and needs a confirmation`, hint: `Re-run with --yes once you are sure: \`${usage} … --yes\`.` },
-      })
-      if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
-    }
-    const final = command.confirmKey === undefined || previewOnly ? input : setAt(input, [command.confirmKey], true)
-    /**
-     * `notre web login` must name the address the running `notre serve` bound: a link minted from config alone can point at a
-     * port nothing listens on. The preflight is loaded on demand, so a generated command never pulls it (or its HTTP client).
-     */
-    const sent =
-      target._tag === 'Local' && operationId === 'web.login' && final['origin'] === undefined
-        ? yield* Effect.promise(() => import('../served.ts')).pipe(
-            Effect.flatMap(module => module.served.requireOrigin),
-            Effect.map(value => setAt(final, ['origin'], value)),
-          )
-        : final
-    const spec = command.exposed.render
-    const settings = yield* CliSettings
-    /**
-     * `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. A formatter is
-     * presentation only: `--json` wants the encoded output and `--quiet` prints no human success at all, so neither calls
-     * it (an operation that spends a call, or fails, must not run for text nobody prints).
-     */
-    const renderWith = (
-      output: unknown,
-      format: (formatter: string, formatterInput: unknown) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>,
-    ) =>
-      Effect.gen(function* () {
-        if (spec === undefined || settings.json || settings.quiet) return { output, rendered: undefined }
-        if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
-        return { output, rendered: renderedFromFormatter(yield* format(spec.operation, { operation: operationId, input: final, output })) }
-      })
-    const inProcess = locally({
-      command,
-      use: kernel =>
-        Effect.flatMap(kernel.invokeEncoded(operationId, sent).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
-          renderWith(output, (formatter, formatterInput) =>
-            kernel
-              .invokeEncoded(formatter, formatterInput)
-              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
-          ),
-        ),
+    const arguments_ = command.positionals.map(each => `<${each.field.flag}${each.variadic ? '…' : ''}>`).join(' ')
+    const flags = missing.filter(field => argumentOf(field) === undefined).map(field => `--${field.flag} <${field.type}>`)
+    return yield* cliErrors.failure(
+      `${usage} needs ${missing.map(spelled).join(', ')}`,
+      `Run \`${`${usage} ${arguments_}`.trim()}${flags.length === 0 ? '' : ` ${flags.join(' ')}`}\`, or pass the whole input with --input; \`${usage} --help\` lists every flag.`,
+      'missing_required',
+    )
+  }
+  // An optional opt-in off a terminal (a pipe, `--json`): the call without it is the preview, answered and rendered as
+  // any call is, and it exits 0 because nothing changed (golden rule 17). A terminal still previews, then asks.
+  const previewOnly =
+    command.previewFirst && !options.yes && ((yield* CliSettings).json || !(yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdinIsTerminal)))
+  if (command.destructive && !previewOnly) {
+    // An optional opt-in: the call without it changes nothing and answers what the confirmed one would do.
+    const preview =
+      command.previewFirst && !options.yes
+        ? target._tag === 'Remote'
+          ? yield* onServer(target, server =>
+              Effect.flatMap(
+                Effect.promise(() => import('../server-call.ts')),
+                remote => remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, input),
+              ),
+            )
+          : yield* locally({
+              command,
+              use: kernel => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
+            })
+        : undefined
+    const previewSpec = command.exposed.render
+    const previewText = previewSpec?._tag === 'Text' && preview !== undefined ? renderOutput({ spec: previewSpec, output: preview, input }) : undefined
+    if (previewText !== undefined && previewText.table === undefined)
+      yield* Effect.flatMap(Output, out => Effect.forEach(previewText.lines, line => out.line(line.text), { discard: true }))
+    else if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
+    const accepted = yield* confirm({
+      yes: options.yes,
+      question: preview === undefined ? `${operationId} ${JSON.stringify(input)}: ${command.exposed.description}` : `${operationId}: apply the preview above?`,
+      unattended: { message: `${usage} is destructive and needs a confirmation`, hint: `Re-run with --yes once you are sure: \`${usage} … --yes\`.` },
     })
-    // What the daemon answered as the operation's own failure is the answer; anything else (it is gone, refused the
-    // project, or runs another shape) means the read runs here instead, as if no daemon had been found.
-    const answeredByServer = new WeakSet<CliFailure>()
-    let fellBack = false
-    const renderServerError = (error: WireError) => {
-      const failure = cliErrors.renderCommandError(error)
-      answeredByServer.add(failure)
-      return failure
-    }
-    const { output, rendered } =
-      target._tag === 'Remote'
-        ? yield* onServer(target, server =>
-            Effect.flatMap(
-              Effect.promise(() => import('../server-call.ts')),
-              remote =>
-                Effect.flatMap(remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, final, { renderError: renderServerError }), output =>
-                  renderWith(output, (formatter, formatterInput) =>
-                    remote.invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput, { renderError: renderServerError }),
-                  ),
-                ),
-            ),
-          ).pipe(
-            Effect.catchIf(
-              failure => daemon !== undefined && !answeredByServer.has(failure),
-              () =>
-                Effect.suspend(() => {
-                  fellBack = true
-                  return inProcess
-                }),
-            ),
-          )
-        : yield* inProcess
-    if (route !== undefined) yield* recordRoute({ operation: operationId, route: route._tag === 'InProcess' ? route.reason : fellBack ? 'fallback' : 'daemon' })
-    const out = yield* Output
-    /**
-     * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width
-     * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at).
-     */
-    const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal> => {
-      const table = value.table
-      return table === undefined ? Effect.succeed(value.lines) : Effect.map(terminalWidth, width => TableLayout.lines({ table, after: value.after, width }))
-    }
-    yield* render(
-      output,
-      rendered !== undefined
-        ? Effect.flatMap(humanLines(rendered), lines =>
-            Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
-          )
-        : typeof output === 'string'
-          ? out.line(output)
-          : Effect.flatMap(formats.prettyJson(output), text => out.line(text)),
-    )
-    const hint = returnsAtOnce ? watchHint(output) : undefined
-    if (hint !== undefined) yield* out.status(hint)
-    // A queue mutation that recorded an entry instead of starting it says so: its note names `notre serve`, the command that
-    // owns the pump. A landing that started needs no line — `watchHint` covers a run a server keeps.
-    const queued =
-      hint !== undefined || settings.json || settings.quiet
-        ? Option.none<string>()
-        : Option.flatMap(Schema.decodeUnknownOption(QueuedEntry)(output), entry =>
-            entry.status === 'queued' && entry.note !== null && entry.note.includes('notre serve') ? Option.some(entry.note) : Option.none<string>(),
-          )
-    if (Option.isSome(queued)) yield* out.status(queued.value)
-    // A command whose output is a verdict exits non-zero on the failing value: the report is already on stdout, so a
-    // script or a CI step that ran `notre doctor` fails with the installation instead of passing on it.
-    const verdict = command.verdict
-    const reported = verdict === undefined ? undefined : getAt(objectOf(output) ?? {}, verdict.field.split('.'))
-    if (verdict !== undefined && reported !== undefined && verdict.fail.includes(String(reported))) {
-      return yield* cliErrors.failure(
-        `${usage} reported ${verdict.field} ${String(reported)}`,
-        verdict.hint ?? 'Fix each failing entry above: its own hint says what to change, and running it again is the check.',
-      )
-    }
-    // An empty sign-in list says which installation it read: the page's server may run under another `NOTRECODE_HOME`.
-    if (
-      target._tag === 'Local' &&
-      operationId === 'web.accessRequests' &&
-      !settings.json &&
-      Option.exists(decodeRequestList(output), listed => listed.requests.length === 0)
-    )
-      yield* Effect.promise(() => import('../served.ts')).pipe(
-        Effect.flatMap(module => module.served.whereRequestsWait),
-        Effect.flatMap(line => out.status(line)),
-      )
-
-    return output
+    if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
+  }
+  const final = command.confirmKey === undefined || previewOnly ? input : setAt(input, [command.confirmKey], true)
+  /**
+   * `notre web login` must name the address the running `notre serve` bound: a link minted from config alone can point at a
+   * port nothing listens on. The preflight is loaded on demand, so a generated command never pulls it (or its HTTP client).
+   */
+  const sent =
+    target._tag === 'Local' && operationId === 'web.login' && final['origin'] === undefined
+      ? yield* Effect.promise(() => import('../served.ts')).pipe(
+          Effect.flatMap(module => module.served.requireOrigin),
+          Effect.map(value => setAt(final, ['origin'], value)),
+        )
+      : final
+  const spec = command.exposed.render
+  const settings = yield* CliSettings
+  /**
+   * `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. A formatter is
+   * presentation only: `--json` wants the encoded output and `--quiet` prints no human success at all, so neither calls
+   * it (an operation that spends a call, or fails, must not run for text nobody prints).
+   */
+  const renderWith = (output: unknown, format: (formatter: string, formatterInput: unknown) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>) =>
+    Effect.gen(function* () {
+      if (spec === undefined || settings.json || settings.quiet) return { output, rendered: undefined }
+      if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
+      return { output, rendered: renderedFromFormatter(yield* format(spec.operation, { operation: operationId, input: final, output })) }
+    })
+  const inProcess = locally({
+    command,
+    use: kernel =>
+      Effect.flatMap(kernel.invokeEncoded(operationId, sent).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
+        renderWith(output, (formatter, formatterInput) =>
+          kernel
+            .invokeEncoded(formatter, formatterInput)
+            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
+        ),
+      ),
   })
+  // What the daemon answered as the operation's own failure is the answer; anything else (it is gone, refused the
+  // project, or runs another shape) means the read runs here instead, as if no daemon had been found.
+  const answeredByServer = new WeakSet<CliFailure>()
+  let fellBack = false
+  const renderServerError = (error: WireError) => {
+    const failure = cliErrors.renderCommandError(error)
+    answeredByServer.add(failure)
+    return failure
+  }
+  const { output, rendered } =
+    target._tag === 'Remote'
+      ? yield* onServer(target, server =>
+          Effect.flatMap(
+            Effect.promise(() => import('../server-call.ts')),
+            remote =>
+              Effect.flatMap(remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, final, { renderError: renderServerError }), output =>
+                renderWith(output, (formatter, formatterInput) =>
+                  remote.invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput, { renderError: renderServerError }),
+                ),
+              ),
+          ),
+        ).pipe(
+          Effect.catchIf(
+            failure => daemon !== undefined && !answeredByServer.has(failure),
+            () =>
+              Effect.suspend(() => {
+                fellBack = true
+                return inProcess
+              }),
+          ),
+        )
+      : yield* inProcess
+  if (route !== undefined) yield* recordRoute({ operation: operationId, route: route._tag === 'InProcess' ? route.reason : fellBack ? 'fallback' : 'daemon' })
+  const out = yield* Output
+  /**
+   * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width
+   * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at).
+   */
+  const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal> => {
+    const table = value.table
+    return table === undefined ? Effect.succeed(value.lines) : Effect.map(terminalWidth, width => TableLayout.lines({ table, after: value.after, width }))
+  }
+  yield* render(
+    output,
+    rendered !== undefined
+      ? Effect.flatMap(humanLines(rendered), lines =>
+          Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
+        )
+      : typeof output === 'string'
+        ? out.line(output)
+        : Effect.flatMap(formats.prettyJson(output), text => out.line(text)),
+  )
+  const hint = returnsAtOnce ? watchHint(output) : undefined
+  if (hint !== undefined) yield* out.status(hint)
+  // A queue mutation that recorded an entry instead of starting it says so: its note names `notre serve`, the command that
+  // owns the pump. A landing that started needs no line — `watchHint` covers a run a server keeps.
+  const queued =
+    hint !== undefined || settings.json || settings.quiet
+      ? Option.none<string>()
+      : Option.flatMap(Schema.decodeUnknownOption(QueuedEntry)(output), entry =>
+          entry.status === 'queued' && entry.note !== null && entry.note.includes('notre serve') ? Option.some(entry.note) : Option.none<string>(),
+        )
+  if (Option.isSome(queued)) yield* out.status(queued.value)
+  // A command whose output is a verdict exits non-zero on the failing value: the report is already on stdout, so a
+  // script or a CI step that ran `notre doctor` fails with the installation instead of passing on it.
+  const verdict = command.verdict
+  const reported = verdict === undefined ? undefined : getAt(objectOf(output) ?? {}, verdict.field.split('.'))
+  if (verdict !== undefined && reported !== undefined && verdict.fail.includes(String(reported))) {
+    return yield* cliErrors.failure(
+      `${usage} reported ${verdict.field} ${String(reported)}`,
+      verdict.hint ?? 'Fix each failing entry above: its own hint says what to change, and running it again is the check.',
+    )
+  }
+  // An empty sign-in list says which installation it read: the page's server may run under another `NOTRECODE_HOME`.
+  if (
+    target._tag === 'Local' &&
+    operationId === 'web.accessRequests' &&
+    !settings.json &&
+    Option.exists(decodeRequestList(output), listed => listed.requests.length === 0)
+  )
+    yield* Effect.promise(() => import('../served.ts')).pipe(
+      Effect.flatMap(module => module.served.whereRequestsWait),
+      Effect.flatMap(line => out.status(line)),
+    )
+
+  return output
+})

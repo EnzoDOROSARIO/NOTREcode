@@ -160,16 +160,15 @@ interface Live {
  */
 const lives = new WeakMap<SqlClient.SqlClient, Live>()
 
-const liveFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = lives.get(sql)
-    if (existing) return existing
-    const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1), presence: makePresence() }
+const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
+  const existing = lives.get(sql)
+  if (existing) return existing
+  const created: Live = { bus: yield* EventBus, writes: yield* Semaphore.make(1), presence: makePresence() }
 
-    const live = lives.get(sql) ?? created
-    lives.set(sql, live)
-    return live
-  })
+  const live = lives.get(sql) ?? created
+  lives.set(sql, live)
+  return live
+})
 
 /**
  * Threads, messages, search, fork and export/import over SQLite. Setup needs the `SqlClient` the entry point provides

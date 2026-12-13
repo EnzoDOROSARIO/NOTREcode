@@ -29,25 +29,24 @@ const unitMillis = (unit: string | undefined): number | undefined => {
  * `--since` is a duration back from now (`7d`, `24h`, `90m`, `2w`) or a date (ISO 8601, e.g. `2026-11-01`).
  * An unreadable value is a usage error naming both accepted forms, never a silently unbounded report.
  */
-const sinceFrom = (value: string) =>
-  Effect.gen(function* () {
-    const match = durationPattern.exec(value)
-    const millis = match === null ? undefined : unitMillis(match.groups?.unit)
-    if (match !== null && millis !== undefined) {
-      const amount = Number(match.groups?.amount)
-      const now = yield* Clock.currentTimeMillis
-      return now - amount * millis
-    }
-    const at = Date.parse(value)
-    if (Number.isNaN(at))
-      return yield* failure(
-        `--since ${value} is not a duration or a date`,
-        'Use a duration such as 7d, 24h or 90m, or an ISO date such as 2026-11-01.',
-        'invalid_value',
-      )
+const sinceFrom = Effect.fn('since from')(function* (value: string) {
+  const match = durationPattern.exec(value)
+  const millis = match === null ? undefined : unitMillis(match.groups?.unit)
+  if (match !== null && millis !== undefined) {
+    const amount = Number(match.groups?.amount)
+    const now = yield* Clock.currentTimeMillis
+    return now - amount * millis
+  }
+  const at = Date.parse(value)
+  if (Number.isNaN(at))
+    return yield* failure(
+      `--since ${value} is not a duration or a date`,
+      'Use a duration such as 7d, 24h or 90m, or an ISO date such as 2026-11-01.',
+      'invalid_value',
+    )
 
-    return at
-  })
+  return at
+})
 
 /**
  * The report query from the flags, decoded through the operation's own Schema: an omitted filter is left out (it must
@@ -78,28 +77,27 @@ const reportLines = (groups: ReadonlyArray<UsageGroup>, groupBy: UsageGroupBy) =
 }
 
 /** `notre usage` and `notre usage report`: the same report, grouped by participant unless `--by` names another. */
-const report = (options: {
+const report = Effect.fn('observability report')(function* (options: {
   readonly by?: (typeof groupBys)[number] | undefined
   readonly since?: string | undefined
   readonly account?: string | undefined
   readonly project?: string | undefined
   readonly provider?: string | undefined
   readonly model?: string | undefined
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const from = options.since === undefined ? undefined : yield* sinceFrom(options.since)
-    const groupBy = options.by ?? 'participant'
-    const asked = yield* caller.invoke(
-      usageReport,
-      queryOf({ groupBy, from, account: options.account, project: options.project, provider: options.provider, model: options.model }),
-    )
-    yield* render(
-      asked,
-      asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(reportLines(asked.groups, groupBy), line => out.line(line), { discard: true }),
-    )
-  })
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const from = options.since === undefined ? undefined : yield* sinceFrom(options.since)
+  const groupBy = options.by ?? 'participant'
+  const asked = yield* caller.invoke(
+    usageReport,
+    queryOf({ groupBy, from, account: options.account, project: options.project, provider: options.provider, model: options.model }),
+  )
+  yield* render(
+    asked,
+    asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(reportLines(asked.groups, groupBy), line => out.line(line), { discard: true }),
+  )
+})
 
 /** The two `usage` rows share one module: `notre usage` runs the report, `notre usage report` is the same command spelled out. */
 export const usageCommand = defineCliCommand({

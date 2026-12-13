@@ -199,29 +199,33 @@ interface Lookup {
  * takes the unsigned entries this machine wrote for itself, and only from its local store: an unsigned remote entry is
  * never authority.
  */
-const lookup = (input: { readonly stores: ReadonlyArray<Store>; readonly key: string; readonly trust: Trust; readonly trusted: TrustedKeys }) =>
-  Effect.gen(function* () {
-    const probe = (store: Store, index: number) =>
-      Effect.gen(function* () {
-        const found = yield* store.get(input.key)
-        if (Option.isNone(found) || found.value.key !== input.key || !found.value.ok) return Option.none<Lookup>()
-        const signed = yield* verify({ entry: found.value, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
+const lookup = Effect.fn('cache lookup')(function* (input: {
+  readonly stores: ReadonlyArray<Store>
+  readonly key: string
+  readonly trust: Trust
+  readonly trusted: TrustedKeys
+}) {
+  const probe = (store: Store, index: number) =>
+    Effect.gen(function* () {
+      const found = yield* store.get(input.key)
+      if (Option.isNone(found) || found.value.key !== input.key || !found.value.ok) return Option.none<Lookup>()
+      const signed = yield* verify({ entry: found.value, trusted: input.trusted }).pipe(Effect.orElseSucceed(() => false))
 
-        const accepted = signed || (input.trust === 'any' && index === 0 && found.value.signature === undefined)
-        return accepted ? Option.some({ entry: found.value, from: store.name } satisfies Lookup) : Option.none<Lookup>()
-      })
-    const [local, ...remotes] = input.stores
-    if (local !== undefined) {
-      const found = yield* probe(local, 0)
-      if (Option.isSome(found)) return found
-    }
-    const answers = yield* Effect.forEach(remotes, store => probe(store, 1), { concurrency: 'unbounded' })
-    const hit = answers.find(Option.isSome)
-    if (hit === undefined) return Option.none<Lookup>()
-    yield* local?.put(hit.value.entry) ?? Effect.void
+      const accepted = signed || (input.trust === 'any' && index === 0 && found.value.signature === undefined)
+      return accepted ? Option.some({ entry: found.value, from: store.name } satisfies Lookup) : Option.none<Lookup>()
+    })
+  const [local, ...remotes] = input.stores
+  if (local !== undefined) {
+    const found = yield* probe(local, 0)
+    if (Option.isSome(found)) return found
+  }
+  const answers = yield* Effect.forEach(remotes, store => probe(store, 1), { concurrency: 'unbounded' })
+  const hit = answers.find(Option.isSome)
+  if (hit === undefined) return Option.none<Lookup>()
+  yield* local?.put(hit.value.entry) ?? Effect.void
 
-    return hit
-  })
+  return hit
+})
 
 /** Signing, the two backends and the trusted lookup, in one namespace. */
 export const Stores = { sign, verify, generateSigner, signerFromSeed, localStore, httpStore, lookup } as const

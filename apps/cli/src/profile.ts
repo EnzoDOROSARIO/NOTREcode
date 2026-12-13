@@ -103,41 +103,40 @@ export interface CliRuntimeOptions {
  * The composition root of every command: the local (or server) runtime profile with the CLI's built-in list.
  * It is an effect because the tools and workspace plugins need the platform services the caller provides.
  */
-export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
-  Effect.gen(function* () {
-    // Only these three: `Effect.context` answers the caller's whole context, `Scope` included, so a built-in that provides
-    // `platform` to its setup forked into the caller's scope (the shared server's first terminal connection) instead of its
-    // generation's, and the turns of every later terminal started no run.
-    const platform = Context.pick(FileSystem.FileSystem, Path.Path, ChildProcessSpawner.ChildProcessSpawner)(yield* Effect.context<PlatformServices>())
-    const onlyStorage = yield* ProfileStorageDrivers
-    const storageDrivers: Pick<CliRuntimeOptions, 'storageDrivers'> = onlyStorage.length === 0 ? {} : { storageDrivers: onlyStorage }
-    const enabled = new Set<Capability>(options.capabilities ?? capabilities)
-    const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
-    const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> = options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }
-    const builtins = cliBuiltins({
-      project: options.project,
-      enabled,
-      platform: Layer.succeedContext(platform),
-      scriptedTurns: options.scriptedTurns,
-      scriptedModel: options.scriptedModel,
-      offlineModel: yield* offlineModelFlag,
-      autoWorkspace: options.autoWorkspace ?? false,
-      ...pinned,
-    })
-
-    const profileOptions = {
-      project: options.project,
-      builtins,
-      ...narrowed,
-      recoverRuns: options.recoverRuns ?? true,
-      ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
-      ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
-      ...(options.server === undefined ? {} : { server: options.server }),
-      hot: options.hot === true,
-      ...storageDrivers,
-    }
-    return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
+export const cliRuntimeLayer = Effect.fn('cli runtime layer')(function* (options: CliRuntimeOptions) {
+  // Only these three: `Effect.context` answers the caller's whole context, `Scope` included, so a built-in that provides
+  // `platform` to its setup forked into the caller's scope (the shared server's first terminal connection) instead of its
+  // generation's, and the turns of every later terminal started no run.
+  const platform = Context.pick(FileSystem.FileSystem, Path.Path, ChildProcessSpawner.ChildProcessSpawner)(yield* Effect.context<PlatformServices>())
+  const onlyStorage = yield* ProfileStorageDrivers
+  const storageDrivers: Pick<CliRuntimeOptions, 'storageDrivers'> = onlyStorage.length === 0 ? {} : { storageDrivers: onlyStorage }
+  const enabled = new Set<Capability>(options.capabilities ?? capabilities)
+  const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
+  const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> = options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }
+  const builtins = cliBuiltins({
+    project: options.project,
+    enabled,
+    platform: Layer.succeedContext(platform),
+    scriptedTurns: options.scriptedTurns,
+    scriptedModel: options.scriptedModel,
+    offlineModel: yield* offlineModelFlag,
+    autoWorkspace: options.autoWorkspace ?? false,
+    ...pinned,
   })
+
+  const profileOptions = {
+    project: options.project,
+    builtins,
+    ...narrowed,
+    recoverRuns: options.recoverRuns ?? true,
+    ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
+    ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+    ...(options.server === undefined ? {} : { server: options.server }),
+    hot: options.hot === true,
+    ...storageDrivers,
+  }
+  return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
+})
 
 /**
  * The services every profile layer provides: the kernel, the runtime and what a command handler may use. Read off

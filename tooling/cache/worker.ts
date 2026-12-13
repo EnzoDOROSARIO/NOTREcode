@@ -95,52 +95,51 @@ const amount = (text: string, limit = 12) =>
  * The reviewed checkout, or the refusal that stops the lane. Every check reads the checkout as a land would key it: the
  * same Git, the same tree, the same dirty and untracked files, because those are exactly what a task key hashes.
  */
-const checkout = (input: { readonly root: string; readonly sha: string }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    if (!path.isAbsolute(input.root)) {
-      return yield* new WorkerRefused({
-        message: `the checkout root ${input.root} is not absolute`,
-        hint: 'Run this file from the checkout it was provisioned in; it derives its root from its own location.',
-      })
-    }
-    if (!/^[0-9a-f]{40}$/u.test(input.sha)) {
-      return yield* new WorkerRefused({
-        message: `${input.sha} is not a full 40-character Git SHA`,
-        hint: 'Pass the SHA a reviewer named: the full `git rev-parse HEAD` of the pin, never a branch or a short id.',
-      })
-    }
-    const top = yield* gitOf(input.root, ['rev-parse', '--show-toplevel'])
-    if (top.code !== 0) {
-      return yield* new WorkerRefused({
-        message: `${input.root} is not inside a Git work tree`,
-        hint: `Provision the worker with a full checkout, not an export: ${amount(top.stderr)}`,
-      })
-    }
-    const resolved = path.resolve(top.stdout.trim())
-    if (resolved !== path.resolve(input.root)) {
-      return yield* new WorkerRefused({
-        message: `the checkout root ${input.root} is not the root of its Git work tree (${resolved})`,
-        hint: 'Point the service at the checkout itself, so the tree this lane keys is the tree a land keys.',
-      })
-    }
-    const head = yield* gitOf(input.root, ['rev-parse', 'HEAD'])
-    const at = head.stdout.trim()
-    if (head.code !== 0 || at !== input.sha) {
-      return yield* new WorkerRefused({
-        message: `the checkout is at ${at === '' ? 'no commit' : at}, not at the reviewed ${input.sha}`,
-        hint: 'Fetch the reviewed pin and `git checkout` it in this work tree; never run a lane on a moving branch.',
-      })
-    }
-    const status = yield* gitOf(input.root, ['status', '--porcelain', '--untracked-files=all'])
-    const dirty = amount(status.stdout, 8)
-    if (status.code !== 0 || dirty !== '') {
-      return yield* new WorkerRefused({
-        message: `the checkout has uncommitted changes:\n${dirty === '' ? amount(status.stderr) : dirty}`,
-        hint: 'A lane proves the reviewed bytes only: commit or remove them, or `git clean -fd` an untracked build output.',
-      })
-    }
-  })
+const checkout = Effect.fn('cache checkout')(function* (input: { readonly root: string; readonly sha: string }) {
+  const path = yield* Path.Path
+  if (!path.isAbsolute(input.root)) {
+    return yield* new WorkerRefused({
+      message: `the checkout root ${input.root} is not absolute`,
+      hint: 'Run this file from the checkout it was provisioned in; it derives its root from its own location.',
+    })
+  }
+  if (!/^[0-9a-f]{40}$/u.test(input.sha)) {
+    return yield* new WorkerRefused({
+      message: `${input.sha} is not a full 40-character Git SHA`,
+      hint: 'Pass the SHA a reviewer named: the full `git rev-parse HEAD` of the pin, never a branch or a short id.',
+    })
+  }
+  const top = yield* gitOf(input.root, ['rev-parse', '--show-toplevel'])
+  if (top.code !== 0) {
+    return yield* new WorkerRefused({
+      message: `${input.root} is not inside a Git work tree`,
+      hint: `Provision the worker with a full checkout, not an export: ${amount(top.stderr)}`,
+    })
+  }
+  const resolved = path.resolve(top.stdout.trim())
+  if (resolved !== path.resolve(input.root)) {
+    return yield* new WorkerRefused({
+      message: `the checkout root ${input.root} is not the root of its Git work tree (${resolved})`,
+      hint: 'Point the service at the checkout itself, so the tree this lane keys is the tree a land keys.',
+    })
+  }
+  const head = yield* gitOf(input.root, ['rev-parse', 'HEAD'])
+  const at = head.stdout.trim()
+  if (head.code !== 0 || at !== input.sha) {
+    return yield* new WorkerRefused({
+      message: `the checkout is at ${at === '' ? 'no commit' : at}, not at the reviewed ${input.sha}`,
+      hint: 'Fetch the reviewed pin and `git checkout` it in this work tree; never run a lane on a moving branch.',
+    })
+  }
+  const status = yield* gitOf(input.root, ['status', '--porcelain', '--untracked-files=all'])
+  const dirty = amount(status.stdout, 8)
+  if (status.code !== 0 || dirty !== '') {
+    return yield* new WorkerRefused({
+      message: `the checkout has uncommitted changes:\n${dirty === '' ? amount(status.stderr) : dirty}`,
+      hint: 'A lane proves the reviewed bytes only: commit or remove them, or `git clean -fd` an untracked build output.',
+    })
+  }
+})
 
 /** The land's own gate of that name, so a worker writes the key a land reads. */
 const gateOf = (input: { readonly task: WorkerTask; readonly sha: string; readonly gates: ReadonlyArray<Gate> | undefined }) => {
@@ -184,7 +183,7 @@ const unit = (input: { readonly root: string; readonly environment: Readonly<Rec
  * launcher named. The three optional fields exist for a test that must not run the repository's static gates in full and
  * cannot rewrite the committed trust list; a launcher sets none of them.
  */
-export const workerRun = (input: {
+export const workerRun = Effect.fn('worker run')(function* (input: {
   readonly root: string
   readonly sha: string
   readonly task: WorkerTask
@@ -194,47 +193,46 @@ export const workerRun = (input: {
   readonly cache?: CacheContext | undefined
   /** What a gate process and the unit child see. Absent: this worker's own environment. */
   readonly environment?: Readonly<Record<string, string | undefined>> | undefined
-}) =>
-  Effect.gen(function* () {
-    const started = yield* Clock.currentTimeMillis
-    yield* checkout({ root: input.root, sha: input.sha })
-    const environment = input.environment ?? (yield* (yield* Host).env)
-    if (input.task === 'unit') {
-      const ran = yield* unit({ root: input.root, environment })
-      yield* Console.log(ran.stdout)
-      if (ran.stderr.trim() !== '') yield* Console.error(ran.stderr)
-      const report = vitestReportOf(ran.stdout)
-      return {
-        task: input.task,
-        sha: input.sha,
-        ok: ran.code === 0,
-        detail: Option.match(report, {
-          onNone: () => `exit ${ran.code}`,
-          onSome: outcome => `hits:${outcome.hits},ran:${outcome.ran}`,
-        }),
-        millis: (yield* Clock.currentTimeMillis) - started,
-      } satisfies WorkerReceipt
-    }
-    const gate = gateOf({ task: input.task, sha: input.sha, gates: input.gates })
-    if (gate === undefined) {
-      return yield* new WorkerRefused({
-        message: `no gate named ${input.task} in the land's gate list`,
-        hint: `Use one of: ${workerTasks.join(', ')}.`,
-      })
-    }
-    // A cache this machine cannot use (no readable `trusted-keys.json`) is not a failure: the lane runs cold and stores
-    // nothing, which is what `openCache` answers `None` for.
-    const cache = input.cache ?? Option.getOrUndefined(yield* openCache({ cwd: input.root }))
-    const outcome = yield* Gates.runGate({ gate, cwd: input.root, env: environment, cache })
-
+}) {
+  const started = yield* Clock.currentTimeMillis
+  yield* checkout({ root: input.root, sha: input.sha })
+  const environment = input.environment ?? (yield* (yield* Host).env)
+  if (input.task === 'unit') {
+    const ran = yield* unit({ root: input.root, environment })
+    yield* Console.log(ran.stdout)
+    if (ran.stderr.trim() !== '') yield* Console.error(ran.stderr)
+    const report = vitestReportOf(ran.stdout)
     return {
       task: input.task,
       sha: input.sha,
-      ok: outcome.ok,
-      detail: outcome.detail === '' ? 'earned' : outcome.detail,
+      ok: ran.code === 0,
+      detail: Option.match(report, {
+        onNone: () => `exit ${ran.code}`,
+        onSome: outcome => `hits:${outcome.hits},ran:${outcome.ran}`,
+      }),
       millis: (yield* Clock.currentTimeMillis) - started,
     } satisfies WorkerReceipt
-  })
+  }
+  const gate = gateOf({ task: input.task, sha: input.sha, gates: input.gates })
+  if (gate === undefined) {
+    return yield* new WorkerRefused({
+      message: `no gate named ${input.task} in the land's gate list`,
+      hint: `Use one of: ${workerTasks.join(', ')}.`,
+    })
+  }
+  // A cache this machine cannot use (no readable `trusted-keys.json`) is not a failure: the lane runs cold and stores
+  // nothing, which is what `openCache` answers `None` for.
+  const cache = input.cache ?? Option.getOrUndefined(yield* openCache({ cwd: input.root }))
+  const outcome = yield* Gates.runGate({ gate, cwd: input.root, env: environment, cache })
+
+  return {
+    task: input.task,
+    sha: input.sha,
+    ok: outcome.ok,
+    detail: outcome.detail === '' ? 'earned' : outcome.detail,
+    millis: (yield* Clock.currentTimeMillis) - started,
+  } satisfies WorkerReceipt
+})
 
 const program = Effect.gen(function* () {
   const host = yield* Host

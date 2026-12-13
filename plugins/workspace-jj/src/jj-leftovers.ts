@@ -117,24 +117,27 @@ const nothingIgnored: IgnoredFiles = { _tag: 'Checked', ignored: [] }
  * from the project does not see an edit the other working copy has not recorded yet, and would call it empty. The ignored
  * files are the ones that snapshot never records and `jj log` never sees: deleting the folder would still lose them.
  */
-const inspect = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, project: string, entry: JjWorkspaceEntry) =>
-  Effect.gen(function* () {
-    const present = yield* Effect.result(deps.fs.exists(entry.root))
-    if (Result.isFailure(present))
-      return { _tag: 'Doubt', reason: `Could not check whether ${entry.root} exists: ${present.failure.message}` } satisfies Inspection
-    // The file list below is this scan's one snapshotting read: it records the edits the folder holds before comparing
-    // them, so a separate `jj status` (or `jj util snapshot`) would only be a second process.
-    const ignored = present.success ? yield* ignoredFilesIn(deps, entry.root) : nothingIgnored
-    if (ignored._tag === 'Doubt') return { _tag: 'Doubt', reason: ignored.reason } satisfies Inspection
-    const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))
+const inspect = Effect.fn('workspace-jj inspect')(function* (
+  deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  project: string,
+  entry: JjWorkspaceEntry,
+) {
+  const present = yield* Effect.result(deps.fs.exists(entry.root))
+  if (Result.isFailure(present))
+    return { _tag: 'Doubt', reason: `Could not check whether ${entry.root} exists: ${present.failure.message}` } satisfies Inspection
+  // The file list below is this scan's one snapshotting read: it records the edits the folder holds before comparing
+  // them, so a separate `jj status` (or `jj util snapshot`) would only be a second process.
+  const ignored = present.success ? yield* ignoredFilesIn(deps, entry.root) : nothingIgnored
+  if (ignored._tag === 'Doubt') return { _tag: 'Doubt', reason: ignored.reason } satisfies Inspection
+  const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))
 
-    if (Result.isFailure(held))
-      return {
-        _tag: 'Doubt',
-        reason: `Could not read what ${entry.name} holds: ${commandText(held.failure)}. Fix that \`jj log\` error in ${project}, then run leftovers.list again.`,
-      } satisfies Inspection
-    return { _tag: 'Read', present: present.success, held: held.success, ignored: ignored.ignored } satisfies Inspection
-  })
+  if (Result.isFailure(held))
+    return {
+      _tag: 'Doubt',
+      reason: `Could not read what ${entry.name} holds: ${commandText(held.failure)}. Fix that \`jj log\` error in ${project}, then run leftovers.list again.`,
+    } satisfies Inspection
+  return { _tag: 'Read', present: present.success, held: held.success, ignored: ignored.ignored } satisfies Inspection
+})
 
 /**
  * The stale-agent-workspace side of the leftovers seam: for each project a thread workspace was recorded in, the JJ
@@ -142,118 +145,119 @@ const inspect = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; re
  * `agent-<name>` workspaces, and anything else added by hand). One still holding commits nothing else keeps, or files
  * `jj` ignores that deleting the folder would lose, is listed with a blocker rather than called removable.
  */
-const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, criteria: Criteria) =>
-  Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis
-    const cutoff = now - criteria.olderThanDays * dayMillis
-    const kernel = yield* Kernel
-    const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
-    const recorded = yield* kernel.invoke(workspacesList, query)
-    const owned = ownedNames(recorded)
-    const projects = [...new Set(recorded.map(workspace => workspace.project))]
-    const perProject = yield* Effect.forEach(
-      projects,
-      project => Effect.map(listIn(deps.jj, project), entries => ({ project, entries: entries.filter(entry => !owned.has(entry.name)) })),
-      { concurrency: 2 },
-    )
-    const stale = perProject.flatMap(({ project, entries }) =>
-      // A time that cannot be parsed says nothing about age: such a workspace is not stale.
-      entries.filter(entry => entry.at !== undefined && entry.at <= cutoff).map(entry => ({ project, entry })),
-    )
-    return yield* Effect.forEach(
-      stale,
-      ({ project, entry }): Effect.Effect<StaleWorkspace> =>
-        Effect.gen(function* () {
-          const inspection = yield* inspect(deps, project, entry)
+const scanStale = Effect.fn('stale scan')(function* (
+  deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  criteria: Criteria,
+) {
+  const now = yield* Clock.currentTimeMillis
+  const cutoff = now - criteria.olderThanDays * dayMillis
+  const kernel = yield* Kernel
+  const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
+  const recorded = yield* kernel.invoke(workspacesList, query)
+  const owned = ownedNames(recorded)
+  const projects = [...new Set(recorded.map(workspace => workspace.project))]
+  const perProject = yield* Effect.forEach(
+    projects,
+    project => Effect.map(listIn(deps.jj, project), entries => ({ project, entries: entries.filter(entry => !owned.has(entry.name)) })),
+    { concurrency: 2 },
+  )
+  const stale = perProject.flatMap(({ project, entries }) =>
+    // A time that cannot be parsed says nothing about age: such a workspace is not stale.
+    entries.filter(entry => entry.at !== undefined && entry.at <= cutoff).map(entry => ({ project, entry })),
+  )
+  return yield* Effect.forEach(
+    stale,
+    ({ project, entry }): Effect.Effect<StaleWorkspace> =>
+      Effect.gen(function* () {
+        const inspection = yield* inspect(deps, project, entry)
 
-          const base = { project, name: entry.name, root: entry.root }
-          // A JJ workspace no thread record owns names no thread: its owner is the pid that made it (left unknown here).
-          const ownership = { thread: null, by: null, test: false, pid: null, since: entry.at ?? 0 }
-          const leftover = {
-            id: `jj-workspace:${project}|${entry.name}`,
-            kind: 'jj-workspace',
-            title: entry.name,
-            since: entry.at ?? null,
-            owner: ownership,
-            ownerGone: false,
-            project,
-            path: entry.root,
-            commits: 0,
-            ignoredFiles: 0,
-          }
-          if (inspection._tag === 'Doubt')
-            return {
-              ...base,
-              leftover: {
-                ...leftover,
-                detail: entry.root,
-                removable: false,
-                blocker: inspection.reason,
-                blockers: [{ message: inspection.reason, action: null }],
-              },
-            }
-          const held = inspection.held
-          const ignored = inspection.ignored
-          const notes = [
-            held.length === 0 ? null : `it still holds ${held.length} change(s) nothing else keeps: ${held.join('; ')}`,
-            ignored.length === 0 ? null : `it holds ${ignored.length} ignored file(s) \`jj\` does not track: ${namedFiles(ignored)}`,
-          ].filter((note): note is string => note !== null)
-          const detail =
-            notes.length === 0
-              ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder`
-              : `${entry.root}; ${notes.join(', and ')}`
-          const blockers = [
-            held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',
-            ignored.length === 0
-              ? null
-              : `Its folder holds ${ignored.length} ignored file(s) \`jj\` does not track, so deleting it would lose them: ${namedFiles(ignored)}. Move or delete them first, then run leftovers.list again.`,
-          ].filter((blocker): blocker is string => blocker !== null)
-          const blocker = blockers.length === 0 ? null : blockers.join(' ')
+        const base = { project, name: entry.name, root: entry.root }
+        // A JJ workspace no thread record owns names no thread: its owner is the pid that made it (left unknown here).
+        const ownership = { thread: null, by: null, test: false, pid: null, since: entry.at ?? 0 }
+        const leftover = {
+          id: `jj-workspace:${project}|${entry.name}`,
+          kind: 'jj-workspace',
+          title: entry.name,
+          since: entry.at ?? null,
+          owner: ownership,
+          ownerGone: false,
+          project,
+          path: entry.root,
+          commits: 0,
+          ignoredFiles: 0,
+        }
+        if (inspection._tag === 'Doubt')
           return {
             ...base,
             leftover: {
               ...leftover,
-              detail,
-              removable: blocker === null,
-              blocker,
-              commits: held.length,
-              ignoredFiles: ignored.length,
-              blockers: [
-                ...(held.length === 0
-                  ? []
-                  : [
-                      {
-                        message: `It holds ${TextKit.plural({ count: held.length, one: 'commit' })} nothing durable keeps: land ${held.length === 1 ? 'it' : 'them'} onto a bookmark, or abandon ${held.length === 1 ? 'it' : 'them'}.`,
-                        action: 'land' as const,
-                      },
-                    ]),
-                ...(ignored.length === 0
-                  ? []
-                  : [
-                      {
-                        message: `It holds ${TextKit.plural({ count: ignored.length, one: 'ignored file' })} a delete would destroy: save ${ignored.length === 1 ? 'it' : 'them'} first.`,
-                        action: 'rescue' as const,
-                      },
-                    ]),
-              ],
+              detail: entry.root,
+              removable: false,
+              blocker: inspection.reason,
+              blockers: [{ message: inspection.reason, action: null }],
             },
           }
-        }),
-      { concurrency: 2 },
-    )
-  })
+        const held = inspection.held
+        const ignored = inspection.ignored
+        const notes = [
+          held.length === 0 ? null : `it still holds ${held.length} change(s) nothing else keeps: ${held.join('; ')}`,
+          ignored.length === 0 ? null : `it holds ${ignored.length} ignored file(s) \`jj\` does not track: ${namedFiles(ignored)}`,
+        ].filter((note): note is string => note !== null)
+        const detail =
+          notes.length === 0
+            ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder`
+            : `${entry.root}; ${notes.join(', and ')}`
+        const blockers = [
+          held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',
+          ignored.length === 0
+            ? null
+            : `Its folder holds ${ignored.length} ignored file(s) \`jj\` does not track, so deleting it would lose them: ${namedFiles(ignored)}. Move or delete them first, then run leftovers.list again.`,
+        ].filter((blocker): blocker is string => blocker !== null)
+        const blocker = blockers.length === 0 ? null : blockers.join(' ')
+        return {
+          ...base,
+          leftover: {
+            ...leftover,
+            detail,
+            removable: blocker === null,
+            blocker,
+            commits: held.length,
+            ignoredFiles: ignored.length,
+            blockers: [
+              ...(held.length === 0
+                ? []
+                : [
+                    {
+                      message: `It holds ${TextKit.plural({ count: held.length, one: 'commit' })} nothing durable keeps: land ${held.length === 1 ? 'it' : 'them'} onto a bookmark, or abandon ${held.length === 1 ? 'it' : 'them'}.`,
+                      action: 'land' as const,
+                    },
+                  ]),
+              ...(ignored.length === 0
+                ? []
+                : [
+                    {
+                      message: `It holds ${TextKit.plural({ count: ignored.length, one: 'ignored file' })} a delete would destroy: save ${ignored.length === 1 ? 'it' : 'them'} first.`,
+                      action: 'rescue' as const,
+                    },
+                  ]),
+            ],
+          },
+        }
+      }),
+    { concurrency: 2 },
+  )
+})
 
 /** Deletes a workspace folder only when it really is one: a path recorded by hand is forgotten, never deleted. */
-const deleteFolder = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, root: string) =>
-  Effect.gen(function* () {
-    const exists = yield* deps.fs.exists(root).pipe(Effect.orElseSucceed(() => false))
-    if (!exists) return false
-    const isWorkspace = yield* deps.fs.exists(deps.path.join(root, '.jj')).pipe(Effect.orElseSucceed(() => false))
-    if (!isWorkspace) return false
-    yield* deps.fs.remove(root, { recursive: true, force: true })
+const deleteFolder = Effect.fn('folder delete')(function* (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, root: string) {
+  const exists = yield* deps.fs.exists(root).pipe(Effect.orElseSucceed(() => false))
+  if (!exists) return false
+  const isWorkspace = yield* deps.fs.exists(deps.path.join(root, '.jj')).pipe(Effect.orElseSucceed(() => false))
+  if (!isWorkspace) return false
+  yield* deps.fs.remove(root, { recursive: true, force: true })
 
-    return true
-  })
+  return true
+})
 
 /**
  * Leftovers of the JJ workspaces a project holds: the `agent-<name>` workspaces the agent-workspace tooling creates, once

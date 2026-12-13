@@ -101,12 +101,14 @@ interface Listener {
 const maxTickets = 1_000
 
 /** A fresh 32-byte secret, kept only as its hash: the browser holds the value, this process holds the digest. */
-const secretToken = (options: { readonly random: SecureRandom.SecureRandom['Service']; readonly digest: Digest.Digest['Service'] }) =>
-  Effect.gen(function* () {
-    const value = Base64Url.encode(yield* options.random.randomBytes(32))
+const secretToken = Effect.fn('secret token')(function* (options: {
+  readonly random: SecureRandom.SecureRandom['Service']
+  readonly digest: Digest.Digest['Service']
+}) {
+  const value = Base64Url.encode(yield* options.random.randomBytes(32))
 
-    return { value, hash: yield* options.digest.digestHex(Digest.sha256, new TextEncoder().encode(value)) }
-  })
+  return { value, hash: yield* options.digest.digestHex(Digest.sha256, new TextEncoder().encode(value)) }
+})
 
 export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<PortalGatewayShape, never, Scope.Scope> =>
   Effect.gen(function* () {

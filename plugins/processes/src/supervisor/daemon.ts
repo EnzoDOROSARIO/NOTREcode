@@ -62,11 +62,10 @@ interface StartOutcome {
   readonly hint?: string | undefined
 }
 
-const appendLine = (fs: FileSystem.FileSystem, file: string, line: string) =>
-  Effect.gen(function* () {
-    const at = yield* Clock.currentTimeMillis
-    yield* fs.writeFileString(file, `${new Date(at).toISOString()} ${line}\n`, { flag: 'a' }).pipe(Effect.ignore)
-  })
+const appendLine = Effect.fn('append line')(function* (fs: FileSystem.FileSystem, file: string, line: string) {
+  const at = yield* Clock.currentTimeMillis
+  yield* fs.writeFileString(file, `${new Date(at).toISOString()} ${line}\n`, { flag: 'a' }).pipe(Effect.ignore)
+})
 
 const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: string): Effect.Effect<A, ProcessRequestInvalid> =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(input).pipe(
@@ -125,29 +124,28 @@ const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Ef
   })
 
 /** Marks records a previous supervisor left behind: the children may still run, but their output is not captured. */
-const reconcile = (registry: Registry) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const records = yield* registry.list()
-    const at = yield* Clock.currentTimeMillis
-    yield* Effect.forEach(
-      records.filter(record => record.status === 'running'),
-      record =>
-        Effect.gen(function* () {
-          const orphaned = record.pid !== null && (yield* host.isGroupAlive(record.pid))
-          return yield* orphaned
-            ? registry.markFinished(
-                record.name,
-                'orphaned',
-                record.exitCode,
-                'The supervisor restarted while this process ran: it is still alive, but its output is not captured anymore. `processes.stop` can end it.',
-                at,
-              )
-            : registry.markFinished(record.name, 'exited', null, 'The supervisor restarted and this process was already gone.', at)
-        }),
-      { concurrency: 1, discard: true },
-    )
-  })
+const reconcile = Effect.fn('processes reconcile')(function* (registry: Registry) {
+  const host = yield* Host
+  const records = yield* registry.list()
+  const at = yield* Clock.currentTimeMillis
+  yield* Effect.forEach(
+    records.filter(record => record.status === 'running'),
+    record =>
+      Effect.gen(function* () {
+        const orphaned = record.pid !== null && (yield* host.isGroupAlive(record.pid))
+        return yield* orphaned
+          ? registry.markFinished(
+              record.name,
+              'orphaned',
+              record.exitCode,
+              'The supervisor restarted while this process ran: it is still alive, but its output is not captured anymore. `processes.stop` can end it.',
+              at,
+            )
+          : registry.markFinished(record.name, 'exited', null, 'The supervisor restarted and this process was already gone.', at)
+      }),
+    { concurrency: 1, discard: true },
+  )
+})
 
 const claimLock = (
   fs: FileSystem.FileSystem,
@@ -188,36 +186,34 @@ const claimLock = (
     return 'owned'
   })
 
-const releaseLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const owner = yield* control.lockedPid
-    if (owner === host.pid) yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
-  })
+const releaseLock = Effect.fn('release lock')(function* (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>) {
+  const host = yield* Host
+  const owner = yield* control.lockedPid
+  if (owner === host.pid) yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
+})
 
 const makeDirs = (fs: FileSystem.FileSystem, paths: ProcessPaths) =>
   Effect.forEach([paths.root, paths.control, paths.logs], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
 
 /** Requests nobody is waiting for anymore must not accumulate: a crashed plugin leaves its request file behind. */
-const sweepControl = (fs: FileSystem.FileSystem, paths: ProcessPaths, entries: ReadonlyArray<string>, now: number) =>
-  Effect.gen(function* () {
-    yield* Effect.forEach(
-      entries,
-      entry => {
-        const file = `${paths.control}/${entry}`
-        return fs.stat(file).pipe(
-          Effect.flatMap(info =>
-            Option.match(info.mtime, {
-              onNone: () => Effect.void,
-              onSome: mtime => (now - mtime.getTime() > sweepAgeMs ? fs.remove(file, { force: true }).pipe(Effect.ignore) : Effect.void),
-            }),
-          ),
-          Effect.ignore,
-        )
-      },
-      { concurrency: 4, discard: true },
-    )
-  })
+const sweepControl = Effect.fn('sweep control')(function* (fs: FileSystem.FileSystem, paths: ProcessPaths, entries: ReadonlyArray<string>, now: number) {
+  yield* Effect.forEach(
+    entries,
+    entry => {
+      const file = `${paths.control}/${entry}`
+      return fs.stat(file).pipe(
+        Effect.flatMap(info =>
+          Option.match(info.mtime, {
+            onNone: () => Effect.void,
+            onSome: mtime => (now - mtime.getTime() > sweepAgeMs ? fs.remove(file, { force: true }).pipe(Effect.ignore) : Effect.void),
+          }),
+        ),
+        Effect.ignore,
+      )
+    },
+    { concurrency: 4, discard: true },
+  )
+})
 
 const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: ReturnType<typeof supervisorControl>) =>
   Effect.gen(function* () {

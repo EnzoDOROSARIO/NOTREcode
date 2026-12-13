@@ -10,13 +10,12 @@ const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
  * The thread's turn that is still going (running, parked or paused), newest first: the native loop's (`agent.turn`) or a
  * runtime's (`agent.external.<id>`, a CLI's turn), as the queue reads them.
  */
-const activeTurn = (caller: CallerShape, thread: string) =>
-  Effect.gen(function* () {
-    yield* caller.invoke(threadsGet, { thread })
-    const runs = yield* caller.invoke(runsList, { threadId: thread, states: [...activeStates] })
+const activeTurn = Effect.fn('active turn')(function* (caller: CallerShape, thread: string) {
+  yield* caller.invoke(threadsGet, { thread })
+  const runs = yield* caller.invoke(runsList, { threadId: thread, states: [...activeStates] })
 
-    return runs.find(run => run.kind === turnRunKind || run.kind.startsWith(externalTurnPrefix))
-  })
+  return runs.find(run => run.kind === turnRunKind || run.kind.startsWith(externalTurnPrefix))
+})
 
 /** Every external runtime's turn kind starts so (`agent.external.claude-code`, `agent.external.codex`). */
 const externalTurnPrefix = 'agent.external.'
@@ -32,47 +31,43 @@ const noActiveTurn = (thread: string, verb: string) =>
  * Posts a message the thread's running turn reads at its next model call (`agent.steer`). Without a running turn it
  * refuses instead of starting one, because a one-shot process would leave a new turn stranded when it exits.
  */
-const steer = (options: { readonly thread: string; readonly text: string; readonly now: boolean }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const text = (yield* readInput(options.text)).trim()
-    if (text.length === 0) return yield* failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
-    const run = yield* activeTurn(caller, options.thread)
-    if (run === undefined) return yield* noActiveTurn(options.thread, 'steer')
-    const mode = options.now ? ('now' as const) : ('next-step' as const)
-    const steered = yield* caller.invoke(agentSteer, { runId: run.runId, text, mode })
-    yield* render(
-      steered,
-      out.line(
-        steered.delivered === 'queued'
-          ? `queued for the next turn of this thread: run ${steered.runId} (${run.state}) cannot read it mid-turn; \`notre ops run agent.queue.list '{"threadId":"${options.thread}"}'\` shows it`
-          : steered.delivered === 'next-step'
-            ? mode === 'now'
-              ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq ?? '?'}`
-              : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq ?? '?'} is read at its next model call`
-            : `the turn had ended; message seq ${steered.messageSeq ?? '?'} started run ${steered.runId}`,
-      ),
-    )
-    if (steered.delivered === 'new-run')
-      yield* out.status(
-        `follow it with \`notre runs watch ${steered.runId}\`; \`notre runs resume ${steered.runId}\` continues it if this process ended first.`,
-      )
-  })
+const steer = Effect.fn('agent-loop steer')(function* (options: { readonly thread: string; readonly text: string; readonly now: boolean }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const text = (yield* readInput(options.text)).trim()
+  if (text.length === 0) return yield* failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
+  const run = yield* activeTurn(caller, options.thread)
+  if (run === undefined) return yield* noActiveTurn(options.thread, 'steer')
+  const mode = options.now ? ('now' as const) : ('next-step' as const)
+  const steered = yield* caller.invoke(agentSteer, { runId: run.runId, text, mode })
+  yield* render(
+    steered,
+    out.line(
+      steered.delivered === 'queued'
+        ? `queued for the next turn of this thread: run ${steered.runId} (${run.state}) cannot read it mid-turn; \`notre ops run agent.queue.list '{"threadId":"${options.thread}"}'\` shows it`
+        : steered.delivered === 'next-step'
+          ? mode === 'now'
+            ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq ?? '?'}`
+            : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq ?? '?'} is read at its next model call`
+          : `the turn had ended; message seq ${steered.messageSeq ?? '?'} started run ${steered.runId}`,
+    ),
+  )
+  if (steered.delivered === 'new-run')
+    yield* out.status(`follow it with \`notre runs watch ${steered.runId}\`; \`notre runs resume ${steered.runId}\` continues it if this process ended first.`)
+})
 
 /** Stops the thread's running turn (`agent.interrupt`): a parked or paused one at once, a running one at its next step. */
-const interrupt = (options: { readonly thread: string; readonly reason: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const run = yield* activeTurn(caller, options.thread)
-    if (run === undefined) return yield* noActiveTurn(options.thread, 'interrupt')
-    const stopped = yield* caller.invoke(agentInterrupt, {
-      runId: run.runId,
-      reason: options.reason ?? 'interrupted from the CLI (notre threads interrupt)',
-    })
-    yield* render(stopped, out.line(`interrupted run ${stopped.runId}: ${stopped.state}`))
+const interrupt = Effect.fn('agent-loop interrupt')(function* (options: { readonly thread: string; readonly reason: string | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const run = yield* activeTurn(caller, options.thread)
+  if (run === undefined) return yield* noActiveTurn(options.thread, 'interrupt')
+  const stopped = yield* caller.invoke(agentInterrupt, {
+    runId: run.runId,
+    reason: options.reason ?? 'interrupted from the CLI (notre threads interrupt)',
   })
+  yield* render(stopped, out.line(`interrupted run ${stopped.runId}: ${stopped.state}`))
+})
 
 export const steerTurn = defineCliCommand({
   args: Schema.Struct({

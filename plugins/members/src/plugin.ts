@@ -70,23 +70,22 @@ const defaultInvitationTtl = 7 * 24 * 60 * 60 * 1000
 /** One per database, like the threads feeds: a reload keeps the cache, the learned thread facts and the change feed. */
 const states = new WeakMap<SqlClient.SqlClient, AccessState>()
 
-const stateFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = states.get(sql)
-    if (existing) return existing
-    const created: AccessState = {
-      bus: yield* EventBus,
-      cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
-      threads: new Map(),
-      runs: new Map(),
-      drafts: new Map(),
-      spaces: new Map(),
-    }
+const stateFor = Effect.fn('state for')(function* (sql: SqlClient.SqlClient) {
+  const existing = states.get(sql)
+  if (existing) return existing
+  const created: AccessState = {
+    bus: yield* EventBus,
+    cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
+    threads: new Map(),
+    runs: new Map(),
+    drafts: new Map(),
+    spaces: new Map(),
+  }
 
-    const state = states.get(sql) ?? created
-    states.set(sql, state)
-    return state
-  })
+  const state = states.get(sql) ?? created
+  states.set(sql, state)
+  return state
+})
 
 const failure = (reason: MembersFailure['reason'], message: string, hint: string) => new MembersFailure({ reason, message, hint })
 

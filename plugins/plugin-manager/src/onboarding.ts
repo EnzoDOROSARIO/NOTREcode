@@ -329,70 +329,72 @@ const essentialFirst = (steps: ReadonlyArray<OnboardingStepStatus>): ReadonlyArr
  * Runs a step's check through the kernel. A check whose operation is not loaded is unavailable; one that fails is not
  * done. A step the user skipped and that is not done reports `skipped`.
  */
-const evaluateStep = (plugin: string, step: OnboardingStep, registered: ReadonlySet<string>, skipped: ReadonlySet<string> = new Set()) =>
-  Effect.gen(function* () {
-    const base = {
-      plugin,
-      id: step.id,
-      title: step.title,
-      optional: step.optional ?? false,
-      unattended: step.unattended ?? 'run',
-    }
-    if (!registered.has(step.check.operation))
-      return {
-        ...base,
-        command: commandOf(plugin, step, null),
-        action: null,
-        status: 'unavailable',
-        hint: `${step.check.operation} is not loaded: enable the plugin that serves it (notre plugins list), then check again.`,
-      } satisfies OnboardingStepStatus
-    const kernel = yield* Kernel
-    const output = yield* Effect.result(
-      kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)),
-    )
-    const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
-    // Read once, off the decoded check output: the value `isDone` judges is the one the done row explains.
-    const checkedValue = Option.map(json, value => OnboardingEvaluation.valueAt(value, step.check.path))
-    /** Whether the other check a step names settles it (a signed-in subscription makes the API-key step unnecessary). */
-    const settled =
-      step.settledBy !== undefined && registered.has(step.settledBy.operation)
-        ? yield* Effect.result(
-            kernel.invokeEncoded(step.settledBy.operation, step.settledBy.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)),
-          ).pipe(
-            Effect.map(
-              settledOutput =>
-                settledOutput._tag === 'Success' &&
-                Option.match(Schema.decodeUnknownOption(Schema.Json)(settledOutput.success), {
-                  onNone: () => false,
-                  onSome: value => OnboardingEvaluation.isSettled(step, value),
-                }),
-            ),
-          )
-        : false
-    const done = (Option.isSome(json) && OnboardingEvaluation.isDone(step, json.value)) || settled
-    if (done)
-      return {
-        ...base,
-        command: commandOf(plugin, step, null),
-        action: null,
-        status: 'done',
-        hint: doneHint(
-          plugin,
-          step,
-          Option.getOrElse(checkedValue, () => null),
-        ),
-      } satisfies OnboardingStepStatus
-    const action = yield* actionOf(step)
-
-    const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
-    const reported: OnboardingStepStatus = { ...base, command: commandOf(plugin, step, action), action, status, hint: step.hint }
-    // What the check saw, so a setup action that ran without taking effect names the state it left behind.
-    if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
+const evaluateStep = Effect.fn('evaluate step')(function* (
+  plugin: string,
+  step: OnboardingStep,
+  registered: ReadonlySet<string>,
+  skipped: ReadonlySet<string> = new Set(),
+) {
+  const base = {
+    plugin,
+    id: step.id,
+    title: step.title,
+    optional: step.optional ?? false,
+    unattended: step.unattended ?? 'run',
+  }
+  if (!registered.has(step.check.operation))
     return {
-      ...reported,
-      observed: { operation: step.check.operation, path: step.check.path ?? null, value: Option.getOrElse(checkedValue, () => null) },
+      ...base,
+      command: commandOf(plugin, step, null),
+      action: null,
+      status: 'unavailable',
+      hint: `${step.check.operation} is not loaded: enable the plugin that serves it (notre plugins list), then check again.`,
     } satisfies OnboardingStepStatus
-  })
+  const kernel = yield* Kernel
+  const output = yield* Effect.result(kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
+  const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
+  // Read once, off the decoded check output: the value `isDone` judges is the one the done row explains.
+  const checkedValue = Option.map(json, value => OnboardingEvaluation.valueAt(value, step.check.path))
+  /** Whether the other check a step names settles it (a signed-in subscription makes the API-key step unnecessary). */
+  const settled =
+    step.settledBy !== undefined && registered.has(step.settledBy.operation)
+      ? yield* Effect.result(
+          kernel.invokeEncoded(step.settledBy.operation, step.settledBy.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)),
+        ).pipe(
+          Effect.map(
+            settledOutput =>
+              settledOutput._tag === 'Success' &&
+              Option.match(Schema.decodeUnknownOption(Schema.Json)(settledOutput.success), {
+                onNone: () => false,
+                onSome: value => OnboardingEvaluation.isSettled(step, value),
+              }),
+          ),
+        )
+      : false
+  const done = (Option.isSome(json) && OnboardingEvaluation.isDone(step, json.value)) || settled
+  if (done)
+    return {
+      ...base,
+      command: commandOf(plugin, step, null),
+      action: null,
+      status: 'done',
+      hint: doneHint(
+        plugin,
+        step,
+        Option.getOrElse(checkedValue, () => null),
+      ),
+    } satisfies OnboardingStepStatus
+  const action = yield* actionOf(step)
+
+  const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
+  const reported: OnboardingStepStatus = { ...base, command: commandOf(plugin, step, action), action, status, hint: step.hint }
+  // What the check saw, so a setup action that ran without taking effect names the state it left behind.
+  if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
+  return {
+    ...reported,
+    observed: { operation: step.check.operation, path: step.check.path ?? null, value: Option.getOrElse(checkedValue, () => null) },
+  } satisfies OnboardingStepStatus
+})
 
 /** Onboarding checks: evaluate a step through the kernel, and fill an action input from prompt answers. */
 export class Onboarding {

@@ -82,30 +82,29 @@ const describeCause = (cause: Cause.Cause<unknown>) => {
  * one fixed id, so a restart updates it instead of adding another. Registering happens once the generation is live (a
  * setup cannot call the kernel), and the setting's off state disables the trigger it created.
  */
-const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: string }) =>
-  Effect.gen(function* () {
-    const handle = yield* KernelHandle
-    const kernel = yield* handle.ready
-    const call = (operation: string, payload: unknown) =>
-      kernel
-        .invokeEncoded(operation, payload)
-        .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))
-    // Read first: a mutation that fails (disabling or updating a trigger that was never created) is friction the
-    // self-improve plugin records, and a fresh installation would report one on every boot.
-    const existing = yield* Effect.result(call('triggers.get', { id: watchtowerScheduleId }))
-    if (!input.enabled) {
-      // A trigger this plugin never created is not ours to delete: disabling is the reversible stop.
-      if (existing._tag === 'Success') yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
-      return
-    }
-    const spec = {
-      name: 'watchtower weekly scan',
-      source: { type: 'timer', config: { every: input.cadence } },
-      action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
-    }
-    yield* call(existing._tag === 'Success' ? 'triggers.update' : 'triggers.create', { id: watchtowerScheduleId, ...spec })
-    yield* call('triggers.enable', { id: watchtowerScheduleId })
-  })
+const registerSchedule = Effect.fn('schedule register')(function* (input: { readonly enabled: boolean; readonly cadence: string }) {
+  const handle = yield* KernelHandle
+  const kernel = yield* handle.ready
+  const call = (operation: string, payload: unknown) =>
+    kernel
+      .invokeEncoded(operation, payload)
+      .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))
+  // Read first: a mutation that fails (disabling or updating a trigger that was never created) is friction the
+  // self-improve plugin records, and a fresh installation would report one on every boot.
+  const existing = yield* Effect.result(call('triggers.get', { id: watchtowerScheduleId }))
+  if (!input.enabled) {
+    // A trigger this plugin never created is not ours to delete: disabling is the reversible stop.
+    if (existing._tag === 'Success') yield* Effect.ignore(call('triggers.disable', { id: watchtowerScheduleId }))
+    return
+  }
+  const spec = {
+    name: 'watchtower weekly scan',
+    source: { type: 'timer', config: { every: input.cadence } },
+    action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
+  }
+  yield* call(existing._tag === 'Success' ? 'triggers.update' : 'triggers.create', { id: watchtowerScheduleId, ...spec })
+  yield* call('triggers.enable', { id: watchtowerScheduleId })
+})
 
 /**
  * Run kind `watchtower.weekly`: scan, then render (and optionally write) the report, each a journaled activity, so a

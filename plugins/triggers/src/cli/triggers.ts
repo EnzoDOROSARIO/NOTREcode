@@ -15,37 +15,35 @@ type WakeOptions = Omit<WakeInput, 'threadId'> & { readonly threadId: string }
  * created as one block — the source, the thread it wakes, when it runs — then the one command that reads its history,
  * which is the only thing a person needs next.
  */
-const wake = (options: WakeOptions) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const result = yield* caller.invoke(wakeMe, options)
-    yield* render(
-      result,
-      Effect.gen(function* () {
-        const trigger = result.trigger
-        const thread = wakeThreadOf(trigger.action)
-        yield* out.line(presentation.statusLabel('ok', { word: `created trigger ${trigger.id}` }))
-        for (const line of presentation.keyValues([
-          { key: 'source', value: `${trigger.source.type} · ${trigger.summary}${trigger.once ? ' (once)' : ''}` },
-          { key: 'wakes', value: thread },
-          ...(trigger.source.type === 'webhook' ? [{ key: 'deliveries', value: `POST <notre serve address>/hooks/${trigger.id}` }] : []),
-          { key: 'runs', value: 'while `notre serve` (or `notre triggers run`) is up' },
-          { key: 'next', value: `notre triggers history ${trigger.id}` },
-        ]))
-          yield* out.line(line)
-      }),
-    )
-  })
+const wake = Effect.fn('triggers wake')(function* (options: WakeOptions) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const result = yield* caller.invoke(wakeMe, options)
+  yield* render(
+    result,
+    Effect.gen(function* () {
+      const trigger = result.trigger
+      const thread = wakeThreadOf(trigger.action)
+      yield* out.line(presentation.statusLabel('ok', { word: `created trigger ${trigger.id}` }))
+      for (const line of presentation.keyValues([
+        { key: 'source', value: `${trigger.source.type} · ${trigger.summary}${trigger.once ? ' (once)' : ''}` },
+        { key: 'wakes', value: thread },
+        ...(trigger.source.type === 'webhook' ? [{ key: 'deliveries', value: `POST <notre serve address>/hooks/${trigger.id}` }] : []),
+        { key: 'runs', value: 'while `notre serve` (or `notre triggers run`) is up' },
+        { key: 'next', value: `notre triggers history ${trigger.id}` },
+      ]))
+        yield* out.line(line)
+    }),
+  )
+})
 
 /** The supervisor in the foreground: every enabled trigger fires while this runs; each fire is one line (JSONL with --json). */
-const run = () =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    yield* out.status('running every enabled trigger; Ctrl-C stops.')
-    yield* caller.stream(triggersRun, {}).pipe(Stream.runForEach(fired => renderElement(fired, out.line(fireLine(fired)))))
-  })
+const run = Effect.fn('triggers run')(function* () {
+  const caller = yield* Caller
+  const out = yield* Output
+  yield* out.status('running every enabled trigger; Ctrl-C stops.')
+  yield* caller.stream(triggersRun, {}).pipe(Stream.runForEach(fired => renderElement(fired, out.line(fireLine(fired)))))
+})
 
 const optional = <A>(key: string, value: A | undefined) => (value === undefined ? {} : { [key]: value })
 

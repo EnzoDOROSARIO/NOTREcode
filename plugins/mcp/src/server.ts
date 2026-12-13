@@ -60,32 +60,31 @@ interface Caller {
 }
 
 /** The invocation one MCP request runs as: the bearer token's participant over HTTP, the stdio caller otherwise. */
-const invocationOf = (options: McpServeOptions) =>
-  Effect.gen(function* () {
-    const context = yield* McpSchema.McpRequestContext
-    const headers = yield* CallerHeaders
-    const token = bearer(headers?.['authorization'])
-    const correlationId = `mcp:${WallClock.randomId()}`
-    if (token === undefined)
-      return {
-        invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId },
-        granted: undefined,
-        // A client that spawns the server is never the owner: no credential was authenticated, so nothing claims it.
-        owner: false,
-      } satisfies Caller
-    const authenticate = options.authenticate
-    if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
-    const authenticated: Authenticated = yield* authenticate
-      .authenticate(token)
-      .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
-
+const invocationOf = Effect.fn('invocation of')(function* (options: McpServeOptions) {
+  const context = yield* McpSchema.McpRequestContext
+  const headers = yield* CallerHeaders
+  const token = bearer(headers?.['authorization'])
+  const correlationId = `mcp:${WallClock.randomId()}`
+  if (token === undefined)
     return {
-      invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
-      // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
-      granted: callerGrantOf(authenticated),
-      owner: authenticated.owner === true,
+      invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId },
+      granted: undefined,
+      // A client that spawns the server is never the owner: no credential was authenticated, so nothing claims it.
+      owner: false,
     } satisfies Caller
-  })
+  const authenticate = options.authenticate
+  if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
+  const authenticated: Authenticated = yield* authenticate
+    .authenticate(token)
+    .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
+
+  return {
+    invocation: { participant: authenticated.participant, scope: authenticated.scope, correlationId },
+    // The token's grant travels with the call: an operation that starts work on the owner's behalf (runs.start) checks it.
+    granted: callerGrantOf(authenticated),
+    owner: authenticated.owner === true,
+  } satisfies Caller
+})
 
 /**
  * What the caller may use, exactly as the transport's `callerGrantOf` computes it: its grant narrowed by its own
@@ -256,21 +255,20 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
       : errorResult(approved.failure, deferred, elicitation)
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 
-const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
-  Effect.gen(function* () {
-    const invocation = yield* invocationOf(options).pipe(
-      Effect.map(caller => caller.invocation),
-      Effect.mapError(error => new McpSchema.InternalError({ message: error.message })),
-    )
-    const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
-      withInvocation(invocation),
-      Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
-    )
+const readResource = Effect.fn('resource read')(function* (options: McpServeOptions, resource: ResourceDescriptor) {
+  const invocation = yield* invocationOf(options).pipe(
+    Effect.map(caller => caller.invocation),
+    Effect.mapError(error => new McpSchema.InternalError({ message: error.message })),
+  )
+  const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
+    withInvocation(invocation),
+    Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
+  )
 
-    return McpSchema.ReadResourceResult.make({
-      contents: [McpSchema.TextResourceContents.make({ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(output, null, 2) })],
-    })
+  return McpSchema.ReadResourceResult.make({
+    contents: [McpSchema.TextResourceContents.make({ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(output, null, 2) })],
   })
+})
 
 const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
 const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)

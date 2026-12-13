@@ -163,19 +163,18 @@ const candidates = (options: {
     return matching(yield* argumentCandidates(entry.complete))
   }).pipe(Effect.mapError(cliErrors.renderError))
 
-const printCandidates = (options: {
+const printCandidates = Effect.fn('print candidates')(function* (options: {
   readonly command: Command.Command.Any
   readonly words: ReadonlyArray<string>
   readonly generated: Generated
   /** The letters that work under a command path (`cli.aliases`), offered beside the real names. */
   readonly letters?: ((path: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
-}) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    // A completion must never print an error into the user's prompt line: no candidates instead.
-    const found = yield* candidates(options).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    for (const candidate of found) yield* out.line(candidate)
-  })
+}) {
+  const out = yield* Output
+  // A completion must never print an error into the user's prompt line: no candidates instead.
+  const found = yield* candidates(options).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  for (const candidate of found) yield* out.line(candidate)
+})
 
 /** The candidates `notre __complete` prints (the scripts that call it are in `completion-scripts.ts`). */
 export const completions = { printCandidates }

@@ -107,19 +107,18 @@ const safeRegex = (source: string, flags: string) => {
 }
 
 /** `tools.search`: `tools.list` with the same scope fields, ranked against the query and cut to short descriptions. */
-export const searchCatalog = (input: ToolsSearchInput) =>
-  Effect.gen(function* () {
-    const { query, limit, ...scope } = input
-    const { entries } = yield* ToolCatalog.select(scope)
+export const searchCatalog = Effect.fn('search catalog')(function* (input: ToolsSearchInput) {
+  const { query, limit, ...scope } = input
+  const { entries } = yield* ToolCatalog.select(scope)
 
-    const tools: ReadonlyArray<SearchableTool> = entries.map(entry => ({
-      operation: entry.operation.id,
-      kind: entry.operation.kind === 'query' ? 'query' : 'mutation',
-      description: entry.operation.description ?? entry.operation.id,
-    }))
-    const hits = searchTools(tools, query, limit ?? 5)
-    return {
-      tools: hits.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),
-      searched: tools.length,
-    }
-  })
+  const tools: ReadonlyArray<SearchableTool> = entries.map(entry => ({
+    operation: entry.operation.id,
+    kind: entry.operation.kind === 'query' ? 'query' : 'mutation',
+    description: entry.operation.description ?? entry.operation.id,
+  }))
+  const hits = searchTools(tools, query, limit ?? 5)
+  return {
+    tools: hits.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),
+    searched: tools.length,
+  }
+})

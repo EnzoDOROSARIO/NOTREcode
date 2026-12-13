@@ -53,64 +53,63 @@ const stamp = (time: number | undefined): string => (time === undefined ? 'an un
  * itself is refreshed by that write, so its own edits stay quiet. No watcher and no timer: the work happens when the
  * loop asks for this step's context.
  */
-export const makeFileChanged = (options: ResolvedFileChanged, ledger: ReadLedger) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
+export const makeFileChanged = Effect.fn('file changed make')(function* (options: ResolvedFileChanged, ledger: ReadLedger) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
 
-    /** Absolute paths are what the ledger holds; the model gets the path as the tools show it. */
-    const relativeTo = (root: string, absolute: string) => path.relative(root, absolute).split(path.sep).join('/')
+  /** Absolute paths are what the ledger holds; the model gets the path as the tools show it. */
+  const relativeTo = (root: string, absolute: string) => path.relative(root, absolute).split(path.sep).join('/')
 
-    const compared = (root: string, absolute: string, receipt: ReadReceipt): Effect.Effect<Change | undefined> =>
-      Effect.gen(function* () {
-        const key = relativeTo(root, absolute)
-        const info = yield* Effect.option(fs.stat(absolute))
+  const compared = (root: string, absolute: string, receipt: ReadReceipt): Effect.Effect<Change | undefined> =>
+    Effect.gen(function* () {
+      const key = relativeTo(root, absolute)
+      const info = yield* Effect.option(fs.stat(absolute))
 
-        if (Option.isNone(info)) return { key, text: `was removed or moved since you read it at ${stamp(receipt.readAt)}.` }
-        const version = ledger.versionOf(info.value)
-        if (ledger.sameVersion(receipt, version)) return undefined
-        return {
-          key,
-          text: `changed since you read it at ${stamp(receipt.readAt)}: it was last written at ${stamp(version.mtime)}. Read it again before relying on what it said, or fs.write and fs.edit refuse it.`,
-        }
+      if (Option.isNone(info)) return { key, text: `was removed or moved since you read it at ${stamp(receipt.readAt)}.` }
+      const version = ledger.versionOf(info.value)
+      if (ledger.sameVersion(receipt, version)) return undefined
+      return {
+        key,
+        text: `changed since you read it at ${stamp(receipt.readAt)}: it was last written at ${stamp(version.mtime)}. Read it again before relying on what it said, or fs.write and fs.edit refuse it.`,
+      }
+    })
+
+  const entries = (threadId: string) =>
+    Effect.gen(function* () {
+      const receipts = yield* ledger.snapshot(threadId)
+      if (receipts.length === 0) return []
+      const { root } = yield* invoke(workspaceRoot, {})
+      const found = yield* Effect.forEach(receipts, ([absolute, receipt]) => compared(root, absolute, receipt), {
+        concurrency: 'unbounded',
       })
 
-    const entries = (threadId: string) =>
-      Effect.gen(function* () {
-        const receipts = yield* ledger.snapshot(threadId)
-        if (receipts.length === 0) return []
-        const { root } = yield* invoke(workspaceRoot, {})
-        const found = yield* Effect.forEach(receipts, ([absolute, receipt]) => compared(root, absolute, receipt), {
-          concurrency: 'unbounded',
-        })
+      const changed = found.filter(entry => entry !== undefined).sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+      const kept = changed.slice(0, options.maxEntries).map(entry => ({ kind: 'file-changed' as const, source, ...entry }))
+      const rest = changed.length - kept.length
+      if (rest === 0) return kept
+      return [
+        ...kept,
+        {
+          kind: 'file-changed' as const,
+          key: 'more',
+          source,
+          text: `${rest} more files changed on disk since you read them; name one with fs.read to see what it says now.`,
+        },
+      ]
+    })
 
-        const changed = found.filter(entry => entry !== undefined).sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
-        const kept = changed.slice(0, options.maxEntries).map(entry => ({ kind: 'file-changed' as const, source, ...entry }))
-        const rest = changed.length - kept.length
-        if (rest === 0) return kept
-        return [
-          ...kept,
-          {
-            kind: 'file-changed' as const,
-            key: 'more',
-            source,
-            text: `${rest} more files changed on disk since you read them; name one with fs.read to see what it says now.`,
-          },
-        ]
-      })
-
-    const contributions: ReadonlyArray<EachContribution> = [
-      // The agent loop is another plugin: this selects its seam by id, so tools-core loads without it (no cycle).
-      contributeEach({
-        select: operation => operation.id === injectionOperationId,
-        build: () => ({
-          phase: 'finalize',
-          name: 'file-changed',
-          map: (collected: ReadonlyArray<FileChangedEntry>, input: { readonly threadId: string }) =>
-            Effect.map(entries(input.threadId), found => [...collected, ...found]),
-        }),
+  const contributions: ReadonlyArray<EachContribution> = [
+    // The agent loop is another plugin: this selects its seam by id, so tools-core loads without it (no cycle).
+    contributeEach({
+      select: operation => operation.id === injectionOperationId,
+      build: () => ({
+        phase: 'finalize',
+        name: 'file-changed',
+        map: (collected: ReadonlyArray<FileChangedEntry>, input: { readonly threadId: string }) =>
+          Effect.map(entries(input.threadId), found => [...collected, ...found]),
       }),
-    ]
+    }),
+  ]
 
-    return { contributions }
-  })
+  return { contributions }
+})

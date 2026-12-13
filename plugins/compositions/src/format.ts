@@ -90,40 +90,39 @@ const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Jso
 const decodeJsonValue = Schema.decodeUnknownSync(Schema.Json)
 
 /** Decodes a composition from JSON or YAML text (`.json`, `.yaml`, `.yml`); the file name only picks the parser. */
-export const parseComposition = (options: { readonly text: string; readonly file: string }) =>
-  Effect.gen(function* () {
-    const yaml = /\.ya?ml$/iu.test(options.file)
-    // The YAML parser loads only for a `.yaml` composition, never at boot (plans/03-harness.md "Performance budgets").
-    // Its import is a rejected promise when the package is missing from the installation, which is this file's error.
-    const parseYaml = yaml
-      ? (yield* Effect.tryPromise({
-          try: () => import('yaml'),
-          catch: cause =>
-            new CompositionFormatError({
-              message: `${options.file} needs the YAML parser, which this installation cannot evaluate: ${cause instanceof Error ? cause.message : String(cause)}`,
-              hint: 'Rewrite the composition as JSON (`.json`), or reinstall the NOTREcode packages (`pnpm install`) so `yaml` is there.',
-            }),
-        })).parse
-      : undefined
-    // The parser's value is JSON-shaped; `decodeDocument` is what turns it into a `CompositionDocument`, or says why not.
-    const raw = yield* Effect.try({
-      try: (): typeof Schema.Json.Type => (parseYaml === undefined ? decodeJsonText(options.text) : decodeJsonValue(parseYaml(options.text))),
-      catch: error =>
-        new CompositionFormatError({
-          message: `${options.file} is not valid ${yaml ? 'YAML' : 'JSON'}: ${error instanceof Error ? error.message : String(error)}`,
-          hint: 'Fix the syntax; `notre compositions resolve` lists every file it read and why one was skipped.',
-        }),
-    })
-    return yield* decodeDocument(raw).pipe(
-      Effect.mapError(
-        error =>
+export const parseComposition = Effect.fn('composition parse')(function* (options: { readonly text: string; readonly file: string }) {
+  const yaml = /\.ya?ml$/iu.test(options.file)
+  // The YAML parser loads only for a `.yaml` composition, never at boot (plans/03-harness.md "Performance budgets").
+  // Its import is a rejected promise when the package is missing from the installation, which is this file's error.
+  const parseYaml = yaml
+    ? (yield* Effect.tryPromise({
+        try: () => import('yaml'),
+        catch: cause =>
           new CompositionFormatError({
-            message: `${options.file} is not a ${compositionFormat} document: ${error.message}`,
-            hint: `Start from \`{ "format": "${compositionFormat}", "version": 1 }\`; the README of @notrecode/compositions documents every field.`,
+            message: `${options.file} needs the YAML parser, which this installation cannot evaluate: ${cause instanceof Error ? cause.message : String(cause)}`,
+            hint: 'Rewrite the composition as JSON (`.json`), or reinstall the NOTREcode packages (`pnpm install`) so `yaml` is there.',
           }),
-      ),
-    )
+      })).parse
+    : undefined
+  // The parser's value is JSON-shaped; `decodeDocument` is what turns it into a `CompositionDocument`, or says why not.
+  const raw = yield* Effect.try({
+    try: (): typeof Schema.Json.Type => (parseYaml === undefined ? decodeJsonText(options.text) : decodeJsonValue(parseYaml(options.text))),
+    catch: error =>
+      new CompositionFormatError({
+        message: `${options.file} is not valid ${yaml ? 'YAML' : 'JSON'}: ${error instanceof Error ? error.message : String(error)}`,
+        hint: 'Fix the syntax; `notre compositions resolve` lists every file it read and why one was skipped.',
+      }),
   })
+  return yield* decodeDocument(raw).pipe(
+    Effect.mapError(
+      error =>
+        new CompositionFormatError({
+          message: `${options.file} is not a ${compositionFormat} document: ${error.message}`,
+          hint: `Start from \`{ "format": "${compositionFormat}", "version": 1 }\`; the README of @notrecode/compositions documents every field.`,
+        }),
+    ),
+  )
+})
 
 /** A stable key for a rule: one contribution, optionally on one operation. */
 export const ruleKey = (rule: { readonly contribution: string; readonly operation?: string | undefined }) => `${rule.contribution}@${rule.operation ?? '*'}`

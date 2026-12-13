@@ -138,13 +138,12 @@ const partOf = (block: ContentBlock): MessagePart => {
 }
 
 /** The message parts an ACP prompt becomes; image and audio blocks are refused with a recovery path. */
-const partsOf = (blocks: ReadonlyArray<ContentBlock>) =>
-  Effect.gen(function* () {
-    if (blocks.some(block => block.type === 'image' || block.type === 'audio')) return yield* unsupportedContent
-    if (blocks.length === 0) return yield* new AcpRpcError({ code: -32602, message: 'a prompt needs at least one text or resource block' })
+const partsOf = Effect.fn('parts of')(function* (blocks: ReadonlyArray<ContentBlock>) {
+  if (blocks.some(block => block.type === 'image' || block.type === 'audio')) return yield* unsupportedContent
+  if (blocks.length === 0) return yield* new AcpRpcError({ code: -32602, message: 'a prompt needs at least one text or resource block' })
 
-    return blocks.map(partOf)
-  })
+  return blocks.map(partOf)
+})
 
 /**
  * Builds the ACP method handlers for one connection. Sessions are notrecode threads, prompts are `messages.send` +

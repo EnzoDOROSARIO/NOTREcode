@@ -163,33 +163,31 @@ type FingerprintEntry =
 /** Reads the grant store; an unreadable or corrupt file trusts nobody and says how to fix it. */
 const emptyStore: Readonly<Record<string, typeof StoredGrant.Type>> = {}
 
-const readStore = (options: { readonly fs: FileSystem.FileSystem; readonly file: string }) =>
-  Effect.gen(function* () {
-    if (!(yield* options.fs.exists(options.file))) return emptyStore
-    const text = yield* options.fs.readFileString(options.file)
-    const decoded = yield* Effect.result(Schema.decodeUnknownEffect(TrustFile)(text))
-    if (decoded._tag === 'Failure') {
-      yield* Effect.logWarning(
-        `${options.file} is unreadable (${decoded.failure.message}), so no project is trusted. Fix or remove it; trusting a project again rewrites it.`,
-      )
-      return emptyStore
-    }
+const readStore = Effect.fn('store read')(function* (options: { readonly fs: FileSystem.FileSystem; readonly file: string }) {
+  if (!(yield* options.fs.exists(options.file))) return emptyStore
+  const text = yield* options.fs.readFileString(options.file)
+  const decoded = yield* Effect.result(Schema.decodeUnknownEffect(TrustFile)(text))
+  if (decoded._tag === 'Failure') {
+    yield* Effect.logWarning(
+      `${options.file} is unreadable (${decoded.failure.message}), so no project is trusted. Fix or remove it; trusting a project again rewrites it.`,
+    )
+    return emptyStore
+  }
 
-    return decoded.success.projects
-  })
+  return decoded.success.projects
+})
 
-const writeStore = (options: {
+const writeStore = Effect.fn('store write')(function* (options: {
   readonly fs: FileSystem.FileSystem
   readonly file: string
   readonly home: string
   readonly projects: Readonly<Record<string, typeof StoredGrant.Type>>
-}) =>
-  Effect.gen(function* () {
-    const json = yield* Schema.encodeEffect(TrustFile)({ version: 1, projects: options.projects })
-    yield* options.fs.makeDirectory(options.home, { recursive: true })
-    yield* options.fs.writeFileString(`${options.file}.tmp`, json)
-    yield* options.fs.rename(`${options.file}.tmp`, options.file)
-  })
+}) {
+  const json = yield* Schema.encodeEffect(TrustFile)({ version: 1, projects: options.projects })
+  yield* options.fs.makeDirectory(options.home, { recursive: true })
+  yield* options.fs.writeFileString(`${options.file}.tmp`, json)
+  yield* options.fs.rename(`${options.file}.tmp`, options.file)
+})
 
 /**
  * The trust store of one installation. Keyed by canonical project path; each grant pins a fingerprint of the project

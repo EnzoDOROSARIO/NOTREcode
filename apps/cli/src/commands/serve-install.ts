@@ -225,122 +225,120 @@ const serviceArgs = (resolved: { readonly host: string; readonly port: number },
  * installation default a deleted file only reports as `missing`), so a name nothing declares here would break every
  * start of the installed unit. A built-in needs no file; a person's lives in the home or the committed project.
  */
-const profileProblem = (input: { readonly home: string; readonly project: string; readonly profile: string }) =>
-  Effect.gen(function* () {
-    if (!Schema.is(ProfileName)(input.profile)) return `${JSON.stringify(input.profile)} is not a profile name: lower-case letters, digits and dashes`
-    if (UserProfiles.reserved.includes(input.profile)) return null
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const files = [path.join(input.home, 'profiles', `${input.profile}.json`), path.join(input.project, '.notrecode', 'profiles', `${input.profile}.json`)]
-    const found = yield* Effect.forEach(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+const profileProblem = Effect.fn('profile problem')(function* (input: { readonly home: string; readonly project: string; readonly profile: string }) {
+  if (!Schema.is(ProfileName)(input.profile)) return `${JSON.stringify(input.profile)} is not a profile name: lower-case letters, digits and dashes`
+  if (UserProfiles.reserved.includes(input.profile)) return null
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const files = [path.join(input.home, 'profiles', `${input.profile}.json`), path.join(input.project, '.notrecode', 'profiles', `${input.profile}.json`)]
+  const found = yield* Effect.forEach(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
 
-    return found.some(Boolean) ? null : `no profile is named ${input.profile}`
-  })
+  return found.some(Boolean) ? null : `no profile is named ${input.profile}`
+})
 
 /** `notre serve install`: resolve the address, write the unit, report linger, act only when `--now`/`--remove` asks. */
-export const installServe = (options: InstallOptions) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const host = yield* Host
-    const out = yield* Output
-    const flavor = flavorOf(host.platform)
-    if (flavor === undefined)
+export const installServe = Effect.fn('serve install')(function* (options: InstallOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const out = yield* Output
+  const flavor = flavorOf(host.platform)
+  if (flavor === undefined)
+    return yield* failure(
+      `notre serve install writes a systemd user unit or a launchd agent, and this is ${host.platform}`,
+      'On another OS, run `notre serve` under its own supervisor; the command it must run is `notre serve --host <address> --port <port>`.',
+    )
+  const hints = yield* serverHints
+  const environment = yield* host.env
+  const userHome = environment.HOME
+  if (userHome === undefined || userHome.length === 0)
+    return yield* failure(
+      'cannot find the OS user config directory: HOME is not set',
+      'Set HOME to your account home, or pass --dir to write the unit yourself.',
+      'config_invalid',
+    )
+  const resolved = { host: options.host ?? hints.host ?? '127.0.0.1', port: options.port ?? hints.port ?? 7340 }
+  const directory = options.directory ?? unitsDirectory({ flavor, userHome, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
+  const file = path.join(directory, fileNameOf(flavor))
+  const workingDirectory = path.resolve(options.project ?? hints.home)
+  if (options.profile !== undefined) {
+    const problem = yield* profileProblem({ home: hints.home, project: workingDirectory, profile: options.profile })
+    if (problem !== null)
       return yield* failure(
-        `notre serve install writes a systemd user unit or a launchd agent, and this is ${host.platform}`,
-        'On another OS, run `notre serve` under its own supervisor; the command it must run is `notre serve --host <address> --port <port>`.',
+        problem,
+        '`notre profile list` shows the profiles this installation has (minimal and full ship with it); pass one of them, or `notre profile create <name>` first, then install again.',
       )
-    const hints = yield* serverHints
-    const environment = yield* host.env
-    const userHome = environment.HOME
-    if (userHome === undefined || userHome.length === 0)
-      return yield* failure(
-        'cannot find the OS user config directory: HOME is not set',
-        'Set HOME to your account home, or pass --dir to write the unit yourself.',
-        'config_invalid',
-      )
-    const resolved = { host: options.host ?? hints.host ?? '127.0.0.1', port: options.port ?? hints.port ?? 7340 }
-    const directory = options.directory ?? unitsDirectory({ flavor, userHome, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
-    const file = path.join(directory, fileNameOf(flavor))
-    const workingDirectory = path.resolve(options.project ?? hints.home)
-    if (options.profile !== undefined) {
-      const problem = yield* profileProblem({ home: hints.home, project: workingDirectory, profile: options.profile })
-      if (problem !== null)
-        return yield* failure(
-          problem,
-          '`notre profile list` shows the profiles this installation has (minimal and full ship with it); pass one of them, or `notre profile create <name>` first, then install again.',
-        )
-    }
-    const runnable = currentCommand(host, serviceArgs(resolved, options.profile))
-    const unit = {
-      command: runnable,
-      home: hints.home,
-      workingDirectory,
-      host: resolved.host,
-      port: resolved.port,
-    }
+  }
+  const runnable = currentCommand(host, serviceArgs(resolved, options.profile))
+  const unit = {
+    command: runnable,
+    home: hints.home,
+    workingDirectory,
+    host: resolved.host,
+    port: resolved.port,
+  }
 
-    if (options.remove) {
-      // The service manager first, while the file still names the unit; then the file; then the supervisor the unit leaves.
-      if (options.directory === undefined) yield* disable({ flavor, out })
-      yield* fs
-        .remove(file, { force: true })
-        .pipe(
-          Effect.mapError(error =>
-            failure(
-              `cannot delete the ${flavor === 'systemd' ? 'unit' : 'agent'} ${file}: ${error.message}`,
-              'Remove it yourself only if `notre serve install` did not write it; then run `notre processes shutdown --yes` in this home.',
-            ),
+  if (options.remove) {
+    // The service manager first, while the file still names the unit; then the file; then the supervisor the unit leaves.
+    if (options.directory === undefined) yield* disable({ flavor, out })
+    yield* fs
+      .remove(file, { force: true })
+      .pipe(
+        Effect.mapError(error =>
+          failure(
+            `cannot delete the ${flavor === 'systemd' ? 'unit' : 'agent'} ${file}: ${error.message}`,
+            'Remove it yourself only if `notre serve install` did not write it; then run `notre processes shutdown --yes` in this home.',
           ),
-        )
-      yield* out.line(`${flavor === 'systemd' ? 'unit' : 'agent'}: removed ${file}`)
-      if (options.directory === undefined) yield* stopSupervisor({ host, out })
-      return
-    }
+        ),
+      )
+    yield* out.line(`${flavor === 'systemd' ? 'unit' : 'agent'}: removed ${file}`)
+    if (options.directory === undefined) yield* stopSupervisor({ host, out })
+    return
+  }
 
-    yield* fs
-      .makeDirectory(directory, { recursive: true })
-      .pipe(
-        Effect.mapError(error =>
-          failure(`cannot create ${directory}: ${error.message}`, 'Check that you own that directory, then retry; or pass --dir to write elsewhere.'),
-        ),
-      )
-    // The unit starts in its working directory: on a first install nothing has created the home yet, and systemd fails every
-    // start at step CHDIR (launchd likewise) instead of running `notre serve`, which would create it.
-    yield* fs
-      .makeDirectory(workingDirectory, { recursive: true, mode: 0o700 })
-      .pipe(
-        Effect.mapError(error =>
-          failure(`cannot create ${workingDirectory}: ${error.message}`, 'Check that you own its parent directory, then retry; or pass --project <dir>.'),
-        ),
-      )
-    const text = flavor === 'systemd' ? systemdUnit(unit) : launchdAgent(unit)
-    yield* fs
-      .writeFileString(file, text)
-      .pipe(Effect.mapError(error => failure(`cannot write ${file}: ${error.message}`, 'Check that you own that directory, then retry.')))
-    yield* out.line(`${flavor === 'systemd' ? 'unit' : 'agent'}: wrote ${file}`)
-    yield* out.line(`exec: ${runnable.executable} ${runnable.args.join(' ')}`)
-    if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)
-    if (resolved.host === '0.0.0.0' || resolved.host === '::')
-      yield* out.status(
-        `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`notre web login\` has an origin to mint for`,
-      )
-    yield* lingerReport({ flavor, host, out })
-    const tokens = yield* installationTokens
-    // Loopback and the tailnet mint `secret:SERVER_OWNER` on the first start (`prepareServe`), so warning there that the
-    // unit "will refuse the bind" was false. Only a bind nobody can reach still refuses.
-    if (tokens === 0 && !OwnerTokens.isConnectableHost(resolved.host))
-      yield* out.status(
-        `credentials: server.tokens is empty and ${resolved.host} is neither loopback nor a tailnet address; \`notre serve\` refuses that bind. Run \`notre serve --host 127.0.0.1\` once to mint the owner token, then start the unit.`,
-      )
-    if (options.now && options.directory === undefined) yield* start({ flavor, file, home: hints.home, host: resolved.host, port: resolved.port, out })
-    if (!options.now && options.directory === undefined)
-      yield* out.status(
-        flavor === 'systemd'
-          ? `next: systemctl --user daemon-reload && systemctl --user enable --now ${labelOf(flavor)} (or re-run with --now)`
-          : `next: launchctl bootstrap gui/$(id -u) ${file} (or re-run with --now)`,
-      )
-  })
+  yield* fs
+    .makeDirectory(directory, { recursive: true })
+    .pipe(
+      Effect.mapError(error =>
+        failure(`cannot create ${directory}: ${error.message}`, 'Check that you own that directory, then retry; or pass --dir to write elsewhere.'),
+      ),
+    )
+  // The unit starts in its working directory: on a first install nothing has created the home yet, and systemd fails every
+  // start at step CHDIR (launchd likewise) instead of running `notre serve`, which would create it.
+  yield* fs
+    .makeDirectory(workingDirectory, { recursive: true, mode: 0o700 })
+    .pipe(
+      Effect.mapError(error =>
+        failure(`cannot create ${workingDirectory}: ${error.message}`, 'Check that you own its parent directory, then retry; or pass --project <dir>.'),
+      ),
+    )
+  const text = flavor === 'systemd' ? systemdUnit(unit) : launchdAgent(unit)
+  yield* fs
+    .writeFileString(file, text)
+    .pipe(Effect.mapError(error => failure(`cannot write ${file}: ${error.message}`, 'Check that you own that directory, then retry.')))
+  yield* out.line(`${flavor === 'systemd' ? 'unit' : 'agent'}: wrote ${file}`)
+  yield* out.line(`exec: ${runnable.executable} ${runnable.args.join(' ')}`)
+  if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)
+  if (resolved.host === '0.0.0.0' || resolved.host === '::')
+    yield* out.status(
+      `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`notre web login\` has an origin to mint for`,
+    )
+  yield* lingerReport({ flavor, host, out })
+  const tokens = yield* installationTokens
+  // Loopback and the tailnet mint `secret:SERVER_OWNER` on the first start (`prepareServe`), so warning there that the
+  // unit "will refuse the bind" was false. Only a bind nobody can reach still refuses.
+  if (tokens === 0 && !OwnerTokens.isConnectableHost(resolved.host))
+    yield* out.status(
+      `credentials: server.tokens is empty and ${resolved.host} is neither loopback nor a tailnet address; \`notre serve\` refuses that bind. Run \`notre serve --host 127.0.0.1\` once to mint the owner token, then start the unit.`,
+    )
+  if (options.now && options.directory === undefined) yield* start({ flavor, file, home: hints.home, host: resolved.host, port: resolved.port, out })
+  if (!options.now && options.directory === undefined)
+    yield* out.status(
+      flavor === 'systemd'
+        ? `next: systemctl --user daemon-reload && systemctl --user enable --now ${labelOf(flavor)} (or re-run with --now)`
+        : `next: launchctl bootstrap gui/$(id -u) ${file} (or re-run with --now)`,
+    )
+})
 
 const installationTokens = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
@@ -354,33 +352,31 @@ const installationTokens = Effect.gen(function* () {
 })
 
 /** systemd's linger, or launchd's "no such switch": a Mac starts the agent at login and needs no root step. */
-const lingerReport = (input: { readonly flavor: ServiceFlavor; readonly host: HostShape; readonly out: OutputShape }) =>
-  Effect.gen(function* () {
-    if (input.flavor === 'launchd') {
-      yield* input.out.status('linger: not applicable (launchd starts the agent at login; there is no boot-without-login switch)')
-      return
-    }
-    const fs = yield* FileSystem.FileSystem
-    const user = (yield* input.host.env).USER
-    const enabled = user === undefined || user === '' ? true : yield* fs.exists(`/var/lib/systemd/linger/${user}`)
-    yield* input.out.status(
-      enabled
-        ? 'linger: on — this service starts at boot and keeps running after logout'
-        : `linger: off — run \`${lingerCommand}\` so it starts at boot and keeps running after logout`,
-    )
-  })
+const lingerReport = Effect.fn('linger report')(function* (input: { readonly flavor: ServiceFlavor; readonly host: HostShape; readonly out: OutputShape }) {
+  if (input.flavor === 'launchd') {
+    yield* input.out.status('linger: not applicable (launchd starts the agent at login; there is no boot-without-login switch)')
+    return
+  }
+  const fs = yield* FileSystem.FileSystem
+  const user = (yield* input.host.env).USER
+  const enabled = user === undefined || user === '' ? true : yield* fs.exists(`/var/lib/systemd/linger/${user}`)
+  yield* input.out.status(
+    enabled
+      ? 'linger: on — this service starts at boot and keeps running after logout'
+      : `linger: off — run \`${lingerCommand}\` so it starts at boot and keeps running after logout`,
+  )
+})
 
 /** Turns the user unit on, and says nothing about the outcome: `start` verifies it before reporting it. */
-const enable = (input: { readonly flavor: ServiceFlavor; readonly file: string }) =>
-  Effect.gen(function* () {
-    if (input.flavor === 'systemd') {
-      yield* expectOk(['systemctl', '--user', 'daemon-reload'], 'systemctl --user daemon-reload')
-      yield* expectOk(['systemctl', '--user', 'enable', '--now', labelOf(input.flavor)], 'systemctl --user enable --now notrecode-serve.service')
-      return
-    }
-    const uid = (yield* expectOk(['id', '-u'], 'id -u')).trim()
-    yield* expectOk(['launchctl', 'bootstrap', `gui/${uid}`, input.file], `launchctl bootstrap gui/${uid} ${input.file}`)
-  })
+const enable = Effect.fn('cli enable')(function* (input: { readonly flavor: ServiceFlavor; readonly file: string }) {
+  if (input.flavor === 'systemd') {
+    yield* expectOk(['systemctl', '--user', 'daemon-reload'], 'systemctl --user daemon-reload')
+    yield* expectOk(['systemctl', '--user', 'enable', '--now', labelOf(input.flavor)], 'systemctl --user enable --now notrecode-serve.service')
+    return
+  }
+  const uid = (yield* expectOk(['id', '-u'], 'id -u')).trim()
+  yield* expectOk(['launchctl', 'bootstrap', `gui/${uid}`, input.file], `launchctl bootstrap gui/${uid} ${input.file}`)
+})
 
 /** Polls a probe until it holds or the attempts run out: the unit's start job and the server's boot both take a moment. */
 const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number): Effect.Effect<boolean, never, R> =>
@@ -417,47 +413,45 @@ const healthAnswers = (url: string): Effect.Effect<boolean> =>
   )
 
 /** Enables the service, then proves it: the unit is active **and** its `/health` answers before it says "started". */
-const start = (input: {
+const start = Effect.fn('cli start')(function* (input: {
   readonly flavor: ServiceFlavor
   readonly file: string
   readonly home: string
   readonly host: string
   readonly port: number
   readonly out: OutputShape
-}) =>
-  Effect.gen(function* () {
-    yield* enable({ flavor: input.flavor, file: input.file })
-    const url = healthUrlFor({ host: input.host, port: input.port })
-    const logFile = `${input.home}/logs/serve.log`
-    const active = yield* waitFor(activeProbe(input.flavor), 20)
-    if (!active) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: 'it is not active' })
-    // `--port 0` binds an ephemeral port the unit does not record, so there is no fixed address to probe there.
-    if (input.port === 0) {
-      yield* input.out.line(
-        `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (ephemeral port: no /health probe)`,
-      )
-      return
-    }
-    const healthy = yield* waitFor(healthAnswers(url), 40)
-    if (!healthy) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: `${url} did not answer 200` })
+}) {
+  yield* enable({ flavor: input.flavor, file: input.file })
+  const url = healthUrlFor({ host: input.host, port: input.port })
+  const logFile = `${input.home}/logs/serve.log`
+  const active = yield* waitFor(activeProbe(input.flavor), 20)
+  if (!active) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: 'it is not active' })
+  // `--port 0` binds an ephemeral port the unit does not record, so there is no fixed address to probe there.
+  if (input.port === 0) {
     yield* input.out.line(
-      `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (${url} answers 200)`,
+      `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (ephemeral port: no /health probe)`,
     )
-  })
+    return
+  }
+  const healthy = yield* waitFor(healthAnswers(url), 40)
+  if (!healthy) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: `${url} did not answer 200` })
+  yield* input.out.line(
+    `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (${url} answers 200)`,
+  )
+})
 
-const disable = (input: { readonly flavor: ServiceFlavor; readonly out: OutputShape }) =>
-  Effect.gen(function* () {
-    if (input.flavor === 'systemd') {
-      const stopped = yield* runProcess(['systemctl', '--user', 'disable', '--now', labelOf(input.flavor)])
-      if (stopped.code !== 0) yield* input.out.status(`systemd: disable answered ${stopped.code}: ${stopped.output.trim()}`)
-      else yield* input.out.line(`systemd: disabled and stopped ${labelOf(input.flavor)}`)
-      return
-    }
-    const uid = yield* runProcess(['id', '-u'])
-    const booted = yield* runProcess(['launchctl', 'bootout', `gui/${uid.output.trim()}/com.notrecode.serve`])
-    if (booted.code !== 0) yield* input.out.status(`launchd: bootout answered ${booted.code}: ${booted.output.trim()}`)
-    else yield* input.out.line('launchd: unloaded com.notrecode.serve')
-  })
+const disable = Effect.fn('cli disable')(function* (input: { readonly flavor: ServiceFlavor; readonly out: OutputShape }) {
+  if (input.flavor === 'systemd') {
+    const stopped = yield* runProcess(['systemctl', '--user', 'disable', '--now', labelOf(input.flavor)])
+    if (stopped.code !== 0) yield* input.out.status(`systemd: disable answered ${stopped.code}: ${stopped.output.trim()}`)
+    else yield* input.out.line(`systemd: disabled and stopped ${labelOf(input.flavor)}`)
+    return
+  }
+  const uid = yield* runProcess(['id', '-u'])
+  const booted = yield* runProcess(['launchctl', 'bootout', `gui/${uid.output.trim()}/com.notrecode.serve`])
+  if (booted.code !== 0) yield* input.out.status(`launchd: bootout answered ${booted.code}: ${booted.output.trim()}`)
+  else yield* input.out.line('launchd: unloaded com.notrecode.serve')
+})
 
 /** The failure `install --remove` exits with when the detached supervisor outlived the unit it started under. */
 const supervisorNotStoppedFailure = (result: { readonly code: number; readonly output: string }) =>
@@ -467,23 +461,21 @@ const supervisorNotStoppedFailure = (result: { readonly code: number; readonly o
   )
 
 /** `notre processes shutdown --yes` through this binary: the detached supervisor outlives `notre serve` (F2's fix). */
-const stopSupervisor = (input: { readonly host: HostShape; readonly out: OutputShape }) =>
-  Effect.gen(function* () {
-    const command = currentCommand(input.host, ['processes', 'shutdown', '--yes'])
-    const result = yield* runProcess([command.executable, ...command.args])
-    if (result.code !== 0) return yield* supervisorNotStoppedFailure(result)
-    yield* input.out.line('supervisor: stopped every process it ran')
-  })
+const stopSupervisor = Effect.fn('supervisor stop')(function* (input: { readonly host: HostShape; readonly out: OutputShape }) {
+  const command = currentCommand(input.host, ['processes', 'shutdown', '--yes'])
+  const result = yield* runProcess([command.executable, ...command.args])
+  if (result.code !== 0) return yield* supervisorNotStoppedFailure(result)
+  yield* input.out.line('supervisor: stopped every process it ran')
+})
 
-const expectOk = (argv: ReadonlyArray<string>, display: string) =>
-  Effect.gen(function* () {
-    const result = yield* runProcess(argv)
-    if (result.code === 0) return result.output
-    return yield* failure(
-      `\`${display}\` failed (exit ${result.code}): ${result.output.trim()}`,
-      'Run it yourself to see the full error; on a machine without a user systemd manager, pass --dir to write the unit only.',
-    )
-  })
+const expectOk = Effect.fn('expect ok')(function* (argv: ReadonlyArray<string>, display: string) {
+  const result = yield* runProcess(argv)
+  if (result.code === 0) return result.output
+  return yield* failure(
+    `\`${display}\` failed (exit ${result.code}): ${result.output.trim()}`,
+    'Run it yourself to see the full error; on a machine without a user systemd manager, pass --dir to write the unit only.',
+  )
+})
 
 /** The unit text and the paths it lives at: pure, so the tests name the same functions the command writes with. */
 export const serveUnit = {

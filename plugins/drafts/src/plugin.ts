@@ -90,16 +90,15 @@ const maxLiveCursors = 512
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as the inbox does). */
 const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
 
-const busFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = buses.get(sql)
-    if (existing !== undefined) return existing
-    const created = yield* EventBus
+const busFor = Effect.fn('bus for')(function* (sql: SqlClient.SqlClient) {
+  const existing = buses.get(sql)
+  if (existing !== undefined) return existing
+  const created = yield* EventBus
 
-    const bus = buses.get(sql) ?? created
-    buses.set(sql, bus)
-    return bus
-  })
+  const bus = buses.get(sql) ?? created
+  buses.set(sql, bus)
+  return bus
+})
 
 const corrupt = (what: string) =>
   new DraftStorageFailure({

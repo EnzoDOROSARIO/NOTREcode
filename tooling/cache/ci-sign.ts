@@ -44,26 +44,25 @@ const missingKey = () =>
   })
 
 /** A headless writer: the name and seed arrive from the environment, so no file and no prompt is involved. */
-const signerOf = (input: { readonly signer: string; readonly seed: string }) =>
-  Effect.gen(function* () {
-    if (input.signer === '' || input.seed === '') return yield* missingKey()
-    const name = yield* Schema.decodeUnknownEffect(signerName)(input.signer).pipe(
-      Effect.mapError(
-        () =>
-          new CiSignFailure({
-            message: `NOTRECODE_CACHE_SIGNER is not a machine name: ${input.signer.slice(0, 64)}`,
-            hint: 'Use lowercase letters, digits, dot, dash and underscore, at most 64 characters: the name trusted-keys.json lists.',
-          }),
-      ),
-    )
-    if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(input.seed))
-      return yield* new CiSignFailure({
-        message: 'NOTRECODE_CACHE_SIGNING_KEY is not the base64 seed a keygen wrote',
-        hint: 'Store the `seed` field of the signer file verbatim: `node tooling/cache/main.ts keygen --name <ci> --write` prints a file whose `seed` is that value.',
-      })
+const signerOf = Effect.fn('signer of')(function* (input: { readonly signer: string; readonly seed: string }) {
+  if (input.signer === '' || input.seed === '') return yield* missingKey()
+  const name = yield* Schema.decodeUnknownEffect(signerName)(input.signer).pipe(
+    Effect.mapError(
+      () =>
+        new CiSignFailure({
+          message: `NOTRECODE_CACHE_SIGNER is not a machine name: ${input.signer.slice(0, 64)}`,
+          hint: 'Use lowercase letters, digits, dot, dash and underscore, at most 64 characters: the name trusted-keys.json lists.',
+        }),
+    ),
+  )
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(input.seed))
+    return yield* new CiSignFailure({
+      message: 'NOTRECODE_CACHE_SIGNING_KEY is not the base64 seed a keygen wrote',
+      hint: 'Store the `seed` field of the signer file verbatim: `node tooling/cache/main.ts keygen --name <ci> --write` prints a file whose `seed` is that value.',
+    })
 
-    return { name, seed: Uint8Array.from(atob(input.seed), character => character.charCodeAt(0)) } satisfies Signer
-  })
+  return { name, seed: Uint8Array.from(atob(input.seed), character => character.charCodeAt(0)) } satisfies Signer
+})
 
 /** The entry that is signed: a real one, shaped like the pass a gate would store, with a value no cache would keep. */
 const probe = Effect.map(Clock.currentTimeMillis, millis => {

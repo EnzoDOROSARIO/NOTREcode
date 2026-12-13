@@ -63,11 +63,10 @@ export const slotPaths = Effect.fn('slot paths')(function* (options: { readonly 
 const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === 'NotFound'
 const alreadyExists = (error: PlatformError.PlatformError) => error.reason._tag === 'AlreadyExists'
 
-const readOrUndefined = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.readFileString(file).pipe(Effect.catchIf(isMissing, () => Effect.succeed(undefined)))
-  })
+const readOrUndefined = Effect.fn('or undefined read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.readFileString(file).pipe(Effect.catchIf(isMissing, () => Effect.succeed(undefined)))
+})
 
 /**
  * A `key` file that does not hold 32 bytes: a start was interrupted between publishing the name and its body. The key is

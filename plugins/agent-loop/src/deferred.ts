@@ -37,22 +37,21 @@ const estimateSpecTokens = (specs: ReadonlyArray<ToolSpec>) =>
  * The operation ids of an agent's catalog: its `deferredTools` patterns resolved through `tools.ids` (so only unary,
  * loaded operations), without the tools it always has and without `tools.search` itself. Empty without the MCP plugin.
  */
-const catalogOf = (agent: ResolvedAgent, always: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const patterns = agent.deferral.catalog
-    if (patterns.length === 0 || !(yield* registered(toolsIds.id))) return []
-    const kernel = yield* Kernel
-    const exclude = patterns.flatMap(pattern => (pattern.startsWith('!') ? [pattern.slice(1)] : []))
-    const include = patterns.filter(pattern => !pattern.startsWith('!') && pattern !== exposedMark)
-    const exposed = patterns.includes(exposedMark)
-    const listed = yield* kernel.invoke(toolsIds, exposed ? { include, exclude } : { scope: 'all', exclude })
+const catalogOf = Effect.fn('catalog of')(function* (agent: ResolvedAgent, always: ReadonlyArray<string>) {
+  const patterns = agent.deferral.catalog
+  if (patterns.length === 0 || !(yield* registered(toolsIds.id))) return []
+  const kernel = yield* Kernel
+  const exclude = patterns.flatMap(pattern => (pattern.startsWith('!') ? [pattern.slice(1)] : []))
+  const include = patterns.filter(pattern => !pattern.startsWith('!') && pattern !== exposedMark)
+  const exposed = patterns.includes(exposedMark)
+  const listed = yield* kernel.invoke(toolsIds, exposed ? { include, exclude } : { scope: 'all', exclude })
 
-    const skip = new Set([...always, toolsSearch.id])
-    return AgentPresets.filterTools(
-      agent,
-      listed.operations.filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id)))),
-    )
-  })
+  const skip = new Set([...always, toolsSearch.id])
+  return AgentPresets.filterTools(
+    agent,
+    listed.operations.filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id)))),
+  )
+})
 
 const SearchOutput = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
 const decodeSearchOutput = Schema.decodeUnknownOption(SearchOutput)
@@ -94,56 +93,55 @@ const toolRefsOf = (ids: ReadonlyArray<string>) => ids.map(operationId => ({ ope
  * full when eager; when deferred the model gets `tools_search` instead, plus the full schema of every catalog tool a
  * search in this thread found (Anthropic's tool-search semantics: a search result loads its matches).
  */
-const resolveToolset = (
+const resolveToolset = Effect.fn('toolset resolve')(function* (
   agent: ResolvedAgent,
   messages: ReadonlyArray<Message>,
   /** Which loaded operations the call may offer (plan mode keeps queries, an edit format drops one edit tool). */
   keep: (operation: AnyOperation) => boolean = () => true,
   /** Operation ids this thread always loads on top of the agent's own (an active goal's tools). */
   extra: ReadonlyArray<string> = [],
-) =>
-  Effect.gen(function* () {
-    const always = AgentPresets.filterTools(agent, [...new Set([...(yield* toolsFor(agent)), ...extra])])
-    const catalog = yield* catalogOf(agent, always)
-    const searchable = yield* registered(toolsSearch.id)
-    const ids = [...new Set([...always, ...(catalog.length > 0 && searchable ? [toolsSearch.id] : []), ...catalog])]
-    const all = yield* toolsetFor(ids)
+) {
+  const always = AgentPresets.filterTools(agent, [...new Set([...(yield* toolsFor(agent)), ...extra])])
+  const catalog = yield* catalogOf(agent, always)
+  const searchable = yield* registered(toolsSearch.id)
+  const ids = [...new Set([...always, ...(catalog.length > 0 && searchable ? [toolsSearch.id] : []), ...catalog])]
+  const all = yield* toolsetFor(ids)
 
-    const specOf = new Map(all.specs.map(spec => [spec.name, spec]))
-    const specsFor = (operationIds: ReadonlyArray<string>) =>
-      operationIds.flatMap(id => {
-        const spec = specOf.get(toolNameOf(id))
-        return spec === undefined ? [] : [spec]
-      })
-    const available = (operationIds: ReadonlyArray<string>) =>
-      operationIds.filter(id => {
-        const operation = all.operationOf.get(toolNameOf(id))
-        return specOf.has(toolNameOf(id)) && operation !== undefined && keep(operation)
-      })
-    const alwaysIds = available(always)
-    const catalogIds = available(catalog)
-    const catalogTokens = estimateSpecTokens(specsFor(catalogIds))
-    const deferring =
-      catalogIds.length > 0 &&
-      searchable &&
-      (agent.deferral.mode === 'always' ||
-        (agent.deferral.mode === 'auto' && (catalogIds.length > agent.deferral.maxTools || catalogTokens > agent.deferral.maxTokens)))
-    const mode = catalogIds.length === 0 ? 'none' : deferring ? 'deferred' : 'eager'
-    const found = loadedFrom(messages, agent.participantId)
-    const loaded = deferring ? catalogIds.filter(id => found.has(id)) : []
-    const offeredIds = mode === 'deferred' ? [...new Set([...alwaysIds, toolsSearch.id])] : mode === 'eager' ? [...alwaysIds, ...catalogIds] : alwaysIds
-    const toolset: Toolset = { specs: specsFor([...offeredIds, ...loaded]), operationOf: all.operationOf, tools: all.tools }
-    const resolved: ResolvedToolset = {
-      toolset,
-      mode,
-      alwaysLoaded: offeredIds,
-      loaded,
-      catalogSize: catalogIds.length,
-      catalogTokens,
-      catalogIds,
-    }
-    return resolved
-  })
+  const specOf = new Map(all.specs.map(spec => [spec.name, spec]))
+  const specsFor = (operationIds: ReadonlyArray<string>) =>
+    operationIds.flatMap(id => {
+      const spec = specOf.get(toolNameOf(id))
+      return spec === undefined ? [] : [spec]
+    })
+  const available = (operationIds: ReadonlyArray<string>) =>
+    operationIds.filter(id => {
+      const operation = all.operationOf.get(toolNameOf(id))
+      return specOf.has(toolNameOf(id)) && operation !== undefined && keep(operation)
+    })
+  const alwaysIds = available(always)
+  const catalogIds = available(catalog)
+  const catalogTokens = estimateSpecTokens(specsFor(catalogIds))
+  const deferring =
+    catalogIds.length > 0 &&
+    searchable &&
+    (agent.deferral.mode === 'always' ||
+      (agent.deferral.mode === 'auto' && (catalogIds.length > agent.deferral.maxTools || catalogTokens > agent.deferral.maxTokens)))
+  const mode = catalogIds.length === 0 ? 'none' : deferring ? 'deferred' : 'eager'
+  const found = loadedFrom(messages, agent.participantId)
+  const loaded = deferring ? catalogIds.filter(id => found.has(id)) : []
+  const offeredIds = mode === 'deferred' ? [...new Set([...alwaysIds, toolsSearch.id])] : mode === 'eager' ? [...alwaysIds, ...catalogIds] : alwaysIds
+  const toolset: Toolset = { specs: specsFor([...offeredIds, ...loaded]), operationOf: all.operationOf, tools: all.tools }
+  const resolved: ResolvedToolset = {
+    toolset,
+    mode,
+    alwaysLoaded: offeredIds,
+    loaded,
+    catalogSize: catalogIds.length,
+    catalogTokens,
+    catalogIds,
+  }
+  return resolved
+})
 
 const SearchInput = Schema.Struct({ query: Schema.String, limit: Schema.optionalKey(Schema.Number) })
 const decodeSearchInput = Schema.decodeUnknownOption(SearchInput)
@@ -152,15 +150,14 @@ const decodeSearchInput = Schema.decodeUnknownOption(SearchInput)
  * The input an agent's `tools.search` call runs with: the model's query and limit, scoped to the agent's catalog so a
  * search never offers a tool the agent could not call. Other fields the model sent are dropped.
  */
-const scopedSearchInput = (agent: ResolvedAgent, input: typeof Schema.Json.Type) =>
-  Effect.gen(function* () {
-    const catalog = yield* catalogOf(agent, yield* toolsFor(agent))
+const scopedSearchInput = Effect.fn('scoped search input')(function* (agent: ResolvedAgent, input: typeof Schema.Json.Type) {
+  const catalog = yield* catalogOf(agent, yield* toolsFor(agent))
 
-    const decoded = decodeSearchInput(input)
-    if (catalog.length === 0 || Option.isNone(decoded)) return input
-    const scoped: typeof Schema.Json.Type = { query: decoded.value.query, scope: 'all', operations: catalog }
-    return decoded.value.limit === undefined ? scoped : { ...scoped, limit: decoded.value.limit }
-  })
+  const decoded = decodeSearchInput(input)
+  if (catalog.length === 0 || Option.isNone(decoded)) return input
+  const scoped: typeof Schema.Json.Type = { query: decoded.value.query, scope: 'all', operations: catalog }
+  return decoded.value.limit === undefined ? scoped : { ...scoped, limit: decoded.value.limit }
+})
 
 /** The deferred-tool helpers agent-loop's prompt, turn and `agent.tools` share. */
 export class DeferredTools {

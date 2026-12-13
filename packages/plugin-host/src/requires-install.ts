@@ -200,19 +200,18 @@ const fingerprintOf = (plan: Omit<RequirementInstallPlan, 'planId'>) => {
 }
 
 /** The `PATH` notrecode resolves commands on, as directories, in lookup order. */
-const searchDirectories = (path: Path.Path) =>
-  Effect.gen(function* () {
-    const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+const searchDirectories = Effect.fn('search directories')(function* (path: Path.Path) {
+  const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
 
-    return [
-      ...new Set(
-        searchPath
-          .split(path.sep === '\\' ? ';' : ':')
-          .filter(directory => directory.length > 0)
-          .map(directory => path.resolve(directory)),
-      ),
-    ].slice(0, 256)
-  })
+  return [
+    ...new Set(
+      searchPath
+        .split(path.sep === '\\' ? ';' : ':')
+        .filter(directory => directory.length > 0)
+        .map(directory => path.resolve(directory)),
+    ),
+  ].slice(0, 256)
+})
 
 /** The first executable `command` resolves to on `PATH`, and `None` when it is not installed. */
 const findOnPath = (deps: Pick<Deps, 'fs' | 'path'>) =>
@@ -513,52 +512,51 @@ const stillMissingOf = (after: RequirementInstallPlan): ReadonlyArray<Requiremen
 ]
 
 /** The seam: a plan from reads, and the same plan run once a person approved exactly it. */
-export const makeRequirementsInstall = (options: InstallRequirementsOptions = {}) =>
-  Effect.gen(function* () {
-    const deps: Deps = {
-      fs: yield* FileSystem.FileSystem,
-      path: yield* Path.Path,
-      spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-    }
-    const timeoutMs = options.timeoutMs ?? defaultTimeoutMs
+export const makeRequirementsInstall = Effect.fn('requirements install make')(function* (options: InstallRequirementsOptions = {}) {
+  const deps: Deps = {
+    fs: yield* FileSystem.FileSystem,
+    path: yield* Path.Path,
+    spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+  }
+  const timeoutMs = options.timeoutMs ?? defaultTimeoutMs
 
-    const plan = (input: InstallRequirementsInput) => planFor(deps)(input)
+  const plan = (input: InstallRequirementsInput) => planFor(deps)(input)
 
-    const install = (
-      input: InstallRequirementsInput,
-    ): Effect.Effect<RequirementInstallReport, RequirementPlanUnavailable | RequirementPlanNotApproved | RequirementInstallFailed, Kernel> =>
-      Effect.gen(function* () {
-        const built = yield* plan(input)
-        if (input.approve !== true) return { plugin: input.plugin, plan: built, ran: [] }
-        if (input.planId !== built.planId)
-          return yield* new RequirementPlanNotApproved({
-            plugin: input.plugin,
-            planId: built.planId,
-            message:
-              input.planId === undefined
-                ? `approving an install of ${input.plugin}'s requirements needs the planId a person was shown`
-                : `the plan for ${input.plugin} changed since ${input.planId} was shown (it is now ${built.planId}), so that approval does not cover this run`,
-            hint: 'Call plugins.installRequirements with plugin and directory only to see the plan, then repeat it with that planId and approve: true.',
-          })
-        const ran = yield* runPlan(deps)(built, { timeoutMs })
-        const stillMissing = stillMissingOf(yield* plan(input))
-        if (stillMissing.length === 0) return { plugin: input.plugin, plan: built, ran }
-        const failed = ran.find(result => !result.ok)
-        return yield* new RequirementInstallFailed({
+  const install = (
+    input: InstallRequirementsInput,
+  ): Effect.Effect<RequirementInstallReport, RequirementPlanUnavailable | RequirementPlanNotApproved | RequirementInstallFailed, Kernel> =>
+    Effect.gen(function* () {
+      const built = yield* plan(input)
+      if (input.approve !== true) return { plugin: input.plugin, plan: built, ran: [] }
+      if (input.planId !== built.planId)
+        return yield* new RequirementPlanNotApproved({
           plugin: input.plugin,
-          plan: built,
-          ran,
-          stillMissing: [...stillMissing],
+          planId: built.planId,
           message:
-            failed === undefined
-              ? `${stillMissing.map(each => each.name).join(', ')} still missing after the install`
-              : `${failed.name} failed (${failed.exitCode === null ? 'no exit code' : `exit ${failed.exitCode}`}): ${failed.said}`,
-          hint: `${stillMissing.map(each => each.fix).join('; ')}. Then call plugins.installRequirements again to see what is left.`,
+            input.planId === undefined
+              ? `approving an install of ${input.plugin}'s requirements needs the planId a person was shown`
+              : `the plan for ${input.plugin} changed since ${input.planId} was shown (it is now ${built.planId}), so that approval does not cover this run`,
+          hint: 'Call plugins.installRequirements with plugin and directory only to see the plan, then repeat it with that planId and approve: true.',
         })
+      const ran = yield* runPlan(deps)(built, { timeoutMs })
+      const stillMissing = stillMissingOf(yield* plan(input))
+      if (stillMissing.length === 0) return { plugin: input.plugin, plan: built, ran }
+      const failed = ran.find(result => !result.ok)
+      return yield* new RequirementInstallFailed({
+        plugin: input.plugin,
+        plan: built,
+        ran,
+        stillMissing: [...stillMissing],
+        message:
+          failed === undefined
+            ? `${stillMissing.map(each => each.name).join(', ')} still missing after the install`
+            : `${failed.name} failed (${failed.exitCode === null ? 'no exit code' : `exit ${failed.exitCode}`}): ${failed.said}`,
+        hint: `${stillMissing.map(each => each.fix).join('; ')}. Then call plugins.installRequirements again to see what is left.`,
       })
+    })
 
-    return { plan, install }
-  })
+  return { plan, install }
+})
 
 export type RequirementsInstall = Effect.Success<ReturnType<typeof makeRequirementsInstall>>
 

@@ -80,15 +80,14 @@ export const readProvisionHeader = (envelope: SealedProvision): Effect.Effect<Pr
   readonly recipientKey: string
 }): Uint8Array => utf8.encode(`${provisionProtocolId}|${options.receipt}|${options.recipientKey}`)
 
-const deriveKey = (options: { readonly shared: Uint8Array; readonly salt: Uint8Array; readonly info: Uint8Array }) =>
-  Effect.gen(function* () {
-    const kdf = yield* Kdf.Kdf
-    return yield* kdf
-      .derive(Kdf.hkdfSha256, options.shared, { salt: options.salt, info: options.info, length: 32 })
-      .pipe(
-        Effect.mapError(() => invalid('the delivery key could not be derived', 'Retry; if it keeps failing, check the ai-accounts version on both machines.')),
-      )
-  })
+const deriveKey = Effect.fn('derive key')(function* (options: { readonly shared: Uint8Array; readonly salt: Uint8Array; readonly info: Uint8Array }) {
+  const kdf = yield* Kdf.Kdf
+  return yield* kdf
+    .derive(Kdf.hkdfSha256, options.shared, { salt: options.salt, info: options.info, length: 32 })
+    .pipe(
+      Effect.mapError(() => invalid('the delivery key could not be derived', 'Retry; if it keeps failing, check the ai-accounts version on both machines.')),
+    )
+})
 
 /**
  * Seals one credential value for one machine's public key. The value enters as a plain string and leaves as ciphertext:

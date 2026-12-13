@@ -16,50 +16,49 @@ const methodOf = (value: string): 'link' | 'code' => (value.trim().startsWith('n
  * The match code is printed the moment the handshake fixes it (`PairingCodes`), before the owner decides: the whole check
  * is that both people read the same code, so showing it after the answer would compare nothing.
  */
-const join = (options: { readonly value: string; readonly name: string; readonly method?: 'link' | 'code' | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    // Joining runs the pairing methods the relay plugin contributes: an installation with the relay off says so instead
-    // of answering "unknown operation".
-    yield* caller.invoke(pairingMethods, {}).pipe(
-      Effect.asVoid,
-      Effect.catchIf(
-        error => error.code === 'not_found',
-        () =>
-          failure(
-            'the relay is not enabled in this installation',
-            'Joining runs the pairing methods the relay plugin contributes, so enable it first: `notre plugins enable relay`. It needs no relay.url of its own.',
+const join = Effect.fn('pairing join')(function* (options: { readonly value: string; readonly name: string; readonly method?: 'link' | 'code' | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  // Joining runs the pairing methods the relay plugin contributes: an installation with the relay off says so instead
+  // of answering "unknown operation".
+  yield* caller.invoke(pairingMethods, {}).pipe(
+    Effect.asVoid,
+    Effect.catchIf(
+      error => error.code === 'not_found',
+      () =>
+        failure(
+          'the relay is not enabled in this installation',
+          'Joining runs the pairing methods the relay plugin contributes, so enable it first: `notre plugins enable relay`. It needs no relay.url of its own.',
+        ),
+    ),
+  )
+  const method = options.method ?? methodOf(options.value)
+  /** The code the handshake fixed, once the method reported it: never known when the caller cannot be told early. */
+  const shown = yield* Ref.make<string | undefined>(undefined)
+  const accepted = yield* caller.invoke(pairingAccept, { method, value: options.value.trim(), name: options.name }).pipe(
+    Effect.provideService(PairingCodes, {
+      show: sas =>
+        Effect.andThen(
+          Ref.set(shown, sas),
+          out.status(
+            `match code ${sas}: read it to the other person. They compare it with their screen and only then let this installation in, so a code that differs means someone is between the two machines.`,
           ),
-      ),
-    )
-    const method = options.method ?? methodOf(options.value)
-    /** The code the handshake fixed, once the method reported it: never known when the caller cannot be told early. */
-    const shown = yield* Ref.make<string | undefined>(undefined)
-    const accepted = yield* caller.invoke(pairingAccept, { method, value: options.value.trim(), name: options.name }).pipe(
-      Effect.provideService(PairingCodes, {
-        show: sas =>
-          Effect.andThen(
-            Ref.set(shown, sas),
-            out.status(
-              `match code ${sas}: read it to the other person. They compare it with their screen and only then let this installation in, so a code that differs means someone is between the two machines.`,
-            ),
-          ),
-      }),
-    )
-    const early = yield* Ref.get(shown)
-    yield* render(
-      accepted,
-      Effect.gen(function* () {
-        yield* out.line(`${accepted.installation}\tdevice ${accepted.deviceId}\tvia ${accepted.path.kind}`)
-        yield* out.status(
-          early === undefined
-            ? `Joined ${accepted.installation} with the \`${method}\` method. Compare code ${accepted.sas} with that machine's screen: it compares before it lets this installation in, and every call it makes stays visible there. The token this installation received is not printed or stored; \`notre assist\` (lane A) is what reuses it later.`
-            : `Joined ${accepted.installation} with the \`${method}\` method on match code ${early}, which its screen showed before it answered. The token this installation received is not printed or stored; \`notre assist\` (lane A) is what reuses it later.`,
-        )
-      }),
-    )
-  })
+        ),
+    }),
+  )
+  const early = yield* Ref.get(shown)
+  yield* render(
+    accepted,
+    Effect.gen(function* () {
+      yield* out.line(`${accepted.installation}\tdevice ${accepted.deviceId}\tvia ${accepted.path.kind}`)
+      yield* out.status(
+        early === undefined
+          ? `Joined ${accepted.installation} with the \`${method}\` method. Compare code ${accepted.sas} with that machine's screen: it compares before it lets this installation in, and every call it makes stays visible there. The token this installation received is not printed or stored; \`notre assist\` (lane A) is what reuses it later.`
+          : `Joined ${accepted.installation} with the \`${method}\` method on match code ${early}, which its screen showed before it answered. The token this installation received is not printed or stored; \`notre assist\` (lane A) is what reuses it later.`,
+      )
+    }),
+  )
+})
 
 export const joinCommand = defineCliCommand({
   args: Schema.Struct({

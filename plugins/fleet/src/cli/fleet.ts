@@ -98,34 +98,33 @@ const enroll = Effect.fn('fleet enroll')(function* (options: EnrollOptions) {
 })
 
 /** The workers connected to the running coordinator, with what they advertise and how much they already cached. */
-const workers = () =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const out = yield* Output
-    const connected = yield* onFleet(server.invoke(fleetWorkers, {}))
-    // Totals summed from the rows above, never a guess: a coordinator with no worker reports none, not zero capacity.
-    const total = (pick: (worker: WorkerSummary) => number) => connected.reduce((sum, worker) => sum + pick(worker), 0)
-    yield* render(
-      connected,
-      connected.length === 0
-        ? Effect.forEach(
-            presentation.emptyState({
-              subject: 'no workers connected',
-              scope: 'to this coordinator',
-              next: { command: 'notre fleet enroll', why: 'prints the join command for the other machine' },
-            }),
-            line => out.line(line),
-          )
-        : Effect.gen(function* () {
-            const width = yield* terminalWidth
-            const table = TableLayout.lines({ table: workerTable(connected), after: [], width })
-            yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
-            yield* out.status(
-              `${TextKit.plural({ count: connected.length, one: 'worker' })} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`notre tests run\` plans against these`,
-            )
+const workers = Effect.fn('fleet workers')(function* () {
+  const server = yield* Server
+  const out = yield* Output
+  const connected = yield* onFleet(server.invoke(fleetWorkers, {}))
+  // Totals summed from the rows above, never a guess: a coordinator with no worker reports none, not zero capacity.
+  const total = (pick: (worker: WorkerSummary) => number) => connected.reduce((sum, worker) => sum + pick(worker), 0)
+  yield* render(
+    connected,
+    connected.length === 0
+      ? Effect.forEach(
+          presentation.emptyState({
+            subject: 'no workers connected',
+            scope: 'to this coordinator',
+            next: { command: 'notre fleet enroll', why: 'prints the join command for the other machine' },
           }),
-    )
-  })
+          line => out.line(line),
+        )
+      : Effect.gen(function* () {
+          const width = yield* terminalWidth
+          const table = TableLayout.lines({ table: workerTable(connected), after: [], width })
+          yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
+          yield* out.status(
+            `${TextKit.plural({ count: connected.length, one: 'worker' })} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`notre tests run\` plans against these`,
+          )
+        }),
+  )
+})
 
 /** `notre fleet enroll`: the token and the join line for the machine that will run the work. */
 export const fleetEnrollCommand = defineCliCommand({

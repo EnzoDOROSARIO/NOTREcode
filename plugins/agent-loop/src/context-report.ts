@@ -55,76 +55,75 @@ const cacheOf = (threadId: string) =>
  * Where a prompt's tokens go. Sections are estimated like the prompt is (4 characters per token); `prefix` marks the
  * frozen part (system prompt and tools) a provider cache serves; `cache` is what the provider actually reported.
  */
-export const contextReport = (input: {
+export const contextReport = Effect.fn('context report')(function* (input: {
   readonly threadId: string
   readonly prompt: Prompt
   readonly messages: ReadonlyArray<Message>
   readonly compaction: ResolvedCompaction
-}) =>
-  Effect.gen(function* () {
-    const { prompt, compaction } = input
-    const kernel = yield* Kernel
-    const limits = yield* kernel.invoke(modelsLimits, { model: prompt.model })
-    const window = compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
-    const compactAt = Math.floor(window * compaction.threshold)
-    const attachments = attachmentTokens(input.messages, prompt)
-    const historyTokens = tokensOf(JSON.stringify(prompt.messages))
-    const toolTokens = prompt.tools.length === 0 ? 0 : tokensOf(JSON.stringify(prompt.tools))
-    const sized: ReadonlyArray<readonly [ContextSection, number, boolean]> = [
-      ['system', tokensOf(prompt.systemParts.agent), true],
-      ['instructions', tokensOf(prompt.systemParts.instructions.join('\n\n---\n\n')), true],
-      ['memory', tokensOf(prompt.systemParts.memory ?? ''), true],
-      ['mode', tokensOf(prompt.systemParts.mode ?? ''), true],
-      ['threads', tokensOf(prompt.lineage ?? ''), false],
-      ['tools', toolTokens, true],
-      ['history', Math.max(0, historyTokens - attachments), false],
-      ['attachments', attachments, false],
-    ]
-    const breakdown = sized.map(([section, tokens, prefix]): ContextPart => ({ section, tokens, percent: percentOf(tokens, window), prefix }))
+}) {
+  const { prompt, compaction } = input
+  const kernel = yield* Kernel
+  const limits = yield* kernel.invoke(modelsLimits, { model: prompt.model })
+  const window = compaction.windowOf(prompt.model, limits?.contextWindow ?? null)
+  const compactAt = Math.floor(window * compaction.threshold)
+  const attachments = attachmentTokens(input.messages, prompt)
+  const historyTokens = tokensOf(JSON.stringify(prompt.messages))
+  const toolTokens = prompt.tools.length === 0 ? 0 : tokensOf(JSON.stringify(prompt.tools))
+  const sized: ReadonlyArray<readonly [ContextSection, number, boolean]> = [
+    ['system', tokensOf(prompt.systemParts.agent), true],
+    ['instructions', tokensOf(prompt.systemParts.instructions.join('\n\n---\n\n')), true],
+    ['memory', tokensOf(prompt.systemParts.memory ?? ''), true],
+    ['mode', tokensOf(prompt.systemParts.mode ?? ''), true],
+    ['threads', tokensOf(prompt.lineage ?? ''), false],
+    ['tools', toolTokens, true],
+    ['history', Math.max(0, historyTokens - attachments), false],
+    ['attachments', attachments, false],
+  ]
+  const breakdown = sized.map(([section, tokens, prefix]): ContextPart => ({ section, tokens, percent: percentOf(tokens, window), prefix }))
 
-    const history = prompt.history
-    const { head } = Conversation.split(history.entries, compaction.keepRecentTurns)
-    const prunable = Conversation.largeResults(head, compaction.pruneMinChars).filter(id => !history.pruned.has(id))
-    const prunableIds = new Set(prunable)
-    const keep = { headChars: compaction.pruneHeadChars, tailChars: compaction.pruneTailChars }
-    const pruneTokens = head.reduce(
-      (total, entry) =>
-        entry._tag === 'Self'
-          ? entry.message.parts.reduce(
-              (sum, part) =>
-                part._tag === 'ToolResult' && prunableIds.has(part.callId)
-                  ? sum + tokensOf(JSON.stringify(part.output)) - tokensOf(JSON.stringify(prunedResult(part.output, keep)))
-                  : sum,
-              total,
-            )
-          : total,
-      0,
-    )
-    const summarizeTokens = tokensOf(JSON.stringify(Conversation.toModelMessages({ entries: head, summary: undefined, pruned: history.pruned })))
+  const history = prompt.history
+  const { head } = Conversation.split(history.entries, compaction.keepRecentTurns)
+  const prunable = Conversation.largeResults(head, compaction.pruneMinChars).filter(id => !history.pruned.has(id))
+  const prunableIds = new Set(prunable)
+  const keep = { headChars: compaction.pruneHeadChars, tailChars: compaction.pruneTailChars }
+  const pruneTokens = head.reduce(
+    (total, entry) =>
+      entry._tag === 'Self'
+        ? entry.message.parts.reduce(
+            (sum, part) =>
+              part._tag === 'ToolResult' && prunableIds.has(part.callId)
+                ? sum + tokensOf(JSON.stringify(part.output)) - tokensOf(JSON.stringify(prunedResult(part.output, keep)))
+                : sum,
+            total,
+          )
+        : total,
+    0,
+  )
+  const summarizeTokens = tokensOf(JSON.stringify(Conversation.toModelMessages({ entries: head, summary: undefined, pruned: history.pruned })))
 
-    const { history: _history, systemParts: _parts, lineage: _lineage, ...context } = prompt
-    const report: ContextReport = {
-      ...context,
-      breakdown,
-      window: { size: window, used: prompt.estimatedTokens, percent: percentOf(prompt.estimatedTokens, window), compactAt },
-      prefix: {
-        tokens: tokensOf(prompt.system) + toolTokens,
-        hash: PromptPrefix.hash(`${prompt.system}\u0000${JSON.stringify(prompt.tools)}`),
-        ancestors: prompt.ancestors,
+  const { history: _history, systemParts: _parts, lineage: _lineage, ...context } = prompt
+  const report: ContextReport = {
+    ...context,
+    breakdown,
+    window: { size: window, used: prompt.estimatedTokens, percent: percentOf(prompt.estimatedTokens, window), compactAt },
+    prefix: {
+      tokens: tokensOf(prompt.system) + toolTokens,
+      hash: PromptPrefix.hash(`${prompt.system}\u0000${JSON.stringify(prompt.tools)}`),
+      ancestors: prompt.ancestors,
+    },
+    cache: yield* cacheOf(input.threadId),
+    cacheBreak: cacheBreakOf(input.messages),
+    compaction: {
+      enabled: compaction.enabled,
+      wouldRun: compaction.enabled && prompt.estimatedTokens > compactAt,
+      prune: { results: prunable.length, tokens: Math.max(0, pruneTokens) },
+      summarize: {
+        messages: head.length,
+        throughSeq: head.length === 0 ? null : head.reduce((max, entry) => Math.max(max, entry.seq), 0),
+        tokens: head.length === 0 ? 0 : summarizeTokens,
       },
-      cache: yield* cacheOf(input.threadId),
-      cacheBreak: cacheBreakOf(input.messages),
-      compaction: {
-        enabled: compaction.enabled,
-        wouldRun: compaction.enabled && prompt.estimatedTokens > compactAt,
-        prune: { results: prunable.length, tokens: Math.max(0, pruneTokens) },
-        summarize: {
-          messages: head.length,
-          throughSeq: head.length === 0 ? null : head.reduce((max, entry) => Math.max(max, entry.seq), 0),
-          tokens: head.length === 0 ? 0 : summarizeTokens,
-        },
-      },
-    }
+    },
+  }
 
-    return report
-  })
+  return report
+})

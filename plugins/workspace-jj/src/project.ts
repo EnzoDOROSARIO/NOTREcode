@@ -51,18 +51,17 @@ const repoVcs = (deps: ProjectDeps, directory: string): Effect.Effect<Vcs | unde
  * The nearest ancestor that is a repository root, or undefined. A project path inside a repository is a single-repo
  * project, exactly as `workspaces.create` treats it today.
  */
-const enclosingRepo = (deps: ProjectDeps, directory: string) =>
-  Effect.gen(function* () {
-    const { path } = deps
-    let current = path.dirname(directory)
-    while (true) {
-      const vcs = yield* repoVcs(deps, current)
-      if (vcs !== undefined) return { root: current, vcs }
-      const parent = path.dirname(current)
-      if (parent === current) return undefined
-      current = parent
-    }
-  })
+const enclosingRepo = Effect.fn('enclosing repo')(function* (deps: ProjectDeps, directory: string) {
+  const { path } = deps
+  let current = path.dirname(directory)
+  while (true) {
+    const vcs = yield* repoVcs(deps, current)
+    if (vcs !== undefined) return { root: current, vcs }
+    const parent = path.dirname(current)
+    if (parent === current) return undefined
+    current = parent
+  }
+})
 
 /**
  * Removes `//` and `/* *\/` comments from a `.code-workspace` file while leaving string contents alone: VS Code accepts

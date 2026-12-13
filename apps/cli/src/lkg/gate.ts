@@ -42,23 +42,22 @@ const dataLocationKeys = new Set(['dataDir', 'sqlite'])
  * Builds the home the candidate runs on: the live `config.json` minus its data location (so a candidate that cannot
  * decode the user's config is refused) and a `VACUUM INTO` snapshot of the live database.
  */
-const prepareDataHome = (options: { readonly input: GateInput; readonly home: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(path.join(options.home, 'data'), { recursive: true })
-    const config = path.join(options.input.liveHome, 'config.json')
-    if (yield* fs.exists(config)) {
-      const text = yield* fs.readFileString(config)
-      const decoded = Schema.decodeUnknownOption(ConfigObject)(text)
-      const kept = Option.map(decoded, value => Object.fromEntries(Object.entries(value).filter(([key]) => !dataLocationKeys.has(key))))
-      yield* fs.writeFileString(path.join(options.home, 'config.json'), Option.match(kept, { onNone: () => text, onSome: value => JSON.stringify(value) }))
-    }
-    const database = path.join(options.home, 'data', 'notrecode.sqlite')
-    if (yield* fs.exists(options.input.liveDatabase)) yield* LkgData.snapshotDatabase({ from: options.input.liveDatabase, to: database })
+const prepareDataHome = Effect.fn('data home prepare')(function* (options: { readonly input: GateInput; readonly home: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.join(options.home, 'data'), { recursive: true })
+  const config = path.join(options.input.liveHome, 'config.json')
+  if (yield* fs.exists(config)) {
+    const text = yield* fs.readFileString(config)
+    const decoded = Schema.decodeUnknownOption(ConfigObject)(text)
+    const kept = Option.map(decoded, value => Object.fromEntries(Object.entries(value).filter(([key]) => !dataLocationKeys.has(key))))
+    yield* fs.writeFileString(path.join(options.home, 'config.json'), Option.match(kept, { onNone: () => text, onSome: value => JSON.stringify(value) }))
+  }
+  const database = path.join(options.home, 'data', 'notrecode.sqlite')
+  if (yield* fs.exists(options.input.liveDatabase)) yield* LkgData.snapshotDatabase({ from: options.input.liveDatabase, to: database })
 
-    return database
-  })
+  return database
+})
 
 /**
  * The health gate. Each check runs the candidate as a separate process on its own home, never on the live one, and the

@@ -61,31 +61,30 @@ const tagOf = (error: unknown) =>
  * turn off the user's `~/.commandcode` (no unmanaged login to inherit, no personal allow-list to obey) while still letting
  * a follow-up turn `--resume` the session this account already ran.
  */
-const homeFor = (deps: Platform, kernel: KernelShape, account: string) =>
-  Effect.gen(function* () {
-    const read = yield* Effect.option(kernel.invokeEncoded(runtimeInfoId, {}))
-    const home = Option.flatMap(read, decoded => decodeHome(decoded))
-    if (Option.isNone(home))
-      return yield* new ExternalAccountUnavailable({
-        agent: commandcodeAgentId,
-        message: 'the installation home could not be read from runtime.info, so no private Command Code home can be made for this turn',
-        hint: 'Run the turn from a booted installation (`notre agent.run`, the web app or `notre serve`): runtime.info names the home every profile keeps its state under.',
-      })
-    const directory = deps.path.join(home.value.home, 'agent-runtimes', commandcodeProtocolId, account)
-    yield* deps.fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
-      Effect.andThen(deps.fs.chmod(directory, 0o700)),
-      Effect.mapError(
-        () =>
-          new ExternalAccountUnavailable({
-            agent: commandcodeAgentId,
-            message: `the private Command Code home ${directory} could not be created`,
-            hint: `Check that ${home.value.home} is writable, then retry agent.run.`,
-          }),
-      ),
-    )
+const homeFor = Effect.fn('home for')(function* (deps: Platform, kernel: KernelShape, account: string) {
+  const read = yield* Effect.option(kernel.invokeEncoded(runtimeInfoId, {}))
+  const home = Option.flatMap(read, decoded => decodeHome(decoded))
+  if (Option.isNone(home))
+    return yield* new ExternalAccountUnavailable({
+      agent: commandcodeAgentId,
+      message: 'the installation home could not be read from runtime.info, so no private Command Code home can be made for this turn',
+      hint: 'Run the turn from a booted installation (`notre agent.run`, the web app or `notre serve`): runtime.info names the home every profile keeps its state under.',
+    })
+  const directory = deps.path.join(home.value.home, 'agent-runtimes', commandcodeProtocolId, account)
+  yield* deps.fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(
+    Effect.andThen(deps.fs.chmod(directory, 0o700)),
+    Effect.mapError(
+      () =>
+        new ExternalAccountUnavailable({
+          agent: commandcodeAgentId,
+          message: `the private Command Code home ${directory} could not be created`,
+          hint: `Check that ${home.value.home} is writable, then retry agent.run.`,
+        }),
+    ),
+  )
 
-    return directory
-  })
+  return directory
+})
 
 /**
  * The lease: the enabled, local `api/commandcode` account that has not run this turn yet, with the reference its key is

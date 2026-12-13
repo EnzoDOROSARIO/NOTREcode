@@ -66,15 +66,14 @@ const migrations: ReadonlyArray<Migration> = [
 /** One side chat per parent means one opener at a time: the read-then-create must not race inside this process. */
 const locks = new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>()
 
-const lockFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = locks.get(sql)
-    if (existing !== undefined) return existing
-    const created = yield* Semaphore.make(1)
+const lockFor = Effect.fn('lock for')(function* (sql: SqlClient.SqlClient) {
+  const existing = locks.get(sql)
+  if (existing !== undefined) return existing
+  const created = yield* Semaphore.make(1)
 
-    locks.set(sql, created)
-    return created
-  })
+  locks.set(sql, created)
+  return created
+})
 
 /** The side chat's own title keeps the parent's words, so a thread list shows what it is about. */
 const sideChatTitle = (parentTitle: string): string => `Side chat · ${parentTitle.slice(0, 180)}`

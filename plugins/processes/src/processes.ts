@@ -65,298 +65,297 @@ const withoutEscapes = (text: string) => scanOsc(text)
  * The `processes.*` implementations: each one resolves what the supervisor needs (cwd, port environment), then talks to
  * the supervisor. Logs are read straight from the file the supervisor appends to, so a follow costs one small read.
  */
-export const processContributions = ({ client, followPollMs, attention, scratchDirectory }: ProcessDependencies) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
+export const processContributions = Effect.fn('process contributions')(function* ({ client, followPollMs, attention, scratchDirectory }: ProcessDependencies) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
 
-    const get = (name: string) => client.call({ op: 'get', input: { name }, output: Process })
+  const get = (name: string) => client.call({ op: 'get', input: { name }, output: Process })
 
-    const resolveCwd = (request: { readonly name: string; readonly command: string; readonly cwd?: string | undefined }) =>
-      Effect.gen(function* () {
-        if (request.cwd !== undefined) {
-          const absolute = path.resolve(request.cwd)
-          const info = yield* fs.stat(absolute).pipe(Effect.mapError(() => startFailed(request, `the working directory ${absolute} does not exist`)))
-          if (info.type !== 'Directory') return yield* startFailed(request, `${absolute} is not a directory`)
-          return absolute
-        }
+  const resolveCwd = (request: { readonly name: string; readonly command: string; readonly cwd?: string | undefined }) =>
+    Effect.gen(function* () {
+      if (request.cwd !== undefined) {
+        const absolute = path.resolve(request.cwd)
+        const info = yield* fs.stat(absolute).pipe(Effect.mapError(() => startFailed(request, `the working directory ${absolute} does not exist`)))
+        if (info.type !== 'Directory') return yield* startFailed(request, `${absolute} is not a directory`)
+        return absolute
+      }
 
-        return path.resolve((yield* invoke(workspaceRoot, {})).root)
-      })
-
-    /** Snapshot or resume, then poll the record and the log file until the process reaches a terminal status. */
-    const follow = (input: {
-      readonly name: string
-      readonly tail?: number | undefined
-      readonly from?: number | undefined
-    }): Stream.Stream<ProcessLogEvent, ProcessesFailure> =>
-      Stream.scoped(
-        Stream.unwrap(
-          Effect.gen(function* () {
-            // The poller waits when the watcher lags; the cursor makes the wait lossless.
-            const queue = yield* Queue.bounded<ProcessLogEvent, ProcessesFailure | Cause.Done>(64)
-            const initial = yield* get(input.name)
-            const state = { cursor: input.from ?? 0, last: initial }
-            if (input.from === undefined) {
-              const window = yield* readLogTail(fs, initial.log, input.tail ?? defaultTail)
-              const scanned = withoutEscapes(window.text)
-              // An escape still being written is read again with the rest of it.
-              state.cursor = window.cursor - byteLength(scanned.pending)
-              yield* Queue.offer(queue, { _tag: 'Snapshot', process: initial, text: scanned.text, cursor: state.cursor })
-            } else {
-              yield* Queue.offer(queue, { _tag: 'Status', process: initial })
-            }
-            const loop: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
-              const current = yield* get(input.name)
-              if (current.status !== state.last.status || current.pid !== state.last.pid) {
-                state.last = current
-                yield* Queue.offer(queue, { _tag: 'Status', process: current })
-              }
-              const chunk = yield* readLogFrom(fs, current.log, state.cursor)
-              if (chunk !== undefined) {
-                const scanned = withoutEscapes(chunk.text)
-                const cursor = chunk.cursor - byteLength(scanned.pending)
-                if (cursor > state.cursor) {
-                  state.cursor = cursor
-                  if (scanned.text !== '') yield* Queue.offer(queue, { _tag: 'Append', process: current, text: scanned.text, cursor })
-                  return yield* loop
-                }
-              }
-              if (terminal(current.status)) return
-              yield* Effect.sleep(Duration.millis(followPollMs))
-              return yield* loop
-            })
-            const produce = loop.pipe(
-              Effect.matchEffect({
-                onFailure: error => Queue.fail(queue, error),
-                onSuccess: () => Queue.end(queue),
-              }),
-            )
-            yield* produce.pipe(Effect.forkScoped)
-
-            return Stream.fromQueue(queue)
-          }),
-        ),
-      )
-
-    /**
-     * One start under the supervisor: the one path `processes.start` and a scratch restore share, so a restored
-     * service is owned, tracked and logged exactly like the one it replaces.
-     */
-    const startProcess = (request: {
-      readonly name: string
-      readonly command: string
-      readonly cwd: string
-      readonly thread: string | null
-      readonly env: Readonly<Record<string, string>>
-      readonly ports: Readonly<Record<string, number>>
-      readonly restart?: RestartPolicy | undefined
-      readonly terminal?: TerminalSize | undefined
-    }) =>
-      Effect.gen(function* () {
-        const restart: RestartPolicy = request.restart ?? { policy: 'never', maxRestarts: 3 }
-        const env = { ...request.env, ...portEnvironment(request.ports) }
-        const started = yield* client
-          .call({
-            op: 'start',
-            input: {
-              name: request.name,
-              command: request.command,
-              cwd: request.cwd,
-              thread: request.thread,
-              env,
-              ports: request.ports,
-              restart,
-              terminal: request.terminal ?? null,
-            },
-            output: Process,
-            timeoutMs: startTimeoutMs,
-            spawns: true,
-          })
-          .pipe(
-            // An older build's supervisor starts nothing new, but a start that names what it already runs finds it, as the
-            // supervisor itself answers (a terminal panel reattaching to its shell after a reload).
-            Effect.catchTag('SupervisorUnavailable', refused =>
-              Effect.gen(function* () {
-                if (refused.outdated === undefined) return yield* refused
-                const existing = yield* client.call({ op: 'get', input: { name: request.name }, output: Process }).pipe(Effect.orElseSucceed(() => undefined))
-
-                const runs = existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')
-                const ours = existing?.thread === null || request.thread === null || existing?.thread === request.thread
-                return runs && ours ? existing : yield* refused
-              }),
-            ),
-          )
-        if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
-        // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
-        const invocation = yield* CurrentInvocation
-        const at = yield* Clock.currentTimeMillis
-        yield* invoke(leftoversOwn, {
-          kind: 'process',
-          key: started.name,
-          title: started.name,
-          detail: `${started.command} in ${started.cwd}`,
-          owner: ownerOf({ invocation, test: false, at }),
-          pid: started.pid,
-          command: started.command,
-        }).pipe(Effect.ignore)
-
-        return started
-      })
-
-    /** One stop under the supervisor: the group goes and the record with its log stays; shared with a park. */
-    const stopProcess = (name: string, timeoutMs?: number | undefined) =>
-      Effect.gen(function* () {
-        const stopped = yield* client.call({
-          op: 'stop',
-          input: { name, timeoutMs: timeoutMs ?? defaultStopGraceMs },
-          output: Process,
-          timeoutMs: startTimeoutMs,
-        })
-        // Nothing outlives its owner here any more: the record goes with the process it named.
-        yield* invoke(leftoversDisown, { id: `owned:process/${name}` }).pipe(Effect.ignore)
-        if (attention !== undefined) yield* attention.forget(name)
-
-        return stopped
-      })
-
-    const contributions: ReadonlyArray<Contribution | EachContribution> = [
-      contribute(processesStart).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            const cwd = yield* resolveCwd(input)
-            const ports = input.ports ?? {}
-            const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
-            // The supervisor records whose it is, so a thread's processes list under that thread later: the thread the caller
-            // names (a person starting a thread's dev server), else the calling thread. A call from one thread never names
-            // another: that would adopt the other thread's live process, which a name collision refuses on purpose.
-            const invocation = yield* CurrentInvocation
-            const calling = invocation.scope.thread
-            if (input.thread !== undefined && calling !== undefined && input.thread !== calling)
-              return yield* new ProcessStartFailed({
-                name: input.name,
-                command: input.command,
-                message: 'a call made from a thread cannot start a process for another thread',
-                hint: 'Omit `thread`: a process started from a thread belongs to that thread.',
-              })
-            return yield* startProcess({
-              name: input.name,
-              command: input.command,
-              cwd,
-              thread: input.thread ?? invocation.scope.thread ?? null,
-              env: input.env ?? {},
-              ports,
-              restart,
-              terminal: input.terminal,
-            })
-          }),
-      }),
-
-      // Keys are small and frequent: a short bound, so a stuck supervisor fails the keystroke instead of queueing typing.
-      contribute(processesInput).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: input => client.call({ op: 'input', input: { name: input.name, data: input.data }, output: Schema.Struct({}), timeoutMs: 5_000 }),
-      }),
-
-      contribute(processesResize).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: input => client.call({ op: 'resize', input: { name: input.name, size: input.size }, output: Schema.Struct({}), timeoutMs: 5_000 }),
-      }),
-
-      threadFactsContribution,
-      contribute(processesList).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            // A build that cannot start the supervisor (a compiled `notre` has no `daemon.ts` beside its bundle) owns no
-            // processes: the read answers the empty table instead of failing. A supervisor another process started for
-            // this home (a source checkout, `plugins/processes` README Open 1) is still read.
-            if (!client.spawnable && !(yield* client.attach)) return []
-            const all = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
-
-            return input.thread === undefined ? all : all.filter(each => each.thread === input.thread)
-          }),
-      }),
-
-      contribute(processesCount).impl({
-        name: 'list',
-        strength: 'default',
-        run: () =>
-          invoke(processesList, {}).pipe(
-            Effect.map(all => ({
-              running: all.filter(each => each.status === 'running').length,
-              failed: all.filter(each => each.status === 'failed').length,
-            })),
-          ),
-      }),
-
-      contribute(processesLogs).impl({
-        name: 'files',
-        strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            const record = yield* get(input.name)
-            const window = yield* readLogTail(fs, record.log, input.tail ?? defaultTail)
-
-            const scanned = withoutEscapes(window.text)
-            return { process: record, text: scanned.text, cursor: window.cursor - byteLength(scanned.pending), truncated: window.truncated }
-          }),
-      }),
-
-      contribute(processesFollow).impl({ name: 'files', strength: 'default', run: input => follow(input) }),
-
-      contribute(processesStop).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: input => stopProcess(input.name, input.timeoutMs),
-      }),
-
-      contribute(processesRestart).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: input =>
-          client.call({
-            op: 'restart',
-            input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
-            output: Process,
-            timeoutMs: startTimeoutMs,
-            spawns: true,
-          }),
-      }),
-    ]
-
-    // A process's own state, carried to another machine: declare it, park it, restore it (see movable-scratch.ts). It
-    // starts and stops through the same two helpers, so a restored service is supervised like any other.
-    const scratch = yield* movableScratchContributions({
-      runtime: {
-        record: get,
-        stop: (name: string) => stopProcess(name),
-        // A restore starts the process the record names, so it keeps the thread that started it; a record this
-        // installation never held carries none.
-        start: (request: {
-          readonly name: string
-          readonly command: string
-          readonly cwd: string
-          readonly env: Readonly<Record<string, string>>
-          readonly ports: Readonly<Record<string, number>>
-        }) =>
-          Effect.flatMap(Effect.option(get(request.name)), record =>
-            startProcess({
-              ...request,
-              thread: Option.isSome(record) ? record.value.thread : null,
-              restart: { policy: 'never', maxRestarts: 0 },
-            }),
-          ),
-        directory: scratchDirectory,
-      },
-      fs,
-      path,
+      return path.resolve((yield* invoke(workspaceRoot, {})).root)
     })
 
-    return [...contributions, ...scratch]
+  /** Snapshot or resume, then poll the record and the log file until the process reaches a terminal status. */
+  const follow = (input: {
+    readonly name: string
+    readonly tail?: number | undefined
+    readonly from?: number | undefined
+  }): Stream.Stream<ProcessLogEvent, ProcessesFailure> =>
+    Stream.scoped(
+      Stream.unwrap(
+        Effect.gen(function* () {
+          // The poller waits when the watcher lags; the cursor makes the wait lossless.
+          const queue = yield* Queue.bounded<ProcessLogEvent, ProcessesFailure | Cause.Done>(64)
+          const initial = yield* get(input.name)
+          const state = { cursor: input.from ?? 0, last: initial }
+          if (input.from === undefined) {
+            const window = yield* readLogTail(fs, initial.log, input.tail ?? defaultTail)
+            const scanned = withoutEscapes(window.text)
+            // An escape still being written is read again with the rest of it.
+            state.cursor = window.cursor - byteLength(scanned.pending)
+            yield* Queue.offer(queue, { _tag: 'Snapshot', process: initial, text: scanned.text, cursor: state.cursor })
+          } else {
+            yield* Queue.offer(queue, { _tag: 'Status', process: initial })
+          }
+          const loop: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
+            const current = yield* get(input.name)
+            if (current.status !== state.last.status || current.pid !== state.last.pid) {
+              state.last = current
+              yield* Queue.offer(queue, { _tag: 'Status', process: current })
+            }
+            const chunk = yield* readLogFrom(fs, current.log, state.cursor)
+            if (chunk !== undefined) {
+              const scanned = withoutEscapes(chunk.text)
+              const cursor = chunk.cursor - byteLength(scanned.pending)
+              if (cursor > state.cursor) {
+                state.cursor = cursor
+                if (scanned.text !== '') yield* Queue.offer(queue, { _tag: 'Append', process: current, text: scanned.text, cursor })
+                return yield* loop
+              }
+            }
+            if (terminal(current.status)) return
+            yield* Effect.sleep(Duration.millis(followPollMs))
+            return yield* loop
+          })
+          const produce = loop.pipe(
+            Effect.matchEffect({
+              onFailure: error => Queue.fail(queue, error),
+              onSuccess: () => Queue.end(queue),
+            }),
+          )
+          yield* produce.pipe(Effect.forkScoped)
+
+          return Stream.fromQueue(queue)
+        }),
+      ),
+    )
+
+  /**
+   * One start under the supervisor: the one path `processes.start` and a scratch restore share, so a restored
+   * service is owned, tracked and logged exactly like the one it replaces.
+   */
+  const startProcess = (request: {
+    readonly name: string
+    readonly command: string
+    readonly cwd: string
+    readonly thread: string | null
+    readonly env: Readonly<Record<string, string>>
+    readonly ports: Readonly<Record<string, number>>
+    readonly restart?: RestartPolicy | undefined
+    readonly terminal?: TerminalSize | undefined
+  }) =>
+    Effect.gen(function* () {
+      const restart: RestartPolicy = request.restart ?? { policy: 'never', maxRestarts: 3 }
+      const env = { ...request.env, ...portEnvironment(request.ports) }
+      const started = yield* client
+        .call({
+          op: 'start',
+          input: {
+            name: request.name,
+            command: request.command,
+            cwd: request.cwd,
+            thread: request.thread,
+            env,
+            ports: request.ports,
+            restart,
+            terminal: request.terminal ?? null,
+          },
+          output: Process,
+          timeoutMs: startTimeoutMs,
+          spawns: true,
+        })
+        .pipe(
+          // An older build's supervisor starts nothing new, but a start that names what it already runs finds it, as the
+          // supervisor itself answers (a terminal panel reattaching to its shell after a reload).
+          Effect.catchTag('SupervisorUnavailable', refused =>
+            Effect.gen(function* () {
+              if (refused.outdated === undefined) return yield* refused
+              const existing = yield* client.call({ op: 'get', input: { name: request.name }, output: Process }).pipe(Effect.orElseSucceed(() => undefined))
+
+              const runs = existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')
+              const ours = existing?.thread === null || request.thread === null || existing?.thread === request.thread
+              return runs && ours ? existing : yield* refused
+            }),
+          ),
+        )
+      if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
+      // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
+      const invocation = yield* CurrentInvocation
+      const at = yield* Clock.currentTimeMillis
+      yield* invoke(leftoversOwn, {
+        kind: 'process',
+        key: started.name,
+        title: started.name,
+        detail: `${started.command} in ${started.cwd}`,
+        owner: ownerOf({ invocation, test: false, at }),
+        pid: started.pid,
+        command: started.command,
+      }).pipe(Effect.ignore)
+
+      return started
+    })
+
+  /** One stop under the supervisor: the group goes and the record with its log stays; shared with a park. */
+  const stopProcess = (name: string, timeoutMs?: number | undefined) =>
+    Effect.gen(function* () {
+      const stopped = yield* client.call({
+        op: 'stop',
+        input: { name, timeoutMs: timeoutMs ?? defaultStopGraceMs },
+        output: Process,
+        timeoutMs: startTimeoutMs,
+      })
+      // Nothing outlives its owner here any more: the record goes with the process it named.
+      yield* invoke(leftoversDisown, { id: `owned:process/${name}` }).pipe(Effect.ignore)
+      if (attention !== undefined) yield* attention.forget(name)
+
+      return stopped
+    })
+
+  const contributions: ReadonlyArray<Contribution | EachContribution> = [
+    contribute(processesStart).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const cwd = yield* resolveCwd(input)
+          const ports = input.ports ?? {}
+          const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
+          // The supervisor records whose it is, so a thread's processes list under that thread later: the thread the caller
+          // names (a person starting a thread's dev server), else the calling thread. A call from one thread never names
+          // another: that would adopt the other thread's live process, which a name collision refuses on purpose.
+          const invocation = yield* CurrentInvocation
+          const calling = invocation.scope.thread
+          if (input.thread !== undefined && calling !== undefined && input.thread !== calling)
+            return yield* new ProcessStartFailed({
+              name: input.name,
+              command: input.command,
+              message: 'a call made from a thread cannot start a process for another thread',
+              hint: 'Omit `thread`: a process started from a thread belongs to that thread.',
+            })
+          return yield* startProcess({
+            name: input.name,
+            command: input.command,
+            cwd,
+            thread: input.thread ?? invocation.scope.thread ?? null,
+            env: input.env ?? {},
+            ports,
+            restart,
+            terminal: input.terminal,
+          })
+        }),
+    }),
+
+    // Keys are small and frequent: a short bound, so a stuck supervisor fails the keystroke instead of queueing typing.
+    contribute(processesInput).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: input => client.call({ op: 'input', input: { name: input.name, data: input.data }, output: Schema.Struct({}), timeoutMs: 5_000 }),
+    }),
+
+    contribute(processesResize).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: input => client.call({ op: 'resize', input: { name: input.name, size: input.size }, output: Schema.Struct({}), timeoutMs: 5_000 }),
+    }),
+
+    threadFactsContribution,
+    contribute(processesList).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          // A build that cannot start the supervisor (a compiled `notre` has no `daemon.ts` beside its bundle) owns no
+          // processes: the read answers the empty table instead of failing. A supervisor another process started for
+          // this home (a source checkout, `plugins/processes` README Open 1) is still read.
+          if (!client.spawnable && !(yield* client.attach)) return []
+          const all = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
+
+          return input.thread === undefined ? all : all.filter(each => each.thread === input.thread)
+        }),
+    }),
+
+    contribute(processesCount).impl({
+      name: 'list',
+      strength: 'default',
+      run: () =>
+        invoke(processesList, {}).pipe(
+          Effect.map(all => ({
+            running: all.filter(each => each.status === 'running').length,
+            failed: all.filter(each => each.status === 'failed').length,
+          })),
+        ),
+    }),
+
+    contribute(processesLogs).impl({
+      name: 'files',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const record = yield* get(input.name)
+          const window = yield* readLogTail(fs, record.log, input.tail ?? defaultTail)
+
+          const scanned = withoutEscapes(window.text)
+          return { process: record, text: scanned.text, cursor: window.cursor - byteLength(scanned.pending), truncated: window.truncated }
+        }),
+    }),
+
+    contribute(processesFollow).impl({ name: 'files', strength: 'default', run: input => follow(input) }),
+
+    contribute(processesStop).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: input => stopProcess(input.name, input.timeoutMs),
+    }),
+
+    contribute(processesRestart).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: input =>
+        client.call({
+          op: 'restart',
+          input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
+          output: Process,
+          timeoutMs: startTimeoutMs,
+          spawns: true,
+        }),
+    }),
+  ]
+
+  // A process's own state, carried to another machine: declare it, park it, restore it (see movable-scratch.ts). It
+  // starts and stops through the same two helpers, so a restored service is supervised like any other.
+  const scratch = yield* movableScratchContributions({
+    runtime: {
+      record: get,
+      stop: (name: string) => stopProcess(name),
+      // A restore starts the process the record names, so it keeps the thread that started it; a record this
+      // installation never held carries none.
+      start: (request: {
+        readonly name: string
+        readonly command: string
+        readonly cwd: string
+        readonly env: Readonly<Record<string, string>>
+        readonly ports: Readonly<Record<string, number>>
+      }) =>
+        Effect.flatMap(Effect.option(get(request.name)), record =>
+          startProcess({
+            ...request,
+            thread: Option.isSome(record) ? record.value.thread : null,
+            restart: { policy: 'never', maxRestarts: 0 },
+          }),
+        ),
+      directory: scratchDirectory,
+    },
+    fs,
+    path,
   })
+
+  return [...contributions, ...scratch]
+})

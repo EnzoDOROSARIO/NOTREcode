@@ -83,31 +83,30 @@ export interface ServerControl {
 }
 
 /** Resolves every `server.tokens` reference; a missing secret or a reused value stops the server from starting. */
-const tokenTable = (config: NotrecodeConfig) =>
-  Effect.gen(function* () {
-    const configFile = (yield* Path.Path).join(config.home, 'config.json')
-    if (config.server.tokens.length === 0)
-      return yield* invalidConfig({
-        file: configFile,
-        problem: 'server.tokens is empty, so nobody could connect',
-        hint: 'Add a token under server.tokens with `notre config edit` and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
-      })
-    const secrets = yield* Secrets
-    const resolved = yield* Effect.forEach(config.server.tokens, token => Effect.map(secrets.resolve(token.token), value => ({ token, value })), {
-      concurrency: 'unbounded',
+const tokenTable = Effect.fn('token table')(function* (config: NotrecodeConfig) {
+  const configFile = (yield* Path.Path).join(config.home, 'config.json')
+  if (config.server.tokens.length === 0)
+    return yield* invalidConfig({
+      file: configFile,
+      problem: 'server.tokens is empty, so nobody could connect',
+      hint: 'Add a token under server.tokens with `notre config edit` and export the secret it references, or run `notre serve` on a loopback bind: it mints secret:SERVER_OWNER itself.',
     })
-    const table = new Map<string, Authenticated>(
-      resolved.map(entry => [Redacted.value(entry.value), { participant: entry.token.participant, scope: entry.token.scope ?? {} }]),
-    )
-    if (table.size < resolved.length)
-      return yield* invalidConfig({
-        file: configFile,
-        problem: 'two server tokens resolve to the same secret value',
-        hint: 'Give each participant its own secret, so a connection proves who it is.',
-      })
-
-    return table
+  const secrets = yield* Secrets
+  const resolved = yield* Effect.forEach(config.server.tokens, token => Effect.map(secrets.resolve(token.token), value => ({ token, value })), {
+    concurrency: 'unbounded',
   })
+  const table = new Map<string, Authenticated>(
+    resolved.map(entry => [Redacted.value(entry.value), { participant: entry.token.participant, scope: entry.token.scope ?? {} }]),
+  )
+  if (table.size < resolved.length)
+    return yield* invalidConfig({
+      file: configFile,
+      problem: 'two server tokens resolve to the same secret value',
+      hint: 'Give each participant its own secret, so a connection proves who it is.',
+    })
+
+  return table
+})
 
 interface Live {
   tokens: ReadonlyMap<string, Authenticated>

@@ -191,23 +191,22 @@ const settle = (verdict: Verdict): Effect.Effect<ReturnType<typeof Checks.passed
       : Effect.succeed(verdict.evidence === undefined ? Checks.passed(verdict.detail) : Checks.passed(verdict.detail, verdict.evidence))
 
 /** The smoke's whole stdout: it prints one JSON report, and a CLI that refuses to answer is a finding, not a crash. */
-const runSmoke = (context: CheckContext, env: Readonly<Record<string, string>>) =>
-  Effect.gen(function* () {
-    const result = yield* Commands.run({
-      command: (yield* Host).execPath,
-      args: ['plugins/ai-accounts/smoke.ts'],
-      cwd: context.repoRoot,
-      env: { NOTRECODE_SMOKE_ACCOUNTS: '1', ...env },
-      timeoutMs: 180_000,
-    })
-    yield* Checks.requireThat(
-      result.exitCode === 0,
-      `the accounts smoke exited ${result.exitCode}`,
-      `${Checks.tail(result.stdout, result.stderr)}\n→ run: NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts`,
-    )
-
-    return result.stdout
+const runSmoke = Effect.fn('smoke run')(function* (context: CheckContext, env: Readonly<Record<string, string>>) {
+  const result = yield* Commands.run({
+    command: (yield* Host).execPath,
+    args: ['plugins/ai-accounts/smoke.ts'],
+    cwd: context.repoRoot,
+    env: { NOTRECODE_SMOKE_ACCOUNTS: '1', ...env },
+    timeoutMs: 180_000,
   })
+  yield* Checks.requireThat(
+    result.exitCode === 0,
+    `the accounts smoke exited ${result.exitCode}`,
+    `${Checks.tail(result.stdout, result.stderr)}\n→ run: NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts`,
+  )
+
+  return result.stdout
+})
 
 interface QuotaOptions {
   readonly id: string

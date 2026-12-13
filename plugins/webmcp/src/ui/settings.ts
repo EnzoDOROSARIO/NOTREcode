@@ -45,16 +45,15 @@ export const readSwitch = (browser: WebMcpBrowserShape) =>
   )
 
 /** Flips this browser's opt-in; a browser with WebMCP built in has nothing to flip and answers its state instead. */
-export const flipSwitch = (browser: WebMcpBrowserShape) =>
-  Effect.gen(function* () {
-    const stored = yield* browser.stored
-    const native = yield* browser.nativeApi
-    const on = stored === optedIn
-    if (!on && native) return WebMcpSettingsMessage.Read({ on, builtIn: true })
-    yield* browser.store(on ? null : optedIn)
+export const flipSwitch = Effect.fn('flip switch')(function* (browser: WebMcpBrowserShape) {
+  const stored = yield* browser.stored
+  const native = yield* browser.nativeApi
+  const on = stored === optedIn
+  if (!on && native) return WebMcpSettingsMessage.Read({ on, builtIn: true })
+  yield* browser.store(on ? null : optedIn)
 
-    return WebMcpSettingsMessage.Flipped({ on: !on })
-  })
+  return WebMcpSettingsMessage.Flipped({ on: !on })
+})
 
 export const WebMcpSettingsMessage = UiSchema.TaggedEnum({
   Read: { on: Schema.Boolean, builtIn: Schema.Boolean },

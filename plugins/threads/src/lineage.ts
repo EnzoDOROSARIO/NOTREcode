@@ -76,11 +76,10 @@ const parentWithin = Effect.fn('threads lineage parent within')(function* (store
   return null
 })
 
-const parentOf = (store: ThreadsStore, linked: LinkedThread) =>
-  Effect.gen(function* () {
-    const visibility = yield* LineageVisibility
-    return yield* parentWithin(store, linked, visibility)
-  })
+const parentOf = Effect.fn('parent of')(function* (store: ThreadsStore, linked: LinkedThread) {
+  const visibility = yield* LineageVisibility
+  return yield* parentWithin(store, linked, visibility)
+})
 
 /** The thread and its ancestors, nearest first, ending at the root. */
 const ancestryWithin = Effect.fn('threads lineage ancestry within')(function* (store: ThreadsStore, threadId: string, visibility: LineageVisibilityShape) {
@@ -100,46 +99,45 @@ const ancestryWithin = Effect.fn('threads lineage ancestry within')(function* (s
   return chain
 })
 
-const tree = (store: ThreadsStore, input: { readonly threadId: string; readonly limit?: number | undefined }) =>
-  Effect.gen(function* () {
-    const visibility = yield* LineageVisibility
-    const limit = input.limit ?? defaultTreeLimit
-    const chain = yield* ancestryWithin(store, input.threadId, visibility)
-    const root = chain.at(-1)
-    if (root === undefined) return yield* store.getThread(input.threadId).pipe(Effect.andThen(Effect.die('ancestry of an existing thread is empty')))
-    const nodes: Array<Omit<ThreadTreeNode, 'messages' | 'lastSeq'>> = []
-    const seen = new Set<string>()
-    let truncated = false
-    // Depth-first, pre-order, siblings oldest first: a node always follows its parent.
-    const visit = (linked: LinkedThread, parent: ThreadParent | null, depth: number): Effect.Effect<void, ThreadsStorageFailure> =>
-      Effect.gen(function* () {
-        if (seen.has(linked.thread.id)) return
-        if (nodes.length >= limit) {
-          truncated = true
-          return
-        }
-        seen.add(linked.thread.id)
-        nodes.push({ thread: yield* scopedThread(linked.thread, visibility), parent, depth })
-        if (depth >= maxDepth) return
-        const candidates = yield* store.childCandidates(linked.thread.id)
-        for (const candidate of candidates) {
-          // Denied children are filtered before anything they hold is read: they never count toward `limit`.
-          if (!(yield* visibility.visible(candidate.thread.id))) continue
-          const edge = yield* parentWithin(store, candidate, visibility)
-          if (edge?.threadId === linked.thread.id) yield* visit(candidate, edge, depth + 1)
-        }
-      })
-    yield* visit(root.linked, null, 0)
-    const counts = yield* store.messageCounts(nodes.map(node => node.thread.id))
+const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { readonly threadId: string; readonly limit?: number | undefined }) {
+  const visibility = yield* LineageVisibility
+  const limit = input.limit ?? defaultTreeLimit
+  const chain = yield* ancestryWithin(store, input.threadId, visibility)
+  const root = chain.at(-1)
+  if (root === undefined) return yield* store.getThread(input.threadId).pipe(Effect.andThen(Effect.die('ancestry of an existing thread is empty')))
+  const nodes: Array<Omit<ThreadTreeNode, 'messages' | 'lastSeq'>> = []
+  const seen = new Set<string>()
+  let truncated = false
+  // Depth-first, pre-order, siblings oldest first: a node always follows its parent.
+  const visit = (linked: LinkedThread, parent: ThreadParent | null, depth: number): Effect.Effect<void, ThreadsStorageFailure> =>
+    Effect.gen(function* () {
+      if (seen.has(linked.thread.id)) return
+      if (nodes.length >= limit) {
+        truncated = true
+        return
+      }
+      seen.add(linked.thread.id)
+      nodes.push({ thread: yield* scopedThread(linked.thread, visibility), parent, depth })
+      if (depth >= maxDepth) return
+      const candidates = yield* store.childCandidates(linked.thread.id)
+      for (const candidate of candidates) {
+        // Denied children are filtered before anything they hold is read: they never count toward `limit`.
+        if (!(yield* visibility.visible(candidate.thread.id))) continue
+        const edge = yield* parentWithin(store, candidate, visibility)
+        if (edge?.threadId === linked.thread.id) yield* visit(candidate, edge, depth + 1)
+      }
+    })
+  yield* visit(root.linked, null, 0)
+  const counts = yield* store.messageCounts(nodes.map(node => node.thread.id))
 
-    const result: ThreadTree = {
-      rootId: root.linked.thread.id,
-      focusId: input.threadId,
-      nodes: nodes.map(node => ({ ...node, messages: counts.get(node.thread.id)?.messages ?? 0, lastSeq: counts.get(node.thread.id)?.lastSeq ?? 0 })),
-      truncated,
-    }
-    return result
-  })
+  const result: ThreadTree = {
+    rootId: root.linked.thread.id,
+    focusId: input.threadId,
+    nodes: nodes.map(node => ({ ...node, messages: counts.get(node.thread.id)?.messages ?? 0, lastSeq: counts.get(node.thread.id)?.lastSeq ?? 0 })),
+    truncated,
+  }
+  return result
+})
 
 /** Same author and same parts: a fork copies both, so the copied prefix compares equal even though ids differ. */
 const sameMessage = (left: Message, right: Message) => left.author.id === right.author.id && JSON.stringify(left.parts) === JSON.stringify(right.parts)
@@ -164,57 +162,58 @@ const relationOf = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): 
   return left.at(-1) === right.at(-1) ? 'related' : 'unrelated'
 }
 
-const diff = (store: ThreadsStore, input: { readonly threadId: string; readonly otherThreadId?: string | undefined; readonly limit?: number | undefined }) =>
-  Effect.gen(function* () {
-    const visibility = yield* LineageVisibility
-    const limit = input.limit ?? defaultDiffLimit
-    const leftChain = yield* ancestryWithin(store, input.threadId, visibility)
-    const otherId = input.otherThreadId ?? leftChain[0]?.parent?.threadId
-    if (otherId === undefined)
-      return yield* new ThreadHasNoParent({
-        thread: input.threadId,
-        hint: 'this thread is a root: pass otherThreadId, or pick a branch from `threads.tree`',
-      })
-    // The other side is authorized before its history is loaded: a denied thread never gets that far.
-    if (input.otherThreadId !== undefined && !(yield* visibility.visible(otherId))) return yield* notReadable(otherId)
-    const rightChain = yield* ancestryWithin(store, otherId, visibility)
-    const [leftThread, rightThread] = [leftChain[0]?.linked.thread, rightChain[0]?.linked.thread]
-    if (leftThread === undefined || rightThread === undefined) return yield* Effect.die('ancestry of an existing thread is empty')
-    const read = (thread: string) => store.listMessages({ thread, cursor: undefined, order: 'asc', limit: -1 })
-    const [left, right] = yield* Effect.all([read(leftThread.id), read(rightThread.id)])
-    const common = commonPrefix(left, right)
-    const side = (thread: typeof leftThread, messages: ReadonlyArray<Message>) => ({
-      thread,
-      messages: messages.slice(common, common + limit),
-      after: messages.length - common,
+const diff = Effect.fn('threads diff')(function* (
+  store: ThreadsStore,
+  input: { readonly threadId: string; readonly otherThreadId?: string | undefined; readonly limit?: number | undefined },
+) {
+  const visibility = yield* LineageVisibility
+  const limit = input.limit ?? defaultDiffLimit
+  const leftChain = yield* ancestryWithin(store, input.threadId, visibility)
+  const otherId = input.otherThreadId ?? leftChain[0]?.parent?.threadId
+  if (otherId === undefined)
+    return yield* new ThreadHasNoParent({
+      thread: input.threadId,
+      hint: 'this thread is a root: pass otherThreadId, or pick a branch from `threads.tree`',
     })
-    const [leftScoped, rightScoped] = yield* Effect.all([scopedThread(leftThread, visibility), scopedThread(rightThread, visibility)])
-
-    const result: ThreadDiff = {
-      left: side(leftScoped, left),
-      right: side(rightScoped, right),
-      relation: relationOf(
-        leftChain.map(entry => entry.linked.thread.id),
-        rightChain.map(entry => entry.linked.thread.id),
-      ),
-      common,
-      commonSeq: common === 0 ? 0 : (left[common - 1]?.seq ?? 0),
-    }
-    return result
+  // The other side is authorized before its history is loaded: a denied thread never gets that far.
+  if (input.otherThreadId !== undefined && !(yield* visibility.visible(otherId))) return yield* notReadable(otherId)
+  const rightChain = yield* ancestryWithin(store, otherId, visibility)
+  const [leftThread, rightThread] = [leftChain[0]?.linked.thread, rightChain[0]?.linked.thread]
+  if (leftThread === undefined || rightThread === undefined) return yield* Effect.die('ancestry of an existing thread is empty')
+  const read = (thread: string) => store.listMessages({ thread, cursor: undefined, order: 'asc', limit: -1 })
+  const [left, right] = yield* Effect.all([read(leftThread.id), read(rightThread.id)])
+  const common = commonPrefix(left, right)
+  const side = (thread: typeof leftThread, messages: ReadonlyArray<Message>) => ({
+    thread,
+    messages: messages.slice(common, common + limit),
+    after: messages.length - common,
   })
+  const [leftScoped, rightScoped] = yield* Effect.all([scopedThread(leftThread, visibility), scopedThread(rightThread, visibility)])
+
+  const result: ThreadDiff = {
+    left: side(leftScoped, left),
+    right: side(rightScoped, right),
+    relation: relationOf(
+      leftChain.map(entry => entry.linked.thread.id),
+      rightChain.map(entry => entry.linked.thread.id),
+    ),
+    common,
+    commonSeq: common === 0 ? 0 : (left[common - 1]?.seq ?? 0),
+  }
+  return result
+})
 
 /** Linking `thread` under `parent` must not make it its own ancestor. */
-const refuseCycle = (store: ThreadsStore, input: { readonly thread: string; readonly parent: string }) =>
-  Effect.gen(function* () {
-    const visibility = yield* LineageVisibility
-    const chain = yield* ancestryWithin(store, input.parent, visibility)
-    if (chain.some(entry => entry.linked.thread.id === input.thread))
-      return yield* new ThreadLinkCycle({
-        thread: input.thread,
-        parent: input.parent,
-        hint: 'a thread cannot hang under itself or its own descendant; link it to a thread outside its subtree',
-      })
-  })
+const refuseCycle = Effect.fn('refuse cycle')(function* (store: ThreadsStore, input: { readonly thread: string; readonly parent: string }) {
+  const visibility = yield* LineageVisibility
+  const chain = yield* ancestryWithin(store, input.parent, visibility)
+  if (chain.some(entry => entry.linked.thread.id === input.thread))
+    return yield* new ThreadLinkCycle({
+      thread: input.thread,
+      parent: input.parent,
+      hint: 'a thread cannot hang under itself or its own descendant; link it to a thread outside its subtree',
+    })
+})
 
 /** Lineage reads over the store: the tree a thread belongs to, and the diff of two branches after their fork point. */
 export class ThreadLineage {

@@ -83,120 +83,119 @@ export interface Jj {
  * Spawns the installed `jj` through Effect's `ChildProcess` (never a shell), so arguments such as revsets and
  * descriptions are passed verbatim. A failure carries JJ's stderr and a recovery hint.
  */
-export const makeJj = (options: JjOptions = {}) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const command = options.command ?? 'jj'
-    const timeoutMs = options.timeoutMs ?? 60_000
-    // The host environment plus these overrides; an `undefined` value removes a host variable.
-    const env = options.environment ?? {}
-    const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
-    /** JJ's global flags first, so every command below is scripted and, when asked, snapshot-free. */
-    const argv = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-      runOptions.ignoreWorkingCopy === true ? [...globalArgs, '--ignore-working-copy', ...args] : [...globalArgs, ...args]
+export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const command = options.command ?? 'jj'
+  const timeoutMs = options.timeoutMs ?? 60_000
+  // The host environment plus these overrides; an `undefined` value removes a host variable.
+  const env = options.environment ?? {}
+  const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
+  /** JJ's global flags first, so every command below is scripted and, when asked, snapshot-free. */
+  const argv = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+    runOptions.ignoreWorkingCopy === true ? [...globalArgs, '--ignore-working-copy', ...args] : [...globalArgs, ...args]
 
-    const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
-      new JjCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
+  const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
+    new JjCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-    const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(command, argv(args, runOptions), { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
-          )
-          const out = boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes })
-          const err = boundedOutput({ maxBytes: maxOutputBytes })
-          return yield* Effect.all([handle.exitCode, out.capture(handle.stdout), err.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-            Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
-          )
+  const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(command, argv(args, runOptions), { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
+        )
+        const out = boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes })
+        const err = boundedOutput({ maxBytes: maxOutputBytes })
+        return yield* Effect.all([handle.exitCode, out.capture(handle.stdout), err.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
+        )
+      }),
+    ).pipe(
+      Effect.mapError((error: PlatformError.PlatformError) =>
+        failure(args, -1, error.message, 'Check that `jj` is installed (`jj --version`) and that the working directory exists.'),
+      ),
+      Effect.timeoutOption(Duration.millis(timeoutMs)),
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              failure(
+                args,
+                -1,
+                '',
+                `JJ did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`,
+              ),
+            ),
+          onSome: Effect.succeed,
         }),
-      ).pipe(
-        Effect.mapError((error: PlatformError.PlatformError) =>
-          failure(args, -1, error.message, 'Check that `jj` is installed (`jj --version`) and that the working directory exists.'),
-        ),
-        Effect.timeoutOption(Duration.millis(timeoutMs)),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                failure(
-                  args,
-                  -1,
-                  '',
-                  `JJ did not finish within ${timeoutMs} ms; raise the plugin's \`timeoutMs\` or run the command in a terminal to see what it waits on.`,
-                ),
-              ),
-            onSome: Effect.succeed,
-          }),
-        ),
-        Effect.withSpan(`jj ${args[0] ?? 'run'}`, { attributes: { cwd: runOptions.cwd } }),
-      )
+      ),
+      Effect.withSpan(`jj ${args[0] ?? 'run'}`, { attributes: { cwd: runOptions.cwd } }),
+    )
 
-    const text = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-      Effect.flatMap(run(args, runOptions), result =>
-        result.exitCode === 0
-          ? Effect.succeed(result.stdout.trim())
-          : Effect.fail(
-              failure(
-                args,
-                result.exitCode,
-                result.stderr,
-                'Read the stderr message; the repository or revision may need a fetch, a bookmark or a conflict resolution first.',
-              ),
+  const text = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+    Effect.flatMap(run(args, runOptions), result =>
+      result.exitCode === 0
+        ? Effect.succeed(result.stdout.trim())
+        : Effect.fail(
+            failure(
+              args,
+              result.exitCode,
+              result.stderr,
+              'Read the stderr message; the repository or revision may need a fetch, a bookmark or a conflict resolution first.',
             ),
-      )
+          ),
+    )
 
-    const report = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-      Effect.flatMap(run(args, runOptions), result =>
-        result.exitCode === 0
-          ? Effect.succeed(
-              [result.stdout, result.stderr]
-                .map(stream => stream.trim())
-                .filter(stream => stream.length > 0)
-                .join('\n'),
-            )
-          : Effect.fail(
-              failure(args, result.exitCode, result.stderr, 'Read the stderr message; the remote may need credentials, or the operation a fetch first.'),
+  const report = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+    Effect.flatMap(run(args, runOptions), result =>
+      result.exitCode === 0
+        ? Effect.succeed(
+            [result.stdout, result.stderr]
+              .map(stream => stream.trim())
+              .filter(stream => stream.length > 0)
+              .join('\n'),
+          )
+        : Effect.fail(
+            failure(args, result.exitCode, result.stderr, 'Read the stderr message; the remote may need credentials, or the operation a fetch first.'),
+          ),
+    )
+
+  const raw = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+    Effect.flatMap(run(args, runOptions), result =>
+      result.exitCode === 0
+        ? Effect.succeed(result.stdout)
+        : Effect.fail(
+            failure(
+              args,
+              result.exitCode,
+              result.stderr,
+              'Read the stderr message; the repository or revision may need a fetch, a bookmark or a conflict resolution first.',
             ),
-      )
+          ),
+    )
 
-    const raw = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-      Effect.flatMap(run(args, runOptions), result =>
-        result.exitCode === 0
-          ? Effect.succeed(result.stdout)
-          : Effect.fail(
-              failure(
-                args,
-                result.exitCode,
-                result.stderr,
-                'Read the stderr message; the repository or revision may need a fetch, a bookmark or a conflict resolution first.',
-              ),
-            ),
-      )
+  const log = (revset: string, runOptions: JjRunOptions) =>
+    Effect.map(text(['log', '--no-graph', '-r', revset, '-T', revisionTemplate], runOptions), output =>
+      output
+        .split('\n')
+        .map(line => line.trimEnd())
+        .filter(line => line.length > 0)
+        .flatMap(line => {
+          const revision = parseRevision(line)
+          return revision === undefined ? [] : [revision]
+        }),
+    )
 
-    const log = (revset: string, runOptions: JjRunOptions) =>
-      Effect.map(text(['log', '--no-graph', '-r', revset, '-T', revisionTemplate], runOptions), output =>
-        output
-          .split('\n')
-          .map(line => line.trimEnd())
-          .filter(line => line.length > 0)
-          .flatMap(line => {
-            const revision = parseRevision(line)
-            return revision === undefined ? [] : [revision]
-          }),
-      )
+  const changeId = (revset: string, runOptions: JjRunOptions) => text(['log', '--no-graph', '-r', revset, '-T', changeIdTemplate], runOptions)
 
-    const changeId = (revset: string, runOptions: JjRunOptions) => text(['log', '--no-graph', '-r', revset, '-T', changeIdTemplate], runOptions)
+  const files = (revset: string, runOptions: JjRunOptions) =>
+    Effect.map(text(['file', 'list', '-r', revset], runOptions), output =>
+      output
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0),
+    )
 
-    const files = (revset: string, runOptions: JjRunOptions) =>
-      Effect.map(text(['file', 'list', '-r', revset], runOptions), output =>
-        output
-          .split('\n')
-          .map(line => line.trim())
-          .filter(line => line.length > 0),
-      )
+  const root = (runOptions: JjRunOptions) => text(['root'], runOptions)
 
-    const root = (runOptions: JjRunOptions) => text(['root'], runOptions)
-
-    return { text, raw, report, log, changeId, files, root } satisfies Jj
-  })
+  return { text, raw, report, log, changeId, files, root } satisfies Jj
+})

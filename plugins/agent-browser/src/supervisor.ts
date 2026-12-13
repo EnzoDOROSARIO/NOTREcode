@@ -72,192 +72,191 @@ export interface BrowserSupervisorOptions {
  * The supervisor. It captures the platform services once, so a caller never threads them through: the plugin setup is
  * the only place that provides them.
  */
-export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
-  Effect.gen(function* () {
-    const callTimeout = Duration.fromInputUnsafe(options.callTimeout ?? '60 seconds')
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const host = yield* Host
-    const sidecar = yield* path.fromFileUrl(new URL('./sidecar.ts', import.meta.url))
-    const sessions = yield* Ref.make<ReadonlyMap<string, Session>>(new Map())
-    const opening = yield* Semaphore.make(1)
+export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(function* (options: BrowserSupervisorOptions = {}) {
+  const callTimeout = Duration.fromInputUnsafe(options.callTimeout ?? '60 seconds')
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const sidecar = yield* path.fromFileUrl(new URL('./sidecar.ts', import.meta.url))
+  const sessions = yield* Ref.make<ReadonlyMap<string, Session>>(new Map())
+  const opening = yield* Semaphore.make(1)
 
-    const spawnSession = (threadId: string) =>
-      Effect.gen(function* () {
-        if (options.profileRoot !== undefined && signedInProfiles.some(entry => options.profileRoot?.includes(entry) === true))
-          return yield* refused(
-            `the browser profile root "${options.profileRoot}" is a browser people sign in to`,
-            'Leave agent-browser.profileRoot unset (the system temp directory is used), or name a directory of its own: a worker browser never borrows your profile.',
+  const spawnSession = (threadId: string) =>
+    Effect.gen(function* () {
+      if (options.profileRoot !== undefined && signedInProfiles.some(entry => options.profileRoot?.includes(entry) === true))
+        return yield* refused(
+          `the browser profile root "${options.profileRoot}" is a browser people sign in to`,
+          'Leave agent-browser.profileRoot unset (the system temp directory is used), or name a directory of its own: a worker browser never borrows your profile.',
+        )
+      // The profile belongs to the session's own scope from the moment it exists, so a launch that fails or is
+      // interrupted before the registry takes the session removes it instead of leaving it for nobody to own.
+      const scope = yield* Scope.make()
+      const started = yield* Effect.gen(function* () {
+        const profileDir = yield* fs
+          .makeTempDirectoryScoped(
+            options.profileRoot === undefined ? { prefix: 'notrecode-browser-' } : { prefix: 'notrecode-browser-', directory: options.profileRoot },
           )
-        // The profile belongs to the session's own scope from the moment it exists, so a launch that fails or is
-        // interrupted before the registry takes the session removes it instead of leaving it for nobody to own.
-        const scope = yield* Scope.make()
-        const started = yield* Effect.gen(function* () {
-          const profileDir = yield* fs
-            .makeTempDirectoryScoped(
-              options.profileRoot === undefined ? { prefix: 'notrecode-browser-' } : { prefix: 'notrecode-browser-', directory: options.profileRoot },
-            )
-            .pipe(
-              Effect.mapError(
-                error =>
-                  new BrowserRefused({
-                    message: `the browser profile directory could not be created: ${describe(error)}`,
-                    hint: 'Point agent-browser.profileRoot at a writable directory, or leave it unset to use the system temp directory.',
-                  }),
-              ),
-            )
-          const handle = yield* spawner
-            .spawn(
-              ChildProcess.make(host.execPath, ['--no-warnings', sidecar, profileDir], {
-                extendEnv: true,
-                stdin: 'pipe',
-                stdout: 'pipe',
-                stderr: 'pipe',
-                forceKillAfter: '1 second',
-              }),
-            )
-            .pipe(
-              Effect.mapError(
-                error =>
-                  new BrowserRefused({
-                    message: `the browser sidecar (${host.execPath} ${path.basename(sidecar)}) could not start: ${describe(error)}`,
-                    hint: 'Install the Chromium Playwright uses with `pnpm exec playwright install chromium`, then retry.',
-                  }),
-              ),
-            )
-          // A sidecar that writes to stderr must not block on a full pipe; the answers come on stdout only.
-          yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped)
-          const outbox = yield* Queue.unbounded<string>()
-          const lines = yield* Queue.unbounded<string>()
-          yield* Stream.fromQueue(outbox).pipe(
-            Stream.map(line => `${line}\n`),
-            Stream.encodeText,
-            Stream.run(handle.stdin),
-            Effect.ignore,
-            Effect.forkScoped,
+          .pipe(
+            Effect.mapError(
+              error =>
+                new BrowserRefused({
+                  message: `the browser profile directory could not be created: ${describe(error)}`,
+                  hint: 'Point agent-browser.profileRoot at a writable directory, or leave it unset to use the system temp directory.',
+                }),
+            ),
           )
-          yield* handle.stdout.pipe(
-            Stream.decodeText(),
-            Stream.splitLines,
-            Stream.runForEach(line => Queue.offer(lines, line)),
-            Effect.ignore,
-            Effect.forkScoped,
-          )
-          // Registered last so it runs first when the scope closes, while the writer fiber can still send `close` and
-          // let Chromium shut itself down; a browser that ignores it is killed, and the profile's own finalizer — added
-          // before this one, so it runs after — then removes the directory of a process that is gone either way.
-          yield* Effect.addFinalizer(() =>
-            Effect.gen(function* () {
-              yield* Queue.offer(outbox, JSON.stringify({ id: 0, method: 'close' }))
-              yield* Effect.race(handle.exitCode.pipe(Effect.ignore), Effect.sleep('5 seconds'))
-              yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
+        const handle = yield* spawner
+          .spawn(
+            ChildProcess.make(host.execPath, ['--no-warnings', sidecar, profileDir], {
+              extendEnv: true,
+              stdin: 'pipe',
+              stdout: 'pipe',
+              stderr: 'pipe',
+              forceKillAfter: '1 second',
             }),
           )
-
-          return {
-            info: { threadId, pid: Number(handle.pid), profileDir } satisfies BrowserSessionInfo,
-            outbox,
-            lines,
-            lock: yield* Semaphore.make(1),
-            nextId: yield* Ref.make(0),
-          }
-        }).pipe(
-          Scope.provide(scope),
-          // The rollback stays registered until `get` publishes the session: a launch that fails, dies or is
-          // interrupted closes the scope it was building, and with it the profile and the process it started.
-          Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)),
+          .pipe(
+            Effect.mapError(
+              error =>
+                new BrowserRefused({
+                  message: `the browser sidecar (${host.execPath} ${path.basename(sidecar)}) could not start: ${describe(error)}`,
+                  hint: 'Install the Chromium Playwright uses with `pnpm exec playwright install chromium`, then retry.',
+                }),
+            ),
+          )
+        // A sidecar that writes to stderr must not block on a full pipe; the answers come on stdout only.
+        yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped)
+        const outbox = yield* Queue.unbounded<string>()
+        const lines = yield* Queue.unbounded<string>()
+        yield* Stream.fromQueue(outbox).pipe(
+          Stream.map(line => `${line}\n`),
+          Stream.encodeText,
+          Stream.run(handle.stdin),
+          Effect.ignore,
+          Effect.forkScoped,
+        )
+        yield* handle.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.runForEach(line => Queue.offer(lines, line)),
+          Effect.ignore,
+          Effect.forkScoped,
+        )
+        // Registered last so it runs first when the scope closes, while the writer fiber can still send `close` and
+        // let Chromium shut itself down; a browser that ignores it is killed, and the profile's own finalizer — added
+        // before this one, so it runs after — then removes the directory of a process that is gone either way.
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* () {
+            yield* Queue.offer(outbox, JSON.stringify({ id: 0, method: 'close' }))
+            yield* Effect.race(handle.exitCode.pipe(Effect.ignore), Effect.sleep('5 seconds'))
+            yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
+          }),
         )
 
-        const session: Session = { ...started, scope }
-        return session
+        return {
+          info: { threadId, pid: Number(handle.pid), profileDir } satisfies BrowserSessionInfo,
+          outbox,
+          lines,
+          lock: yield* Semaphore.make(1),
+          nextId: yield* Ref.make(0),
+        }
+      }).pipe(
+        Scope.provide(scope),
+        // The rollback stays registered until `get` publishes the session: a launch that fails, dies or is
+        // interrupted closes the scope it was building, and with it the profile and the process it started.
+        Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)),
+      )
+
+      const session: Session = { ...started, scope }
+      return session
+    })
+
+  const get = (threadId: string) =>
+    Effect.gen(function* () {
+      const known = (yield* Ref.get(sessions)).get(threadId)
+      if (known !== undefined) return known
+      return yield* opening.withPermits(1)(
+        // The launch is the only part that blocks, so it is the only part an interrupt may cut: it rolls its own
+        // scope back, and the registry then takes ownership in the same uninterruptible step. An open that returns is
+        // always one a `close` can reach; an open that never returns leaves nothing behind.
+        Effect.uninterruptibleMask(restore =>
+          Effect.gen(function* () {
+            const again = (yield* Ref.get(sessions)).get(threadId)
+            if (again !== undefined) return again
+            const opened = yield* restore(spawnSession(threadId))
+            yield* Ref.update(sessions, map => new Map(map).set(threadId, opened))
+
+            return opened
+          }),
+        ),
+      )
+    })
+
+  const close = (threadId: string) =>
+    Effect.gen(function* () {
+      const known = (yield* Ref.get(sessions)).get(threadId)
+      if (known === undefined) return
+      yield* Ref.update(sessions, map => {
+        const next = new Map(map)
+        next.delete(threadId)
+        return next
       })
+      yield* Scope.close(known.scope, Exit.void)
+    })
 
-    const get = (threadId: string) =>
-      Effect.gen(function* () {
-        const known = (yield* Ref.get(sessions)).get(threadId)
-        if (known !== undefined) return known
-        return yield* opening.withPermits(1)(
-          // The launch is the only part that blocks, so it is the only part an interrupt may cut: it rolls its own
-          // scope back, and the registry then takes ownership in the same uninterruptible step. An open that returns is
-          // always one a `close` can reach; an open that never returns leaves nothing behind.
-          Effect.uninterruptibleMask(restore =>
-            Effect.gen(function* () {
-              const again = (yield* Ref.get(sessions)).get(threadId)
-              if (again !== undefined) return again
-              const opened = yield* restore(spawnSession(threadId))
-              yield* Ref.update(sessions, map => new Map(map).set(threadId, opened))
-
-              return opened
-            }),
-          ),
+  /**
+   * The answer to request `id`. The wire carries every answer, including the ones a call already gave up on: a reply
+   * to an earlier request is dropped here, or each later call would read the previous call's answer and the two would
+   * stay one behind for the life of the sidecar.
+   */
+  const answerTo = (session: Session, id: number): Effect.Effect<SidecarReply, BrowserRefused> =>
+    Effect.gen(function* () {
+      const reply = decodeReply(yield* Queue.take(session.lines))
+      if (Option.isNone(reply))
+        return yield* refused(
+          'the browser sidecar answered something that is not a reply',
+          'Update the agent-browser plugin and restart it: a sidecar from another version talks a different wire.',
         )
-      })
+      if (reply.value.id !== 0 && reply.value.id < id) return yield* answerTo(session, id)
 
-    const close = (threadId: string) =>
+      return reply.value
+    })
+
+  const supervisor: BrowserSupervisor = {
+    call: input =>
       Effect.gen(function* () {
-        const known = (yield* Ref.get(sessions)).get(threadId)
-        if (known === undefined) return
-        yield* Ref.update(sessions, map => {
-          const next = new Map(map)
-          next.delete(threadId)
-          return next
-        })
-        yield* Scope.close(known.scope, Exit.void)
-      })
+        const session = yield* get(input.threadId)
+        return yield* session.lock.withPermits(1)(
+          Effect.gen(function* () {
+            const id = yield* Ref.updateAndGet(session.nextId, current => current + 1)
+            yield* Queue.offer(session.outbox, JSON.stringify({ id, ...input.body }))
+            const answered = yield* answerTo(session, id).pipe(Effect.timeoutOption(callTimeout))
+            if (Option.isNone(answered))
+              return yield* refused(
+                `the browser for thread ${input.threadId} did not answer within ${Duration.format(callTimeout)}`,
+                "Close this thread's browser with `browser.close` and navigate again: a page stuck on load is the usual cause.",
+              )
+            const reply = answered.value
+            if (reply.id !== 0 && reply.id !== id)
+              return yield* refused(
+                `the browser sidecar answered request ${reply.id} while waiting for ${id}`,
+                "Close this thread's browser with `browser.close` and retry: the sidecar lost its place.",
+              )
+            if (!reply.ok) return yield* refused(reply.error, readHint)
 
-    /**
-     * The answer to request `id`. The wire carries every answer, including the ones a call already gave up on: a reply
-     * to an earlier request is dropped here, or each later call would read the previous call's answer and the two would
-     * stay one behind for the life of the sidecar.
-     */
-    const answerTo = (session: Session, id: number): Effect.Effect<SidecarReply, BrowserRefused> =>
-      Effect.gen(function* () {
-        const reply = decodeReply(yield* Queue.take(session.lines))
-        if (Option.isNone(reply))
-          return yield* refused(
-            'the browser sidecar answered something that is not a reply',
-            'Update the agent-browser plugin and restart it: a sidecar from another version talks a different wire.',
-          )
-        if (reply.value.id !== 0 && reply.value.id < id) return yield* answerTo(session, id)
-
-        return reply.value
-      })
-
-    const supervisor: BrowserSupervisor = {
-      call: input =>
-        Effect.gen(function* () {
-          const session = yield* get(input.threadId)
-          return yield* session.lock.withPermits(1)(
-            Effect.gen(function* () {
-              const id = yield* Ref.updateAndGet(session.nextId, current => current + 1)
-              yield* Queue.offer(session.outbox, JSON.stringify({ id, ...input.body }))
-              const answered = yield* answerTo(session, id).pipe(Effect.timeoutOption(callTimeout))
-              if (Option.isNone(answered))
-                return yield* refused(
-                  `the browser for thread ${input.threadId} did not answer within ${Duration.format(callTimeout)}`,
-                  "Close this thread's browser with `browser.close` and navigate again: a page stuck on load is the usual cause.",
-                )
-              const reply = answered.value
-              if (reply.id !== 0 && reply.id !== id)
-                return yield* refused(
-                  `the browser sidecar answered request ${reply.id} while waiting for ${id}`,
-                  "Close this thread's browser with `browser.close` and retry: the sidecar lost its place.",
-                )
-              if (!reply.ok) return yield* refused(reply.error, readHint)
-
-              return reply.value
-            }),
-          )
-        }),
-      session: threadId => Effect.map(get(threadId), opened => opened.info),
-      isOpen: threadId => Effect.map(Ref.get(sessions), map => map.has(threadId)),
-      close,
-      closeAll: Effect.gen(function* () {
-        const open = [...(yield* Ref.get(sessions)).values()]
-        yield* Ref.set(sessions, new Map())
-        for (const session of open) yield* Scope.close(session.scope, Exit.void)
+            return reply.value
+          }),
+        )
       }),
-    }
-    return supervisor
-  })
+    session: threadId => Effect.map(get(threadId), opened => opened.info),
+    isOpen: threadId => Effect.map(Ref.get(sessions), map => map.has(threadId)),
+    close,
+    closeAll: Effect.gen(function* () {
+      const open = [...(yield* Ref.get(sessions)).values()]
+      yield* Ref.set(sessions, new Map())
+      for (const session of open) yield* Scope.close(session.scope, Exit.void)
+    }),
+  }
+  return supervisor
+})

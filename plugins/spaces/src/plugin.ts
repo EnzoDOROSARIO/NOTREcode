@@ -279,15 +279,14 @@ export const spacesChangesTopic = EventTopic.make({ name: 'spaces.changes', sche
 /** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as drafts does). */
 const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
 
-const busFor = (sql: SqlClient.SqlClient) =>
-  Effect.gen(function* () {
-    const existing = buses.get(sql)
-    if (existing !== undefined) return existing
-    const bus = yield* EventBus
+const busFor = Effect.fn('bus for')(function* (sql: SqlClient.SqlClient) {
+  const existing = buses.get(sql)
+  if (existing !== undefined) return existing
+  const bus = yield* EventBus
 
-    buses.set(sql, bus)
-    return bus
-  })
+  buses.set(sql, bus)
+  return bus
+})
 
 /**
  * The drafts operations a page body needs. A space can be listed and its tree read without drafts (the tree is here);

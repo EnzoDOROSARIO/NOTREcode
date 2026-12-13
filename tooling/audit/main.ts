@@ -29,42 +29,38 @@ const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, PlatformE
     return nested.flat()
   })
 
-const readSources = (files: ReadonlyArray<string>, repoRoot: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const typescript = files.filter(file => /\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
-    return yield* Effect.forEach(
-      typescript,
-      file => Effect.map(fs.readFileString(file), (text): SourceFile => ({ path: path.relative(repoRoot, file), text })),
-      { concurrency: 16 },
-    )
+const readSources = Effect.fn('sources read')(function* (files: ReadonlyArray<string>, repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const typescript = files.filter(file => /\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
+  return yield* Effect.forEach(typescript, file => Effect.map(fs.readFileString(file), (text): SourceFile => ({ path: path.relative(repoRoot, file), text })), {
+    concurrency: 16,
   })
+})
 
 /**
  * Package roots at or below the target: directories holding a package.json. A `test/` directory with its own manifest
  * is its parent's test suite, split out so its dependencies cannot close a workspace cycle: not a package to audit.
  */
-const packagesUnder = (files: ReadonlyArray<string>, repoRoot: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const manifests = files.filter(file => path.basename(file) === 'package.json')
-    const roots = manifests
-      .map(file => path.dirname(file))
-      .filter(root => !(path.basename(root) === 'test' && manifests.includes(path.join(path.dirname(root), 'package.json'))))
-    return yield* Effect.forEach(
-      roots,
-      root =>
-        Effect.gen(function* () {
-          const hasReadme = yield* fs.exists(path.join(root, 'README.md'))
+const packagesUnder = Effect.fn('packages under')(function* (files: ReadonlyArray<string>, repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const manifests = files.filter(file => path.basename(file) === 'package.json')
+  const roots = manifests
+    .map(file => path.dirname(file))
+    .filter(root => !(path.basename(root) === 'test' && manifests.includes(path.join(path.dirname(root), 'package.json'))))
+  return yield* Effect.forEach(
+    roots,
+    root =>
+      Effect.gen(function* () {
+        const hasReadme = yield* fs.exists(path.join(root, 'README.md'))
 
-          const testFiles = files.filter(file => file.startsWith(path.join(root, 'test') + path.sep) && /\.test\.tsx?$/.test(file)).length
-          return { root: path.relative(repoRoot, root) || '.', hasReadme, testFiles } satisfies PackageShape
-        }),
-      { concurrency: 8 },
-    )
-  })
+        const testFiles = files.filter(file => file.startsWith(path.join(root, 'test') + path.sep) && /\.test\.tsx?$/.test(file)).length
+        return { root: path.relative(repoRoot, root) || '.', hasReadme, testFiles } satisfies PackageShape
+      }),
+    { concurrency: 8 },
+  )
+})
 
 /**
  * Everything the repository classifies: every `{ _tag: 'Tool' | 'Internal' | 'View', operation }` exposure entry, and the
@@ -72,32 +68,27 @@ const packagesUnder = (files: ReadonlyArray<string>, repoRoot: string) =>
  * every plugin, package and app. The transport allowlist (`packages/runtime/src/exposure.ts`) is not exposure: it says
  * which client may call what, not which channels offer it.
  */
-const exposureIndex = (repoRoot: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const roots = ['plugins', 'packages', 'apps'].map(root => path.join(repoRoot, root))
-    const files = (yield* Effect.forEach(roots, root => Effect.flatMap(fs.exists(root), exists => (exists ? listFiles(root) : Effect.succeed([]))))).flat()
-    const sources = yield* readSources(
-      files.filter(file => file.includes(`${path.sep}src${path.sep}`)),
-      repoRoot,
-    )
+const exposureIndex = Effect.fn('exposure index')(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const roots = ['plugins', 'packages', 'apps'].map(root => path.join(repoRoot, root))
+  const files = (yield* Effect.forEach(roots, root => Effect.flatMap(fs.exists(root), exists => (exists ? listFiles(root) : Effect.succeed([]))))).flat()
+  const sources = yield* readSources(
+    files.filter(file => file.includes(`${path.sep}src${path.sep}`)),
+    repoRoot,
+  )
 
-    const reports = sources
-      .filter(
-        source =>
-          source.text.includes("'Tool'") || source.text.includes("'Internal'") || source.text.includes("'View'") || source.text.includes('exposeTools('),
-      )
-      .map(Audit.analyzeFile)
-    const entries = reports.flatMap(report => report.exposureEntries)
-    return {
-      ids: new Set(entries.flatMap(entry => (entry.id === undefined ? [] : [entry.id]))),
-      names: new Set([
-        ...reports.flatMap(report => report.exposedNames),
-        ...entries.flatMap(entry => (entry.constName === undefined ? [] : [entry.constName])),
-      ]),
-    }
-  })
+  const reports = sources
+    .filter(
+      source => source.text.includes("'Tool'") || source.text.includes("'Internal'") || source.text.includes("'View'") || source.text.includes('exposeTools('),
+    )
+    .map(Audit.analyzeFile)
+  const entries = reports.flatMap(report => report.exposureEntries)
+  return {
+    ids: new Set(entries.flatMap(entry => (entry.id === undefined ? [] : [entry.id]))),
+    names: new Set([...reports.flatMap(report => report.exposedNames), ...entries.flatMap(entry => (entry.constName === undefined ? [] : [entry.constName]))]),
+  }
+})
 
 const parseArgs = (argv: ReadonlyArray<string>) => ({
   paths: argv.filter(argument => !argument.startsWith('--')),

@@ -75,37 +75,36 @@ const modeBlock = (mode: AgentMode): string | undefined =>
  * the import and fork sources — read from `threads.tree`, so a child's ancestry here is the one the user sees. A profile
  * without the threads plugin has no lineage: no block.
  */
-const ancestorsOf = (threadId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (Option.isNone(yield* Effect.option(kernel.operation(threadsTree.id)))) return []
-    const tree = yield* Effect.mapError(
-      kernel.invoke(threadsTree, { threadId }).pipe(
-        // A shared thread can be readable here without exposing the host's lineage tree.
-        Effect.catchTag('ThreadNotFound', () => Effect.as(kernel.invoke(threadsGet, { thread: threadId }), null)),
-      ),
-      error =>
-        new AgentLoopFailure({
-          message: `threads.tree failed for ${threadId}: ${error._tag}`,
-          hint: 'Check the threads plugin, then run the turn again.',
-        }),
-    )
+const ancestorsOf = Effect.fn('ancestors of')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation(threadsTree.id)))) return []
+  const tree = yield* Effect.mapError(
+    kernel.invoke(threadsTree, { threadId }).pipe(
+      // A shared thread can be readable here without exposing the host's lineage tree.
+      Effect.catchTag('ThreadNotFound', () => Effect.as(kernel.invoke(threadsGet, { thread: threadId }), null)),
+    ),
+    error =>
+      new AgentLoopFailure({
+        message: `threads.tree failed for ${threadId}: ${error._tag}`,
+        hint: 'Check the threads plugin, then run the turn again.',
+      }),
+  )
 
-    if (tree === null) return []
-    const focus = tree.nodes.find(node => node.thread.id === threadId)
-    const chain: Array<{ readonly threadId: string; readonly title: string }> = []
-    const seen = new Set([threadId])
-    const walk = (node: (typeof tree.nodes)[number] | undefined) => {
-      const parent = node?.parent
-      if (parent === undefined || parent === null || seen.has(parent.threadId)) return
-      const parentNode = tree.nodes.find(candidate => candidate.thread.id === parent.threadId)
-      seen.add(parent.threadId)
-      chain.push({ threadId: parent.threadId, title: parentNode?.thread.title ?? parent.threadId })
-      walk(parentNode)
-    }
-    walk(focus)
-    return chain
-  })
+  if (tree === null) return []
+  const focus = tree.nodes.find(node => node.thread.id === threadId)
+  const chain: Array<{ readonly threadId: string; readonly title: string }> = []
+  const seen = new Set([threadId])
+  const walk = (node: (typeof tree.nodes)[number] | undefined) => {
+    const parent = node?.parent
+    if (parent === undefined || parent === null || seen.has(parent.threadId)) return
+    const parentNode = tree.nodes.find(candidate => candidate.thread.id === parent.threadId)
+    seen.add(parent.threadId)
+    chain.push({ threadId: parent.threadId, title: parentNode?.thread.title ?? parent.threadId })
+    walk(parentNode)
+  }
+  walk(focus)
+  return chain
+})
 
 /**
  * Why the thread exists, as a line of the conversation rather than a part of the system prompt. A child repeats every

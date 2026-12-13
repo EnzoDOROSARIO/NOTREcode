@@ -196,37 +196,35 @@ interface PeerCallOptions {
   readonly correlationId: string
 }
 
-const prepared = (deps: FederationDeps, options: PeerCallOptions) =>
-  Effect.gen(function* () {
-    const host = yield* knownHost(deps, options.resource)
-    if (host.record.installation === deps.identity.did) {
-      return yield* new UnknownResource({
-        resource: options.resource,
-        reason: 'this installation hosts the resource; a peer call would loop back',
-        hint: 'call the operation locally with the same resource id',
-      })
-    }
-    const signer = yield* resolveSigner(deps, options.participant)
-    if (signer === undefined) return yield* noKey(options.operation, options.participant)
-    const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
-    if (capability === undefined) {
-      return yield* new OperationDenied({
-        operationId: options.operation,
-        reason: `no capability for ${options.resource} held by ${signer.key.did}`,
-        by: 'federation',
-        hint: `Ask the owner of ${options.resource} to share it with ${signer.key.did}, then accept the invitation here.`,
-      })
-    }
-    const body = yield* signEnvelope(deps, { ...options, capability, audience: host.record.installation })
+const prepared = Effect.fn('federation prepared')(function* (deps: FederationDeps, options: PeerCallOptions) {
+  const host = yield* knownHost(deps, options.resource)
+  if (host.record.installation === deps.identity.did) {
+    return yield* new UnknownResource({
+      resource: options.resource,
+      reason: 'this installation hosts the resource; a peer call would loop back',
+      hint: 'call the operation locally with the same resource id',
+    })
+  }
+  const signer = yield* resolveSigner(deps, options.participant)
+  if (signer === undefined) return yield* noKey(options.operation, options.participant)
+  const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
+  if (capability === undefined) {
+    return yield* new OperationDenied({
+      operationId: options.operation,
+      reason: `no capability for ${options.resource} held by ${signer.key.did}`,
+      by: 'federation',
+      hint: `Ask the owner of ${options.resource} to share it with ${signer.key.did}, then accept the invitation here.`,
+    })
+  }
+  const body = yield* signEnvelope(deps, { ...options, capability, audience: host.record.installation })
 
-    return { host, body }
-  })
+  return { host, body }
+})
 
-const announce = (signed: SignedHostRecord) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.ignore)
-  })
+const announce = Effect.fn('federation announce')(function* (signed: SignedHostRecord) {
+  const kernel = yield* Kernel
+  yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.ignore)
+})
 
 /** What a watch or a unary call is opening, for the move it may have to follow and the error it reports at the cap. */
 interface MoveOptions {

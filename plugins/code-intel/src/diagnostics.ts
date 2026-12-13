@@ -46,43 +46,42 @@ const toDiagnostic = (input: { readonly file: string; readonly published: Publis
   message: input.published.message,
 })
 
-const diagnosisOf = (input: {
+const diagnosisOf = Effect.fn('diagnosis of')(function* (input: {
   readonly pool: ServerPool
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly root: string
   readonly timeoutMs: number
   readonly file: DiagnosedFile
-}) =>
-  Effect.gen(function* () {
-    const found = yield* input.pool.clientForFile({ root: input.root, file: input.file.absolute })
-    if (found._tag === 'Unavailable') return { unchecked: { file: input.file.relative, reason: found.reason }, diagnostics: [], checked: false }
-    const text = yield* WorkspacePaths.readSmallText({ fs: input.fs, absolute: input.file.absolute, limitBytes: textLimitBytes })
-    if (text === undefined)
-      return {
-        unchecked: { file: input.file.relative, reason: 'the file is missing or larger than 1 MiB, so the server could not read it' },
-        diagnostics: [],
-        checked: false,
-      }
-    const uri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: input.file.absolute })
-    const languageId = found.server.languageIds[input.path.extname(input.file.absolute).toLowerCase()] ?? found.server.language
-    const outcome = yield* found.client.diagnostics({ uri, languageId, text, timeoutMs: input.timeoutMs }).pipe(
-      Effect.map(published => ({ answered: published.answered, diagnostics: published.diagnostics, reason: published.reason })),
-      Effect.catch(error => Effect.succeed({ answered: false, diagnostics: [], reason: `${error.message}. ${error.hint}` })),
-    )
-
-    if (!outcome.answered)
-      return {
-        unchecked: { file: input.file.relative, reason: outcome.reason ?? `the server did not answer within ${input.timeoutMs} ms` },
-        diagnostics: [],
-        checked: false,
-      }
+}) {
+  const found = yield* input.pool.clientForFile({ root: input.root, file: input.file.absolute })
+  if (found._tag === 'Unavailable') return { unchecked: { file: input.file.relative, reason: found.reason }, diagnostics: [], checked: false }
+  const text = yield* WorkspacePaths.readSmallText({ fs: input.fs, absolute: input.file.absolute, limitBytes: textLimitBytes })
+  if (text === undefined)
     return {
-      unchecked: undefined,
-      diagnostics: outcome.diagnostics.map(diagnostic => toDiagnostic({ file: input.file.relative, published: diagnostic })),
-      checked: true,
+      unchecked: { file: input.file.relative, reason: 'the file is missing or larger than 1 MiB, so the server could not read it' },
+      diagnostics: [],
+      checked: false,
     }
-  })
+  const uri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: input.file.absolute })
+  const languageId = found.server.languageIds[input.path.extname(input.file.absolute).toLowerCase()] ?? found.server.language
+  const outcome = yield* found.client.diagnostics({ uri, languageId, text, timeoutMs: input.timeoutMs }).pipe(
+    Effect.map(published => ({ answered: published.answered, diagnostics: published.diagnostics, reason: published.reason })),
+    Effect.catch(error => Effect.succeed({ answered: false, diagnostics: [], reason: `${error.message}. ${error.hint}` })),
+  )
+
+  if (!outcome.answered)
+    return {
+      unchecked: { file: input.file.relative, reason: outcome.reason ?? `the server did not answer within ${input.timeoutMs} ms` },
+      diagnostics: [],
+      checked: false,
+    }
+  return {
+    unchecked: undefined,
+    diagnostics: outcome.diagnostics.map(diagnostic => toDiagnostic({ file: input.file.relative, published: diagnostic })),
+    checked: true,
+  }
+})
 
 const pathFromUri = (uri: string): string | undefined => {
   if (!uri.startsWith('file:')) return undefined

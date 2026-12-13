@@ -45,59 +45,58 @@ interface Arguments {
   readonly timeoutMs: number
 }
 
-const parse = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const result: ParsingArguments = {
-      all: false,
-      skipSlow: false,
-      dry: false,
-      json: false,
-      only: [],
-      out: undefined,
-      timeoutMs: 300_000,
+const parse = Effect.fn('src parse')(function* (args: ReadonlyArray<string>) {
+  const result: ParsingArguments = {
+    all: false,
+    skipSlow: false,
+    dry: false,
+    json: false,
+    only: [],
+    out: undefined,
+    timeoutMs: 300_000,
+  }
+  for (let index = 0; index < args.length; index++) {
+    const flag = args[index]
+    const value = () => {
+      const next = args[++index]
+      return next === undefined ? Effect.fail(new UsageError({ message: `${flag} needs a value`, hint: usage })) : Effect.succeed(next)
     }
-    for (let index = 0; index < args.length; index++) {
-      const flag = args[index]
-      const value = () => {
-        const next = args[++index]
-        return next === undefined ? Effect.fail(new UsageError({ message: `${flag} needs a value`, hint: usage })) : Effect.succeed(next)
+    switch (flag) {
+      case '--all':
+        result.all = true
+        break
+      case '--dry':
+        result.dry = true
+        break
+      case '--skip-slow':
+        result.skipSlow = true
+        break
+      case '--json':
+        result.json = true
+        break
+      case '--only': {
+        const spec = yield* value()
+        result.only.push(...spec.split(',').filter(entry => entry !== ''))
+        break
       }
-      switch (flag) {
-        case '--all':
-          result.all = true
-          break
-        case '--dry':
-          result.dry = true
-          break
-        case '--skip-slow':
-          result.skipSlow = true
-          break
-        case '--json':
-          result.json = true
-          break
-        case '--only': {
-          const spec = yield* value()
-          result.only.push(...spec.split(',').filter(entry => entry !== ''))
-          break
-        }
-        case '--out':
-          result.out = yield* value()
-          break
-        case '--timeout-ms': {
-          const spec = yield* value()
-          const parsed = Number.parseInt(spec, 10)
-          if (Number.isNaN(parsed) || parsed <= 0) return yield* new UsageError({ message: `--timeout-ms needs a positive number, got ${spec}`, hint: usage })
-          result.timeoutMs = parsed
-          break
-        }
-        default:
-          return yield* new UsageError({ message: `unknown argument ${flag}`, hint: usage })
+      case '--out':
+        result.out = yield* value()
+        break
+      case '--timeout-ms': {
+        const spec = yield* value()
+        const parsed = Number.parseInt(spec, 10)
+        if (Number.isNaN(parsed) || parsed <= 0) return yield* new UsageError({ message: `--timeout-ms needs a positive number, got ${spec}`, hint: usage })
+        result.timeoutMs = parsed
+        break
       }
+      default:
+        return yield* new UsageError({ message: `unknown argument ${flag}`, hint: usage })
     }
-    if (result.all && result.only.length > 0) return yield* new UsageError({ message: '--all and --only select differently; pass one of them', hint: usage })
+  }
+  if (result.all && result.only.length > 0) return yield* new UsageError({ message: '--all and --only select differently; pass one of them', hint: usage })
 
-    return result satisfies Arguments
-  })
+  return result satisfies Arguments
+})
 
 /** `sdk/browser-bundle` exactly, or a whole topic as `sdk.*` or `sdk/*` (ids are `<topic>/<slug>`). */
 const topicOf = (pattern: string) => (pattern.endsWith('.*') || pattern.endsWith('/*') ? pattern.slice(0, -2) : undefined)

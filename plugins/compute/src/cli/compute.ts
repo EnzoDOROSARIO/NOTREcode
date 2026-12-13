@@ -52,33 +52,33 @@ const printed = <O, I>(operation: string, output: O, input: I) =>
     )
   })
 
-const providers = () =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    return yield* printed(computeProviders.id, yield* onCompute(server.invoke(computeProviders, {})), {})
-  })
+const providers = Effect.fn('compute providers')(function* () {
+  const server = yield* Server
+  return yield* printed(computeProviders.id, yield* onCompute(server.invoke(computeProviders, {})), {})
+})
 
-const provision = (options: { readonly provider: string; readonly machineId: string | undefined; readonly spec: ComputeSpec }) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const asked = { provider: options.provider, spec: options.spec }
-    const input = options.machineId === undefined ? asked : { ...asked, machineId: options.machineId }
-    return yield* printed(computeProvision.id, yield* onCompute(server.invoke(computeProvision, input)), input)
-  })
+const provision = Effect.fn('compute provision')(function* (options: {
+  readonly provider: string
+  readonly machineId: string | undefined
+  readonly spec: ComputeSpec
+}) {
+  const server = yield* Server
+  const asked = { provider: options.provider, spec: options.spec }
+  const input = options.machineId === undefined ? asked : { ...asked, machineId: options.machineId }
+  return yield* printed(computeProvision.id, yield* onCompute(server.invoke(computeProvision, input)), input)
+})
 
-const list = (options: { readonly states: ReadonlyArray<MachineState> | undefined }) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const input = options.states === undefined ? {} : { states: options.states }
-    return yield* printed(computeList.id, yield* onCompute(server.invoke(computeList, input)), input)
-  })
+const list = Effect.fn('compute list')(function* (options: { readonly states: ReadonlyArray<MachineState> | undefined }) {
+  const server = yield* Server
+  const input = options.states === undefined ? {} : { states: options.states }
+  return yield* printed(computeList.id, yield* onCompute(server.invoke(computeList, input)), input)
+})
 
-const show = (options: { readonly machineId: string }) =>
-  Effect.gen(function* () {
-    const server = yield* Server
-    const input = { machineId: options.machineId }
-    return yield* printed(computeGet.id, yield* onCompute(server.invoke(computeGet, input)), input)
-  })
+const show = Effect.fn('compute show')(function* (options: { readonly machineId: string }) {
+  const server = yield* Server
+  const input = { machineId: options.machineId }
+  return yield* printed(computeGet.id, yield* onCompute(server.invoke(computeGet, input)), input)
+})
 
 const release = (options: { readonly machineId: string; readonly confirm: boolean }) =>
   options.confirm

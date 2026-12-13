@@ -125,58 +125,56 @@ const SchemaEntry = Schema.Struct({
 })
 const ConfigSchema = Schema.Struct({ plugins: Schema.Array(Schema.Struct({ settings: Schema.Array(SchemaEntry) })) })
 
-const readPages = (options: { readonly repoRoot: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(options.repoRoot, 'docs', 'catalog')
-    const names = (yield* Commands.asCheck(fs.readDirectory(directory), `cannot list ${directory}`, 'Run this from the NOTREcode checkout.'))
-      .filter(name => name.endsWith('.md'))
-      .toSorted()
-    return yield* Effect.forEach(
-      names,
-      name =>
-        Effect.map(Commands.asCheck(fs.readFileString(path.join(directory, name)), `cannot read docs/catalog/${name}`), markdown => ({
-          page: `docs/catalog/${name}`,
-          markdown,
-        })),
-      { concurrency: 'unbounded' },
-    )
-  })
+const readPages = Effect.fn('pages read')(function* (options: { readonly repoRoot: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(options.repoRoot, 'docs', 'catalog')
+  const names = (yield* Commands.asCheck(fs.readDirectory(directory), `cannot list ${directory}`, 'Run this from the NOTREcode checkout.'))
+    .filter(name => name.endsWith('.md'))
+    .toSorted()
+  return yield* Effect.forEach(
+    names,
+    name =>
+      Effect.map(Commands.asCheck(fs.readFileString(path.join(directory, name)), `cannot read docs/catalog/${name}`), markdown => ({
+        page: `docs/catalog/${name}`,
+        markdown,
+      })),
+    { concurrency: 'unbounded' },
+  )
+})
 
 /** The defaults the registry publishes, on a fresh home so the installation's own config cannot answer for them. */
-const readDefaults = (options: { readonly repoRoot: string }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const home = yield* Commands.tempDirectory('notrecode-docs-key-settings-')
-    const result = yield* Commands.run({
-      command: (yield* Host).execPath,
-      args: [path.join(options.repoRoot, 'apps', 'cli', 'src', 'main.ts'), 'config', 'schema', '--json'],
-      cwd: home,
-      env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1' },
-      timeoutMs: 180_000,
-    })
-    if (result.exitCode !== 0)
-      return yield* new CheckFailure({
-        message: `\`notre config schema --json\` exited ${result.exitCode}`,
-        hint: 'Run it in the checkout; the pages are compared against what the real CLI publishes.',
-        evidence: Checks.tail(result.stdout, result.stderr),
-      })
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigSchema))(result.stdout).pipe(
-      Effect.mapError(
-        error =>
-          new CheckFailure({
-            message: `\`notre config schema --json\` did not answer the shape this check reads: ${error.message.slice(0, 300)}`,
-            hint: 'Run `node apps/cli/src/main.ts config schema --json` to see what it answers now.',
-          }),
-      ),
-    )
-
-    const defaults = new Map<string, RegistryDefault>()
-    for (const plugin of decoded.plugins)
-      for (const setting of plugin.settings) defaults.set(setting.key, { hasDefault: setting.hasDefault, default: setting.default ?? null })
-    return defaults
+const readDefaults = Effect.fn('defaults read')(function* (options: { readonly repoRoot: string }) {
+  const path = yield* Path.Path
+  const home = yield* Commands.tempDirectory('notrecode-docs-key-settings-')
+  const result = yield* Commands.run({
+    command: (yield* Host).execPath,
+    args: [path.join(options.repoRoot, 'apps', 'cli', 'src', 'main.ts'), 'config', 'schema', '--json'],
+    cwd: home,
+    env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1' },
+    timeoutMs: 180_000,
   })
+  if (result.exitCode !== 0)
+    return yield* new CheckFailure({
+      message: `\`notre config schema --json\` exited ${result.exitCode}`,
+      hint: 'Run it in the checkout; the pages are compared against what the real CLI publishes.',
+      evidence: Checks.tail(result.stdout, result.stderr),
+    })
+  const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigSchema))(result.stdout).pipe(
+    Effect.mapError(
+      error =>
+        new CheckFailure({
+          message: `\`notre config schema --json\` did not answer the shape this check reads: ${error.message.slice(0, 300)}`,
+          hint: 'Run `node apps/cli/src/main.ts config schema --json` to see what it answers now.',
+        }),
+    ),
+  )
+
+  const defaults = new Map<string, RegistryDefault>()
+  for (const plugin of decoded.plugins)
+    for (const setting of plugin.settings) defaults.set(setting.key, { hasDefault: setting.hasDefault, default: setting.default ?? null })
+  return defaults
+})
 
 export const docsKeySettings: Check = {
   id: 'docs/key-settings',

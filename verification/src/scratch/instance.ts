@@ -118,27 +118,26 @@ const platformError =
  * The only environment a scratch process sees: no provider key, no `~/.notrecode`, no signed-in CLI profile. `HOME` is a
  * directory inside the scratch dir, so a CLI login probe finds nothing to adopt.
  */
-const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) =>
-  Effect.gen(function* () {
-    const env = yield* (yield* Host).env
+const sealedEnvironment = Effect.fn('sealed environment')(function* (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) {
+  const env = yield* (yield* Host).env
 
-    const inherited = ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
-      const value = env[name]
-      return value === undefined ? [] : [[name, value] as const]
-    })
-    return {
-      ...Object.fromEntries(inherited),
-      HOME: state.user,
-      NOTRECODE_HOME: state.home,
-      NOTRECODE_SCRIPTED_MODEL: state.scriptFile,
-      NOTRECODE_OPEN: '0',
-      // A fresh home's first visit would open `?setup` by itself; a verification drives the app, and `--pass-env
-      // NOTRECODE_WEB_SETUP_OPENS` with `first-visit` brings the setup page back.
-      NOTRECODE_WEB_SETUP_OPENS: 'never',
-      NO_COLOR: '1',
-      CI: '1',
-    }
+  const inherited = ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
+    const value = env[name]
+    return value === undefined ? [] : [[name, value] as const]
   })
+  return {
+    ...Object.fromEntries(inherited),
+    HOME: state.user,
+    NOTRECODE_HOME: state.home,
+    NOTRECODE_SCRIPTED_MODEL: state.scriptFile,
+    NOTRECODE_OPEN: '0',
+    // A fresh home's first visit would open `?setup` by itself; a verification drives the app, and `--pass-env
+    // NOTRECODE_WEB_SETUP_OPENS` with `first-visit` brings the setup page back.
+    NOTRECODE_WEB_SETUP_OPENS: 'never',
+    NO_COLOR: '1',
+    CI: '1',
+  }
+})
 
 /** What the seal sets itself: a pass may not replace them, or an instance could read a real home or a real login. */
 const sealedNames: ReadonlySet<string> = new Set([
@@ -322,24 +321,20 @@ const disown = (dir: string, home?: string) =>
     yield* owners.forget(scratchOwnershipId(dir))
   }).pipe(Effect.ignore)
 
-const readState = (dir: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const file = yield* stateFile(dir)
-    const text = yield* fs
-      .readFileString(file)
-      .pipe(
-        Effect.mapError(() =>
-          fail(
-            `no scratch instance at ${dir} (${file} is missing)`,
-            'Start one with `node verification/src/scratch/main.ts up`, or pass the --dir it printed.',
-          ),
-        ),
-      )
-    return yield* decodeState(text).pipe(
-      Effect.mapError(error => fail(`${file} is not a scratch state: ${error.message}`, 'Run `down --dir` on it, then `up` again.')),
+const readState = Effect.fn('state read')(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem
+  const file = yield* stateFile(dir)
+  const text = yield* fs
+    .readFileString(file)
+    .pipe(
+      Effect.mapError(() =>
+        fail(`no scratch instance at ${dir} (${file} is missing)`, 'Start one with `node verification/src/scratch/main.ts up`, or pass the --dir it printed.'),
+      ),
     )
-  })
+  return yield* decodeState(text).pipe(
+    Effect.mapError(error => fail(`${file} is not a scratch state: ${error.message}`, 'Run `down --dir` on it, then `up` again.')),
+  )
+})
 
 const tailOf = (text: string, lines = 15) => text.trim().split('\n').slice(-lines).join('\n')
 

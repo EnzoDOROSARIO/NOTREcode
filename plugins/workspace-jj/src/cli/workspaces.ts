@@ -31,71 +31,73 @@ const projectFlag = Effect.fn('workspace project resolve')(function* (options: {
  * environment and copied files. Without a thread (or for a thread with no workspace yet) it previews what creating one in
  * the project the call resolves would do.
  */
-const recipe = (thread: string | undefined, project: string | undefined) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const path = yield* Path.Path
-    const chosen = yield* projectFlag({ caller, path, project })
-    const fromTurn = Option.getOrUndefined(yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none())))
-    // A named thread (a flag, or the turn's `NOTRE_THREAD_ID`): a preview of one that exists rather than of "preview".
-    const named = thread ?? fromTurn
-    const view = yield* caller.invoke(workspacesRecipe, { thread: named ?? 'preview', ...chosen })
-    yield* render(
-      view,
-      Effect.gen(function* () {
-        yield* out.line(
-          `${view.applied ? 'applied to' : 'preview for'} ${view.workspace ?? view.project} · slot ${view.slot} · ${view.source ?? 'no recipe file (defaults)'}`,
+const recipe = Effect.fn('workspace-jj recipe')(function* (thread: string | undefined, project: string | undefined) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const path = yield* Path.Path
+  const chosen = yield* projectFlag({ caller, path, project })
+  const fromTurn = Option.getOrUndefined(yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none())))
+  // A named thread (a flag, or the turn's `NOTRE_THREAD_ID`): a preview of one that exists rather than of "preview".
+  const named = thread ?? fromTurn
+  const view = yield* caller.invoke(workspacesRecipe, { thread: named ?? 'preview', ...chosen })
+  yield* render(
+    view,
+    Effect.gen(function* () {
+      yield* out.line(
+        `${view.applied ? 'applied to' : 'preview for'} ${view.workspace ?? view.project} · slot ${view.slot} · ${view.source ?? 'no recipe file (defaults)'}`,
+      )
+      // A preview of a named thread that has no workspace yet is not a dead end: the one command that creates it.
+      if (view.workspace === null && named !== undefined)
+        yield* out.status(`thread ${view.thread} has no workspace yet: \`notre workspaces create ${view.thread}\` creates one with this recipe.`)
+      for (const command of view.setup) yield* out.line(`setup  ${command}`)
+      for (const [name, port] of Object.entries(view.ports)) yield* out.line(`port   ${name}=${port}`)
+      for (const file of view.files) yield* out.line(`copy   ${file}`)
+      for (const file of view.withheld) yield* out.line(`withheld ${file}`)
+      for (const [name, value] of Object.entries(view.environment)) yield* out.line(`env    ${name}=${value}`)
+      if (view.withheld.length > 0) {
+        // The deny-list keeps the secrets in the project, so the line names what it matched and the two ways out:
+        // the recipe's explicit opt-in, or narrowing the copy globs. Plain text, because this is CLI output, not
+        // markdown; the file and the command are both copyable as printed.
+        const recipeFile = view.source ?? 'a new .notrecode/workspace.json'
+        const kinds = 'an .env such as prod.env or .ENV, .envrc, .dev.vars, credentials, a private key'
+        yield* out.status(
+          `${view.withheld.length} copy matches hold a secret (${kinds}) and stayed in the project. Add "allowSecrets": true to ${recipeFile} to carry them into every new workspace, or drop the copy glob, then run notre workspaces recipe again.`,
         )
-        // A preview of a named thread that has no workspace yet is not a dead end: the one command that creates it.
-        if (view.workspace === null && named !== undefined)
-          yield* out.status(`thread ${view.thread} has no workspace yet: \`notre workspaces create ${view.thread}\` creates one with this recipe.`)
-        for (const command of view.setup) yield* out.line(`setup  ${command}`)
-        for (const [name, port] of Object.entries(view.ports)) yield* out.line(`port   ${name}=${port}`)
-        for (const file of view.files) yield* out.line(`copy   ${file}`)
-        for (const file of view.withheld) yield* out.line(`withheld ${file}`)
-        for (const [name, value] of Object.entries(view.environment)) yield* out.line(`env    ${name}=${value}`)
-        if (view.withheld.length > 0) {
-          // The deny-list keeps the secrets in the project, so the line names what it matched and the two ways out:
-          // the recipe's explicit opt-in, or narrowing the copy globs. Plain text, because this is CLI output, not
-          // markdown; the file and the command are both copyable as printed.
-          const recipeFile = view.source ?? 'a new .notrecode/workspace.json'
-          const kinds = 'an .env such as prod.env or .ENV, .envrc, .dev.vars, credentials, a private key'
-          yield* out.status(
-            `${view.withheld.length} copy matches hold a secret (${kinds}) and stayed in the project. Add "allowSecrets": true to ${recipeFile} to carry them into every new workspace, or drop the copy glob, then run notre workspaces recipe again.`,
-          )
-        }
-      }),
-    )
-  })
+      }
+    }),
+  )
+})
 
 /** Creates the thread's JJ workspace beside its project, branched from `--base` (default: the plugin's base, `main`). */
-const create = (options: { readonly thread: string; readonly base: string | undefined; readonly project: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const path = yield* Path.Path
-    // `jj workspace add` runs where the call runs, so the project is resolved there: this command sends a path only when
-    // the caller named one.
-    const chosen = yield* projectFlag({ caller, path, project: options.project })
-    const workspace = yield* caller.invoke(workspacesCreate, {
-      thread: options.thread,
-      ...chosen,
-      ...(options.base === undefined ? {} : { base: options.base }),
-    })
-    const scope = workspace.repos.length === 0 ? '' : ` (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')})`
-    // The undo line is part of the human rendering: `--json` and `--quiet` print the workspace alone.
-    yield* render(
-      workspace,
-      out
-        .line(workspace.path)
-        .pipe(
-          Effect.andThen(
-            out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`notre workspaces remove ${options.thread} --yes\` undoes it.`),
-          ),
-        ),
-    )
+const create = Effect.fn('workspace-jj create')(function* (options: {
+  readonly thread: string
+  readonly base: string | undefined
+  readonly project: string | undefined
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const path = yield* Path.Path
+  // `jj workspace add` runs where the call runs, so the project is resolved there: this command sends a path only when
+  // the caller named one.
+  const chosen = yield* projectFlag({ caller, path, project: options.project })
+  const workspace = yield* caller.invoke(workspacesCreate, {
+    thread: options.thread,
+    ...chosen,
+    ...(options.base === undefined ? {} : { base: options.base }),
   })
+  const scope = workspace.repos.length === 0 ? '' : ` (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')})`
+  // The undo line is part of the human rendering: `--json` and `--quiet` print the workspace alone.
+  yield* render(
+    workspace,
+    out
+      .line(workspace.path)
+      .pipe(
+        Effect.andThen(
+          out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`notre workspaces remove ${options.thread} --yes\` undoes it.`),
+        ),
+      ),
+  )
+})
 
 /**
  * `--project <path>`: the project on the machine that runs the call. Both commands take it from the same place, so a

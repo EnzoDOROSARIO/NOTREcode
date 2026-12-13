@@ -157,69 +157,68 @@ const enrollmentOf = (record: { readonly name: string; readonly publicKey: strin
  * The enrollment, bound to this installation's database: one row says which key is enrolled, and the secret store holds
  * the key itself. Runs in the plugin's setup so the migration lands with the plugin's own.
  */
-export const makeEnroller = (options: { readonly sql: SqlClient.SqlClient }) =>
-  Effect.gen(function* () {
-    yield* migrate({ plugin: 'cache', migrations: enrollMigrations })
-    const sql = options.sql
+export const makeEnroller = Effect.fn('enroller make')(function* (options: { readonly sql: SqlClient.SqlClient }) {
+  yield* migrate({ plugin: 'cache', migrations: enrollMigrations })
+  const sql = options.sql
 
-    const record = sql`SELECT name, public_key FROM cache_signing_keys WHERE alias = ${signingKeyAlias}`.pipe(
-      Effect.flatMap(decodeRows),
-      Effect.map(rows => rows[0]),
-      Effect.mapError(
-        cause =>
-          new CacheEnrollFailure({
-            message: `this installation's enrolled key could not be read: ${cause.message}`,
-            hint: 'Check that the SQLite database is readable and not locked by another process, then retry; the stored key is unchanged.',
-          }),
-      ),
-    )
+  const record = sql`SELECT name, public_key FROM cache_signing_keys WHERE alias = ${signingKeyAlias}`.pipe(
+    Effect.flatMap(decodeRows),
+    Effect.map(rows => rows[0]),
+    Effect.mapError(
+      cause =>
+        new CacheEnrollFailure({
+          message: `this installation's enrolled key could not be read: ${cause.message}`,
+          hint: 'Check that the SQLite database is readable and not locked by another process, then retry; the stored key is unchanged.',
+        }),
+    ),
+  )
 
-    const enroll = (input: { readonly name: string; readonly rotate?: boolean | undefined }) =>
-      Effect.gen(function* () {
-        const kernel = yield* Kernel
-        // A rotation ignores the record on purpose: the new key replaces the old one in the store and in the row, in one
-        // call, and the two lines a reviewer commits (the new one added, the old one dropped) belong to one commit.
-        const enrolled = input.rotate === true ? undefined : yield* record
-        if (enrolled !== undefined) {
-          // The name is inside the stored key (a signature carries it), so a different one cannot be enrolled over it:
-          // that would leave the committed line naming a key this machine no longer signs with.
-          if (enrolled.name !== input.name)
-            return yield* new CacheEnrollFailure({
-              message: `${signingKeyReference} holds the signing key of ${enrolled.name}, and this machine was named ${input.name}`,
-              hint: `Enrol under the name already committed to tooling/cache/trusted-keys.json (\`notre cache enroll ${enrolled.name}\`), or remove ${signingKeyReference} with \`notre secrets remove ${signingKeyAlias} --yes\` and enroll the new name in its own commit.`,
-            })
-          return enrollmentOf({ name: enrolled.name, publicKey: enrolled.public_key }, false)
-        }
-        const generated = yield* generateKeyPair
-        const stored = yield* Schema.encodeEffect(Schema.fromJsonString(SigningKey))({ version: 1, name: input.name, ...generated }).pipe(
-          Effect.mapError(
-            cause =>
-              new CacheEnrollFailure({
-                message: `the generated key could not be written as a signer file: ${cause.message}`,
-                hint: 'Report this: the key shape and its schema disagree, so nothing was stored and no line was printed.',
-              }),
-          ),
-        )
-        const setInput = input.rotate === true ? { value: stored, alias: signingKeyAlias, replace: true } : { value: stored, alias: signingKeyAlias }
-        yield* kernel.invokeEncoded('secrets.set', setInput).pipe(
-          Effect.asVoid,
-          Effect.catch(error => Effect.fail(isResolution(error) ? noStore() : storeRefusal(error))),
-        )
-        const createdAt = yield* Clock.currentTimeMillis
-        yield* sql`INSERT INTO cache_signing_keys (alias, name, public_key, created_at)
+  const enroll = (input: { readonly name: string; readonly rotate?: boolean | undefined }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      // A rotation ignores the record on purpose: the new key replaces the old one in the store and in the row, in one
+      // call, and the two lines a reviewer commits (the new one added, the old one dropped) belong to one commit.
+      const enrolled = input.rotate === true ? undefined : yield* record
+      if (enrolled !== undefined) {
+        // The name is inside the stored key (a signature carries it), so a different one cannot be enrolled over it:
+        // that would leave the committed line naming a key this machine no longer signs with.
+        if (enrolled.name !== input.name)
+          return yield* new CacheEnrollFailure({
+            message: `${signingKeyReference} holds the signing key of ${enrolled.name}, and this machine was named ${input.name}`,
+            hint: `Enrol under the name already committed to tooling/cache/trusted-keys.json (\`notre cache enroll ${enrolled.name}\`), or remove ${signingKeyReference} with \`notre secrets remove ${signingKeyAlias} --yes\` and enroll the new name in its own commit.`,
+          })
+        return enrollmentOf({ name: enrolled.name, publicKey: enrolled.public_key }, false)
+      }
+      const generated = yield* generateKeyPair
+      const stored = yield* Schema.encodeEffect(Schema.fromJsonString(SigningKey))({ version: 1, name: input.name, ...generated }).pipe(
+        Effect.mapError(
+          cause =>
+            new CacheEnrollFailure({
+              message: `the generated key could not be written as a signer file: ${cause.message}`,
+              hint: 'Report this: the key shape and its schema disagree, so nothing was stored and no line was printed.',
+            }),
+        ),
+      )
+      const setInput = input.rotate === true ? { value: stored, alias: signingKeyAlias, replace: true } : { value: stored, alias: signingKeyAlias }
+      yield* kernel.invokeEncoded('secrets.set', setInput).pipe(
+        Effect.asVoid,
+        Effect.catch(error => Effect.fail(isResolution(error) ? noStore() : storeRefusal(error))),
+      )
+      const createdAt = yield* Clock.currentTimeMillis
+      yield* sql`INSERT INTO cache_signing_keys (alias, name, public_key, created_at)
           VALUES (${signingKeyAlias}, ${input.name}, ${generated.publicKey}, ${createdAt})
           ON CONFLICT (alias) DO UPDATE SET name = excluded.name, public_key = excluded.public_key, created_at = excluded.created_at`.pipe(
-          Effect.mapError(
-            cause =>
-              new CacheEnrollFailure({
-                message: `the signing key was stored as ${signingKeyReference} but its public half could not be recorded: ${cause.message}`,
-                hint: `Run \`notre cache enroll ${input.name}\` again once the SQLite database is writable; if it reports the key already stored, \`notre secrets remove ${signingKeyAlias} --yes\` clears it.`,
-              }),
-          ),
-        )
+        Effect.mapError(
+          cause =>
+            new CacheEnrollFailure({
+              message: `the signing key was stored as ${signingKeyReference} but its public half could not be recorded: ${cause.message}`,
+              hint: `Run \`notre cache enroll ${input.name}\` again once the SQLite database is writable; if it reports the key already stored, \`notre secrets remove ${signingKeyAlias} --yes\` clears it.`,
+            }),
+        ),
+      )
 
-        return enrollmentOf({ name: input.name, publicKey: generated.publicKey }, true)
-      })
+      return enrollmentOf({ name: input.name, publicKey: generated.publicKey }, true)
+    })
 
-    return { enroll }
-  })
+  return { enroll }
+})

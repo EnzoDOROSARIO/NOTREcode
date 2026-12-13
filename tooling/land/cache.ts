@@ -142,37 +142,36 @@ const readTrusted = Effect.gen(function* () {
  * answers and written to all of them. `None` when the enrolled keys are unreadable: a land that cannot use the cache still
  * earns every pass, it just never skips one.
  */
-export const openCache = (input: { readonly cwd: string }) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    const path = yield* Path.Path
-    const environment = yield* host.env
-    const home = environment['HOME'] ?? '.'
-    const dir = environment['NOTRECODE_CACHE_DIR'] ?? ''
-    const token = environment['NOTRECODE_CACHE_TOKEN'] ?? ''
-    const signerFile = environment['NOTRECODE_CACHE_SIGNER_FILE'] ?? signerFileOf({ home, dir, path })
-    const stored = yield* readSignerFile(signerFile).pipe(Effect.orElseSucceed(() => Option.none()))
-    const seed = environment['NOTRECODE_CACHE_SIGNING_KEY'] ?? ''
-    const name = environment['NOTRECODE_CACHE_SIGNER'] ?? ''
-    const signer = (seed !== '' && name !== '' ? Stores.signerFromSeed({ name, seed }) : undefined) ?? Option.getOrUndefined(Option.map(stored, signerOf))
-    const trusted = yield* readTrusted
-    if (Option.isNone(trusted)) return Option.none<CacheContext>()
-    const local = dir === '' ? path.join(home, '.cache/notrecode/task-cache') : dir
-    const remote = CacheUrls.remoteStores({
-      urls: yield* CacheUrls.cacheUrls({ environment }),
-      token,
-      team: environment['NOTRECODE_CACHE_TEAM'] ?? 'notrecode',
-      canWrite: signer !== undefined,
-      readTimeoutMs: CacheUrls.readTimeoutOf(environment),
-    })
-
-    return Option.some({
-      cwd: input.cwd,
-      stores: [Stores.localStore(local), ...remote],
-      trust: 'signed',
-      trusted: trusted.value,
-      signer,
-      environment,
-      read: true,
-    } satisfies CacheContext)
+export const openCache = Effect.fn('cache open')(function* (input: { readonly cwd: string }) {
+  const host = yield* Host
+  const path = yield* Path.Path
+  const environment = yield* host.env
+  const home = environment['HOME'] ?? '.'
+  const dir = environment['NOTRECODE_CACHE_DIR'] ?? ''
+  const token = environment['NOTRECODE_CACHE_TOKEN'] ?? ''
+  const signerFile = environment['NOTRECODE_CACHE_SIGNER_FILE'] ?? signerFileOf({ home, dir, path })
+  const stored = yield* readSignerFile(signerFile).pipe(Effect.orElseSucceed(() => Option.none()))
+  const seed = environment['NOTRECODE_CACHE_SIGNING_KEY'] ?? ''
+  const name = environment['NOTRECODE_CACHE_SIGNER'] ?? ''
+  const signer = (seed !== '' && name !== '' ? Stores.signerFromSeed({ name, seed }) : undefined) ?? Option.getOrUndefined(Option.map(stored, signerOf))
+  const trusted = yield* readTrusted
+  if (Option.isNone(trusted)) return Option.none<CacheContext>()
+  const local = dir === '' ? path.join(home, '.cache/notrecode/task-cache') : dir
+  const remote = CacheUrls.remoteStores({
+    urls: yield* CacheUrls.cacheUrls({ environment }),
+    token,
+    team: environment['NOTRECODE_CACHE_TEAM'] ?? 'notrecode',
+    canWrite: signer !== undefined,
+    readTimeoutMs: CacheUrls.readTimeoutOf(environment),
   })
+
+  return Option.some({
+    cwd: input.cwd,
+    stores: [Stores.localStore(local), ...remote],
+    trust: 'signed',
+    trusted: trusted.value,
+    signer,
+    environment,
+    read: true,
+  } satisfies CacheContext)
+})

@@ -104,136 +104,130 @@ const flagValues = (args: ReadonlyArray<string>, name: string) => {
 
 const flagValue = (args: ReadonlyArray<string>, name: string) => flagValues(args, name)[0]
 
-const configFile = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const explicit = flagValue(args, '--config')
-    if (explicit !== undefined) return explicit
-    const fromEnv = yield* Config.String('NOTRECODE_FLEET_CONFIG').pipe(Config.withDefault(''))
-    if (fromEnv !== '') return fromEnv
-    const home = yield* Config.String('HOME').pipe(Config.withDefault(''))
-    // The platform's config directory, the same one every other default in this installation resolves.
-    const configDirectory = home === '' ? undefined : InstallationDirectories.platformOf({ env: { HOME: home }, platform: (yield* Host).platform, path }).config
-    if (configDirectory === undefined) {
-      return yield* Effect.fail(
+const configFile = Effect.fn('config file')(function* (args: ReadonlyArray<string>) {
+  const path = yield* Path.Path
+  const explicit = flagValue(args, '--config')
+  if (explicit !== undefined) return explicit
+  const fromEnv = yield* Config.String('NOTRECODE_FLEET_CONFIG').pipe(Config.withDefault(''))
+  if (fromEnv !== '') return fromEnv
+  const home = yield* Config.String('HOME').pipe(Config.withDefault(''))
+  // The platform's config directory, the same one every other default in this installation resolves.
+  const configDirectory = home === '' ? undefined : InstallationDirectories.platformOf({ env: { HOME: home }, platform: (yield* Host).platform, path }).config
+  if (configDirectory === undefined) {
+    return yield* Effect.fail(
+      new FleetUsage({
+        message: 'HOME is unset, so there is no default fleet config path.',
+        hint: 'Pass --config <file> or set NOTRECODE_FLEET_CONFIG.',
+        code: 3,
+      }),
+    )
+  }
+
+  return path.join(configDirectory, 'notrecode-fleet', 'fleet.json')
+})
+
+const loadFleet = Effect.fn('fleet load')(function* (args: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const file = yield* configFile(args)
+  const text = yield* fs.readFileString(file).pipe(
+    Effect.catchTag('PlatformError', cause =>
+      Effect.fail(
         new FleetUsage({
-          message: 'HOME is unset, so there is no default fleet config path.',
-          hint: 'Pass --config <file> or set NOTRECODE_FLEET_CONFIG.',
+          message: `No fleet config at ${file}: ${cause.message}`,
+          hint: 'Copy tooling/fleet-lead/fleet.example.json to that path and fill in your hosts, or pass --config <file>.',
           code: 3,
+        }),
+      ),
+    ),
+  )
+  const fleet = yield* FleetConfig.decode(text)
+
+  return { fleet, file }
+})
+
+const readOptional = Effect.fn('optional read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  const exit = yield* Effect.exit(fs.readFileString(file))
+
+  return Exit.isSuccess(exit) ? exit.value : ''
+})
+
+const hostsCommand = Effect.fn('hosts command')(function* (args: ReadonlyArray<string>) {
+  const { fleet, file } = yield* loadFleet(args)
+  if (args.includes('--json')) {
+    yield* Console.log(JSON.stringify(fleet, null, 2))
+    return
+  }
+  yield* Console.log(`fleet: ${fleet.hosts.length} host(s), ${FleetConfig.totalSessions(fleet)} session(s) — ${file}`)
+  if ((fleet.gates ?? []).length > 0) yield* Console.log(`  gates: ${(fleet.gates ?? []).join(' → ')}`)
+  for (const host of fleet.hosts) yield* Console.log(`  ${FleetConfig.describeHost(host)}`)
+})
+
+const queueFile = Effect.fn('queue file')(function* (fleet: Fleet, args: ReadonlyArray<string>) {
+  const explicit = flagValue(args, '--queue')
+  if (explicit !== undefined) return explicit
+  if (fleet.queue !== undefined) return fleet.queue
+  yield* Effect.fail(
+    new FleetUsage({
+      message: 'No queue file: neither --queue nor a "queue" field in the config.',
+      hint: 'Add "queue": "<path>" to the fleet config, or pass --queue <file>.',
+      code: 2,
+    }),
+  )
+
+  return ''
+})
+
+const queueCommand = Effect.fn('queue command')(function* (words: ReadonlyArray<string>, args: ReadonlyArray<string>) {
+  const { fleet } = yield* loadFleet(args)
+  const subcommand = words[0] ?? 'list'
+  const file = yield* queueFile(fleet, args)
+  const text = yield* readOptional(file)
+  if (subcommand === 'list') {
+    const { entries, problems } = FleetQueue.parse(text)
+    if (problems.length > 0) {
+      const detail = problems.map(problem => `line ${problem.line}: ${problem.reason}`).join('; ')
+      yield* Effect.fail(
+        new FleetUsage({
+          message: `The queue at ${file} has ${problems.length} problem(s): ${detail}`,
+          hint: 'Fix or remove those lines: each workspace may appear once, as one safe token.',
+          code: 4,
         }),
       )
     }
-
-    return path.join(configDirectory, 'notrecode-fleet', 'fleet.json')
-  })
-
-const loadFleet = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
+    if (entries.length === 0) {
+      yield* Console.log(`queue: empty — ${file}`)
+      return
+    }
+    yield* Console.log(`queue: ${entries.length} workspace(s) — ${file}`)
+    for (const entry of entries) {
+      yield* Console.log(`  ${entry.workspace}${entry.tests.length === 0 ? '' : `  (${entry.tests.join(' ')})`}`)
+    }
+    return
+  }
+  if (subcommand === 'add') {
+    const workspace = words[1]
+    if (workspace === undefined) {
+      yield* Effect.fail(usageError('`queue add` needs a workspace name.', 'For example: node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts'))
+    }
+    const entry = { workspace: workspace ?? '', tests: words.slice(2) }
     const fs = yield* FileSystem.FileSystem
-    const file = yield* configFile(args)
-    const text = yield* fs.readFileString(file).pipe(
+    yield* fs.writeFileString(file, FleetQueue.enqueue(text, entry)).pipe(
       Effect.catchTag('PlatformError', cause =>
         Effect.fail(
           new FleetUsage({
-            message: `No fleet config at ${file}: ${cause.message}`,
-            hint: 'Copy tooling/fleet-lead/fleet.example.json to that path and fill in your hosts, or pass --config <file>.',
-            code: 3,
+            message: `Could not write the queue at ${file}: ${cause.message}`,
+            hint: 'Check the path and its permissions, or pass --queue <file>.',
+            code: 4,
           }),
         ),
       ),
     )
-    const fleet = yield* FleetConfig.decode(text)
-
-    return { fleet, file }
-  })
-
-const readOptional = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const exit = yield* Effect.exit(fs.readFileString(file))
-
-    return Exit.isSuccess(exit) ? exit.value : ''
-  })
-
-const hostsCommand = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { fleet, file } = yield* loadFleet(args)
-    if (args.includes('--json')) {
-      yield* Console.log(JSON.stringify(fleet, null, 2))
-      return
-    }
-    yield* Console.log(`fleet: ${fleet.hosts.length} host(s), ${FleetConfig.totalSessions(fleet)} session(s) — ${file}`)
-    if ((fleet.gates ?? []).length > 0) yield* Console.log(`  gates: ${(fleet.gates ?? []).join(' → ')}`)
-    for (const host of fleet.hosts) yield* Console.log(`  ${FleetConfig.describeHost(host)}`)
-  })
-
-const queueFile = (fleet: Fleet, args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const explicit = flagValue(args, '--queue')
-    if (explicit !== undefined) return explicit
-    if (fleet.queue !== undefined) return fleet.queue
-    yield* Effect.fail(
-      new FleetUsage({
-        message: 'No queue file: neither --queue nor a "queue" field in the config.',
-        hint: 'Add "queue": "<path>" to the fleet config, or pass --queue <file>.',
-        code: 2,
-      }),
-    )
-
-    return ''
-  })
-
-const queueCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { fleet } = yield* loadFleet(args)
-    const subcommand = words[0] ?? 'list'
-    const file = yield* queueFile(fleet, args)
-    const text = yield* readOptional(file)
-    if (subcommand === 'list') {
-      const { entries, problems } = FleetQueue.parse(text)
-      if (problems.length > 0) {
-        const detail = problems.map(problem => `line ${problem.line}: ${problem.reason}`).join('; ')
-        yield* Effect.fail(
-          new FleetUsage({
-            message: `The queue at ${file} has ${problems.length} problem(s): ${detail}`,
-            hint: 'Fix or remove those lines: each workspace may appear once, as one safe token.',
-            code: 4,
-          }),
-        )
-      }
-      if (entries.length === 0) {
-        yield* Console.log(`queue: empty — ${file}`)
-        return
-      }
-      yield* Console.log(`queue: ${entries.length} workspace(s) — ${file}`)
-      for (const entry of entries) {
-        yield* Console.log(`  ${entry.workspace}${entry.tests.length === 0 ? '' : `  (${entry.tests.join(' ')})`}`)
-      }
-      return
-    }
-    if (subcommand === 'add') {
-      const workspace = words[1]
-      if (workspace === undefined) {
-        yield* Effect.fail(usageError('`queue add` needs a workspace name.', 'For example: node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts'))
-      }
-      const entry = { workspace: workspace ?? '', tests: words.slice(2) }
-      const fs = yield* FileSystem.FileSystem
-      yield* fs.writeFileString(file, FleetQueue.enqueue(text, entry)).pipe(
-        Effect.catchTag('PlatformError', cause =>
-          Effect.fail(
-            new FleetUsage({
-              message: `Could not write the queue at ${file}: ${cause.message}`,
-              hint: 'Check the path and its permissions, or pass --queue <file>.',
-              code: 4,
-            }),
-          ),
-        ),
-      )
-      yield* Console.log(`queued ${entry.workspace}${entry.tests.length === 0 ? '' : ` (${entry.tests.join(' ')})`}`)
-      return
-    }
-    yield* Effect.fail(usageError(`Unknown queue command "${subcommand}".`, 'Try `queue list` or `queue add <workspace> [tests…]`.'))
-  })
+    yield* Console.log(`queued ${entry.workspace}${entry.tests.length === 0 ? '' : ` (${entry.tests.join(' ')})`}`)
+    return
+  }
+  yield* Effect.fail(usageError(`Unknown queue command "${subcommand}".`, 'Try `queue list` or `queue add <workspace> [tests…]`.'))
+})
 
 const usedBy = (active: ReadonlyArray<{ host: string; active: number }>, name: string) => active.find(count => count.host === name)?.active ?? 0
 
@@ -275,63 +269,62 @@ const readQuotaEvidence = Effect.fn('fleet.quotaRead')(function* (file: string) 
   return yield* QuotaEvidence.decode(text)
 })
 
-const placeCommand = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { fleet } = yield* loadFleet(args)
-    const rawNeed = flagValue(args, '--need') ?? '1'
-    const need = Number.parseInt(rawNeed, 10)
-    if (!Number.isSafeInteger(need) || need < 1) {
-      yield* Effect.fail(usageError(`--need must be a positive whole number, got "${rawNeed}".`, 'For example: --need 6'))
+const placeCommand = Effect.fn('place command')(function* (args: ReadonlyArray<string>) {
+  const { fleet } = yield* loadFleet(args)
+  const rawNeed = flagValue(args, '--need') ?? '1'
+  const need = Number.parseInt(rawNeed, 10)
+  if (!Number.isSafeInteger(need) || need < 1) {
+    yield* Effect.fail(usageError(`--need must be a positive whole number, got "${rawNeed}".`, 'For example: --need 6'))
+  }
+  const active = yield* parseActiveCounts(flagValues(args, '--active'))
+  const freeDisk: Array<{ host: string; bytes: number }> = []
+  const diskFlagPresent = args.some(arg => arg === '--free-disk' || arg.startsWith('--free-disk='))
+  const diskReadings = flagValues(args, '--free-disk')
+  if (diskFlagPresent && diskReadings.length === 0) {
+    return yield* Effect.fail(usageError('Missing disk reading.', 'Use --free-disk host=bytes.'))
+  }
+  for (const pair of diskReadings) {
+    const match = /^([^=]+)=(\d+)$/.exec(pair)
+    const bytes = Number(match?.[2])
+    if (!match || !Number.isSafeInteger(bytes)) {
+      return yield* Effect.fail(usageError(`Invalid disk reading "${pair}".`, 'Use --free-disk host=bytes with a non-negative whole byte count.'))
     }
-    const active = yield* parseActiveCounts(flagValues(args, '--active'))
-    const freeDisk: Array<{ host: string; bytes: number }> = []
-    const diskFlagPresent = args.some(arg => arg === '--free-disk' || arg.startsWith('--free-disk='))
-    const diskReadings = flagValues(args, '--free-disk')
-    if (diskFlagPresent && diskReadings.length === 0) {
-      return yield* Effect.fail(usageError('Missing disk reading.', 'Use --free-disk host=bytes.'))
+    if (!fleet.hosts.some(host => host.name === match[1]) || freeDisk.some(disk => disk.host === match[1])) {
+      return yield* Effect.fail(usageError(`Unknown or duplicate disk host "${match[1]}".`, 'Provide each configured host at most once.'))
     }
-    for (const pair of diskReadings) {
-      const match = /^([^=]+)=(\d+)$/.exec(pair)
-      const bytes = Number(match?.[2])
-      if (!match || !Number.isSafeInteger(bytes)) {
-        return yield* Effect.fail(usageError(`Invalid disk reading "${pair}".`, 'Use --free-disk host=bytes with a non-negative whole byte count.'))
-      }
-      if (!fleet.hosts.some(host => host.name === match[1]) || freeDisk.some(disk => disk.host === match[1])) {
-        return yield* Effect.fail(usageError(`Unknown or duplicate disk host "${match[1]}".`, 'Provide each configured host at most once.'))
-      }
-      freeDisk.push({ host: match[1] ?? '', bytes })
-    }
-    const role = flagValue(args, '--role')
-    const quotaFile = flagValue(args, '--quota-file')
-    const route = flagValue(args, '--route')
-    if ((quotaFile === undefined) !== (route === undefined)) {
-      return yield* Effect.fail(
-        usageError(
-          '--quota-file and --route go together.',
-          'Pass both to gate placement on recorded quota (--quota-file <file> --route <id>), or neither for the capacity-only answer.',
-        ),
-      )
-    }
-    const targets = { hosts: fleet.hosts, active, freeDisk: diskFlagPresent ? freeDisk : undefined, need: need < 1 ? 1 : need, role }
-    if (quotaFile !== undefined && route !== undefined) {
-      const evidence = yield* readQuotaEvidence(quotaFile)
-      const now = yield* Clock.currentTimeMillis
-      const result = yield* placeWithQuota({ ...targets, route, readings: evidence.readings, now })
-      for (const [index, assignment] of result.assignments.entries()) yield* Console.log(`session ${index + 1} → ${assignment.host} · ${assignment.account}`)
-      if (result.unplaced > 0) yield* Console.log(`unplaced ${result.unplaced}: ${blockedBecause(result, route)}`)
-      for (const name of result.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
-      for (const name of result.invalidCounts) yield* Console.log(`warning: the active count for "${name}" could not be read, so it carries no room`)
-      for (const host of fleet.hosts) yield* Console.log(`  ${host.name}: ${usedBy(active, host.name)}/${host.sessions}`)
-      yield* Console.log('preview only: the launch needs a fresh reading and the same account binding')
-      return
-    }
-    const placement = place(targets)
-    for (const [index, host] of placement.assignments.entries()) yield* Console.log(`session ${index + 1} → ${host}`)
-    if (placement.unplaced > 0) yield* Console.log(`unplaced ${placement.unplaced}: no eligible host has both capacity and sufficient reported disk space`)
-    for (const name of placement.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
-    for (const name of placement.invalidCounts) yield* Console.log(`warning: the active count for "${name}" could not be read, so it carries no room`)
+    freeDisk.push({ host: match[1] ?? '', bytes })
+  }
+  const role = flagValue(args, '--role')
+  const quotaFile = flagValue(args, '--quota-file')
+  const route = flagValue(args, '--route')
+  if ((quotaFile === undefined) !== (route === undefined)) {
+    return yield* Effect.fail(
+      usageError(
+        '--quota-file and --route go together.',
+        'Pass both to gate placement on recorded quota (--quota-file <file> --route <id>), or neither for the capacity-only answer.',
+      ),
+    )
+  }
+  const targets = { hosts: fleet.hosts, active, freeDisk: diskFlagPresent ? freeDisk : undefined, need: need < 1 ? 1 : need, role }
+  if (quotaFile !== undefined && route !== undefined) {
+    const evidence = yield* readQuotaEvidence(quotaFile)
+    const now = yield* Clock.currentTimeMillis
+    const result = yield* placeWithQuota({ ...targets, route, readings: evidence.readings, now })
+    for (const [index, assignment] of result.assignments.entries()) yield* Console.log(`session ${index + 1} → ${assignment.host} · ${assignment.account}`)
+    if (result.unplaced > 0) yield* Console.log(`unplaced ${result.unplaced}: ${blockedBecause(result, route)}`)
+    for (const name of result.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
+    for (const name of result.invalidCounts) yield* Console.log(`warning: the active count for "${name}" could not be read, so it carries no room`)
     for (const host of fleet.hosts) yield* Console.log(`  ${host.name}: ${usedBy(active, host.name)}/${host.sessions}`)
-  })
+    yield* Console.log('preview only: the launch needs a fresh reading and the same account binding')
+    return
+  }
+  const placement = place(targets)
+  for (const [index, host] of placement.assignments.entries()) yield* Console.log(`session ${index + 1} → ${host}`)
+  if (placement.unplaced > 0) yield* Console.log(`unplaced ${placement.unplaced}: no eligible host has both capacity and sufficient reported disk space`)
+  for (const name of placement.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
+  for (const name of placement.invalidCounts) yield* Console.log(`warning: the active count for "${name}" could not be read, so it carries no room`)
+  for (const host of fleet.hosts) yield* Console.log(`  ${host.name}: ${usedBy(active, host.name)}/${host.sessions}`)
+})
 
 /** A caller's argv as one command: the flags take a space-separated string so a queue file stays the only file to edit. */
 const commandOf = (raw: string, fallback: Command): Command => {
@@ -353,59 +346,57 @@ const ownPid = Effect.gen(function* () {
   return Number.parseInt(printed.trim(), 10)
 })
 
-const drainCommand = (args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { fleet } = yield* loadFleet(args)
-    const file = yield* queueFile(fleet, args)
-    const rawBatch = flagValue(args, '--batch') ?? '6'
-    const batch = Number.parseInt(rawBatch, 10)
-    const token = String(yield* Clock.currentTimeMillis)
-    const result = yield* drain({
-      queue: file,
-      lock: `${file}.drain-lock`,
-      cwd: flagValue(args, '--repo') ?? '.',
-      batch,
-      dryRun: args.includes('--dry-run'),
-      land: commandOf(flagValue(args, '--land') ?? '', landCommand),
-      head: commandOf(flagValue(args, '--head') ?? '', headCommand),
-      conflicts: commandOf(flagValue(args, '--conflicts') ?? '', conflictCommand),
-      pid: yield* ownPid,
-      token,
-      isAlive: pidIsAlive,
-    })
-    for (const member of result.members) yield* Console.log(renderVerdict(member))
-    if (result.planned.length > 0) {
-      yield* Console.log(`dry-run: would land ${result.planned.length} member(s): ${result.planned.join(' ')}`)
-      return
-    }
-    if (result.members.length === 0) {
-      yield* Console.log(`queue: empty — ${file}`)
-      return
-    }
-    const pushed = result.members.filter(member => member.verdict === 'pushed').length
-    yield* Console.log(`drain: ${pushed} pushed, ${result.remaining.length} kept — ${file}${result.written ? '' : ' (queue unchanged)'}`)
+const drainCommand = Effect.fn('command drain')(function* (args: ReadonlyArray<string>) {
+  const { fleet } = yield* loadFleet(args)
+  const file = yield* queueFile(fleet, args)
+  const rawBatch = flagValue(args, '--batch') ?? '6'
+  const batch = Number.parseInt(rawBatch, 10)
+  const token = String(yield* Clock.currentTimeMillis)
+  const result = yield* drain({
+    queue: file,
+    lock: `${file}.drain-lock`,
+    cwd: flagValue(args, '--repo') ?? '.',
+    batch,
+    dryRun: args.includes('--dry-run'),
+    land: commandOf(flagValue(args, '--land') ?? '', landCommand),
+    head: commandOf(flagValue(args, '--head') ?? '', headCommand),
+    conflicts: commandOf(flagValue(args, '--conflicts') ?? '', conflictCommand),
+    pid: yield* ownPid,
+    token,
+    isAlive: pidIsAlive,
   })
+  for (const member of result.members) yield* Console.log(renderVerdict(member))
+  if (result.planned.length > 0) {
+    yield* Console.log(`dry-run: would land ${result.planned.length} member(s): ${result.planned.join(' ')}`)
+    return
+  }
+  if (result.members.length === 0) {
+    yield* Console.log(`queue: empty — ${file}`)
+    return
+  }
+  const pushed = result.members.filter(member => member.verdict === 'pushed').length
+  yield* Console.log(`drain: ${pushed} pushed, ${result.remaining.length} kept — ${file}${result.written ? '' : ' (queue unchanged)'}`)
+})
 
-const relayCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const { fleet } = yield* loadFleet(args)
-    const name = words[0]
-    if (name === undefined) {
-      return yield* Effect.fail(usageError('`relay` needs a host and at least one branch.', `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
-    }
-    const host = FleetConfig.findHost(fleet, name ?? '')
-    if (host === undefined) {
-      return yield* Effect.fail(usageError(`No host named "${name}".`, `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
-    }
-    const branches = words.slice(1)
-    if (branches.length === 0) {
-      return yield* Effect.fail(usageError('`relay` needs at least one branch to beam home.', 'For example: node --run fleet -- relay alpha flash-2'))
-    }
-    const plan = relayPlan(host, branches, fleet.relaySkip ?? [])
-    for (const argv of plan.run) yield* Console.log(`run: ${argv.join(' ')}`)
-    for (const skipped of plan.skipped) yield* Console.log(`skip ${skipped.branch}: ${skipped.reason}`)
-    if (plan.run.length === 0) yield* Console.log('nothing to relay')
-  })
+const relayCommand = Effect.fn('relay command')(function* (words: ReadonlyArray<string>, args: ReadonlyArray<string>) {
+  const { fleet } = yield* loadFleet(args)
+  const name = words[0]
+  if (name === undefined) {
+    return yield* Effect.fail(usageError('`relay` needs a host and at least one branch.', `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
+  }
+  const host = FleetConfig.findHost(fleet, name ?? '')
+  if (host === undefined) {
+    return yield* Effect.fail(usageError(`No host named "${name}".`, `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
+  }
+  const branches = words.slice(1)
+  if (branches.length === 0) {
+    return yield* Effect.fail(usageError('`relay` needs at least one branch to beam home.', 'For example: node --run fleet -- relay alpha flash-2'))
+  }
+  const plan = relayPlan(host, branches, fleet.relaySkip ?? [])
+  for (const argv of plan.run) yield* Console.log(`run: ${argv.join(' ')}`)
+  for (const skipped of plan.skipped) yield* Console.log(`skip ${skipped.branch}: ${skipped.reason}`)
+  if (plan.run.length === 0) yield* Console.log('nothing to relay')
+})
 
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args

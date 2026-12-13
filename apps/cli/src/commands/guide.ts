@@ -116,66 +116,64 @@ Read one with \`notre guide <chapter>\`.`,
 const groupOf = (entry: CommandEntry) => entry.path.split(' ')[0] ?? ''
 
 /** `notre guide commands [group]`: every command with what it calls and what --json prints; `--json` is the table itself. */
-const commands = (group: string | undefined) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    // The generated commands too: exposure is part of the command table.
-    const generated = yield* generatedFor.current
-    // The one-letter shorthands, from the same table help and completion read (`notre t l` is `notre threads list`), with this
-    // installation's `cli.aliases` laid over the declarations so the page names the letters it actually accepts.
-    const config = yield* commandAliases.readConfig().pipe(
-      Effect.catch(() =>
-        Effect.succeed<AliasConfig>({
-          configured: undefined,
-          barePrompt: 'explicit',
-          problem: 'this home\u2019s config.json cannot be read; the declared aliases run',
-        }),
-      ),
+const commands = Effect.fn('cli commands')(function* (group: string | undefined) {
+  const out = yield* Output
+  // The generated commands too: exposure is part of the command table.
+  const generated = yield* generatedFor.current
+  // The one-letter shorthands, from the same table help and completion read (`notre t l` is `notre threads list`), with this
+  // installation's `cli.aliases` laid over the declarations so the page names the letters it actually accepts.
+  const config = yield* commandAliases.readConfig().pipe(
+    Effect.catch(() =>
+      Effect.succeed<AliasConfig>({
+        configured: undefined,
+        barePrompt: 'explicit',
+        problem: 'this home\u2019s config.json cannot be read; the declared aliases run',
+      }),
+    ),
+  )
+  const aliases = commandAliases.table({ generated, config })
+  const all = [...visibleCommands, ...exposedPlan.entries(generated.commands)]
+  // The shorthand each command answers to rides with its row, so `--json` (the docs page) lists it too.
+  const rows = all.map(entry => {
+    const shorthand = aliases.shorthand(entry.path)
+    return shorthand === undefined ? entry : { ...entry, shorthand }
+  })
+  const entries = rows.filter(entry => group === undefined || groupOf(entry) === group)
+  if (entries.length === 0)
+    return yield* cliErrors.failure(
+      `no command group named ${group}`,
+      `Groups: ${[...new Set(all.map(groupOf).filter(name => name.length > 0))].join(', ')}.`,
+      'not_found',
     )
-    const aliases = commandAliases.table({ generated, config })
-    const all = [...visibleCommands, ...exposedPlan.entries(generated.commands)]
-    // The shorthand each command answers to rides with its row, so `--json` (the docs page) lists it too.
-    const rows = all.map(entry => {
-      const shorthand = aliases.shorthand(entry.path)
-      return shorthand === undefined ? entry : { ...entry, shorthand }
-    })
-    const entries = rows.filter(entry => group === undefined || groupOf(entry) === group)
-    if (entries.length === 0)
-      return yield* cliErrors.failure(
-        `no command group named ${group}`,
-        `Groups: ${[...new Set(all.map(groupOf).filter(name => name.length > 0))].join(', ')}.`,
-        'not_found',
-      )
-    yield* render(
+  yield* render(
+    entries,
+    Effect.forEach(
       entries,
-      Effect.forEach(
-        entries,
-        entry =>
-          Effect.gen(function* () {
-            const calls =
-              entry.target.kind === 'operations'
-                ? entry.target.operations.join(', ')
-                : entry.target.kind === 'local'
-                  ? `(local: ${entry.target.action})`
-                  : '(any operation)'
-            const shorthand = 'shorthand' in entry && typeof entry.shorthand === 'string' ? entry.shorthand : undefined
-            yield* out.line(shorthand === undefined ? `notre ${entry.path}`.trimEnd() : `notre ${entry.path}  (${shorthand})`.trimEnd())
-            yield* out.line(`  ${entry.summary}`)
-            yield* out.line(`  calls: ${calls}`)
-            yield* out.line(`  --json: ${entry.json}`)
-          }),
-        { discard: true },
-      ),
-    )
-  })
+      entry =>
+        Effect.gen(function* () {
+          const calls =
+            entry.target.kind === 'operations'
+              ? entry.target.operations.join(', ')
+              : entry.target.kind === 'local'
+                ? `(local: ${entry.target.action})`
+                : '(any operation)'
+          const shorthand = 'shorthand' in entry && typeof entry.shorthand === 'string' ? entry.shorthand : undefined
+          yield* out.line(shorthand === undefined ? `notre ${entry.path}`.trimEnd() : `notre ${entry.path}  (${shorthand})`.trimEnd())
+          yield* out.line(`  ${entry.summary}`)
+          yield* out.line(`  calls: ${calls}`)
+          yield* out.line(`  --json: ${entry.json}`)
+        }),
+      { discard: true },
+    ),
+  )
+})
 
-export const runGuide = (options: { readonly chapter: string | undefined; readonly group: string | undefined }) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    if (options.chapter === 'commands') return yield* commands(options.group)
-    const name = options.chapter ?? 'overview'
-    const text = Object.hasOwn(chapters, name) ? chapters[name] : undefined
-    if (text === undefined) return yield* cliErrors.failure(`no guide chapter named ${name}`, `Chapters: ${chapterNames.join(', ')}.`, 'not_found')
-    const group = commandGroups[name]
-    yield* render({ chapter: name, text }, out.line(group === undefined ? text : `${text}\n\nSee also: notre guide commands ${name}`))
-  })
+export const runGuide = Effect.fn('guide run')(function* (options: { readonly chapter: string | undefined; readonly group: string | undefined }) {
+  const out = yield* Output
+  if (options.chapter === 'commands') return yield* commands(options.group)
+  const name = options.chapter ?? 'overview'
+  const text = Object.hasOwn(chapters, name) ? chapters[name] : undefined
+  if (text === undefined) return yield* cliErrors.failure(`no guide chapter named ${name}`, `Chapters: ${chapterNames.join(', ')}.`, 'not_found')
+  const group = commandGroups[name]
+  yield* render({ chapter: name, text }, out.line(group === undefined ? text : `${text}\n\nSee also: notre guide commands ${name}`))
+})

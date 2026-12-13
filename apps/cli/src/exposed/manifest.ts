@@ -88,61 +88,64 @@ const runKinds = 'runs.kinds'
  * unavailable — and a write can route through one a config names. `bootOf` is `undefined` for an operation that never
  * narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
  */
-const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned: ReadonlySet<string>, seams: ReadonlySet<string>) =>
-  Effect.gen(function* () {
-    const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/services'))
-    const control = yield* Effect.serviceOption(PluginControl)
-    if (Option.isNone(control)) return undefined
-    const active = yield* control.value.active
+const bootPlansOf = Effect.fn('boot plans of')(function* (
+  explained: ReadonlyMap<string, PlanExplanation>,
+  unplanned: ReadonlySet<string>,
+  seams: ReadonlySet<string>,
+) {
+  const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/services'))
+  const control = yield* Effect.serviceOption(PluginControl)
+  if (Option.isNone(control)) return undefined
+  const active = yield* control.value.active
 
-    const entryOf = new Map(Object.entries(active.members).flatMap(([entry, plugins]) => plugins.map(plugin => [plugin, entry] as const)))
-    const plans = new Map<string, Set<string>>()
-    const servedBy = new Map<string, string | undefined>()
-    for (const [id, plan] of explained) {
-      servedBy.set(id, entryOf.get(pluginOf(plan.impl.winner)))
-      const contributions = [
-        plan.impl.winner,
-        ...plan.impl.shadowed.map(shadowed => shadowed.contribution),
-        ...plan.steps.map(step => step.contribution),
-        ...plan.skipped.map(skipped => skipped.contribution),
-      ]
-      plans.set(id, new Set(contributions.flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? [])))
-    }
-    // An entry with an operation nobody explains and that is no seam: who serves it is unknown for every call.
-    const open = new Set(
-      Object.entries(active.definitions())
-        .filter(([, operations]) => operations.some(id => unplanned.has(id) && !seams.has(id)))
-        .map(([id]) => id),
-    )
-    // An entry declaring a seam: a write there can reach a backend only a config names, and a fan-out read can miss a
-    // contributor a narrowed boot leaves out.
-    const seamed = new Set(
-      Object.entries(active.definitions())
-        .filter(([, operations]) => operations.some(id => seams.has(id)))
-        .map(([id]) => id),
-    )
-    const runDrivers = plans.get(runKinds) ?? new Set<string>()
-    return {
-      bootOf: (options: {
-        readonly operation: string
-        readonly kind: 'query' | 'mutation'
-        readonly formatter: string | undefined
-        readonly readsSeams: boolean
-      }) => {
-        const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter])].map(id => plans.get(id))
-        const entries = new Set(own.flatMap(each => [...(each ?? [])]))
-        if (own.includes(undefined) || entries.size === 0) return undefined
-        // A query pays for a seam entry only when it fans out over the seam; every other query narrows past it. A write
-        // keeps paying: it can route through a backend the plan cannot name.
-        const blocked = options.kind === 'query' && !options.readsSeams ? open : new Set([...open, ...seamed])
-        if ([...entries].some(entry => blocked.has(entry))) return undefined
-        const describing = options.kind === 'query' ? [...entries] : [servedBy.get(options.operation)]
-        if (describing.some(entry => entry !== undefined && describesRuntime.includes(entry))) return undefined
-        if (options.kind === 'mutation' && [...entries].some(entry => runDrivers.has(entry))) return undefined
-        return [...new Set([...entries, ...alwaysBooted])].sort()
-      },
-    }
-  })
+  const entryOf = new Map(Object.entries(active.members).flatMap(([entry, plugins]) => plugins.map(plugin => [plugin, entry] as const)))
+  const plans = new Map<string, Set<string>>()
+  const servedBy = new Map<string, string | undefined>()
+  for (const [id, plan] of explained) {
+    servedBy.set(id, entryOf.get(pluginOf(plan.impl.winner)))
+    const contributions = [
+      plan.impl.winner,
+      ...plan.impl.shadowed.map(shadowed => shadowed.contribution),
+      ...plan.steps.map(step => step.contribution),
+      ...plan.skipped.map(skipped => skipped.contribution),
+    ]
+    plans.set(id, new Set(contributions.flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? [])))
+  }
+  // An entry with an operation nobody explains and that is no seam: who serves it is unknown for every call.
+  const open = new Set(
+    Object.entries(active.definitions())
+      .filter(([, operations]) => operations.some(id => unplanned.has(id) && !seams.has(id)))
+      .map(([id]) => id),
+  )
+  // An entry declaring a seam: a write there can reach a backend only a config names, and a fan-out read can miss a
+  // contributor a narrowed boot leaves out.
+  const seamed = new Set(
+    Object.entries(active.definitions())
+      .filter(([, operations]) => operations.some(id => seams.has(id)))
+      .map(([id]) => id),
+  )
+  const runDrivers = plans.get(runKinds) ?? new Set<string>()
+  return {
+    bootOf: (options: {
+      readonly operation: string
+      readonly kind: 'query' | 'mutation'
+      readonly formatter: string | undefined
+      readonly readsSeams: boolean
+    }) => {
+      const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter])].map(id => plans.get(id))
+      const entries = new Set(own.flatMap(each => [...(each ?? [])]))
+      if (own.includes(undefined) || entries.size === 0) return undefined
+      // A query pays for a seam entry only when it fans out over the seam; every other query narrows past it. A write
+      // keeps paying: it can route through a backend the plan cannot name.
+      const blocked = options.kind === 'query' && !options.readsSeams ? open : new Set([...open, ...seamed])
+      if ([...entries].some(entry => blocked.has(entry))) return undefined
+      const describing = options.kind === 'query' ? [...entries] : [servedBy.get(options.operation)]
+      if (describing.some(entry => entry !== undefined && describesRuntime.includes(entry))) return undefined
+      if (options.kind === 'mutation' && [...entries].some(entry => runDrivers.has(entry))) return undefined
+      return [...new Set([...entries, ...alwaysBooted])].sort()
+    },
+  }
+})
 
 /**
  * The operation ids `tools.list` answers for `operations` (or every exposed id when it is omitted), read through a caller

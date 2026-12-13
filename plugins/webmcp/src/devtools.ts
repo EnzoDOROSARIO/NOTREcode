@@ -98,49 +98,48 @@ const exceptionText = (details: typeof EvaluateAnswer.Type.exceptionDetails): st
 }
 
 /** One DevTools connection: requests are serialized, their answers matched by id, and events skipped. */
-const makeSession = (webSocketDebuggerUrl: string) =>
-  Effect.gen(function* () {
-    const socket = yield* Socket.makeWebSocket(webSocketDebuggerUrl).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
-    const writer = yield* socket.writer
-    const { pull } = yield* socket.reader.pipe(
-      Effect.mapError(error => unreachable(`could not connect to the page's DevTools WebSocket: ${error.message}`, timeoutHint)),
-    )
-    const decoder = new TextDecoder()
-    const semaphore = yield* Semaphore.make(1)
+const makeSession = Effect.fn('session make')(function* (webSocketDebuggerUrl: string) {
+  const socket = yield* Socket.makeWebSocket(webSocketDebuggerUrl).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+  const writer = yield* socket.writer
+  const { pull } = yield* socket.reader.pipe(
+    Effect.mapError(error => unreachable(`could not connect to the page's DevTools WebSocket: ${error.message}`, timeoutHint)),
+  )
+  const decoder = new TextDecoder()
+  const semaphore = yield* Semaphore.make(1)
 
-    let nextId = 0
-    const request = (method: string, params: Schema.Json): Effect.Effect<Schema.Json, PageUnavailable> =>
-      semaphore
-        .withPermits(1)(
-          Effect.gen(function* () {
-            const id = ++nextId
-            yield* writer
-              .write(JSON.stringify({ id, method, params }))
-              .pipe(Effect.mapError(error => unreachable(`could not send ${method} to the page: ${error.message}`, timeoutHint)))
-            for (;;) {
-              const frames = yield* pull.pipe(
-                Effect.mapError(error => unreachable(`the page's DevTools connection broke during ${method}: ${error.message}`, timeoutHint)),
-              )
-              for (const frame of frames) {
-                const text = typeof frame === 'string' ? frame : decoder.decode(frame)
-                const sender = Option.getOrUndefined(decodeFrame(text))
-                if (sender === undefined || sender.id !== id) continue
-                if (sender.error !== undefined)
-                  return yield* unreachable(
-                    `the page's browser refused ${method}: ${sender.error.message ?? `code ${sender.error.code ?? 0}`}`,
-                    'The target may have closed, or not be the app: read /json/list and pass the intended target id.',
-                  )
-                return sender.result ?? null
-              }
+  let nextId = 0
+  const request = (method: string, params: Schema.Json): Effect.Effect<Schema.Json, PageUnavailable> =>
+    semaphore
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const id = ++nextId
+          yield* writer
+            .write(JSON.stringify({ id, method, params }))
+            .pipe(Effect.mapError(error => unreachable(`could not send ${method} to the page: ${error.message}`, timeoutHint)))
+          for (;;) {
+            const frames = yield* pull.pipe(
+              Effect.mapError(error => unreachable(`the page's DevTools connection broke during ${method}: ${error.message}`, timeoutHint)),
+            )
+            for (const frame of frames) {
+              const text = typeof frame === 'string' ? frame : decoder.decode(frame)
+              const sender = Option.getOrUndefined(decodeFrame(text))
+              if (sender === undefined || sender.id !== id) continue
+              if (sender.error !== undefined)
+                return yield* unreachable(
+                  `the page's browser refused ${method}: ${sender.error.message ?? `code ${sender.error.code ?? 0}`}`,
+                  'The target may have closed, or not be the app: read /json/list and pass the intended target id.',
+                )
+              return sender.result ?? null
             }
-          }),
-        )
-        .pipe(
-          Effect.timeout('20 seconds'),
-          Effect.catchTag('TimeoutError', () => unreachable(`the page did not answer ${method} in 20 s`, timeoutHint)),
-        )
-    return { request }
-  })
+          }
+        }),
+      )
+      .pipe(
+        Effect.timeout('20 seconds'),
+        Effect.catchTag('TimeoutError', () => unreachable(`the page did not answer ${method} in 20 s`, timeoutHint)),
+      )
+  return { request }
+})
 
 /**
  * Runs `use` with a page reachable at `endpoint`: attaches to one open page (or to the `ws://` page URL given) and closes

@@ -80,33 +80,32 @@ const failure = (what: string) =>
 const decodeReceipt = Schema.decodeUnknownEffect(ProvisionReceipt)
 const decodeDestination = Schema.decodeUnknownEffect(Schema.fromJsonString(ProvisionDestination))
 
-const fromRow = (row: Row) =>
-  Effect.gen(function* () {
-    const destination = yield* decodeDestination(row.destination)
-    const receipt = yield* decodeReceipt({
-      receipt: row.receipt,
-      account: row.account,
-      provider: row.provider,
-      credentialKind: row.credential_kind,
-      transfer: row.transfer,
-      target: { kind: row.target_kind, deviceId: row.target_id },
-      targetLabel: row.target_label,
-      destination,
-      state: row.effective_state ?? row.state,
-      digest: row.digest,
-      note: row.note,
-      createdAt: row.created_at,
-      expiresAt: row.expires_at,
-      approvedAt: row.approved_at,
-      approvedBy: row.approved_by,
-      sentAt: row.sent_at,
-      receivedAt: row.received_at,
-      revokedAt: row.revoked_at,
-      revokedReason: row.revoked_reason,
-    })
-
-    return receipt
+const fromRow = Effect.fn('from row')(function* (row: Row) {
+  const destination = yield* decodeDestination(row.destination)
+  const receipt = yield* decodeReceipt({
+    receipt: row.receipt,
+    account: row.account,
+    provider: row.provider,
+    credentialKind: row.credential_kind,
+    transfer: row.transfer,
+    target: { kind: row.target_kind, deviceId: row.target_id },
+    targetLabel: row.target_label,
+    destination,
+    state: row.effective_state ?? row.state,
+    digest: row.digest,
+    note: row.note,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    approvedAt: row.approved_at,
+    approvedBy: row.approved_by,
+    sentAt: row.sent_at,
+    receivedAt: row.received_at,
+    revokedAt: row.revoked_at,
+    revokedReason: row.revoked_reason,
   })
+
+  return receipt
+})
 
 const encodeDestination = Schema.encodeEffect(Schema.fromJsonString(ProvisionDestination))
 

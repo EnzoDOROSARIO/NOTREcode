@@ -11,45 +11,44 @@ const portInput = (port: number | undefined) => (port === undefined ? {} : { por
  * origin a browser opens and the loopback form for curl or Safari, then holding the listener until Ctrl-C. This is the
  * viewer side of a portal: nothing is forwarded until the owner's installation admits this one as a paired reader.
  */
-const attach = (options: { readonly link: string; readonly port: number | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const settings = yield* CliSettings
-    // The terminal's columns, or the 80 a phone terminal gives the CLI: a portal URL is long enough to wrap.
-    const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
-    // A disabled plugin serves no operation, and the CLI's group refusal used to say so: keep that answer, with the way
-    // back to a working `notre portals attach`, instead of reporting the operation id the kernel cannot resolve.
-    const events = caller.stream(portalsAttach, { link: options.link, ...portInput(options.port) }).pipe(
-      Stream.catchIf(
-        error => error.code === 'not_found',
-        () =>
-          Stream.fail(
-            failure(
-              'the portals plugin is built in and disabled, so notre portals is not a command',
-              'Enable it: notre plugins enable portals. See what it does: notre plugins info portals.',
-              'unknown_command',
-            ),
+const attach = Effect.fn('portals attach')(function* (options: { readonly link: string; readonly port: number | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const settings = yield* CliSettings
+  // The terminal's columns, or the 80 a phone terminal gives the CLI: a portal URL is long enough to wrap.
+  const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+  // A disabled plugin serves no operation, and the CLI's group refusal used to say so: keep that answer, with the way
+  // back to a working `notre portals attach`, instead of reporting the operation id the kernel cannot resolve.
+  const events = caller.stream(portalsAttach, { link: options.link, ...portInput(options.port) }).pipe(
+    Stream.catchIf(
+      error => error.code === 'not_found',
+      () =>
+        Stream.fail(
+          failure(
+            'the portals plugin is built in and disabled, so notre portals is not a command',
+            'Enable it: notre plugins enable portals. See what it does: notre plugins info portals.',
+            'unknown_command',
           ),
-      ),
-    )
-    yield* events.pipe(
-      Stream.runForEach(event =>
-        Effect.gen(function* () {
-          // One block per listener: the URL a browser opens, whole, then the form a script or Safari uses.
-          for (const line of presentation.keyValues(
-            [
-              { key: 'url', value: event.url },
-              { key: 'loopback', value: event.address },
-            ],
-            { width },
-          ))
-            yield* out.line(line)
-          yield* out.status('Ctrl-C stops it.')
-        }),
-      ),
-    )
-  })
+        ),
+    ),
+  )
+  yield* events.pipe(
+    Stream.runForEach(event =>
+      Effect.gen(function* () {
+        // One block per listener: the URL a browser opens, whole, then the form a script or Safari uses.
+        for (const line of presentation.keyValues(
+          [
+            { key: 'url', value: event.url },
+            { key: 'loopback', value: event.address },
+          ],
+          { width },
+        ))
+          yield* out.line(line)
+        yield* out.status('Ctrl-C stops it.')
+      }),
+    ),
+  )
+})
 
 export const portalsAttachCommand = defineCliCommand({
   args: Schema.Struct({

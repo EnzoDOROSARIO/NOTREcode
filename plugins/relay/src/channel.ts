@@ -248,18 +248,17 @@ const ephemeral = Effect.gen(function* () {
   return { pair, publicKey: Base64Url.encode(publicBytes) }
 })
 
-const sharedSecret = (privateKey: KeyAgreement.PrivateKey<KeyAgreement.X25519>, peer: string) =>
-  Effect.gen(function* () {
-    const agreement = yield* KeyAgreement.KeyAgreement
-    const raw = bytesOfBase64Url(peer)
-    if (raw === undefined) return yield* channelError('handshake', 'the peer key is not base64url')
-    const publicKey = yield* KeyAgreement.publicKey(KeyAgreement.x25519, raw).pipe(
-      Effect.mapError(() => channelError('handshake', 'the peer key is not an X25519 key')),
-    )
-    return yield* agreement
-      .deriveSharedSecret(privateKey, publicKey)
-      .pipe(Effect.mapError(() => channelError('handshake', 'the peer key gives no shared secret')))
-  })
+const sharedSecret = Effect.fn('shared secret')(function* (privateKey: KeyAgreement.PrivateKey<KeyAgreement.X25519>, peer: string) {
+  const agreement = yield* KeyAgreement.KeyAgreement
+  const raw = bytesOfBase64Url(peer)
+  if (raw === undefined) return yield* channelError('handshake', 'the peer key is not base64url')
+  const publicKey = yield* KeyAgreement.publicKey(KeyAgreement.x25519, raw).pipe(
+    Effect.mapError(() => channelError('handshake', 'the peer key is not an X25519 key')),
+  )
+  return yield* agreement
+    .deriveSharedSecret(privateKey, publicKey)
+    .pipe(Effect.mapError(() => channelError('handshake', 'the peer key gives no shared secret')))
+})
 
 interface ClientStart {
   /** The first message, to send as is. */

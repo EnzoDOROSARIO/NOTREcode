@@ -68,23 +68,22 @@ const readJson = (file: string) =>
  * The config layers that can install or switch a plugin, project last: a project entry overrides the installation's, and
  * the profile this invocation asks for (`NOTRECODE_PROFILE`) layers over both, its project copy last, as the runtime does.
  */
-const installedConfigs = (where: { readonly home: string; readonly project: string }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const profile = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
-    const layers = [
-      path.join(where.home, 'config.json'),
-      path.join(where.project, '.notrecode', 'config.json'),
-      ...(profile === '' ? [] : [path.join(where.home, 'profiles', `${profile}.json`), path.join(where.project, '.notrecode', 'profiles', `${profile}.json`)]),
-    ]
-    return yield* Effect.forEach(layers, file =>
-      readJson(file).pipe(
-        Effect.map(text =>
-          Option.isSome(text) ? Schema.decodeUnknownOption(Schema.fromJsonString(InstalledConfig))(text.value) : Option.none<typeof InstalledConfig.Type>(),
-        ),
+const installedConfigs = Effect.fn('installed configs')(function* (where: { readonly home: string; readonly project: string }) {
+  const path = yield* Path.Path
+  const profile = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
+  const layers = [
+    path.join(where.home, 'config.json'),
+    path.join(where.project, '.notrecode', 'config.json'),
+    ...(profile === '' ? [] : [path.join(where.home, 'profiles', `${profile}.json`), path.join(where.project, '.notrecode', 'profiles', `${profile}.json`)]),
+  ]
+  return yield* Effect.forEach(layers, file =>
+    readJson(file).pipe(
+      Effect.map(text =>
+        Option.isSome(text) ? Schema.decodeUnknownOption(Schema.fromJsonString(InstalledConfig))(text.value) : Option.none<typeof InstalledConfig.Type>(),
       ),
-    )
-  })
+    ),
+  )
+})
 
 /**
  * One built-in entry of this build as the pre-boot guard reads it, written by `node --run regen` beside the exposed

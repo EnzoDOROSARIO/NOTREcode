@@ -33,13 +33,12 @@ const fromHex = (text: string): Uint8Array | undefined => {
   return Uint8Array.from(text.match(/../g) ?? [], pair => Number.parseInt(pair, 16))
 }
 
-export const hmacHex = (secret: string, data: string) =>
-  Effect.gen(function* () {
-    const mac = yield* Mac.Mac
-    const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret))
+export const hmacHex = Effect.fn('hmac hex')(function* (secret: string, data: string) {
+  const mac = yield* Mac.Mac
+  const key = yield* Mac.key(Mac.hmacSha256, encoder.encode(secret))
 
-    return hex(yield* mac.sign(key, encoder.encode(data)))
-  })
+  return hex(yield* mac.sign(key, encoder.encode(data)))
+})
 
 const decodeBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
@@ -53,71 +52,70 @@ const reject = (status: number, reason: string): Verdict => ({ _tag: 'Rejected',
  * Verifies one delivery against the preset's signature scheme. Signatures compare in constant time; a stale signed
  * timestamp is a replay (`409`). Header names are matched lower-cased.
  */
-export const verifyDelivery = (input: {
+export const verifyDelivery = Effect.fn('delivery verify')(function* (input: {
   readonly config: WebhookConfig
   readonly secret: string
   readonly headers: Readonly<Record<string, string>>
   readonly body: string
   readonly now: number
-}) =>
-  Effect.gen(function* () {
-    const headers = Object.fromEntries(Object.entries(input.headers).map(([name, value]) => [name.toLowerCase(), value]))
-    const parsed = Option.getOrElse(decodeBody(input.body), (): Json => ({ raw: input.body.slice(0, 4_000) }))
-    const compare = (given: string | undefined, signed: string) =>
-      Effect.map(hmacHex(input.secret, signed), expected => {
-        const left = given === undefined ? undefined : fromHex(given)
-        const right = fromHex(expected)
-        return left !== undefined && right !== undefined && left.length === right.length && Mac.timingSafeEqual(left, right)
-      })
-    const fresh = (timestamp: number, toleranceSeconds: number) => Math.abs(input.now - timestamp) <= toleranceSeconds * 1000
+}) {
+  const headers = Object.fromEntries(Object.entries(input.headers).map(([name, value]) => [name.toLowerCase(), value]))
+  const parsed = Option.getOrElse(decodeBody(input.body), (): Json => ({ raw: input.body.slice(0, 4_000) }))
+  const compare = (given: string | undefined, signed: string) =>
+    Effect.map(hmacHex(input.secret, signed), expected => {
+      const left = given === undefined ? undefined : fromHex(given)
+      const right = fromHex(expected)
+      return left !== undefined && right !== undefined && left.length === right.length && Mac.timingSafeEqual(left, right)
+    })
+  const fresh = (timestamp: number, toleranceSeconds: number) => Math.abs(input.now - timestamp) <= toleranceSeconds * 1000
 
-    if (input.config.preset === 'github') {
-      const signature = headers['x-hub-signature-256']?.replace(/^sha256=/, '')
-      if (!(yield* compare(signature, input.body))) return reject(401, 'X-Hub-Signature-256 does not match the body signed with the trigger secret')
-      const event = headers['x-github-event'] ?? 'unknown'
-      const action = Template.fieldOf(parsed, 'action')
-      const names = typeof action === 'string' ? [event, `${event}.${action}`] : [event]
-      const repository = Template.fieldOf(Template.fieldOf(parsed, 'repository'), 'full_name')
-      return {
-        _tag: 'Accepted',
-        delivery: headers['x-github-delivery'] ?? null,
-        names,
-        data: { event, action, payload: parsed },
-        summary: `GitHub ${names.at(-1)}${typeof repository === 'string' ? ` on ${repository}` : ''}`,
-      } satisfies Verdict
-    }
-    if (input.config.preset === 'linear') {
-      if (!(yield* compare(headers['linear-signature'], input.body)))
-        return reject(401, 'Linear-Signature does not match the body signed with the trigger secret')
-      const timestamp = Template.fieldOf(parsed, 'webhookTimestamp')
-      if (typeof timestamp !== 'number' || !fresh(timestamp, input.config.toleranceSeconds ?? 60))
-        return reject(409, 'webhookTimestamp is missing or outside the replay window; Linear retries carry a fresh timestamp')
-      const type = Template.fieldOf(parsed, 'type')
-      const action = Template.fieldOf(parsed, 'action')
-      const name = `${typeof type === 'string' ? type : (headers['linear-event'] ?? 'unknown')}${typeof action === 'string' ? `.${action}` : ''}`
-      return {
-        _tag: 'Accepted',
-        delivery: headers['linear-delivery'] ?? null,
-        names: [name, name.split('.')[0] ?? name],
-        data: { event: name, payload: parsed },
-        summary: `Linear ${name}`,
-      } satisfies Verdict
-    }
-    const timestamp = Number(headers['x-notrecode-timestamp'])
-    const signature = headers['x-notrecode-signature']?.replace(/^sha256=/, '')
-    if (!Number.isFinite(timestamp)) return reject(400, 'X-Notrecode-Timestamp (epoch millis) is missing')
-    if (!(yield* compare(signature, `${timestamp}.${input.body}`)))
-      return reject(401, 'X-Notrecode-Signature does not match `<timestamp>.<body>` signed with the trigger secret')
-
-    if (!fresh(timestamp, input.config.toleranceSeconds ?? 300))
-      return reject(409, 'X-Notrecode-Timestamp is outside the replay window; sign the delivery again with the current time')
-    const name = headers['x-notrecode-event'] ?? 'webhook'
-    const summary = Template.fieldOf(parsed, 'summary')
+  if (input.config.preset === 'github') {
+    const signature = headers['x-hub-signature-256']?.replace(/^sha256=/, '')
+    if (!(yield* compare(signature, input.body))) return reject(401, 'X-Hub-Signature-256 does not match the body signed with the trigger secret')
+    const event = headers['x-github-event'] ?? 'unknown'
+    const action = Template.fieldOf(parsed, 'action')
+    const names = typeof action === 'string' ? [event, `${event}.${action}`] : [event]
+    const repository = Template.fieldOf(Template.fieldOf(parsed, 'repository'), 'full_name')
     return {
       _tag: 'Accepted',
-      delivery: headers['x-notrecode-delivery'] ?? null,
-      names: [name],
-      data: { event: name, payload: parsed },
-      summary: typeof summary === 'string' ? summary : `webhook ${name}`,
+      delivery: headers['x-github-delivery'] ?? null,
+      names,
+      data: { event, action, payload: parsed },
+      summary: `GitHub ${names.at(-1)}${typeof repository === 'string' ? ` on ${repository}` : ''}`,
     } satisfies Verdict
-  })
+  }
+  if (input.config.preset === 'linear') {
+    if (!(yield* compare(headers['linear-signature'], input.body)))
+      return reject(401, 'Linear-Signature does not match the body signed with the trigger secret')
+    const timestamp = Template.fieldOf(parsed, 'webhookTimestamp')
+    if (typeof timestamp !== 'number' || !fresh(timestamp, input.config.toleranceSeconds ?? 60))
+      return reject(409, 'webhookTimestamp is missing or outside the replay window; Linear retries carry a fresh timestamp')
+    const type = Template.fieldOf(parsed, 'type')
+    const action = Template.fieldOf(parsed, 'action')
+    const name = `${typeof type === 'string' ? type : (headers['linear-event'] ?? 'unknown')}${typeof action === 'string' ? `.${action}` : ''}`
+    return {
+      _tag: 'Accepted',
+      delivery: headers['linear-delivery'] ?? null,
+      names: [name, name.split('.')[0] ?? name],
+      data: { event: name, payload: parsed },
+      summary: `Linear ${name}`,
+    } satisfies Verdict
+  }
+  const timestamp = Number(headers['x-notrecode-timestamp'])
+  const signature = headers['x-notrecode-signature']?.replace(/^sha256=/, '')
+  if (!Number.isFinite(timestamp)) return reject(400, 'X-Notrecode-Timestamp (epoch millis) is missing')
+  if (!(yield* compare(signature, `${timestamp}.${input.body}`)))
+    return reject(401, 'X-Notrecode-Signature does not match `<timestamp>.<body>` signed with the trigger secret')
+
+  if (!fresh(timestamp, input.config.toleranceSeconds ?? 300))
+    return reject(409, 'X-Notrecode-Timestamp is outside the replay window; sign the delivery again with the current time')
+  const name = headers['x-notrecode-event'] ?? 'webhook'
+  const summary = Template.fieldOf(parsed, 'summary')
+  return {
+    _tag: 'Accepted',
+    delivery: headers['x-notrecode-delivery'] ?? null,
+    names: [name],
+    data: { event: name, payload: parsed },
+    summary: typeof summary === 'string' ? summary : `webhook ${name}`,
+  } satisfies Verdict
+})

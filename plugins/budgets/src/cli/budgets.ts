@@ -313,70 +313,67 @@ interface StatusFilter {
   thread?: string
 }
 
-const showStatus = (options: { readonly id: string | undefined; readonly thread: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    yield* requireBudgets(caller)
-    const filter: StatusFilter = {}
-    if (options.id !== undefined) filter.id = options.id
-    if (options.thread !== undefined) filter.thread = options.thread
-    const statuses = yield* caller.invoke(budgetsStatus, filter)
-    const now = yield* Clock.currentTimeMillis
-    const lines = [
-      ...heldLines(statuses, width),
-      ...(statuses.length === 0
-        ? presentation.emptyState({
-            subject: 'no budget has spend to report yet',
-            scope: 'on this installation',
-            next: { command: firstBudget, why: 'the first call it counts shows here' },
-          })
-        : grid({ columns: statusColumns, rows: statuses.map(status => statusCells(status, now)), width })),
-    ]
-    yield* render(
-      statuses,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
-    )
-  })
+const showStatus = Effect.fn('show status')(function* (options: { readonly id: string | undefined; readonly thread: string | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  yield* requireBudgets(caller)
+  const filter: StatusFilter = {}
+  if (options.id !== undefined) filter.id = options.id
+  if (options.thread !== undefined) filter.thread = options.thread
+  const statuses = yield* caller.invoke(budgetsStatus, filter)
+  const now = yield* Clock.currentTimeMillis
+  const lines = [
+    ...heldLines(statuses, width),
+    ...(statuses.length === 0
+      ? presentation.emptyState({
+          subject: 'no budget has spend to report yet',
+          scope: 'on this installation',
+          next: { command: firstBudget, why: 'the first call it counts shows here' },
+        })
+      : grid({ columns: statusColumns, rows: statuses.map(status => statusCells(status, now)), width })),
+  ]
+  yield* render(
+    statuses,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
-const listDefinitions = () =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    yield* requireBudgets(caller)
-    const entries = yield* caller.invoke(budgetsList, {})
-    const statuses = yield* caller.invoke(budgetsStatus, {})
-    const now = yield* Clock.currentTimeMillis
-    const rows = spendRows(entries, statuses)
-    const lines =
-      rows.length === 0
-        ? presentation.emptyState({ subject: 'no budget defined', scope: 'on this installation', next: { command: firstBudget } })
-        : grid({ columns: spendColumns, rows: rows.map(row => spendRowCells(row, now)), width })
-    yield* render(
-      entries,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
-    )
-  })
+const listDefinitions = Effect.fn('definitions list')(function* () {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  yield* requireBudgets(caller)
+  const entries = yield* caller.invoke(budgetsList, {})
+  const statuses = yield* caller.invoke(budgetsStatus, {})
+  const now = yield* Clock.currentTimeMillis
+  const rows = spendRows(entries, statuses)
+  const lines =
+    rows.length === 0
+      ? presentation.emptyState({ subject: 'no budget defined', scope: 'on this installation', next: { command: firstBudget } })
+      : grid({ columns: spendColumns, rows: rows.map(row => spendRowCells(row, now)), width })
+  yield* render(
+    entries,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
-const showDefinition = (id: string) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    yield* requireBudgets(caller)
-    const view = yield* caller.invoke(budgetsGet, { id })
-    const now = yield* Clock.currentTimeMillis
-    const lines = [
-      ...definitionLines(view.entry, width, { indent: '', id: true, computedUntil: view.statuses[0]?.until ?? null }),
-      ...(view.statuses.length === 0 ? [] : ['', ...grid({ columns: statusColumns, rows: view.statuses.map(status => statusCells(status, now)), width })]),
-    ]
-    yield* render(
-      view,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
-    )
-  })
+const showDefinition = Effect.fn('show definition')(function* (id: string) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  yield* requireBudgets(caller)
+  const view = yield* caller.invoke(budgetsGet, { id })
+  const now = yield* Clock.currentTimeMillis
+  const lines = [
+    ...definitionLines(view.entry, width, { indent: '', id: true, computedUntil: view.statuses[0]?.until ?? null }),
+    ...(view.statuses.length === 0 ? [] : ['', ...grid({ columns: statusColumns, rows: view.statuses.map(status => statusCells(status, now)), width })]),
+  ]
+  yield* render(
+    view,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
 interface SetFlags {
   readonly id: string
@@ -400,16 +397,15 @@ interface SetFlags {
 }
 
 /** Creating a budget is the opt-in: `notre budgets set` turns the built-in on first, live, instead of asking for a separate step. */
-const ensureBudgets = (caller: CallerShape) =>
-  Effect.gen(function* () {
-    const listed = yield* Effect.result(caller.invoke(budgetsList, {}))
-    if (listed._tag === 'Success') return false
-    // With no budget defined the built-in is off, so `budgets.list` is not served at all; any other failure is real.
-    if (listed.failure.code !== 'not_found') return yield* Effect.fail(listed.failure)
-    yield* caller.invokeEncoded('plugins.enable', { id: 'budgets' })
+const ensureBudgets = Effect.fn('budgets ensure')(function* (caller: CallerShape) {
+  const listed = yield* Effect.result(caller.invoke(budgetsList, {}))
+  if (listed._tag === 'Success') return false
+  // With no budget defined the built-in is off, so `budgets.list` is not served at all; any other failure is real.
+  if (listed.failure.code !== 'not_found') return yield* Effect.fail(listed.failure)
+  yield* caller.invokeEncoded('plugins.enable', { id: 'budgets' })
 
-    return true
-  })
+  return true
+})
 
 /**
  * The flags over the current definition, decoded by `budgets.set`'s own input Schema: a call that runs here and one that
@@ -428,129 +424,125 @@ const setInput = (input: { readonly budget: unknown; readonly resume: boolean })
   )
 
 /** Flags over the current definition: `notre budgets set daily --limit 9000` raises an existing budget and keeps the rest. */
-const save = (flags: SetFlags) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    const enabled = yield* ensureBudgets(caller)
-    const current = Option.map(yield* Effect.option(caller.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
-    const from = yield* parseMoment('from', flags.from)
-    // A rule that counts a share or a number of windows needs a starting moment: without --from, it starts now.
-    const currentFrom = Option.getOrNull(Option.flatMap(current, budget => Option.fromUndefinedOr(budget.from)))
-    const shareRule = flags.metric === 'quotaShare' || Option.match(current, { onNone: () => false, onSome: budget => budget.metric === 'quotaShare' })
-    const start = from ?? currentFrom ?? (shareRule || flags.windows !== undefined ? yield* Clock.currentTimeMillis : undefined)
-    const given = Object.fromEntries(
-      Object.entries({
-        scope: flags.scope,
-        subject: flags.subject,
-        metric: flags.metric,
-        window: flags.window,
-        rollingMinutes: flags.rollingMinutes,
-        limit: flags.limit,
-        alertPercent: flags.alertPercent,
-        pausePercent: flags.pausePercent,
-        onExceed: flags.onExceed,
-        account: flags.account,
-        quotaWindow: flags.quotaWindow,
-        notify: flags.notify,
-        enabled: flags.enabled,
-        windows: flags.windows,
-        from: start,
-        until: yield* parseMoment('until', flags.until),
-      }).filter(([, value]) => value !== undefined),
-    )
-    const budget = { ...Option.getOrElse(current, () => ({})), ...given, id: flags.id }
-    const decoded = yield* caller.invoke(budgetsSet, yield* setInput({ budget, resume: flags.resume }))
-    const lines = [
-      ...(enabled ? ['enabled budgets'] : []),
-      `${decoded.previous === null ? 'created' : 'updated'} ${decoded.entry.budget.id}`,
-      ...definitionLines(decoded.entry, width, { indent: '  ', id: false, computedUntil: null }),
-      ...(yield* resumedLines(caller, decoded, width)),
-    ]
-    yield* render(
-      decoded,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
-    )
-  })
+const save = Effect.fn('budgets save')(function* (flags: SetFlags) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  const enabled = yield* ensureBudgets(caller)
+  const current = Option.map(yield* Effect.option(caller.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
+  const from = yield* parseMoment('from', flags.from)
+  // A rule that counts a share or a number of windows needs a starting moment: without --from, it starts now.
+  const currentFrom = Option.getOrNull(Option.flatMap(current, budget => Option.fromUndefinedOr(budget.from)))
+  const shareRule = flags.metric === 'quotaShare' || Option.match(current, { onNone: () => false, onSome: budget => budget.metric === 'quotaShare' })
+  const start = from ?? currentFrom ?? (shareRule || flags.windows !== undefined ? yield* Clock.currentTimeMillis : undefined)
+  const given = Object.fromEntries(
+    Object.entries({
+      scope: flags.scope,
+      subject: flags.subject,
+      metric: flags.metric,
+      window: flags.window,
+      rollingMinutes: flags.rollingMinutes,
+      limit: flags.limit,
+      alertPercent: flags.alertPercent,
+      pausePercent: flags.pausePercent,
+      onExceed: flags.onExceed,
+      account: flags.account,
+      quotaWindow: flags.quotaWindow,
+      notify: flags.notify,
+      enabled: flags.enabled,
+      windows: flags.windows,
+      from: start,
+      until: yield* parseMoment('until', flags.until),
+    }).filter(([, value]) => value !== undefined),
+  )
+  const budget = { ...Option.getOrElse(current, () => ({})), ...given, id: flags.id }
+  const decoded = yield* caller.invoke(budgetsSet, yield* setInput({ budget, resume: flags.resume }))
+  const lines = [
+    ...(enabled ? ['enabled budgets'] : []),
+    `${decoded.previous === null ? 'created' : 'updated'} ${decoded.entry.budget.id}`,
+    ...definitionLines(decoded.entry, width, { indent: '  ', id: false, computedUntil: null }),
+    ...(yield* resumedLines(caller, decoded, width)),
+  ]
+  yield* render(
+    decoded,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
-const removeDefinition = (options: { readonly id: string; readonly confirm: boolean }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    yield* requireBudgets(caller)
-    if (!options.confirm)
-      return yield* failure(
-        `removing budget ${options.id} needs --confirm`,
-        `Run \`notre budgets remove ${options.id} --confirm\`; its spend history stays.`,
-        'missing_required',
-      )
-    // Waits: a one-shot `notre` that forked the resumes would exit before they ran.
-    const removed = yield* caller.invoke(budgetsRemove, { id: options.id, confirm: true, wait: true })
-    const lines = [`removed ${removed.removed.budget.id}`, ...(yield* resumedLines(caller, removed, width))]
-    yield* render(
-      removed,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
+const removeDefinition = Effect.fn('definition remove')(function* (options: { readonly id: string; readonly confirm: boolean }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  yield* requireBudgets(caller)
+  if (!options.confirm)
+    return yield* failure(
+      `removing budget ${options.id} needs --confirm`,
+      `Run \`notre budgets remove ${options.id} --confirm\`; its spend history stays.`,
+      'missing_required',
     )
-  })
+  // Waits: a one-shot `notre` that forked the resumes would exit before they ran.
+  const removed = yield* caller.invoke(budgetsRemove, { id: options.id, confirm: true, wait: true })
+  const lines = [`removed ${removed.removed.budget.id}`, ...(yield* resumedLines(caller, removed, width))]
+  yield* render(
+    removed,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
 const grantedLine = (id: string, granted: { readonly scope: 'call' | 'run'; readonly granted: number; readonly runs: ReadonlyArray<string> }) =>
   granted.scope === 'call'
     ? `allowed ${TextKit.plural({ count: granted.granted, one: 'more call' })} through ${id}`
     : `allowed every call of run ${granted.runs.join(', ')} through ${id}`
 
-const grantOverride = (options: {
+const grantOverride = Effect.fn('grant override')(function* (options: {
   readonly id: string
   readonly scope: 'call' | 'run' | undefined
   readonly subject: string | undefined
   readonly calls: number | undefined
   readonly runId: string | undefined
-}) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    yield* requireBudgets(caller)
-    const granted = yield* caller.invoke(budgetsOverride, {
-      id: options.id,
-      ...(options.scope === undefined ? {} : { scope: options.scope }),
-      ...(options.subject === undefined ? {} : { subject: options.subject }),
-      ...(options.calls === undefined ? {} : { calls: options.calls }),
-      ...(options.runId === undefined ? {} : { runId: options.runId }),
-      wait: true,
-    })
-    const lines = [grantedLine(options.id, granted), ...(yield* resumedLines(caller, granted, width))]
-    yield* render(
-      granted,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
-    )
+}) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  yield* requireBudgets(caller)
+  const granted = yield* caller.invoke(budgetsOverride, {
+    id: options.id,
+    ...(options.scope === undefined ? {} : { scope: options.scope }),
+    ...(options.subject === undefined ? {} : { subject: options.subject }),
+    ...(options.calls === undefined ? {} : { calls: options.calls }),
+    ...(options.runId === undefined ? {} : { runId: options.runId }),
+    wait: true,
   })
+  const lines = [grantedLine(options.id, granted), ...(yield* resumedLines(caller, granted, width))]
+  yield* render(
+    granted,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
-const resumeRuns = (options: { readonly id: string; readonly subject: string | undefined }) =>
-  Effect.gen(function* () {
-    const caller = yield* Caller
-    const out = yield* Output
-    const width = yield* terminalWidth
-    yield* requireBudgets(caller)
-    const result = yield* caller.invoke(budgetsResume, {
-      id: options.id,
-      ...(options.subject === undefined ? {} : { subject: options.subject }),
-      wait: true,
-    })
-    const resumed = yield* resumedLines(caller, result, width)
-    const lines =
-      resumed.length === 0 && result.released.length === 0
-        ? presentation.emptyState({
-            subject: `budget ${options.id} holds no run`,
-            next: { command: `notre budgets override ${options.id}`, why: 'lets the next call through' },
-          })
-        : [...resumed, ...(result.released.length === 0 ? [] : [`released ${result.released.join(', ')} (no longer paused or failed)`])]
-    yield* render(
-      result,
-      Effect.forEach(lines, line => out.line(line), { discard: true }),
-    )
+const resumeRuns = Effect.fn('resume runs')(function* (options: { readonly id: string; readonly subject: string | undefined }) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const width = yield* terminalWidth
+  yield* requireBudgets(caller)
+  const result = yield* caller.invoke(budgetsResume, {
+    id: options.id,
+    ...(options.subject === undefined ? {} : { subject: options.subject }),
+    wait: true,
   })
+  const resumed = yield* resumedLines(caller, result, width)
+  const lines =
+    resumed.length === 0 && result.released.length === 0
+      ? presentation.emptyState({
+          subject: `budget ${options.id} holds no run`,
+          next: { command: `notre budgets override ${options.id}`, why: 'lets the next call through' },
+        })
+      : [...resumed, ...(result.released.length === 0 ? [] : [`released ${result.released.join(', ')} (no longer paused or failed)`])]
+  yield* render(
+    result,
+    Effect.forEach(lines, line => out.line(line), { discard: true }),
+  )
+})
 
 const noFields = Schema.Struct({})
 const budgetId = Schema.Struct({ id: Schema.String.annotate({ description: 'Budget id (`notre budgets list`).' }) })

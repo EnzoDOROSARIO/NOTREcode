@@ -18,17 +18,16 @@ class QuarantineStale extends Schema.TaggedError<QuarantineStale>()('QuarantineS
  * real clock on purpose — a quarantine expires on a calendar day, not against a test's fixed timestamp — which is why
  * the unit suite calls this instead of comparing dates itself.
  */
-export const committedProblems = (root: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const found: Array<QuarantineProblem> = [...problems({ entries: quarantineEntries, now: new Date() })]
-    for (const entry of quarantineEntries) {
-      if (!(yield* fs.exists(path.join(root, entry.file)))) found.push({ entry: labelOf(entry), problem: 'names a file that does not exist' })
-    }
+export const committedProblems = Effect.fn('committed problems')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const found: Array<QuarantineProblem> = [...problems({ entries: quarantineEntries, now: new Date() })]
+  for (const entry of quarantineEntries) {
+    if (!(yield* fs.exists(path.join(root, entry.file)))) found.push({ entry: labelOf(entry), problem: 'names a file that does not exist' })
+  }
 
-    return found
-  })
+  return found
+})
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
