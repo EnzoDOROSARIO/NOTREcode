@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Clock, Duration, Effect, Exit, FileSystem, Path, Schema, Semaphore } from 'effect'
+import { Clock, Duration, Effect, Exit, FileSystem, Path, Record, Schema, Semaphore } from 'effect'
 import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'
 import { supervisorControl } from '../control.ts'
 import { readLogTail } from '../log.ts'
@@ -333,5 +333,5 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
 })
 
 /** Named ports become `NOTRECODE_PORT_<NAME>` in the child's environment, so a workspace recipe's allocation reaches it. */
-export const portEnvironment = (ports: Readonly<Record<string, number>>): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(ports).map(([name, port]) => [`NOTRECODE_PORT_${name.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}`, String(port)]))
+export const portEnvironment = (ports: Record.ReadonlyRecord<string, number>): Record.ReadonlyRecord<string, string> =>
+  Record.mapEntries(ports, (port, name) => [`NOTRECODE_PORT_${name.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}`, String(port)])

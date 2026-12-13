@@ -364,7 +364,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
         if (Option.isNone(output)) return undefined
-        return Option.match(decodeOrigin(output.value), { onNone: () => undefined, onSome: value => value.origin ?? undefined })
+        return Option.getOrUndefined(Option.map(decodeOrigin(output.value), value => value.origin ?? undefined))
       })
 
       /** The origin the link is built on: the input, the server's public origin, then a bound tailnet URL. */

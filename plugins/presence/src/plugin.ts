@@ -371,10 +371,9 @@ const makePresence = (options: {
       const kernel = yield* Effect.service(Kernel)
       const facts = yield* kernel.invokeEncoded('runs.get', { runId }).pipe(
         Effect.map(answer =>
-          Option.match(decodeRunRecord(answer), {
-            onNone: (): RunFacts => null,
-            onSome: run => ({ agent: run.input.agent ?? null, owner: run.input.user?.id ?? null, worker: run.input.execution?.workerId ?? null }),
-          }),
+          Option.getOrNull(
+            Option.map(decodeRunRecord(answer), run => ({ agent: run.input.agent ?? null, owner: run.input.user?.id ?? null, worker: run.input.execution?.workerId ?? null })),
+          ),
         ),
         Effect.catch(() => Effect.succeed<RunFacts>(null)),
       )

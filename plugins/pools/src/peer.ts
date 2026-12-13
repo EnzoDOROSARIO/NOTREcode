@@ -18,20 +18,19 @@ const decodeLayer = Schema.decodeUnknownOption(Layer)
 /** The pools error, else the first reason or message, inside a remote failure; `peers.call` nests the host's error. */
 const unwrap = (value: Schema.Json, depth: number): AnyPoolsError | string | undefined => {
   if (depth > 4) return undefined
-  return Option.match(decodeLayer(value), {
-    onNone: () => undefined,
-    onSome: layer => {
+  return Option.getOrUndefined(
+    Option.map(decodeLayer(value), (layer): AnyPoolsError | string | undefined => {
       if (layer instanceof PoolNotFound || layer instanceof PoolRefused || layer instanceof PoolsFailure) return layer
       if ('reason' in layer) return layer.reason
       if ('message' in layer) return layer.message
       return unwrap(layer.error, depth + 1)
-    },
-  })
+    }),
+  )
 }
 
 const fromWire = (error: WireError): AnyPoolsError | Exclude<WireError, OperationFailed> => {
   if (!(error instanceof OperationFailed)) return error
-  const found = Option.match(Schema.decodeUnknownOption(Schema.Json)(error.error), { onNone: () => undefined, onSome: json => unwrap(json, 0) })
+  const found = Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(Schema.Json)(error.error), json => unwrap(json, 0)))
   if (found !== undefined && typeof found !== 'string') return found
   return new PoolsFailure({
     message: found ?? `${error.operationId} failed on the peer`,

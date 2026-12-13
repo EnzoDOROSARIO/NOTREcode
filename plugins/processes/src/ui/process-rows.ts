@@ -7,7 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Record, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -241,7 +241,7 @@ export const ProcessRowsNoDeps = Def.make({
         // A process that stopped leaves the stack, and its fold and output with it.
         open: $.model.open.filter(name => names.has(name)),
         stopping: $.model.stopping.filter(name => names.has(name)),
-        output: Object.fromEntries(Object.entries($.model.output).filter(([name]) => names.has(name))),
+        output: Record.filter($.model.output, (_, name) => names.has(name)),
       })
     },
     Failed: ($, { message }) => $.evolve({ error: message, stopping: [], restart: 'none' }),

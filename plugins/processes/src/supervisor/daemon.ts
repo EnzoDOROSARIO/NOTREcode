@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
+import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -80,8 +80,8 @@ const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: s
 
 const encodeError = (error: DaemonError): string => JSON.stringify(Schema.encodeSync(ProcessesError)(error))
 
-const definedOnly = (env: Readonly<Record<string, string | undefined>>): Record<string, string> =>
-  Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]])))
+const definedOnly = (env: Record.ReadonlyRecord<string, string | undefined>): Record.ReadonlyRecord<string, string> =>
+  Record.filter(env, (value): value is string => value !== undefined)
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 

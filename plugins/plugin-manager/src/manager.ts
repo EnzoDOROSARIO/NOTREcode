@@ -605,7 +605,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
       const schema = yield* configSchemaOf(known)
 
-      const properties = Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf })
+      const properties = Option.getOrNull(Option.map(schema, jsonSchemaOf))
       const settings =
         isJsonObject(properties) && isJsonObject(properties['properties']) ? Object.keys(properties['properties']).map(key => `${known.id}.${key}`) : []
       const result: PluginAnatomy = {
@@ -727,7 +727,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const detail: PluginDetail = {
         ...summary,
         config: effectiveConfig(collected, known),
-        configSchema: Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf }),
+        configSchema: Option.getOrNull(Option.map(schema, jsonSchemaOf)),
         settings: {
           installation: scopeSettings(yield* Store.readJsonObject(control.files.installation)),
           project: control.files.project === null || !trusted ? null : scopeSettings(yield* readScopeFile(control.files.project)),

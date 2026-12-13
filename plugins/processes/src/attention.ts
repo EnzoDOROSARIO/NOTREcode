@@ -94,8 +94,8 @@ export const makeAttention = Effect.fn('attention make')(function* (options: { r
     lock.withPermit(
       Effect.gen(function* () {
         const invocation = yield* Effect.serviceOption(CurrentInvocation)
-        const participant = Option.match(invocation, { onNone: () => null, onSome: value => humanBehind(value.participant) })
-        const thread = Option.match(invocation, { onNone: () => null, onSome: value => value.scope.thread ?? null })
+        const participant = Option.getOrNull(Option.map(invocation, value => humanBehind(value.participant)))
+        const thread = Option.getOrNull(Option.map(invocation, value => value.scope.thread ?? null))
         const state = yield* read
         const cursor = yield* sizeOf(input.log)
         yield* write({ entries: bounded({ ...state.entries, [input.name]: { log: input.log, cursor, participant, thread } }) })

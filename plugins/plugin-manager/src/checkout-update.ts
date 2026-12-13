@@ -187,7 +187,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       const gitDir = yield* git(directory, ['rev-parse', '--absolute-git-dir'])
       const info = yield* fs.stat(path.join(gitDir, 'FETCH_HEAD'))
 
-      return Option.match(info.mtime, { onNone: () => null, onSome: date => date.getTime() })
+      return Option.getOrNull(Option.map(info.mtime, date => date.getTime()))
     }).pipe(Effect.orElseSucceed(() => null))
 
   /**

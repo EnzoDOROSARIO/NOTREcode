@@ -1,5 +1,5 @@
 import { Caller, cellWidth, defineCliCommand, failure, Output, padToWidth, render } from '@notrecode/cli-plugin'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Record, Schema } from 'effect'
 import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '@notrecode/runtime-contracts/usage'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
@@ -52,8 +52,8 @@ const sinceFrom = Effect.fn('since from')(function* (value: string) {
  * The report query from the flags, decoded through the operation's own Schema: an omitted filter is left out (it must
  * match every row), and the CLI boundary is where the value is validated instead of cast.
  */
-const queryOf = (fields: Readonly<Record<string, string | number | undefined>>) =>
-  Schema.decodeUnknownSync(UsageQuery)(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)))
+const queryOf = (fields: Record.ReadonlyRecord<string, string | number | undefined>) =>
+  Schema.decodeUnknownSync(UsageQuery)(Record.filter(fields, value => value !== undefined))
 
 /**
  * The report as a table: one row per group under a header that names what each column counts, every number right-aligned

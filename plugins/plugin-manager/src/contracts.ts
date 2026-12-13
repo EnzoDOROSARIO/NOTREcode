@@ -20,7 +20,7 @@ import {
 } from '@notrecode/runtime/plugin-switch-contracts'
 import { PluginPlacement, PluginScreenshot } from '@notrecode/runtime/schemas'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
-import { Schema, Struct } from 'effect'
+import { Record, Schema, Struct } from 'effect'
 
 // The plugin manager replaces these three with its full version; the core runtime serves a minimal one (golden rule 1).
 export {
@@ -155,10 +155,10 @@ export type OnboardingReport = typeof OnboardingReport.Type
  * here rather than in the plugin's implementation because a channel that runs a step builds the input too, without
  * loading the operations the other steps name (`notre setup`).
  */
-export const fillTemplate = (value: Schema.Json, answers: Readonly<Record<string, string>>): Schema.Json => {
+export const fillTemplate = (value: Schema.Json, answers: Record.ReadonlyRecord<string, string>): Schema.Json => {
   if (typeof value === 'string') return value.replace(/\{\{(\w+)\}\}/gu, (whole, key: string) => answers[key] ?? whole)
   if (Array.isArray(value)) return value.map(item => fillTemplate(item, answers))
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillTemplate(item, answers)]))
+  if (value !== null && typeof value === 'object') return Record.map(value, item => fillTemplate(item, answers))
   return value
 }
 

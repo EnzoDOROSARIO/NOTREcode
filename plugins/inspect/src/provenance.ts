@@ -60,7 +60,7 @@ export const regionProvenance = Effect.fn('region provenance')(function* (input:
       plugin =>
         Effect.map(resolved(`${plugin}.enabled`), (setting): readonly [string, ResolvedSource | null] => [
           plugin,
-          Option.match(setting, { onNone: () => null, onSome: found => found.source }),
+          Option.getOrNull(Option.map(setting, found => found.source)),
         ]),
       { concurrency: 'unbounded' },
     ),
@@ -85,7 +85,7 @@ export const regionProvenance = Effect.fn('region provenance')(function* (input:
       layout: {
         hidden: (layout?.hidden ?? []).includes(item.id),
         first: (layout?.order ?? []).includes(item.id),
-        layer: Option.match(regions, { onNone: () => null, onSome: setting => setting.source }),
+        layer: Option.getOrNull(Option.map(regions, setting => setting.source)),
       },
     }
   })

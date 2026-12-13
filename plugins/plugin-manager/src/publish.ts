@@ -40,7 +40,7 @@ const plan = Effect.fn('plugin publish plan')(function* (options: { readonly pat
   const tag = `v${version}`
   const top = yield* ask(directory, 'rev-parse', '--show-toplevel')
   const remote = Option.isNone(top) ? Option.none<string>() : yield* ask(directory, 'remote', 'get-url', 'origin')
-  const repository = Option.match(remote, { onNone: () => null, onSome: githubRepository })
+  const repository = Option.getOrNull(Option.map(remote, githubRepository))
   const status = Option.isNone(top) ? Option.none<string>() : yield* ask(directory, 'status', '--porcelain', '--', '.')
   const tagged = Option.isNone(top) ? Option.none<string>() : yield* ask(directory, 'tag', '--list', tag)
   const hasTag = Option.match(tagged, { onNone: () => false, onSome: text => text === tag })

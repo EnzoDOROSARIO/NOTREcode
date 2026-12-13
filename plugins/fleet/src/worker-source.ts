@@ -55,7 +55,7 @@ export const fleetWorkerSource: ReadonlyArray<Contribution> = triggerSource({
     const everyMs = config.everyMs ?? defaultEveryMs
     const wanted = config.on ?? ['joined', 'left']
     const labels = config.labels ?? []
-    const previous = Option.match(decodeCursor(context.cursor), { onNone: () => null, onSome: cursor => cursor.ids })
+    const previous = Option.getOrNull(Option.map(decodeCursor(context.cursor), cursor => cursor.ids))
     return Stream.paginate<State, SourceEvent, never, Kernel>({ ids: previous, first: true }, state =>
       Effect.gen(function* () {
         if (!state.first) yield* Effect.sleep(Duration.millis(everyMs))

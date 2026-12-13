@@ -1,7 +1,7 @@
 import { Host } from '@notrecode/host'
 import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { WorkerHold } from '@notrecode/keep-awake/worker-hold'
-import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Fiber, Match, Option, Path, Queue, Record, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -76,7 +76,7 @@ interface StreamProgram {
   readonly stdin: string | null
   readonly keepStdinOpen?: boolean | undefined
   readonly stdoutAs: 'stdout' | 'stderr'
-  readonly env: Record<string, string | Redacted.Redacted<string> | undefined>
+  readonly env: Record.ReadonlyRecord<string, string | Redacted.Redacted<string> | undefined>
   /** True for an ordinary run, whose environment is merged under the worker's; false for a bound launch, which gets exactly `env`. */
   readonly extendEnv: boolean
 }
@@ -583,13 +583,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       // The private Claude selector is this worker's marker, never a child variable: `setup` loses it, and only the
       // final program may be launched through the binding it names.
       const selector = message.env[WorkerClaudeProfile.selector] ?? undefined
-      const requested = Object.fromEntries(
-        Object.entries(message.env)
-          .filter(([name]) => name !== WorkerClaudeProfile.selector)
-          // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the worker's
-          // own directory, not in the snapshot this run was materialized into.
-          .map(([name, value]) => [name, value ?? undefined]),
-      )
+      // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the worker's
+      // own directory, not in the snapshot this run was materialized into.
+      const requested = Record.map(Record.remove(message.env, WorkerClaudeProfile.selector), value => value ?? undefined)
       const plain = (): StreamProgram => ({
         binary: message.binary,
         args: message.args,
@@ -672,18 +668,18 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const handleFrame = (
     message: CoordinatorMessage,
   ): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path> => {
-    switch (message._tag) {
-      case 'Prepare':
-        return Effect.suspend(() => {
+    return Match.valueTags(message, {
+      Prepare: message =>
+        Effect.suspend(() => {
           manifests.set(message.snapshotId, message.manifest)
           // From here until the final batch materializes, this snapshot's blobs must stay on disk: the `Need` below names
           // what is missing, and a pass that ran in between would delete what the next `Blobs` frame is about to need.
           syncing.add(message.snapshotId)
           const missing = [...new Set(message.manifest.map(entry => entry.hash))].filter(hash => !cached.has(hash))
           return send({ _tag: 'Need', requestId: message.requestId, missing })
-        })
-      case 'Blobs':
-        return Effect.gen(function* () {
+        }),
+      Blobs: message =>
+        Effect.gen(function* () {
           const manifest = manifests.get(message.snapshotId)
           if (manifest === undefined) return yield* new WorkerError({ message: `Blobs for unknown snapshot ${message.snapshotId}; send Prepare first` })
           const hashed = yield* Effect.forEach(message.blobs, blob => Effect.map(digest.digestHex(Digest.sha256, blob.content), hash => ({ blob, hash })), {
@@ -711,9 +707,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
               if (message.final !== false) syncing.delete(message.snapshotId)
             }),
           ),
-        )
-      case 'RunShard':
-        return Effect.acquireUseRelease(
+        ),
+      RunShard: message =>
+        Effect.acquireUseRelease(
           beginRun(message.snapshotId),
           () =>
             Effect.gen(function* () {
@@ -726,9 +722,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
               yield* send({ _tag: 'ShardDone', requestId: message.requestId, results })
             }),
           () => endRun(message.snapshotId, false),
-        )
-      case 'RunCommand':
-        return Effect.acquireUseRelease(
+        ),
+      RunCommand: message =>
+        Effect.acquireUseRelease(
           beginRun(message.snapshotId),
           () =>
             Effect.gen(function* () {
@@ -769,9 +765,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
               onSome: value => send({ _tag: 'CommandDone', requestId: message.requestId, result: value }),
             }),
           ),
-        )
-      case 'RunStream':
-        return Effect.scoped(
+        ),
+      RunStream: message =>
+        Effect.scoped(
           Effect.gen(function* () {
             const requestId = message.requestId
             /*
@@ -804,29 +800,29 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             // `signal` stays null: Effect's process handle reports a killed child as a failed exit code, not a signal name.
             yield* send({ _tag: 'StreamDone', requestId, exitCode: exit.exitCode, signal: null, timedOut: exit.timedOut })
           }),
-        )
-      case 'StageWorkspace':
-        return workspaces
+        ),
+      StageWorkspace: message =>
+        workspaces
           .stageState({ workspaceId: message.workspaceId, epoch: message.epoch, manifest: message.manifest })
-          .pipe(Effect.flatMap(state => send({ _tag: 'StageState', requestId: message.requestId, nextChunk: state.nextChunk, files: state.files })))
-      case 'StageChunk':
-        return workspaces
+          .pipe(Effect.flatMap(state => send({ _tag: 'StageState', requestId: message.requestId, nextChunk: state.nextChunk, files: state.files }))),
+      StageChunk: message =>
+        workspaces
           .stageChunk({ workspaceId: message.workspaceId, epoch: message.epoch, index: message.index, files: message.files })
-          .pipe(Effect.flatMap(accepted => send({ _tag: 'ChunkAccepted', requestId: message.requestId, index: accepted.index })))
-      case 'StageCommit':
-        return workspaces
+          .pipe(Effect.flatMap(accepted => send({ _tag: 'ChunkAccepted', requestId: message.requestId, index: accepted.index }))),
+      StageCommit: message =>
+        workspaces
           .commit({ workspaceId: message.workspaceId, epoch: message.epoch })
-          .pipe(Effect.flatMap(staged => send({ _tag: 'Staged', requestId: message.requestId, files: staged.files, bytes: staged.bytes })))
-      case 'ActivateWorkspace':
-        return workspaces
+          .pipe(Effect.flatMap(staged => send({ _tag: 'Staged', requestId: message.requestId, files: staged.files, bytes: staged.bytes }))),
+      ActivateWorkspace: message =>
+        workspaces
           .activate({ workspaceId: message.workspaceId, epoch: message.epoch })
           .pipe(
             Effect.flatMap(activated =>
               send({ _tag: 'Activated', requestId: message.requestId, root: activated.root, previousEpoch: activated.previousEpoch }),
             ),
-          )
-      case 'WorkspaceOp':
-        return workspaces
+          ),
+      WorkspaceOp: message =>
+        workspaces
           .run({
             workspaceId: message.workspaceId,
             epoch: message.epoch,
@@ -839,16 +835,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
                 ? send({ _tag: 'WorkspaceOutput', requestId: message.requestId, output: result.output })
                 : send({ _tag: 'WorkspaceFailed', requestId: message.requestId, error: result.error }),
             ),
-          )
-      case 'Welcome':
-      case 'Denied':
-      case 'Cancel':
-        return Effect.void
-      case 'Release':
-        return requestCleanup(message.snapshotId)
-      case 'WorkspaceRelease':
-        return workspaces.release(message.workspaceId)
-    }
+          ),
+      Welcome: () => Effect.void,
+      Denied: () => Effect.void,
+      Cancel: () => Effect.void,
+      Release: message => requestCleanup(message.snapshotId),
+      WorkspaceRelease: message => workspaces.release(message.workspaceId),
+    })
   }
 
   /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */

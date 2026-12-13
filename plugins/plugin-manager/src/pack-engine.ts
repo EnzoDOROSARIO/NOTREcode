@@ -15,7 +15,7 @@ import {
   triggersUpdate,
   type TriggerSpec,
 } from '@notrecode/triggers/contracts'
-import { Cause, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Cause, Clock, Effect, FileSystem, Match, Option, Path, Record, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
@@ -184,6 +184,12 @@ const patchedConfig = (current: JsonObject, packSet: JsonObject, before: Schema.
 const isJsonArray = Schema.is(Schema.Array(Schema.Json))
 const decodeAgent = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
 
+/** What a record item says it applied or replaced, read back when the pack is removed. */
+const decodePromptApplied = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, revision: Schema.String }))
+const decodeFilesApplied = Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String }))
+const decodeSkillPrevious = Schema.decodeUnknownOption(Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }))
+const decodePluginPrevious = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))
+
 /** A pack document with every part present. */
 interface Contents {
   readonly plugins: ReadonlyArray<PackPlugin>
@@ -317,7 +323,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       return decoded.files
     })
 
-  const writeBefore = (scope: ConfigScope, files: Record<string, string | null>) =>
+  const writeBefore = (scope: ConfigScope, files: Record.ReadonlyRecord<string, string | null>) =>
     Effect.gen(function* () {
       const path = yield* Path.Path
       const file = path.join(deps.packsDirectory, 'before', `${scope}.json`)
@@ -782,10 +788,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         steps.push({
           item: items[items.length - 1] ?? skip('skill', skill.name, detail, ''),
           apply: Effect.gen(function* () {
-            const before = Option.match(yield* Effect.option(call(skillsGet, { name: skill.name, files: true })), {
-              onNone: (): Schema.Json => null,
-              onSome: each => (each.origin === 'installed' ? { files: each.contents, pack: each.pack } : null),
-            })
+            const before = Option.getOrNull(
+              Option.map(yield* Effect.option(call(skillsGet, { name: skill.name, files: true })), each =>
+                each.origin === 'installed' ? { files: each.contents, pack: each.pack } : null,
+              ),
+            )
             yield* call(skillsAdd, { name: skill.name, files: skill.files, pack: name, replace: true })
 
             return { kind: 'skill', id: skill.name, previous: previousOf('skill', skill.name, before), applied: { name: skill.name } }
@@ -865,7 +872,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             return {
               kind: 'trigger',
               id,
-              previous: previousOf('trigger', id, Option.match(before, { onNone: () => null, onSome: current => toJson(specOf(current)) })),
+              previous: previousOf('trigger', id, Option.getOrNull(Option.map(before, current => toJson(specOf(current))))),
               applied: { id },
             }
           }),
@@ -961,7 +968,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
 
   const revertPrompt = (item: RecordItem) =>
     Effect.gen(function* () {
-      const applied = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, revision: Schema.String }))(item.applied)
+      const applied = decodePromptApplied(item.applied)
       if (Option.isNone(applied)) return { outcome: 'kept' as const, reason: 'the record does not say which prompt was saved' }
       const current = (yield* call(promptsList, {})).prompts.find(each => each.id === applied.value.id)
       if (current === undefined) return { outcome: 'kept' as const, reason: 'already removed' }
@@ -985,14 +992,12 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         }
       switch (item.kind) {
         case 'files': {
-          const applied = Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String }))(item.applied)
+          const applied = decodeFilesApplied(item.applied)
           if (Option.isSome(applied)) yield* fs.remove(applied.value.path, { recursive: true, force: true })
           return { outcome: 'removed' as const, reason: null }
         }
         case 'skill': {
-          const previous = Schema.decodeUnknownOption(
-            Schema.Struct({ files: Schema.Record(Schema.String, Schema.String), pack: Schema.NullOr(Schema.String) }),
-          )(item.previous)
+          const previous = decodeSkillPrevious(item.previous)
           if (Option.isNone(previous)) {
             yield* Effect.ignore(call(skillsRemove, { name: item.id, confirm: true }))
             return { outcome: 'removed' as const, reason: null }
@@ -1075,7 +1080,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const reasons = new Map<string, string>()
       const uninstall: Array<string> = []
       for (const item of items.filter(each => each.kind === 'plugin')) {
-        const previous = Schema.decodeUnknownOption(Schema.Struct({ installed: Schema.Boolean, enabled: Schema.Json, config: Schema.Json }))(item.previous)
+        const previous = decodePluginPrevious(item.previous)
         const known = view.known.find(each => each.id === item.id) ?? placeholderKnown(item.id)
         if (Option.isSome(previous) && !previous.value.installed && known.kind === 'installed') {
           uninstall.push(item.id)
@@ -1089,7 +1094,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           outcomes.set(`plugin:${item.id}`, 'removed')
           continue
         }
-        const before = Option.match(previous, { onNone: () => undefined, onSome: each => each })
+        const before = Option.getOrUndefined(previous)
         const enabledNow = known.configured
         const enabledThen = before !== undefined && typeof before.enabled === 'boolean' ? before.enabled : undefined
         const configNow = view.known.find(each => each.id === item.id) === undefined ? undefined : deps.effectiveConfig(view, known)
@@ -1162,7 +1167,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (uninstall.length > 0)
         yield* Store.writeLock(deps.lockFile, {
           lockfileVersion: 1,
-          plugins: Object.fromEntries(Object.entries(lock.plugins).filter(([id]) => !uninstall.includes(id))),
+          plugins: Record.filter(lock.plugins, (_, id) => !uninstall.includes(id)),
         })
       const result = yield* deps.transact({ edits, extra })
       for (const id of uninstall) yield* fs.remove(path.join(deps.pluginsDirectory, id), { recursive: true, force: true })
@@ -1220,7 +1225,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const text = JSON.stringify({
         scope: options.scope,
         document: options.document,
-        installed: Option.match(options.previous, { onNone: () => null, onSome: record => record.items }),
+        installed: Option.getOrNull(Option.map(options.previous, record => record.items)),
         plugins: state,
       })
       return `sha256-${(yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).slice(0, 32)}`
@@ -1286,7 +1291,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         : yield* Effect.forEach(
             [control.files.installation, control.files.project].filter(each => each !== null),
             file => Effect.map(Store.snapshot(file), text => [file, Option.getOrNull(text)] as const),
-          ).pipe(Effect.map(entries => Object.fromEntries(entries) as Record<string, string | null>))
+          ).pipe(Effect.map(entries => Object.fromEntries(entries) as Record.ReadonlyRecord<string, string | null>))
 
       const run = Effect.gen(function* () {
         // Items the new version dropped go first, so a renamed trigger or skill does not clash with its old self.
@@ -1614,13 +1619,13 @@ const byKey = (items: ReadonlyArray<RecordItem>): ReadonlyArray<RecordItem> => {
  */
 const JsonObjectText = Schema.Record(Schema.String, Schema.Json)
 
-const snapshotObject = (snapshots: Record<string, string | null>, file: string): JsonObject =>
+const snapshotObject = (snapshots: Record.ReadonlyRecord<string, string | null>, file: string): JsonObject =>
   Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(JsonObjectText))(snapshots[file] ?? '{}'), {
     onNone: () => ({}),
     onSome: value => value,
   })
 
-const withoutKey = (value: JsonObject, key: string): JsonObject => Object.fromEntries(Object.entries(value).filter(([each]) => each !== key))
+const withoutKey = (value: JsonObject, key: string): JsonObject => Record.remove(value, key)
 
 /** The spec of a stored trigger, as `triggers.create` takes it. */
 const specOf = (trigger: {
@@ -1686,19 +1691,14 @@ interface PackSource {
 type SourceFields = { -readonly [Key in keyof PackSource]: PackSource[Key] }
 
 /** The `source` (and `path`) a pack names so `packs.install` fetches the same plugin. */
-const packSource = (entry: LockEntry): PackSource => {
-  const source = entry.source
-  switch (source._tag) {
-    case 'Local':
-      return { source: source.path }
-    case 'Git': {
+const packSource = (entry: LockEntry): PackSource =>
+  Match.valueTags(entry.source, {
+    Local: (source): PackSource => ({ source: source.path }),
+    Git: (source): PackSource => {
       const git: SourceFields = { source: `git+${source.url}${source.ref === undefined ? '' : `#${source.ref}`}` }
       if (source.path !== undefined) git.path = source.path
       return git
-    }
-    case 'Npm':
-      return { source: `npm:${source.spec}` }
-    case 'Standard':
-      return { source: 'notrecode:standard' }
-  }
-}
+    },
+    Npm: (source): PackSource => ({ source: `npm:${source.spec}` }),
+    Standard: (): PackSource => ({ source: 'notrecode:standard' }),
+  })

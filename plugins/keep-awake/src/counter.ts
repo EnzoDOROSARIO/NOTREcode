@@ -127,10 +127,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
       inhibited: Option.isSome(yield* Ref.get(handle)),
       inhibitor: options.inhibitor.kind,
       keepDisplayAwake: options.keepDisplayAwake,
-      unavailable: Option.match(unavailable, {
-        onNone: () => null,
-        onSome: failure => `${failure.summary} ${failure.hint}`,
-      }),
+      unavailable: Option.getOrNull(Option.map(unavailable, failure => `${failure.summary} ${failure.hint}`)),
       holders: [...current.values()].map(item => item.holder).sort((left, right) => left.since - right.since),
     } satisfies KeepAwakeStatus
   })

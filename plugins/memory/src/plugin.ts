@@ -103,10 +103,7 @@ const supersedeEvidence = (note: Note, older: Note) =>
 const askJudge = (kernel: KernelShape, question: DecisionQuestion) =>
   DecisionAdvice.ask(kernel, question).pipe(
     Effect.map(answer =>
-      Option.match(DecisionAdvice.verdictOnly(answer), {
-        onNone: (): boolean | undefined => undefined,
-        onSome: judgment => judgment.verdict === 'pass',
-      }),
+      Option.getOrUndefined(Option.map(DecisionAdvice.verdictOnly(answer), judgment => judgment.verdict === 'pass')),
     ),
     Effect.catch(() => Effect.succeed<boolean | undefined>(undefined)),
   )

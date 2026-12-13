@@ -53,7 +53,7 @@ export const supervisorControl = (fs: FileSystem.FileSystem, paths: ProcessPaths
     if (!(yield* fs.exists(paths.lock).pipe(Effect.orElseSucceed(() => false)))) return undefined
     const text = yield* fs.readFileString(paths.lock).pipe(Effect.orElseSucceed(() => ''))
 
-    return Option.match(lockDecoder(text), { onNone: () => undefined, onSome: lock => lock.pid })
+    return Option.getOrUndefined(Option.map(lockDecoder(text), lock => lock.pid))
   })
 
   const writeAtomic = (pending: string, target: string, content: string) =>

@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { IsolationGrant } from '@notrecode/plugin-host'
 import { ConfigFile, type JsonObject } from '@notrecode/runtime/config-file'
@@ -104,7 +104,7 @@ const writeLock = (file: string, lock: Lockfile) =>
     file,
     `${JSON.stringify(
       readBackJson(
-        encodeLock({ lockfileVersion: 1, plugins: Object.fromEntries(Object.entries(lock.plugins).sort(([left], [right]) => left.localeCompare(right))) }),
+        encodeLock({ lockfileVersion: 1, plugins: Record.fromEntries(Object.entries(lock.plugins).sort(([left], [right]) => left.localeCompare(right))) }),
       ),
       null,
       2,

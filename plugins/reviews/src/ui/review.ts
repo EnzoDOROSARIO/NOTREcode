@@ -7,7 +7,7 @@ import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
 import { diffColors } from './diff-colors.ts'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -328,9 +328,9 @@ export class HighlightDiff extends Command.Service<HighlightDiff>()('review-isla
     Effect.succeed((input: { readonly sources: ReadonlyArray<ToneSource> }) =>
       Effect.forEach(input.sources, source => tonedLines(source).pipe(Effect.map(lines => ({ path: source.path, lines })))).pipe(
         Effect.map(read => {
-          const tones: Record<string, Record<string, Tokens>> = {}
-          for (const each of read) tones[each.path] = { ...tones[each.path], ...Object.fromEntries(each.lines) }
-          return ReviewMessage.Toned({ tones })
+          const tones = new Map<string, Record.ReadonlyRecord<string, Tokens>>()
+          for (const each of read) tones.set(each.path, { ...tones.get(each.path), ...Object.fromEntries(each.lines) })
+          return ReviewMessage.Toned({ tones: Object.fromEntries(tones) })
         }),
       ),
     ),
@@ -801,18 +801,18 @@ const styles = {
 }
 
 /** The letter a reviewer scans by, per file status (VS Code's SCM decorations). */
-const letter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } satisfies Record<DiffFile['status'], string>
+const letter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } satisfies Record.ReadonlyRecord<DiffFile['status'], string>
 const statusStyle = {
   added: styles.statusAdded,
   modified: styles.statusModified,
   deleted: styles.statusDeleted,
   renamed: styles.statusRenamed,
-} satisfies Record<DiffFile['status'], string>
-const lineStyle = { context: styles.line, add: styles.lineAdd, delete: styles.lineDel } satisfies Record<DiffLine['kind'], string>
-const cellStyle = { context: styles.cellContext, add: styles.cellAdd, delete: styles.cellDel } satisfies Record<DiffLine['kind'], string>
-const numStyle = { context: styles.num, add: styles.numAdd, delete: styles.numDel } satisfies Record<DiffLine['kind'], string>
-const wordStyle = { context: styles.wordAdd, add: styles.wordAdd, delete: styles.wordDel } satisfies Record<DiffLine['kind'], string>
-const sign = { context: ' ', add: '+', delete: '−' } satisfies Record<DiffLine['kind'], string>
+} satisfies Record.ReadonlyRecord<DiffFile['status'], string>
+const lineStyle = { context: styles.line, add: styles.lineAdd, delete: styles.lineDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
+const cellStyle = { context: styles.cellContext, add: styles.cellAdd, delete: styles.cellDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
+const numStyle = { context: styles.num, add: styles.numAdd, delete: styles.numDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
+const wordStyle = { context: styles.wordAdd, add: styles.wordAdd, delete: styles.wordDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
+const sign = { context: ' ', add: '+', delete: '−' } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
 
 const Image = Schema.Struct({ src: Schema.String, bytes: Schema.Int, error: Schema.String })
 const Context = Schema.Struct({ lines: Schema.Array(Schema.String), error: Schema.String })
@@ -925,9 +925,6 @@ const shownFiles = (diff: ThreadDiff, filter: string): ReadonlyArray<FileRow> =>
 
 /** A file shows its lines unless it was folded by hand, or is viewed and was not opened by hand. */
 const isOpen = (model: ReviewModel, file: FileRow): boolean => model.fold[file.path] ?? !file.viewed
-
-const withoutKey = <A>(record: Readonly<Record<string, A>>, key: string): Record<string, A> =>
-  Object.fromEntries(Object.entries(record).filter(([each]) => each !== key))
 
 /** The first unviewed file after `path` in tree order, wrapping; `path` itself when every other file is viewed. */
 const nextUnviewed = (files: ReadonlyArray<FileRow>, path: string): string => {
@@ -1883,7 +1880,7 @@ export const ReviewNoDeps = ReviewDef.make({
     },
     Toned: ($, { tones }) =>
       $.evolve({
-        tones: { ...$.model.tones, ...Object.fromEntries(Object.entries(tones).map(([path, lines]) => [path, { ...$.model.tones[path], ...lines }])) },
+        tones: { ...$.model.tones, ...Record.map(tones, (lines, path) => ({ ...$.model.tones[path], ...lines })) },
       }),
     ContextFailed: ($, { path, message }) => $.evolve({ context: { ...$.model.context, [path]: { lines: [], error: message } } }),
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
@@ -1913,7 +1910,7 @@ export const ReviewNoDeps = ReviewDef.make({
       const viewed = !file.viewed
       const next = withViewed(diff, [path], viewed)
       // A hand fold gives way to the mark: viewed folds the file, unviewed opens it (GitHub).
-      const fold = withoutKey($.model.fold, path)
+      const fold = Record.remove($.model.fold, path)
       const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, fingerprint: file.fingerprint }], viewed })
       if (!viewed || path !== $.model.file) return $.evolve({ diff: next, fold, error: '' }).run(mark)
       // Marking the current file viewed moves on to the next one left to read, as GitHub collapses it and scrolls on.

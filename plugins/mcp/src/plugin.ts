@@ -10,7 +10,7 @@ import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approv
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { migrate } from '@notrecode/storage'
-import { type Duration, Effect, Option, Redacted, Schema } from 'effect'
+import { type Duration, Effect, Option, Record, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
@@ -74,7 +74,7 @@ export interface McpPluginOptions {
    */
   readonly callerWrites?: 'ask' | 'guards'
   /** How each channel lists tools (`tools.surface`): every tool, or a core plus search/describe/call past a size. Default `auto`. */
-  readonly surfaces?: Partial<Record<SurfaceChannel, ToolSurface>>
+  readonly surfaces?: Partial<Record.ReadonlyRecord<SurfaceChannel, ToolSurface>>
 }
 
 /** The name the MCP client reports (`clientInfo.name`): its participant id without the `mcp:` prefix. */
@@ -301,16 +301,14 @@ const looksSecret = (key: string, value: string) => credentialKey.test(key) || c
 /** A credential-looking header or environment value becomes `secret:<KEY>`: a stored config is reported, never its credentials. */
 const redactConfig = (server: ServerConfig) => {
   const redacted: Array<string> = []
-  const redact = (values: Readonly<Record<string, string>> | undefined) =>
+  const redact = (values: Record.ReadonlyRecord<string, string> | undefined) =>
     values === undefined
       ? undefined
-      : Object.fromEntries(
-          Object.entries(values).map(([key, value]) => {
-            if (value.startsWith('secret:') || !looksSecret(key, value)) return [key, value]
-            redacted.push(key)
-            return [key, `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`]
-          }),
-        )
+      : Record.map(values, (value, key) => {
+          if (value.startsWith('secret:') || !looksSecret(key, value)) return value
+          redacted.push(key)
+          return `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`
+        })
   /** The transport with its credentials replaced by references; one carrying none is kept as it is. */
   const redactTransport = (transport: ServerTransport): ServerTransport => {
     if (transport._tag === 'Stdio') {
@@ -600,7 +598,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const signedOut = yield* store.removeOauthClient(input.name)
               const reference = `secret:${tokenAlias(input.name)}`
               if (server.transport._tag === 'Http' && server.transport.headers?.['Authorization'] === reference) {
-                const headers = Object.fromEntries(Object.entries(server.transport.headers).filter(([key]) => key !== 'Authorization'))
+                const headers = Record.remove(server.transport.headers, 'Authorization')
                 yield* store.put({ ...server, transport: { _tag: 'Http', url: server.transport.url, headers } })
               }
               const kernel = yield* Kernel
