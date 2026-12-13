@@ -14,7 +14,7 @@ queue from two plain files and shows what runs now, what waits its turn, and wha
 inside an app shell, not a whole page.
 
 **The images** (all under
-`~/dev/maocode-threads/agent-web-ux-r124-landq2/apps/web/artifacts/landing-fleet-queue/`):
+`<workspace>/apps/web/artifacts/landing-fleet-queue/`):
 
 1. `landing-fleet-queue-1280.png` — desktop 1280×800, top of the panel.
 2. `landing-fleet-queue-390.png` — phone 390×844, same state.

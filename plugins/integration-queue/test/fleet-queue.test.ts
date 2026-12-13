@@ -12,7 +12,7 @@ import { integrationQueuePlugin } from '../src/index.ts'
 
 /**
  * The fleet's landing queue, read from the two files the lead's scripts own (`land-queue.txt` and `landq/ledger.tsv`).
- * These fixtures stand in for the live queue: no test here ever reads or writes `/Users/someone/dev/maocode-threads`,
+ * These fixtures stand in for the live queue: no test here ever reads or writes `/Users/someone/dev/notrecode-workspaces`,
  * and every write runs in a temp folder copied from them.
  */
 

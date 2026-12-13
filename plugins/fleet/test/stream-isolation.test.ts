@@ -32,7 +32,7 @@ describe('fleet stream isolation', () => {
           const path = yield* Path.Path
           yield* fs.writeFileString(path.join(workspace.root, 'a.txt'), 'base')
           // Outside every run directory: the turn polls for its own name, so nothing else creates it.
-          const releaseDirectory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-release-' })
+          const releaseDirectory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-release-' })
           const releasePath = path.join(releaseDirectory, 'release')
           const seen = yield* Ref.make<ReadonlyArray<FleetExecEvent>>([])
           const events = yield* Queue.unbounded<FleetExecEvent>()

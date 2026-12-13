@@ -1,4 +1,4 @@
-$ mao plugins install /Users/astahmer/dev/maocode-threads/thread-410c9f/apps/cli/.runtime/plugins-1795533377615-afciw1yembd/greeter
+$ mao plugins install <workspace>/apps/cli/.runtime/plugins-1795533377615-afciw1yembd/greeter
 installed greeter 1.0.0 (sha256-04e04b7c3081…)
   <tmp>/home/plugins.lock.json: greeter: sha256-04e04b7c3081844492e25a9ab9420d7ff4c914038776ccc9148667e13cc480dd
   <tmp>/home/plugins/greeter/greeter.plugin.ts: written

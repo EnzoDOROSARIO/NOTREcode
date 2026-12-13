@@ -5,11 +5,11 @@
   "variants": [
     {
       "label": "control",
-      "bundle": "/Users/astahmer/dev/maocode-threads/agent-x-forge-1/.tmp/f1f5/control/notre.mjs"
+      "bundle": "<workspace>/.tmp/f1f5/control/notre.mjs"
     },
     {
       "label": "after",
-      "bundle": "/Users/astahmer/dev/maocode-threads/agent-x-forge-1/.tmp/f1f5/after/notre.mjs"
+      "bundle": "<workspace>/.tmp/f1f5/after/notre.mjs"
     }
   ],
   "rows": [

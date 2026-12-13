@@ -140,7 +140,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const path = yield* Path.Path
           const digest = yield* Digest.Digest
           const project = yield* path.fromFileUrl(root)
-          const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-release-assets-' }), 'dist')
+          const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-release-assets-' }), 'dist')
           const asset = `notre-${hostTarget}`
 
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
@@ -294,7 +294,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
       Effect.gen(function* () {
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
-        const dist = path.join(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-release-refuse-' }), 'dist')
+        const dist = path.join(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-release-refuse-' }), 'dist')
         const build = (...args: ReadonlyArray<string>) => run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, ...args], { cwd: project })
 
         const unknown = yield* build('--targets', 'windows-x64')
