@@ -86,11 +86,11 @@ check "the gate does not call it a host failure" '[ -z "$GATEHOST" ]'
 check "the bounded list is written for the verdict" '[ "$(sort "$G/selected.files" | tr "\n" " ")" = "packages/a.test.ts test/b.test.ts " ]'
 check "the bounded list runs here, unsharded, not through the shard" 'grep -q "packages/a.test.ts" "$T/vitest-args" && grep -q "test/b.test.ts" "$T/vitest-args" && [ ! -s "$T/shard-arg" ]'
 check "the note says bounded and names the refused selection" 'echo "$GATENOTE" | grep -q "bounded, unsharded (2 workers): selection refused (toolchain tooling/quarantine/quarantine.json)"'
-# No cache plan and no file list either: nothing to run is a pass with a note, never a gate that ran nothing and called
-# itself green, and never a shard handed a path it cannot read.
+# No cache plan and no file list either: only the floor runs (the tree guards and the line's test files: none here), never
+# a shard handed a path it cannot read. A gate whose test step ran nothing is refused by gates() (gate-floor-stub.sh).
 rm -rf "$G"/* "$T/shard-arg" "$T/shard-list" "$T/vitest-args"; LIST_FAIL=1 run_gate
 check "a failed list passes with nothing to run" '[ "$GATERV" = 0 ] && [ ! -s "$T/vitest-args" ]'
-check "the note says there was no file list" 'echo "$GATENOTE" | grep -q "no file list here, nothing to run"'
+check "the note says there was no file list" 'echo "$GATENOTE" | grep -q "no file list here: the floor only"'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- note"; cat "$G/select.note"; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

@@ -46,8 +46,8 @@ exec "$REAL_NODE" "\$@"
 EOF
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
-# The unsharded full run: write down the files it was handed.
-case "\$1 \$2" in "exec vitest") printf '%s\n' "\$*" >"$T/vitest-args" ;; esac
+# The unsharded runs (the floor, then the rest): write down the files each was handed.
+case "\$1 \$2" in "exec vitest") printf '%s\n' "\$*" >>"$T/vitest-args" ;; esac
 exit 0
 EOF
 chmod +x "$T/bin/node" "$T/bin/pnpm"

@@ -19,6 +19,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/bootstrap-imports.test.ts',
   'apps/cli/test/cli-output-inventory.test.ts',
   'apps/cli/test/contract.test.ts',
+  // Lists apps/cli's command files on disk (2026-12-13: a batch the gate deadline left untested turned main red on it).
+  'apps/cli/test/core-commands.test.ts',
   'apps/cli/test/core-imports.test.ts',
   'apps/cli/test/exposed-flag-descriptions.test.ts',
   'apps/cli/test/operation-namespaces.test.ts',

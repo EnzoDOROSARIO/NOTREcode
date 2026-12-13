@@ -292,12 +292,58 @@ full_budget_note() {
   echo "; untested $n (${s}s recorded) to main-check over the ${FULL_BUDGET}s full budget$u"
 }
 
-served() { # served: every file a plan asked for has a pass; the gate passes with the plan as its log
+served() { # served <count>: every file a plan asked for has a pass; the gate passes with the plan as its log
   cp "$G/cache-plan.json" "$G/tests.log" 2>/dev/null || echo "every selected file served from the result cache" >"$G/tests.log"
+  echo "${1:-1}" >"$G/tests.ran"
+}
+
+# The floor (2026-12-13): the tree guards (main-check's tree-guards.txt and the gated tree's own list) and the line's own
+# test files run first and always to completion; LAND_GATE_DEADLINE cuts only the rest of the selection (`untested N`).
+# Before, the deadline ended the whole test step: a batch of 6 landed on cachyos at load ~30 with zero tests run and turned
+# main red on apps/cli/test/core-commands.test.ts, which a 2-min gate had caught a minute earlier.
+floor_split() { # floor_split <file>... → $G/floor.files (the floor among them) and $G/extra.files (the rest), one per line
+  local guards
+  guards=$(cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null)
+  [ -f plugins/project-checks/src/tree-guards.ts ] && guards="$guards
+$(node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null)"
+  node -e '
+    const fs = require("fs"); const [floorFile, extraFile, guards, changed, ...files] = process.argv.slice(1)
+    const always = new Set([...guards.split("\n"), ...changed.split(" ")].filter(Boolean))
+    const lines = list => list.map(f => `${f}\n`).join("")
+    fs.writeFileSync(floorFile, lines(files.filter(f => always.has(f))))
+    fs.writeFileSync(extraFile, lines(files.filter(f => !always.has(f))))' "$G/floor.files" "$G/extra.files" "$guards" "$(echo $TESTS)" "$@"
+}
+unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its failing files plainly so triage reads FAIL lines
+  local n=$1 failed; shift
+  if $CACHE vitest --project unit --trust signed "$@" >"$G/$n.cache.json" 2>"$G/$n.cache.err"; then cp "$G/$n.cache.json" "$G/$n.log"; return 0; fi
+  failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/$n.cache.json") || failed=$*
+  [ -z "${failed// /}" ] && failed=$*
+  timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $failed >"$G/$n.log" 2>&1
+}
+# floor_first <runner>...: runs the floor with `<runner> floor <files>`, never deadline-cut → $G/tests.floor.rc; the files
+# it ran count in $G/tests.ran, and $G/tests.extra.start is the point from which the deadline may end the step.
+floor_first() {
+  local rc=0 n; n=$(grep -c . "$G/floor.files" 2>/dev/null); : >"$G/floor.log"
+  [ "${n:-0}" -gt 0 ] && { "$@" floor $(cat "$G/floor.files"); rc=$?; }
+  echo "$rc" >"$G/tests.floor.rc"; echo "${n:-0}" >"$G/tests.ran"
+  [ "$rc" = 0 ] && : >"$G/tests.extra.start"
+  return "$rc"
+}
+# extra_done <rc>: the floor's log goes in front of the rest's, so triage and the known-reds read both.
+extra_done() {
+  local rc=$1 n; n=$(grep -c . "$G/extra.files" 2>/dev/null)
+  cat "$G/floor.log" "$G/tests.log" >"$G/tests.log.all" 2>/dev/null; mv "$G/tests.log.all" "$G/tests.log"
+  echo $(( $(cat "$G/tests.ran" 2>/dev/null || echo 0) + ${n:-0} )) >"$G/tests.ran"
+  return "$rc"
+}
+plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by $RUNTO
+  local n=$1; shift
+  timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" "$@" >"$G/$n.log" 2>&1
 }
 
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
+  date +%s >"$G/tests.start"
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
   local budget=()
@@ -328,7 +374,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses)
     if [ -z "${misses// /}" ]; then
       SELECTNOTE="$SELECTNOTE; every file served from the result cache"; echo "$SELECTNOTE" >"$G/select.note"
-      served; return 0
+      served "$(echo $files | wc -w | tr -d ' ')"; return 0
     fi
     [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
     local work; work=$(node -e '
@@ -337,26 +383,26 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
+      floor_split $misses
+      floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
+      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
       # Sharded like a full run, so the queue gives it the full budget: it reads FULL in select.note while the gate runs
       # (2026-12-07: a 2060-file selection on cachyos alone went over the 600 s selected budget three times).
       echo "$SELECTNOTE; ~${work}s here, sharded with the FULL budget" >"$G/select.note"
-      local rc; SHARD_FILES="$G/selected.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+      local rc; SHARD_FILES="$G/extra.files" bash "$(helper shard-unit.sh tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
-      return $rc
+      extra_done $rc; return
     fi
-    # Per-file cache: a file whose imports did not change since a signed pass is a hit and does not run.
-    if $CACHE vitest --project unit --trust signed $files >"$G/tests.cache.json" 2>"$G/tests.cache.err"; then
-      cp "$G/tests.cache.json" "$G/tests.log"; return 0
-    fi
-    # The cache names failing files, not tests: run those again plainly so triage reads vitest's FAIL lines.
-    local failed; failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/tests.cache.json") || failed=$files
-    [ -z "${failed// /}" ] && failed=$files
-    # The file list the cache would have planned: a gate that ran without one still lets the verdict say what no test read.
+    # Per-file cache: a file whose imports did not change since a signed pass is a hit and does not run; the cache names
+    # failing files, not tests, so unit_run runs those again plainly. The file list the cache would have planned: a gate
+    # that ran without one still lets the verdict say what no test read.
     echo $files | tr ' ' '\n' >"$G/selected.files"
-    timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $failed >"$G/tests.log" 2>&1
-    return $?
+    floor_split $files
+    floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
+    [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
+    unit_run tests $(cat "$G/extra.files"); extra_done $?; return
   fi
   local reason; reason=$(node -e 'const s=JSON.parse(process.argv[1]);console.log(s.reason+" "+(s.paths??[]).slice(0,3).join(","))' "$sel")
   # The selector refused, so it could not name the readers. The gate still never runs the whole unit project (owner target,
@@ -366,7 +412,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # list does not save (2026-12-13: shard 5m11s for a 224-file selection on cachyos). Before, this branch filled 900 s
   # (~700 files) or, at 0 s each when the record was missing, ~900 files — a 25-min gate killed by the queue's 1 500 s
   # full budget and requeued into the same run.
-  local misses budgetnote=""
+  local misses budgetnote="" floor_only=0
   misses=$(planned | tr '\n' ' '); misses=$(echo $misses)
   if [ -n "$misses" ]; then
     misses=$(drop_slow $misses | tr '\n' ' '); misses=$(echo $misses)
@@ -386,13 +432,17 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       && node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);const files=JSON.parse(fs.readFileSync(f,"utf8")).map((e)=>e.file.startsWith(root+"/")?e.file.slice(root.length+1):e.file);if(!files.length)process.exit(1);console.log(files.join("\n"))' "$G/selected.list.json" "$W" >"$G/selected.list" \
       && misses=$(budget_full $(drop_slow $(cat "$G/selected.list")) | tr '\n' ' ') && misses=$(echo $misses) \
       && budgetnote=$(full_budget_note) \
-      || { : >"$G/selected.files"; SELECTNOTE="bounded: no file list here, nothing to run (selection refused: $reason)"; echo "$SELECTNOTE" >"$G/select.note"; echo "nothing to run" >"$G/tests.log"; return 0; }
+      || { misses=$(git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$' | tr '\n' ' '); floor_only=1
+           budgetnote="; no file list here: the floor only (tree guards and the line's test files)"; }
   fi
   echo $misses | tr ' ' '\n' >"$G/selected.files"
   SELECTNOTE="bounded, unsharded ($MAX_WORKERS workers): selection refused ($reason)$fullnote$(slownote)$budgetnote"; echo "$SELECTNOTE" >"$G/select.note"
-  local rc runto; [ "$FULL_BUDGET" = off ] && runto=${LAND_RUN_TIMEOUT:-1800} || runto=$(( FULL_BUDGET + 300 ))
-  timeout "$runto" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $misses >"$G/tests.log" 2>&1; rc=$?
-  return $rc
+  [ "$FULL_BUDGET" = off ] && RUNTO=${LAND_RUN_TIMEOUT:-1800} || RUNTO=$(( FULL_BUDGET + 300 ))
+  floor_split $misses
+  [ "$floor_only" = 1 ] && { cp "$G/floor.files" "$G/selected.files"; : >"$G/extra.files"; }
+  floor_first plain_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
+  [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
+  plain_run tests $(cat "$G/extra.files"); extra_done $?
 }
 
 # 2026-12-08 (docs/research/landing-speed-2026-12-08.md #4): triage used to answer "is this test red on main?" by
@@ -718,10 +768,13 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
   # The gate ends itself before the queue's budget can (owner target, 2026-12-13: a batch lands in ≤5 min, ≤10 on a busy
-  # host). When LAND_GATE_DEADLINE seconds pass with a test step still running, that step is stopped, what already passed
-  # counts, and the batch lands with `untested N` in the verdict; main-check runs those files on main after the push and
-  # opens a fix line. Never a refusal for time, never a second identical job (before: 17 batches killed at the queue's
-  # 1 500 s full budget and requeued into the same run, 71 line-attempts over 2026-12-11..12).
+  # host). LAND_GATE_DEADLINE seconds after the unit test step STARTED (install, regen and the static steps never spend
+  # it), the rest of the selection is stopped once the floor passed (floor_split: the tree guards and the line's own test
+  # files, which always run to completion), and the batch lands with `untested N` in the verdict; main-check runs those
+  # files on main after the push and opens a fix line. The system step (the bundle smoke and the line's own system files)
+  # is floor too. Never a refusal for time, never a second identical job (before: 17 batches killed at the queue's 1 500 s
+  # full budget and requeued into the same run, 71 line-attempts over 2026-12-11..12). The static steps keep no deadline
+  # of their own: the queue's budget kill is their bound.
   DEADLINE=${LAND_GATE_DEADLINE:-300}
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit/rerun-alone/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
@@ -822,18 +875,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
       # Out of time is not a refusal: what already passed counts and the rest is main-check's (see DEADLINE above).
       # The queue can ask for the same answer (it writes $G/landq.deadline before its own budget kill), so its kill never
       # becomes a requeue of the same job.
-      if { [ "$DEADLINE" -gt 0 ] && [ $(( $(date +%s) - GATESTART )) -gt "$DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; then
-        for n in tests system; do
-          [ -f "$G/$n.rc" ] && continue
-          echo "$DEADLINE" >"$G/$n.untested"
-          eval "p=\$SP_$n"
-          kill_group "$p"
-          UNTESTEDNOTE="$UNTESTEDNOTE; untested: $n stopped at ${DEADLINE}s (LAND_GATE_DEADLINE), its file list goes to main-check"
-        done
-        break
+      if [ ! -f "$G/tests.rc" ] && [ ! -f "$G/tests.untested" ] && [ -f "$G/tests.extra.start" ] && [ "$(cat "$G/tests.floor.rc" 2>/dev/null)" = 0 ] \
+        && { { [ "$DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/tests.start") )) -gt "$DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; }; then
+        echo "$DEADLINE" >"$G/tests.untested"
+        p=$SP_tests; kill_group "$p"  # kill_group reads the caller's p while it expands its locals
+        UNTESTEDNOTE="$UNTESTEDNOTE; untested: the rest of the selection stopped ${DEADLINE}s after the test step started (LAND_GATE_DEADLINE), the floor passed"
       fi
       pending=""
-      for n in typecheck lint fmt regen map features tests system; do [ -f "$G/$n.rc" ] || pending="$pending $n"; done
+      for n in typecheck lint fmt regen map features tests system; do [ -f "$G/$n.rc" ] || [ -f "$G/$n.untested" ] || pending="$pending $n"; done
       [ -z "$pending" ] && break
       sleep 1
     done
@@ -855,7 +904,6 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # host's, not the line's), and a second death names the host: the queue requeues instead of refusing (2026-12-10).
   for n in typecheck lint fmt regen map features tests system; do
     [ -f "$G/$n.killed" ] && continue
-    [ -f "$G/$n.untested" ] && continue
     [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
     host_retry "$n" || true
   done
@@ -866,14 +914,15 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
   # fmt repair and refused the line at fmt).
   SELECTNOTE=$(cat "$G/select.note" 2>/dev/null)
-  # A step the deadline ended printed whatever its workers had: its partial FAIL lines prove nothing, so it is not triaged
-  # and does not refuse (the files it did not reach are main-check's, and the note says so).
-  [ -f "$G/tests.untested" ] || { [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests; }
-  [ -f "$G/system.untested" ] || { [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system; }
-  if [ -f "$G/tests.untested" ] || [ -f "$G/system.untested" ]; then
-    local left; left=$(wc -l <"$G/selected.files" 2>/dev/null | tr -d ' ')
+  # The deadline ended the rest of the selection after a green floor: its partial FAIL lines prove nothing, so the step's
+  # answer is the floor's (green), and the files it did not finish are main-check's, named in the note.
+  if [ -f "$G/tests.untested" ]; then
+    cp "$G/floor.log" "$G/tests.log"; echo 0 >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
+    local left; left=$(grep -c . "$G/extra.files" 2>/dev/null)
     UNTESTEDNOTE="$UNTESTEDNOTE; untested ${left:-?} unit file(s) over ${DEADLINE}s, main-check owns them"
   fi
+  [ -f "$G/tests.untested" ] || { [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests; }
+  [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
@@ -886,7 +935,6 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE)"
   for n in typecheck lint fmt regen map features tests system; do
     [ -f "$G/$n.killed" ] && continue  # ended by fail_fast: its red is the cheap step's, named below
-    [ -f "$G/$n.untested" ] && continue  # ended by the deadline: untested, never a refusal
     if [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then
       FAILGATE=$n
       if [ -s "$G/$n.host" ]; then FAILGATE=host; FAILLINE=$(cat "$G/$n.host"); return 1; fi
@@ -902,6 +950,13 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE set otherwise
       return 1
     fi
   done
+  # A gate whose unit step ran (or the cache served) no file proved nothing: never READY. It is the host's failure, not the
+  # line's, so the queue requeues it (2026-12-13: a batch landed with `tests  system  s` empty and main went red).
+  local ran; ran=$(tr -dc '0-9' <"$G/tests.ran" 2>/dev/null)
+  if [ "${ran:-0}" -le 0 ]; then
+    FAILGATE=host; FAILLINE="tests did not run (unit $(echo "$SELECTNOTE" | cut -c1-120)): the queue requeues the batch"
+    return 1
+  fi
   return 0
 }
 
