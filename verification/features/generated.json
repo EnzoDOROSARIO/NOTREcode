@@ -2359,8 +2359,8 @@
     "server-clients/panel": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-server-clients-clients-desktop.png",
-          "apps/web/artifacts/generated/panel-server-clients-clients-phone.png"
+          "apps/web/artifacts/generated/panel-server-clients-clients-desktop.webp",
+          "apps/web/artifacts/generated/panel-server-clients-clients-phone.webp"
         ],
         "from": [
           "panel:server-clients.clients"
