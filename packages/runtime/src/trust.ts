@@ -1,7 +1,7 @@
 import { type FileChangeStamp, FileStamp, sameFileStamp } from '@notrecode/host'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Cause, Clock, Config, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
+import { Cause, Clock, Config, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Record, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import {
   type TrustChange,
@@ -161,7 +161,7 @@ type FingerprintEntry =
   | { readonly _tag: 'Link'; readonly key: string; readonly target: string }
 
 /** Reads the grant store; an unreadable or corrupt file trusts nobody and says how to fix it. */
-const emptyStore: Readonly<Record<string, typeof StoredGrant.Type>> = {}
+const emptyStore: Record.ReadonlyRecord<string, typeof StoredGrant.Type> = {}
 
 const readStore = Effect.fn('store read')(function* (options: { readonly fs: FileSystem.FileSystem; readonly file: string }) {
   if (!(yield* options.fs.exists(options.file))) return emptyStore
@@ -181,7 +181,7 @@ const writeStore = Effect.fn('store write')(function* (options: {
   readonly fs: FileSystem.FileSystem
   readonly file: string
   readonly home: string
-  readonly projects: Readonly<Record<string, typeof StoredGrant.Type>>
+  readonly projects: Record.ReadonlyRecord<string, typeof StoredGrant.Type>
 }) {
   const json = yield* Schema.encodeEffect(TrustFile)({ version: 1, projects: options.projects })
   yield* options.fs.makeDirectory(options.home, { recursive: true })
@@ -374,10 +374,9 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const hints = Option.isSome(parsed)
         ? yield* Effect.option(Schema.decodeUnknownEffect(ProjectHints)(parsed.value))
         : Option.none<typeof ProjectHints.Type>()
-      const config: TrustConfigFile | null = Option.match(configText, {
-        onNone: () => null,
-        onSome: () => ({ path: configPath, keys: Option.match(parsed, { onNone: () => [], onSome: raw => Object.keys(raw) }) }),
-      })
+      const config: TrustConfigFile | null = Option.getOrNull(
+        Option.map(configText, () => ({ path: configPath, keys: Option.match(parsed, { onNone: () => [], onSome: raw => Object.keys(raw) }) })),
+      )
 
       const declared = Option.match(hints, {
         onNone: (): ReadonlyArray<string> => [],
@@ -514,7 +513,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const projects = yield* readStore({ fs, file: storeFile })
 
       const stored = Option.fromNullishOr(projects[project])
-      const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })
+      const trustedFingerprint = Option.getOrNull(Option.map(stored, grant => grant.fingerprint))
       const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0 && inspected.loads.hooks.length === 0
       const { status, source } = trustOf({ trustAll, policy: current, empty, stored, fingerprint: inspected.fingerprint })
       const hint =
@@ -586,7 +585,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           fs,
           file: storeFile,
           home: options.home,
-          projects: Object.fromEntries(Object.entries(projects).filter(([key]) => key !== project)),
+          projects: Record.remove(projects, project),
         })
         const report = yield* statusOf(project)
         yield* reactionOf({ report, previous: before.status })

@@ -1,7 +1,7 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { makeDefectMeter } from '@notrecode/plugin-host/defect-meter'
-import { Cause, Duration, Effect, FiberMap, Option, Ref, type Scope, Stream, SubscriptionRef } from 'effect'
+import { Cause, Duration, Effect, FiberMap, Option, Record, Ref, type Scope, Stream, SubscriptionRef } from 'effect'
 
 /**
  * The reads every surface needs whatever else is on: the thread list, the plugin list the web's plugin UI waits on, the
@@ -31,7 +31,7 @@ export const makeBuiltinProbation = Effect.fn('builtin probation make')(function
 ): Effect.fn.Return<BuiltinProbation, never, Scope.Scope> {
   const meter = yield* makeDefectMeter
   const watching = yield* Ref.make<ReadonlySet<string>>(new Set())
-  const reverted = yield* Ref.make<Readonly<Record<string, string>>>({})
+  const reverted = yield* Ref.make<Record.ReadonlyRecord<string, string>>({})
   const probes = yield* FiberMap.make<string>()
   const budget = Duration.fromInputUnsafe(options.healthBudget ?? defaultHealthBudget)
 
@@ -81,7 +81,7 @@ export const makeBuiltinProbation = Effect.fn('builtin probation make')(function
       Effect.gen(function* () {
         if (options.probation === null || ids.length === 0) return
         yield* Ref.update(watching, current => new Set([...current, ...ids]))
-        yield* Ref.update(reverted, current => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))))
+        yield* Ref.update(reverted, current => Record.filter(current, (_version, id) => !ids.includes(id)))
       }),
     start: ids =>
       Effect.gen(function* () {
@@ -101,5 +101,5 @@ export interface BuiltinProbation {
   /** Starts the probation of built-ins whose generation now serves. */
   readonly start: (ids: ReadonlyArray<string>) => Effect.Effect<void>
   /** Built-in id → why it was turned off again and how to bring it back. */
-  readonly reverted: Effect.Effect<Readonly<Record<string, string>>>
+  readonly reverted: Effect.Effect<Record.ReadonlyRecord<string, string>>
 }

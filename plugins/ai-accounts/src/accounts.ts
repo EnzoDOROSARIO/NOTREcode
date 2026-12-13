@@ -1,7 +1,7 @@
 import { CallerGrant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, type Result, Schema, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
@@ -66,7 +66,7 @@ export interface AccountsSettings {
   readonly quotaReadTimeout: Duration.Input
   readonly cliTimeout: Duration.Input
   readonly loginTimeout: Duration.Input
-  readonly cli: Partial<Record<Exclude<AccountKind, 'api'>, CliOverride>>
+  readonly cli: Partial<Record.ReadonlyRecord<Exclude<AccountKind, 'api'>, CliOverride>>
   readonly vibeAppServer?: CliOverride | undefined
   /** Each CLI's default profile on this machine: an account there runs the CLI without moving its home. */
   readonly defaultProfiles: DefaultProfiles
@@ -81,7 +81,7 @@ const kindLabels = {
   copilot: 'Copilot',
   vibe: 'Mistral Vibe',
   api: 'API key',
-} satisfies Record<AccountKind, string>
+} satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
 
 const planWindows = (quota: Pick<Quota, 'windows'>) => quota.windows.filter(window => planKinds.has(window.kind))
@@ -865,7 +865,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // `agent-runtimes.auth` decides whether that turn forces the subscription.
     const environment: ProfileEnvironment = { ...environmentOf(account), ...driver.loginEnvironment }
     const command = [binary, ...prefix, ...driver.login]
-    const shown = Object.fromEntries(Object.entries(environment).flatMap(([name, value]) => (value === null ? [] : [[name, value]])))
+    const shown = Record.getSomes(Record.map(environment, value => Option.fromNullishOr(value)))
     const where = account.host === localHost ? 'on this machine' : `on worker ${account.host}`
     const base: LoginInstructions = {
       account: account.id,

@@ -1,6 +1,6 @@
 import { FieldPath, fieldOf } from '@notrecode/runtime-contracts/status-items'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
-import { Option, Result, Schema } from 'effect'
+import { Option, Record, Result, Schema } from 'effect'
 
 const OperationRun = Schema.TaggedStruct('Operation', { operation: Schema.String, input: Schema.Record(Schema.String, Schema.Json) })
 
@@ -29,7 +29,7 @@ export interface ContributedSlash {
   readonly title: string
   readonly description: string | undefined
   readonly operation: string
-  readonly input: Readonly<Record<string, Schema.Json>>
+  readonly input: Record.ReadonlyRecord<string, Schema.Json>
   readonly opens: string | undefined
   readonly needsThread: boolean
 }
@@ -69,9 +69,9 @@ const read = (contributions: unknown): ReadonlyArray<ContributedSlash> =>
   })
 
 /** The operation input with `{threadId}` filled; `null` while the command needs a thread and none is open. */
-const input = (command: ContributedSlash, threadId: string | null): Record<string, Schema.Json> | null => {
+const input = (command: ContributedSlash, threadId: string | null): Record.ReadonlyRecord<string, Schema.Json> | null => {
   if (threadId === null && command.needsThread) return null
-  return Object.fromEntries(Object.entries(command.input).map(([key, value]) => [key, value === '{threadId}' ? threadId : value]))
+  return Record.map(command.input, value => (value === '{threadId}' ? threadId : value))
 }
 
 /** The thread the answer names at `opens`: none when the command opens nothing, a typed failure when the field is not a thread id. */

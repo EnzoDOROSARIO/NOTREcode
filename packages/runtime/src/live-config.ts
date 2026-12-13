@@ -107,7 +107,7 @@ const makeResolver =
               }),
           ),
         )
-        const own = Option.match(document, { onNone: () => undefined, onSome: each => getAt(each, info.path) })
+        const own = Option.getOrUndefined(Option.map(document, each => getAt(each, info.path)))
         if (own !== undefined) return result(own, 'thread')
       }
       const state = yield* options.state

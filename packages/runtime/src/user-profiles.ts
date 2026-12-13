@@ -512,7 +512,7 @@ const resolve = <E, R>(options: {
 
     const applied: ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = [
       ...baseDocs,
-      ...Option.match(base, { onNone: () => [], onSome: each => [{ document: each, parts: allParts, via: each.document.name }] }),
+      ...Option.toArray(Option.map(base, each => ({ document: each, parts: allParts, via: each.document.name }))),
       ...topDocs,
       { document: top.value, parts: allParts, via: top.value.document.name },
     ].filter(

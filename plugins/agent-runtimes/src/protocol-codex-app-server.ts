@@ -4,7 +4,7 @@ import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalImage, ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Cause, Deferred, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Option, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -300,7 +300,7 @@ const decodeFileChanges = Schema.decodeUnknownOption(FileChanges)
  * A patch's arguments as a row and a card read them: the files it touches (`path`) and one diff of them all (`diff`,
  * each file's own after its path), beside Codex's own `changes`.
  */
-const fileChangeInput = (changes: Schema.Json): Record<string, Schema.Json> =>
+const fileChangeInput = (changes: Schema.Json): Record.ReadonlyRecord<string, Schema.Json> =>
   Option.match(decodeFileChanges(changes), {
     onNone: () => ({ changes }),
     onSome: files => ({
@@ -411,7 +411,7 @@ export interface CodexAppServerOptions {
   /** The thread's workspace: the server runs there, as `codex exec` does. */
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
-  readonly environment?: Readonly<Record<string, string | null>>
+  readonly environment?: Record.ReadonlyRecord<string, string | null>
   /** The model the runtime asks for; the CLI's own default when null. */
   readonly model?: string | null
   /** The thread id the last turn stored: the server resumes it. Null starts a thread. */
@@ -460,7 +460,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         .spawn(
           ChildProcess.make(options.binary, [...(options.extraArgs ?? []), 'app-server'], {
             cwd: options.cwd,
-            env: Object.fromEntries(Object.entries(options.environment ?? {}).map(([name, value]) => [name, value ?? undefined])),
+            env: Record.map(options.environment ?? {}, value => value ?? undefined),
             stdin: 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',
@@ -505,7 +505,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       const writes = yield* Queue.unbounded<string>()
       const encoder = new TextEncoder()
 
-      const write = (message: unknown) => Queue.offer(writes, `${JSON.stringify(message)}\n`)
+      const write = (message: Schema.Json) => Queue.offer(writes, `${JSON.stringify(message)}\n`)
 
       // One run for the session's whole input: running a sink per line would close the server's stdin after the first,
       // and a server whose input closed stops before it answers the next request.
@@ -669,7 +669,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             const pictures = images.map(image => ({ type: 'localImage', path: image.path }))
             const reply = yield* ask(id, 'turn/start', { threadId, input: [{ type: 'text', text: prompt }, ...pictures] })
             const ended = yield* Deferred.make<void>()
-            const turnId = Option.match(decodeTurnStarted(reply), { onNone: () => null, onSome: started => started.turn.id })
+            const turnId = Option.getOrNull(Option.map(decodeTurnStarted(reply), started => started.turn.id))
             if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
 

@@ -170,7 +170,7 @@ const describeTools = Effect.fn('toolkit tools describe')(function* (input: Tool
       // The plan's winner is `<plugin>/<name>`: the plugin whose implementation this caller reaches today.
       const plan = yield* Effect.option(kernel.explain(operation, invocation))
 
-      const owner = Option.match(plan, { onNone: () => null, onSome: explained => explained.impl.winner.split('/')[0] ?? null })
+      const owner = Option.getOrNull(Option.map(plan, explained => explained.impl.winner.split('/')[0] ?? null))
       const exposure = declared.get(operation.id)
       const kind = operation.kind === 'query' ? 'query' : 'mutation'
       const tool: ToolkitTool = {

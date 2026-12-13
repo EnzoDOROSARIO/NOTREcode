@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Option, Record, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { pluginPackageRoot } from './package-root.ts'
 
@@ -16,13 +16,7 @@ const uiPackages = {
 } as const
 
 /** A package whose entry cannot be resolved (a bundled CLI without it) has no root: `ui.module` then says so. */
-const builtinUiRoots = () =>
-  Object.fromEntries(
-    Object.entries(uiPackages).flatMap(([id, specifier]) => {
-      const root = pluginPackageRoot(specifier)
-      return root === undefined ? [] : [[id, root] as const]
-    }),
-  )
+const builtinUiRoots = () => Record.getSomes(Record.map(uiPackages, specifier => Option.fromUndefinedOr(pluginPackageRoot(specifier))))
 
 export const layoutBuiltin = (): BuiltinPlugin =>
   builtin({

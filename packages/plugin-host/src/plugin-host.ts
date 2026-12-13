@@ -13,6 +13,7 @@ import {
   Path,
   type PlatformError,
   PubSub,
+  Record,
   Ref,
   Schema,
   Scope,
@@ -578,7 +579,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const imports = request.imports ?? (yield* history.importsOf(request.files))
         const keys = Object.keys(request.files).sort()
         const changed = keys.filter(key => before[key] !== request.files[key] || beforeImports[key] !== imports[key])
-        yield* prepareSources(changed.flatMap(key => Option.match(history.fileOf(key), { onNone: () => [], onSome: file => [path.dirname(file)] })))
+        yield* prepareSources(changed.flatMap(key => Option.toArray(Option.map(history.fileOf(key), file => path.dirname(file)))))
         const identityOf = (key: string) => imports[key] ?? request.files[key] ?? ''
         const imported = keys.filter(key => !cache.has(`${key}@${identityOf(key)}`))
         // A plugin whose content or graph changed must run what is on disk now: its source directory's graph drops what
@@ -667,12 +668,10 @@ export const makePluginHost = (options: PluginHostOptions) =>
               const current = yield* Ref.get(serving)
               if (Option.isNone(current) || current.value.entry.files[loaded.key] !== loaded.hash) return
               const from = current.value.entry
-              const files = Object.fromEntries(
-                Object.entries(from.files).flatMap(([key, hash]) => {
-                  if (key !== loaded.key) return [[key, hash]]
-                  return Option.isSome(previous) ? [[key, previous.value]] : []
-                }),
-              )
+              const files = Option.match(previous, {
+                onNone: () => Record.remove(from.files, loaded.key),
+                onSome: hash => ({ ...from.files, [loaded.key]: hash }),
+              })
               // `imports: 'closure'` runs the files on disk, so the version that takes over is written back before it loads.
               if (followsImports) yield* history.restore(files)
               const attempt = yield* Effect.result(load({ files, settle: { status: 'reverted', reason, refused: { [loaded.key]: loaded.hash } } }))
@@ -768,7 +767,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       const current = yield* Ref.get(serving)
       const served: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
       const refusals = yield* history.refusals
-      const files: Record<string, string> = {}
+      const files: { [key: string]: string } = {}
       const imports = { ...disk.imports }
       const refused: Array<string> = []
       for (const [key, hash] of Object.entries(disk.files)) {
@@ -938,7 +937,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         // With `imports: 'closure'` the loader reads the files on disk: a version served from history is written back.
         if (followsImports) yield* history.restore(files)
         // The edits on disk stay when files are not restored; refusing them keeps the next file event from undoing the revert.
-        const refused = Object.fromEntries(Object.entries(disk.files).filter(([key, hash]) => files[key] !== hash))
+        const refused = Record.filter(disk.files, (hash, key) => files[key] !== hash)
         const settle: Settle =
           input.restoreFiles || Object.keys(refused).length === 0 ? { status: 'reverted', reason } : { status: 'reverted', reason, refused }
         // Transactional: the directories end up holding either the version that now serves or the files they held before.

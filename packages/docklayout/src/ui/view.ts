@@ -5,7 +5,7 @@ import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Record, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import { Rails } from '../layout/rail-ops.ts'
@@ -767,7 +767,7 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
 const dockActions = {
   left: [openTab, { action: 'toMain', title: 'Move to main area' }, { action: 'toRight', title: 'Move to right sidebar' }],
   right: [openTab, { action: 'toMain', title: 'Move to main area' }, { action: 'toLeft', title: 'Move to left sidebar' }],
-} satisfies Readonly<Record<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>>
+} satisfies Record.ReadonlyRecord<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>
 
 const pathKey = (path: ReadonlyArray<number>) => path.join('.')
 
@@ -920,7 +920,7 @@ const menuGlyphs = {
   folder: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10v6'/%3E%3Cpath d='M9 13h6'/%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E")`,
   }),
-} satisfies Record<GroupAction | 'restore' | 'layout' | 'reset' | 'revert' | 'rename' | 'remove' | 'folder', string>
+} satisfies Record.ReadonlyRecord<GroupAction | 'restore' | 'layout' | 'reset' | 'revert' | 'rename' | 'remove' | 'folder', string>
 
 /** The shape every menu icon shares; each entry of `menuGlyphs` adds only its outline, so the page ships one copy. */
 const menuGlyph = css.class(maskBase)
@@ -931,8 +931,8 @@ type MenuGlyph = keyof typeof menuGlyphs
 type Hosted<R> = Exclude<R, IslandParams | IslandInstance>
 
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
-const paramsText = (params: Params): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))
+const paramsText = (params: Params): Record.ReadonlyRecord<string, string> =>
+  Record.map(params, value => (typeof value === 'string' ? value : JSON.stringify(value)))
 
 /** Asks for a body's code once its placeholder is on the page. */
 const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
@@ -2354,7 +2354,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     }
 
     /** A host's foot launcher dropped on a rail section (HTML drag, `Rails.launcherDrag`): it moves to that section. */
-    const launcherDrop = (side: 'left' | 'right', section: 'top' | 'foot') => (drop: { readonly data: Readonly<Record<string, string>> }) => {
+    const launcherDrop = (side: 'left' | 'right', section: 'top' | 'foot') => (drop: { readonly data: Record.ReadonlyRecord<string, string> }) => {
       const item = drop.data[Rails.launcherDrag]
       return item === undefined || item === '' ? undefined : wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetSection', item, section, side } }))
     }

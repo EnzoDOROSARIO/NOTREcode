@@ -79,7 +79,7 @@ describe('every recorded claude session conforms to the claude-code protocol', (
               onNone: () => [],
               onSome: assistant =>
                 assistant.message.content.flatMap(block =>
-                  Option.match(Schema.decodeUnknownOption(TextBlock)(block), { onNone: () => [], onSome: text => [text.text] }),
+                  Option.toArray(Option.map(Schema.decodeUnknownOption(TextBlock)(block), text => text.text)),
                 ),
             }),
           )

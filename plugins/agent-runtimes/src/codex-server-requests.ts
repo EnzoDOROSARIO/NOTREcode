@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Record, Schema } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 
 /**
@@ -21,7 +21,7 @@ const fieldsOf = (params: Schema.Json | undefined): typeof Fields.Type => Option
  * but the ids, which the row already carries.
  */
 const permissionOf = (id: string | number, method: string, fields: typeof Fields.Type): PermissionRequest => {
-  const input = Object.fromEntries(Object.entries(fields).filter(([name]) => name !== 'threadId' && name !== 'turnId' && name !== 'itemId'))
+  const input = Record.filter(fields, (_value, name) => name !== 'threadId' && name !== 'turnId' && name !== 'itemId')
   const itemId = fields['itemId']
   const tool =
     method.startsWith('item/fileChange') || method === 'applyPatchApproval' ? 'file_change' : method.startsWith('item/permissions') ? 'permissions' : 'shell'
@@ -47,7 +47,7 @@ const UserInputParams = Schema.Struct({
 
 const userInputAnswers = Effect.fn('codex user input answer')(function* (answerers: ServerRequestAnswerers, params: Schema.Json | undefined) {
   const decoded = Schema.decodeUnknownOption(UserInputParams)(params)
-  const answers: Record<string, Schema.Json> = {}
+  const answers: { [id: string]: Schema.Json } = {}
   if (Option.isNone(decoded) || answerers.question === undefined) return { answers }
   for (const asked of decoded.value.questions) {
     // A secret typed into a notrecode question would be stored with the thread: it is left unanswered instead.

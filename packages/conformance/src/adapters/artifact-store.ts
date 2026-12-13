@@ -8,7 +8,7 @@ type Store = ArtifactStore['Service']
 const keyOf = (seed: string) => `sha256:${seed.repeat(64).slice(0, 64)}`
 const everyByte = Uint8Array.from({ length: 256 }, (_, index) => index)
 const describe = (bytes: Option.Option<Uint8Array>) =>
-  Option.match(bytes, { onNone: () => null, onSome: value => ({ length: value.length, sum: value.reduce((total, byte) => total + byte, 0) }) })
+  Option.getOrNull(Option.map(bytes, value => ({ length: value.length, sum: value.reduce((total, byte) => total + byte, 0) })))
 
 /** What `ArtifactStore` promises (plugins/artifacts/src/blob-store.ts): bytes by content key, idempotent writes. */
 const artifactStoreCases: ReadonlyArray<AdapterCase<Store>> = [

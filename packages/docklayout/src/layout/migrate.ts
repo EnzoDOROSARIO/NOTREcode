@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Effect, Record, Schema } from 'effect'
 import { documentVersion, LayoutDocument, LayoutDocumentInvalid, LayoutDocumentV1 } from './document.ts'
 import { Layouts } from './ops.ts'
 import { emptyLayout } from './schema.ts'
@@ -39,7 +39,7 @@ const pruneKinds = (document: LayoutDocument, known: (kind: string) => boolean):
   const unknown = Object.values(document.layout.panels).filter(panel => !known(panel.kind))
   if (unknown.length === 0) return document
   const layout = unknown.reduce((next, panel) => Layouts.closePanel(next, { panel: panel.id }), document.layout)
-  const states = Object.fromEntries(Object.entries(document.states).filter(([id]) => layout.panels[id] !== undefined))
+  const states = Record.filter(document.states, (_state, id) => layout.panels[id] !== undefined)
   return { ...document, layout, states }
 }
 

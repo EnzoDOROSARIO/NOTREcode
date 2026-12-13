@@ -5,7 +5,7 @@ import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Host } from '@notrecode/host'
-import { Cause, Clock, Deferred, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, Schema, Stream } from 'effect'
+import { Cause, Clock, Deferred, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Record, Redacted, Ref, Schema, Stream } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import type { ExternalImage, ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, type ExternalReasoningEffort } from '@notrecode/agent-runtime-contracts/turn'
@@ -163,7 +163,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
   readonly extraArgs: ReadonlyArray<string>
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
-  readonly environment: Readonly<Record<string, string | null>>
+  readonly environment: Record.ReadonlyRecord<string, string | null>
   readonly protocol: ExternalProtocol
   readonly prompt: string
   readonly sessionId: string | null
@@ -228,8 +228,8 @@ const secretPrefix = 'secret:'
  * request (which carries the reference). A reference that cannot be resolved fails the turn instead of starting a CLI
  * with no credential.
  */
-const resolveProfile = Effect.fn('profile resolve')(function* (environment: Readonly<Record<string, string | null>>) {
-  const resolved: Record<string, string | undefined> = {}
+const resolveProfile = Effect.fn('profile resolve')(function* (environment: Record.ReadonlyRecord<string, string | null>) {
+  const resolved: { [name: string]: string | undefined } = {}
   const secrets = yield* Effect.serviceOption(Secrets)
   for (const [name, value] of Object.entries(environment)) {
     if (value === null || !value.startsWith(secretPrefix)) {
@@ -249,8 +249,7 @@ const resolveProfile = Effect.fn('profile resolve')(function* (environment: Read
 })
 
 /** This process's environment without the unset entries a snapshot may hold. */
-const inherited = (env: Readonly<Record<string, string | undefined>>) =>
-  Object.fromEntries(Object.entries(env).flatMap(([key, value]) => (value === undefined ? [] : [[key, value] as const])))
+const inherited = (env: Record.ReadonlyRecord<string, string | undefined>) => Record.getSomes(Record.map(env, value => Option.fromUndefinedOr(value)))
 
 /**
  * The environment a CLI child gets: the protocol's own defaults first (`ExternalProtocol.environment`), the caller's
@@ -260,12 +259,12 @@ const inherited = (env: Readonly<Record<string, string | undefined>>) =>
  * every turn a SchemaError, measured 2026-12-08).
  */
 export const spawnEnvironment = (input: {
-  readonly protocol?: Readonly<Record<string, string>>
-  readonly environment: Readonly<Record<string, string | null>>
-  readonly profile: Readonly<Record<string, string | undefined>>
-  readonly terminal: Readonly<Record<string, string | undefined>> | undefined
-  readonly gateway: Readonly<Record<string, string>>
-}): Record<string, string> => {
+  readonly protocol?: Record.ReadonlyRecord<string, string>
+  readonly environment: Record.ReadonlyRecord<string, string | null>
+  readonly profile: Record.ReadonlyRecord<string, string | undefined>
+  readonly terminal: Record.ReadonlyRecord<string, string | undefined> | undefined
+  readonly gateway: Record.ReadonlyRecord<string, string>
+}): { [name: string]: string } => {
   const layers = [input.protocol ?? {}, input.terminal ?? {}, input.profile, input.gateway]
   const cleared = new Set(Object.entries(input.environment).flatMap(([name, value]) => (value === null ? [name] : [])))
   return Object.fromEntries(

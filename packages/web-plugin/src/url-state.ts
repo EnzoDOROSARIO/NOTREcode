@@ -1,18 +1,18 @@
 import { Command } from '@effect/ui'
-import { Effect, Option, Schema, SchemaGetter, Stream } from 'effect'
+import { Effect, Option, Record, Schema, SchemaGetter, Stream } from 'effect'
 import { addressChanges } from './address-changes.ts'
 import { IslandInstance } from './island.ts'
 
 const where = (): Location | undefined => (typeof globalThis.location === 'undefined' ? undefined : globalThis.location)
 
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
-type UrlPatch = Readonly<Record<string, string | null>>
+type UrlPatch = Record.ReadonlyRecord<string, string | null>
 
 /** Each changed field as the address bar spells it, by field name: `null` for a default, which a link leaves out. */
-type FieldTexts = Readonly<Record<string, string | null>>
+type FieldTexts = Record.ReadonlyRecord<string, string | null>
 
 /** A panel's URL fields: each one a Schema from the text the address bar carries to the value the view reads. */
-type PanelUrlFields = Readonly<Record<string, Schema.Codec<unknown, string>>>
+type PanelUrlFields = Record.ReadonlyRecord<string, Schema.Codec<unknown, string>>
 
 /** The values a panel's fields decode to, every one filled in. */
 export type PanelUrlValues<Fields extends PanelUrlFields> = Schema.Struct<Fields>['Type']
@@ -49,7 +49,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
   readonly defaults: PanelUrlValues<Fields>
   private readonly struct: Schema.Struct<Fields>
   /** Each default as the address bar spells it: what a missing or undecodable parameter reads as. */
-  private readonly defaultTexts: Readonly<Record<string, string>>
+  private readonly defaultTexts: Record.ReadonlyRecord<string, string>
 
   /** The Command definition `load` issues, for a scene to resolve with this panel's values. */
   readonly reading
@@ -107,7 +107,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
   decode(options: { readonly instance: string; readonly search: string }): PanelUrlValues<Fields> {
     const search = new URLSearchParams(options.search)
     const read = (name: string) => search.get(this.nameOf({ instance: options.instance, name })) ?? search.get(this.nameOf({ instance: '', name }))
-    const texts: Record<string, string> = {}
+    const texts: { [name: string]: string } = {}
     for (const [name, schema] of Object.entries(this.fields)) {
       const carried = read(name)
       texts[name] = carried !== null && Option.isSome(Schema.decodeUnknownOption(schema)(carried)) ? carried : (this.defaultTexts[name] ?? '')
@@ -174,7 +174,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
       const orphan = [...carried.keys()]
         .map(key => (key.startsWith(`p.${this.plugin}.`) ? key.slice(this.plugin.length + 3).split('.')[0] : undefined))
         .find(id => id !== undefined && id !== panel.id && panelId.test(id) && !panel.live(id))
-      const claimed: Record<string, string | null> = {}
+      const claimed: { [name: string]: string | null } = {}
       for (const from of ['', ...(orphan === undefined ? [] : [orphan])])
         for (const name of Object.keys(this.fields)) {
           const left = carried.get(this.nameOf({ instance: from, name }))
@@ -203,7 +203,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
   }
 
   private texts(values: Partial<PanelUrlValues<Fields>>) {
-    return Object.fromEntries(
+    return Record.fromEntries(
       Object.entries(values).flatMap(([name, value]) => {
         const schema = this.fields[name]
         if (schema === undefined || value === undefined) return []
@@ -214,7 +214,7 @@ export class PanelUrl<Fields extends PanelUrlFields> {
   }
 
   private named(options: { readonly instance: string; readonly texts: FieldTexts }): UrlPatch {
-    return Object.fromEntries(
+    return Record.fromEntries(
       Object.entries(options.texts).flatMap(([name, text]) => [
         ...(options.instance === '' ? [] : [[this.nameOf({ instance: '', name }), null] as const]),
         [this.nameOf({ instance: options.instance, name }), text] as const,

@@ -80,7 +80,7 @@ const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(JsonOb
 
 const versionOf = (line: string, field: 'formatVersion' | 'recordVersion') => {
   const parsed = decodeJsonObject(line)
-  return Option.match(parsed, { onNone: (): typeof VersionValue.Type => undefined, onSome: object => object[field] })
+  return Option.getOrUndefined(Option.map(parsed, object => object[field]))
 }
 
 const decodeLineAt = (text: string, line: number) =>

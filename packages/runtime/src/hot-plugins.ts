@@ -1,7 +1,7 @@
 import { Host } from '@notrecode/host'
 import { importClosure, makeModuleGraph, type ModuleGraph } from '@notrecode/plugin-host'
 import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
 import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
@@ -118,13 +118,8 @@ const isArrow = (value: unknown): value is (...args: ReadonlyArray<unknown>) => 
  * Only arrow functions are wrapped (they have no `prototype`): a class or a `function` keeps its identity, so `new` and
  * `instanceof` on what the module exports still work.
  */
-const stampModule = (module: Record<string, unknown>, stamp: string): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(module).map(([key, value]) => {
-      if (isArrow(value)) return [key, (...args: ReadonlyArray<unknown>) => stampResult(value(...args), stamp)]
-      return [key, stampResult(value, stamp)]
-    }),
-  )
+const stampModule = (module: Record.ReadonlyRecord<string, unknown>, stamp: string): Record.ReadonlyRecord<string, unknown> =>
+  Record.map(module, value => (isArrow(value) ? (...args: ReadonlyArray<unknown>) => stampResult(value(...args), stamp) : stampResult(value, stamp)))
 
 /* oxlint-enable antislop/no-unknown-parameters, antislop/no-unknown-returns, antislop/no-known-value-widening, antislop/no-unsafe-dictionary-type */
 

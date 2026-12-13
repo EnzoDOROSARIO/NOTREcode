@@ -3,7 +3,7 @@ import { InvalidInput, OperationFailed, type WireError } from '@notrecode/kernel
 import type { Participant } from '@notrecode/kernel/invocation'
 import type { AnyOperation, OperationDef } from '@notrecode/kernel/operation'
 import type { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
-import { Effect, Ref, Schema, Stream } from 'effect'
+import { Effect, Record, Ref, Schema, Stream } from 'effect'
 import type { ReplayRecord } from './records.ts'
 
 /** What a call by id fails with, as `@notrecode/sdk` names it: the replay library sits below the SDK. */
@@ -76,7 +76,7 @@ const firstDifferenceOf = (options: {
  * never matches the replay's, and the rest of the input is what says the replay took the recorded path.
  */
 const withoutIntentKey = (input: Schema.Json | undefined): Schema.Json | undefined =>
-  isJsonObject(input) && Object.hasOwn(input, 'idempotencyKey') ? Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'idempotencyKey')) : input
+  isJsonObject(input) && Object.hasOwn(input, 'idempotencyKey') ? Record.remove(input, 'idempotencyKey') : input
 
 /** A record that delivers something to a running stream, as opposed to the call that opened it. */
 const isStreamDelivery = (record: ReplayRecord): record is StreamDelivery => record.kind === 'item' || record.kind === 'end' || record.kind === 'cancel'

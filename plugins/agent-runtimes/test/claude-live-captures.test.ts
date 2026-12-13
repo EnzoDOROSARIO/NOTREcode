@@ -49,7 +49,7 @@ const pick =
   <A>(decode: (data: typeof Schema.Json.Type) => Option.Option<A>, dir: string) =>
   (entries: ReadonlyArray<Entry>) =>
     entries.flatMap(entry =>
-      entry.dir === dir ? Option.match(decode(entry.data), { onNone: () => [], onSome: value => [{ at: entry.at, t: entry.t, value }] }) : [],
+      entry.dir === dir ? Option.toArray(Option.map(decode(entry.data), value => ({ at: entry.at, t: entry.t, value }))) : [],
     )
 const sentUsers = pick(Schema.decodeUnknownOption(SentUser), 'stdin')
 const lifecycles = pick(Schema.decodeUnknownOption(Lifecycle), 'stdout')

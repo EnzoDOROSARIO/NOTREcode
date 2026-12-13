@@ -2,7 +2,7 @@
 import { assert, describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { BrowserHost, Html } from '@effect/ui/html'
-import { Effect, Layer, Ref } from 'effect'
+import { Effect, Layer, Record, Ref } from 'effect'
 import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { LayoutStore } from '../src/store.ts'
 import { createRegistry } from '../src/ui/body.ts'
@@ -101,7 +101,7 @@ describe('switching named layouts', () => {
 
   it.effect('saves the left layout before it reads the next, through the chip’s menu, and names the next one', () =>
     Effect.gen(function* () {
-      const saved = yield* Ref.make<Record<string, LayoutDocument>>({ Review: layoutDoc('notes'), Write: layoutDoc('traces') })
+      const saved = yield* Ref.make<Record.ReadonlyRecord<string, LayoutDocument>>({ Review: layoutDoc('notes'), Write: layoutDoc('traces') })
       const store = Layer.succeed(LayoutStore, {
         load: Effect.succeed({ ...layoutDoc('usage'), preset: 'Review' }),
         save: () => Effect.void,
@@ -109,7 +109,7 @@ describe('switching named layouts', () => {
           list: Effect.map(Ref.get(saved), all => Object.entries(all).map(([name, each]) => ({ name, panels: Object.keys(each.layout.panels).length }))),
           get: name => Effect.map(Ref.get(saved), all => all[name] ?? layoutDoc('missing')),
           save: (name, each) => Ref.update(saved, all => ({ ...all, [name]: each })),
-          remove: name => Ref.update(saved, all => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))),
+          remove: name => Ref.update(saved, all => Record.remove(all, name)),
         },
       })
       const registry = createRegistry<IslandParams>()
@@ -225,7 +225,7 @@ describe('switching named layouts', () => {
   // The saved layouts arrive after the menu opened (and after its other keys were labelled): each still names its key.
   it.effect('names Ctrl+Alt+1…9 beside saved layouts that load after the menu opened', () =>
     Effect.gen(function* () {
-      const saved = yield* Ref.make<Record<string, LayoutDocument>>({ Review: layoutDoc('notes'), Write: layoutDoc('traces') })
+      const saved = yield* Ref.make<Record.ReadonlyRecord<string, LayoutDocument>>({ Review: layoutDoc('notes'), Write: layoutDoc('traces') })
       const store = Layer.succeed(LayoutStore, {
         load: Effect.succeed(null),
         save: () => Effect.void,
