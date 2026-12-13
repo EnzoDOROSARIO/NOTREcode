@@ -16,7 +16,9 @@ export const workstreamGithubBuiltin = {
     capabilities: { operations: ['workstream.*'] },
   },
   load: async (config: WorkstreamGithubOptions) => {
-    const { workstreamGithubPlugin } = await import('./plugin.ts')
+    // Through the package name, not './plugin.ts': a core build leaves the package external, and its plugin code
+    // imports @notrecode/workstream and @notrecode/backlog, which such a build does not carry.
+    const { workstreamGithubPlugin } = await import('@notrecode/workstream-github')
     return [workstreamGithubPlugin(config)]
   },
 }
