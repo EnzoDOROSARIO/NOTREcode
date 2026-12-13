@@ -43,8 +43,12 @@ const schemaConstructors = [
 
 const repositoryRoot = new URL('../../..', import.meta.url).pathname
 
-/** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. */
-const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:design|web-plugin)\/src\//, /\/plugins\/docklayout\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
+/**
+ * Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. A plugin's boot
+ * page and the shell pieces it lends live under `src/web/` (`PageRoutes`, 0de5362b): folded the same way, or their css()
+ * calls ship the runtime.
+ */
+const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:design|web-plugin)\/src\//, /\/plugins\/docklayout\/src\//, /\/plugins\/[^/]+\/src\/(?:ui|web)\//]
 
 /**
  * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is
