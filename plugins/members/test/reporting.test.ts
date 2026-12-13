@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Exit } from 'effect'
 import { membersAdd, membersList, membersRemove, membersUpdate, orgsCreate } from '../src/contracts.ts'
 import { database, membersKernel, root } from './harness.ts'

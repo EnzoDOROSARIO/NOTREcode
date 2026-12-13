@@ -5,7 +5,11 @@
  * never a raw delete of a folder another plugin tracks.
  */
 
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'

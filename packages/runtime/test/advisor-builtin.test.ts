@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { exposureOf, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'

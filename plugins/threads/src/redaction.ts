@@ -1,4 +1,5 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, type Schema } from 'effect'
 import { type Message, type MessagePart, type MessagesEvent, messagesList, messagesWatch } from './contracts.ts'
 

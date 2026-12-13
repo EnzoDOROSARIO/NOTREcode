@@ -9,7 +9,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { anthropicProvider, modelsInvoke } from '@notrecode/models'
 import { Config, Console, Effect, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'

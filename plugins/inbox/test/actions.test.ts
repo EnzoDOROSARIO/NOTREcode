@@ -1,17 +1,12 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import {
-  CallerGrant,
-  contribute,
-  CurrentInvocation,
-  CurrentPin,
-  defineOperation,
-  definePlugin,
-  type KernelShape,
-  Verdict,
-  type WireError,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type WireError } from '@notrecode/kernel/errors'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { CurrentPin } from '@notrecode/kernel/pin'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { NotificationActionRefused, NotificationKinds, notifyAct, notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'

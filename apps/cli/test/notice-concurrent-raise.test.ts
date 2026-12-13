@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Notice } from '@notrecode/kernel'
+import type { Notice } from '@notrecode/kernel/notices'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Stdio, Stream } from 'effect'
 import { noticeSink } from '../src/notices.ts'
 import { bufferedOutput } from '../src/output.ts'

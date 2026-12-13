@@ -1,4 +1,5 @@
-import { defineOperation, ParticipantSchema } from '@notrecode/kernel'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**

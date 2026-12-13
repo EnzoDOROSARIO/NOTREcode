@@ -19,7 +19,7 @@
  *
  * Numbers and the decision: `apps/cli/bench/ops-registry-profile.md`.
  */
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'

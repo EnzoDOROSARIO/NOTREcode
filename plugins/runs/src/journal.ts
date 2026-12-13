@@ -1,4 +1,4 @@
-import type { PinRef } from '@notrecode/kernel'
+import type { PinRef } from '@notrecode/kernel/kernel-service'
 import { type Migration, transaction } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

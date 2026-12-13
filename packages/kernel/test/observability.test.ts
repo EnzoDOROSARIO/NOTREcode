@@ -1,19 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Context, Effect, Queue, Schema, Stream } from 'effect'
-import {
-  contribute,
-  DecisionLog,
-  defineOperation,
-  definePlugin,
-  makeDecisionRing,
-  makeKernel,
-  type ObserveEvent,
-  type ObserverFailure,
-  type Plugin,
-  Verdict,
-  WireError,
-  withInvocation,
-} from '../src/index.ts'
+import { contribute, type ObserveEvent, Verdict } from '../src/contribution.ts'
+import { WireError } from '../src/errors.ts'
+import { DecisionLog, makeDecisionRing } from '../src/explain.ts'
+import { withInvocation } from '../src/invocation.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { defineOperation } from '../src/operation.ts'
+import { type ObserverFailure } from '../src/plan.ts'
+import { definePlugin, type Plugin } from '../src/plugin.ts'
 import { coreThreads, threadsList, threadsWatch, toolsExecute } from './fixtures.ts'
 import { human } from './invocation.ts'
 

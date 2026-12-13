@@ -1,4 +1,7 @@
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'

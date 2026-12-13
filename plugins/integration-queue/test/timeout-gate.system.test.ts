@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { type CheckDefinition, checksRuns } from '@notrecode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path, Tracer } from 'effect'
 import { integrationsEnqueue } from '../src/contracts.ts'

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CallerOwner, makeKernel, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { hostEditors, hostOpen } from '../src/contracts.ts'

@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, invoke, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type InvokeError, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, FileSystem, Path, Schedule } from 'effect'
 import { processesLogs, processesShutdown, type ProcessesError as ProcessesFailure } from '../src/contracts.ts'
 import { processesPlugin, processesSupervisorPlugin } from '../src/index.ts'

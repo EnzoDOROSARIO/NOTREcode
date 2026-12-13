@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { type CheckDefinition, checksGet } from '@notrecode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

@@ -1,4 +1,4 @@
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { defineWorkBackend } from '@notrecode/workstream'
 import { Effect, Schema } from 'effect'
 import { GithubWorkBackend } from './backend.ts'

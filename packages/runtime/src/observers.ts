@@ -1,4 +1,5 @@
-import { type Contribution, definePlugin, type EachContribution, type Plugin } from '@notrecode/kernel'
+import { type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { type Duration, Effect, Latch, Ref } from 'effect'
 
 const quietTurns = 32

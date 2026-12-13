@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Effect, Exit, FileSystem, Option, Schema, Stream } from 'effect'
 import { createServer, type Plugin } from 'vite'

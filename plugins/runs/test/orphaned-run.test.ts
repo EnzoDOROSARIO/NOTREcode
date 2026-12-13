@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'

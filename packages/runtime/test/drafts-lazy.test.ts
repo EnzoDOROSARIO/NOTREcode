@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { DraftDocuments, draftsList, draftsOpen } from '@notrecode/drafts'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer } from 'effect'
 import { local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'

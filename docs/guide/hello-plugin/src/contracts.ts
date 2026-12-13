@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /** A typed error carries a `hint`: what to do next, never a dead end. */

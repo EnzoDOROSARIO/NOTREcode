@@ -1,7 +1,7 @@
 import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/compute/adapter'
 import { ComputeNotConfigured, type ComputeSpec, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, type Redacted } from 'effect'
 import type { DockerComputeOptions } from './options.ts'
 import type { ChildProcessSpawner } from 'effect/process'

@@ -1,4 +1,5 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'

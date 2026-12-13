@@ -1,5 +1,7 @@
 import { allowPeerOperations, capabilitiesAccept, capabilitiesList, type HeldCapability } from '@notrecode/federation/contracts'
-import { contribute, type EachContribution, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Exit } from 'effect'
 import { type Profile, participantsAnnounce, participantsAvatar, participantsGet, participantsSet } from './contracts.ts'
 

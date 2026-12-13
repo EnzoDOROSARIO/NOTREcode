@@ -1,6 +1,6 @@
 import type { KeyIdentity } from '@notrecode/federation/identity'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
 import { Authenticate, serveSocket, Unauthenticated } from '@notrecode/transport'
 import { Cause, Clock, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'

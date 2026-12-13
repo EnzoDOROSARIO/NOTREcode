@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { healthList, healthReport } from '@notrecode/observability'
 import { Deferred, Effect, Layer } from 'effect'
 import { local, runtimeInfo } from '../src/index.ts'

@@ -1,5 +1,7 @@
 import { ContentHash } from '@notrecode/kernel/hash'
-import { type Contribution, contribute, defineOperation, Kernel } from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Config, Duration, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

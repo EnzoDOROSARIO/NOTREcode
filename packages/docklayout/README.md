@@ -158,7 +158,7 @@ CLI: `apps/cli/test/docklayout.test.ts` drives the generated `notre docklayout p
 ## Progress (2026-11-25, h-design)
 
 1. Renamed `@notrecode/layout` → `@notrecode/docklayout` (ops `docklayout.*`, built-in `docklayout`, tables `docklayout_*` with the old rows copied).
-2. `whenLoaded` comes from `@notrecode/kernel` (the local copy is gone).
+2. `whenLoaded` comes from `@notrecode/kernel/when-loaded` (the local copy is gone).
 3. Plugins serve their own `ui/` with `serveUiFolder`; the runtime's built-in passes `uiRoots` for built-ins that ship UI (members), resolved from the package.
 4. The view: live tab titles (`panelTitle` view input), the strip's controls as SVG glyphs, close buttons on the selected or hovered tab, every registered kind in the group menu ("New …"), `slot.item` to draw one slot item, bodies keyed by panel id, tab keys ignore modified presses (Ctrl+Alt+Enter reached the tab's Enter), floating groups styled by their real attribute (`data-wb-floating`).
 5. `OpenedPanel.replace`: show another instance in the focused panel of the same kind (a sidebar pick retargets the thread tab; Ctrl/⌘+Enter or a middle click opens a new one). `Layouts.retargetPanel`.

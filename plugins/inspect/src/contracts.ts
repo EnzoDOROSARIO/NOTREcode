@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ResolvedSource } from '@notrecode/runtime-contracts/config-resolve'
 import { SlotName } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'

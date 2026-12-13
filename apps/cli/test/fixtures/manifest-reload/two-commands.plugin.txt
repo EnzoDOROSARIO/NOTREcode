@@ -1,6 +1,8 @@
 // The same plugin file as `one-command.plugin.txt`, after a person adds a second exposed query: `greet.cheer` is the
 // operation the hot reload is expected to turn into a `notre greet cheer` command (plans/17 T8).
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 

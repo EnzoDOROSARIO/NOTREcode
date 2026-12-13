@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type AgentLoopSettings, agentLoopPlugin } from '@notrecode/agent-loop'
-import { definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { instructionsPlugin } from '@notrecode/instructions'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { type RunState, runsWatch } from '@notrecode/runs'

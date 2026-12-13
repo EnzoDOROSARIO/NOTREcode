@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { KnownProject, ProjectBrowseRefused, ProjectUnavailable } from '@notrecode/threads/projects'
 import { ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'

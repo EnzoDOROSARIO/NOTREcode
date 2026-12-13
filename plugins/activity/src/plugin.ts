@@ -1,4 +1,7 @@
-import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant, CallerOwner } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { activityPanel } from './ui-metadata.ts'
 import { Clock, Effect, Option } from 'effect'

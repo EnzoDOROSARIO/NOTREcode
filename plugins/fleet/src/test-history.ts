@@ -5,7 +5,9 @@
  * installation database (which the fleet plugin does not own).
  */
 
-import { contribute, defineOperation, invoke } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Schema } from 'effect'
 import { type TestResult, testsPlan, testsRun } from './contracts.ts'

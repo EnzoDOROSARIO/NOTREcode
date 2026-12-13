@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { layoutGet, layoutPresetsApply, layoutPresetsGet, layoutPresetsSave, layoutSet } from '../src/contracts.ts'

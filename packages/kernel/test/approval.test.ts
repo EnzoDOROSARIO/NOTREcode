@@ -1,18 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Option, Schema } from 'effect'
-import {
-  type ApprovalIssuerShape,
-  claimApprovalIssuer,
-  contribute,
-  CurrentApproval,
-  defineOperation,
-  definePlugin,
-  Kernel,
-  makeApprovalIssuer,
-  makeKernel,
-  Verdict,
-  withApproval,
-} from '../src/index.ts'
+import { type ApprovalIssuerShape, CurrentApproval, makeApprovalIssuer, withApproval } from '../src/approval.ts'
+import { claimApprovalIssuer } from '../src/approval-claim.ts'
+import { contribute, Verdict } from '../src/contribution.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { Kernel } from '../src/kernel-service.ts'
+import { defineOperation } from '../src/operation.ts'
+import { definePlugin } from '../src/plugin.ts'
 import { coreThreads, threadsCreate } from './fixtures.ts'
 
 const asking = definePlugin({

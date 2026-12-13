@@ -1,4 +1,7 @@
-import { contribute, defineOperation, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/mcp/contracts'

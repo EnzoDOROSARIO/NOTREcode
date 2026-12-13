@@ -1,4 +1,4 @@
-import { contribute, type Contribution } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Effect } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { GitCommandFailed, JjCommandFailed, Workspace, WorkspaceMissingDirectory, WorkspaceNotFound, WorkspaceStorageFailure } from './contracts.ts'

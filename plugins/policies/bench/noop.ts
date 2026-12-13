@@ -19,7 +19,11 @@
  * with what else the machine runs, so read the ratio inside one run, never one number across machines.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'

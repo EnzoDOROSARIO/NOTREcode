@@ -1,4 +1,5 @@
-import { CallerGrant, CallerOwner, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'

@@ -9,21 +9,13 @@ import {
   threadRowKind,
   threadsPaletteScope,
 } from './ui-metadata.ts'
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  delegationChain,
-  definePlugin,
-  InvalidInput,
-  Kernel,
-  KernelHandle,
-  localParticipant,
-  type Participant,
-  Verdict,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { delegationChain } from '@notrecode/kernel/delegation'
+import { InvalidInput } from '@notrecode/kernel/errors'
+import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'

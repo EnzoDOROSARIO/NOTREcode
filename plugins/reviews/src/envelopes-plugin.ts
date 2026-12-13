@@ -1,14 +1,12 @@
-import {
-  type AnyOperation,
-  claimApprovalIssuer,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  Kernel,
-  WireError,
-  withApproval,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { withApproval } from '@notrecode/kernel/approval'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
+import { contribute } from '@notrecode/kernel/contribution'
+import { WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'

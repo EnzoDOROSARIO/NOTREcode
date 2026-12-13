@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { runsGet, runsList, runsRecover, runsRetry } from '@notrecode/runs/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

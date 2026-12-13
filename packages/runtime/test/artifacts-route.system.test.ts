@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Layer, Option } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'

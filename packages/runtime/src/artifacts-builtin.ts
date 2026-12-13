@@ -1,7 +1,7 @@
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { ArtifactsOptions as ArtifactsConfig } from '@notrecode/artifacts/options'
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'

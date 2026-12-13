@@ -1,4 +1,6 @@
-import { contribute, defineOperation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { type Account, AuthStatus, accountsList, accountsQuota, accountsStatus, localHost, Quota, type QuotaWindow } from './contracts.ts'
 

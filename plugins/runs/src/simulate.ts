@@ -13,7 +13,8 @@
  * journal); a simulation is what a workflow author reads before a run exists. Nothing here reads a clock: virtual time
  * starts at zero and every step advances it, so the trace of a seed is the same tomorrow and on another machine.
  */
-import { contribute, defineOperation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { RunLifecycle } from './run-machine.ts'
 import { RunState } from './run-schemas.ts'

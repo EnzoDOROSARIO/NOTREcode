@@ -1,4 +1,7 @@
-import { claimApprovalIssuer, contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeApi, codemodeOperations, codeRun, type CodemodeSettings, type ToolMode } from './contracts.ts'

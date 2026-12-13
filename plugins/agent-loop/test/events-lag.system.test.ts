@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'

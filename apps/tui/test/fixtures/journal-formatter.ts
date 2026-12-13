@@ -1,4 +1,6 @@
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools, type ToolDescriptor } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 

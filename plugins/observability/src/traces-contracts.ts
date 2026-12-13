@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { RunInspection, TraceDetail, TraceSummary } from './traces-schemas.ts'
 

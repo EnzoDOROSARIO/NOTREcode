@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { healthPlugin, healthReport } from '@notrecode/observability'
 import { healthNotificationKinds } from '@notrecode/observability/notification'
 import { runKind, runsPlugin, runsStart } from '@notrecode/runs'

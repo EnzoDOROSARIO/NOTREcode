@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Connection, localConnection } from '@notrecode/sdk'
 import { threadsMute, threadsSubscriptions, threadsUnsubscribe } from '@notrecode/thread-notify/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'

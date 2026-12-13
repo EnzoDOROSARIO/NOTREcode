@@ -1,4 +1,4 @@
-import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Clock, Context, Effect, Option, Schema } from 'effect'
 import { fnv1a } from './fingerprint.ts'
 import { HarnessUpdateOutcome, HarnessUpdateTarget } from './harness-update-schema.ts'

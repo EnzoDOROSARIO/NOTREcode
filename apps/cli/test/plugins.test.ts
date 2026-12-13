@@ -22,7 +22,9 @@ const greeterFiles = {
       },
     ],
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/greeter.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 export const configSchema = Schema.Struct({ greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))) })

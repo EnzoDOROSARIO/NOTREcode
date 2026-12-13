@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Option, Schema } from 'effect'
 import type { Spooled } from './keeper/client.ts'
 

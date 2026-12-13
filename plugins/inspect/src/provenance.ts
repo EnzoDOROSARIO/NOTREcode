@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { configResolve, type ResolvedSource } from '@notrecode/runtime-contracts/config-resolve'
 import { type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, Option, Schema } from 'effect'

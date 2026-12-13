@@ -1,18 +1,12 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { todosGet } from '@notrecode/agent-plan/contracts'
-import {
-  CallerGrant,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  Kernel,
-  minIdPrefix,
-  type Participant,
-  resolveIdPrefix,
-  Verdict,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   type RunDetail,

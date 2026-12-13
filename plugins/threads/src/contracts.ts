@@ -1,4 +1,6 @@
-import { defineOperation, type ParticipantKind, idempotencyKeyField } from '@notrecode/kernel'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { type ParticipantKind } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'

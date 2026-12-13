@@ -1,6 +1,7 @@
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { CallerGrant, Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsKinds } from '@notrecode/runs'
 import { Effect } from 'effect'
 import { live, spawns, threadWith, withSession } from './harness.ts'

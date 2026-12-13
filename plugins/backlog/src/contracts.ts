@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 

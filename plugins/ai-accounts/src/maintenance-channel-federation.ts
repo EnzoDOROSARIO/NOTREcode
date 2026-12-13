@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, defineOperation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { HarnessUpdatePlan, HarnessUpdatePlanStale, HarnessUpdateReport, HarnessUpdateUnavailable } from './harness-update-schema.ts'
 import { harnessUpdate, harnessUpdatePlan } from './version-update-contract.ts'

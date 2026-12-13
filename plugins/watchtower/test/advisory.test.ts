@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Queue } from 'effect'
 import { decideAsk, DecideRefused } from '../../decide/src/contracts.ts'
 import { decidePlugin } from '../../decide/src/plugin.ts'

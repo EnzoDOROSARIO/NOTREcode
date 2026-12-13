@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Exit, Schema } from 'effect'
 import { approvalDigest, awaitApproval, runKind, runsApprove, runsGet, runsStart } from '../src/index.ts'

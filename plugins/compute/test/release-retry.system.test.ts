@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/observability'
 import { Deferred, Effect, FileSystem, Path, Ref } from 'effect'
 import { ComputeFailure, computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computeGet, computeProvision, computeRelease } from '../src/index.ts'

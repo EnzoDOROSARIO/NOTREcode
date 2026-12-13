@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { PullPage, Plan, Written, WriteRequest } from '@notrecode/sync/contracts'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'

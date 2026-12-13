@@ -204,7 +204,10 @@ index d9e8f341ee..37349aa136 100644
 +import { appendFileSync } from 'node:fs'
  import { contributeUi } from '@notrecode/runtime-contracts/ui'
  import { modelsSettingsSection } from './ui-metadata.ts'
- import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@notrecode/kernel'
+ import { contribute } from '@notrecode/kernel/contribution'
+ import { type InvokeError } from '@notrecode/kernel/errors'
+ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+ import { definePlugin } from '@notrecode/kernel/plugin'
 @@ -75,20 +76,48 @@
    ...(timing.firstPartAt === undefined ? EMPTY_ATTRIBUTION : { ttftMs: Math.max(0, timing.firstPartAt - timing.started) }),
  })

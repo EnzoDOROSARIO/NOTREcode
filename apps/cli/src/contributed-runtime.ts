@@ -16,7 +16,8 @@ import {
   type ServerTarget,
   TuiReplayHost,
 } from '@notrecode/cli-plugin'
-import { Kernel, type Plugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'

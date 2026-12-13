@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'

@@ -1,4 +1,4 @@
-import type { Plugin } from '@notrecode/kernel'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, type PlatformServices } from '@notrecode/capability-builtins/builtins'
 import { capabilities, type Capability } from './capabilities.ts'
 import { ProfileStorageDrivers } from './profile-storage-drivers.ts'

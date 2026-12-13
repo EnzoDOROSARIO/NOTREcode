@@ -1,12 +1,6 @@
-import {
-  isStreamingOperation,
-  isUnaryOperation,
-  type AnyOperation,
-  type OperationDef,
-  type Participant,
-  type StreamKind,
-  type UnaryKind,
-} from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type AnyOperation, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
+import { isStreamingOperation, isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { Cause, Effect, Exit, type Schema, Stream } from 'effect'
 import { chatEffect, type ChatOptions, type ChatResult } from './chat.ts'
 import { type Connection, decodeJsonInput } from './connection.ts'

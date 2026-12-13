@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type Notice, Notices } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Notice, Notices } from '@notrecode/kernel/notices'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Logger, Path, Stream } from 'effect'
 import { Socket } from 'effect/socket'

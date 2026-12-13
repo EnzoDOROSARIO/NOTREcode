@@ -1,4 +1,4 @@
-import type { AnyOperation } from '@notrecode/kernel'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Result, Schema } from 'effect'
 
 type JsonSchema = typeof Schema.Json.Type

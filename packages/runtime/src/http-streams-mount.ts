@@ -1,4 +1,6 @@
-import { CurrentInvocation, isStreamingOperation, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
 import { type HttpStream, httpStreamPrefix, httpStreams, passiveContentType } from '@notrecode/runtime-contracts/http-streams'
 import { Effect, Option, Schema, Sink, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'

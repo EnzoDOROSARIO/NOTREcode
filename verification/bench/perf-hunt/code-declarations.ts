@@ -7,7 +7,7 @@
  * `declarationsFor` and the per-generation `declarationsCache`. The declarations are pure in the operation set of
  * a generation, so a `code.api` call per step paid the first number for the same text. JSON line, no timing assertion.
  */
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { declarationsCache, declarationsFor } from '../../../plugins/codemode/src/declarations.ts'
 

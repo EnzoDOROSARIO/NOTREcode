@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'

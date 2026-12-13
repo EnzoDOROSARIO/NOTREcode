@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /** Where a note is shared from: one user's own store, the notes of one project, notes every project can read, or one role's own notes. */

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const ThreadId = Schema.String.annotate({ description: 'The thread whose workspace publishes the pull request.' })

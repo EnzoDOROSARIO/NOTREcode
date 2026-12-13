@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'

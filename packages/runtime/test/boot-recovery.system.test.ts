@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecover, runsStart } from '@notrecode/runs'
 import type { RecoveryReport } from '@notrecode/runs/contracts'
 import { Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Ref } from 'effect'

@@ -15,7 +15,11 @@ import {
   Server,
   type ServerShape,
 } from '@notrecode/cli-plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, WireError, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { devicesList } from '@notrecode/relay/contracts'
 import { Config, Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { accountsAdd } from '../src/contracts.ts'

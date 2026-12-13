@@ -1,14 +1,9 @@
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  isUnaryOperation,
-  Kernel,
-  type Participant,
-  withInvocation,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
 import { modelsInvoke } from '@notrecode/models/contracts'

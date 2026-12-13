@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { PluginOperationFailed } from './contracts.ts'
 import { Effect, Schema } from 'effect'
 

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type KernelShape, Kernel as KernelTag } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape, Kernel as KernelTag } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import type { ScriptedStep } from '@notrecode/models'
 import { type ModelRequest } from '@notrecode/models/contracts'

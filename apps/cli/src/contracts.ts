@@ -1,4 +1,4 @@
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { operationsContracts, operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@notrecode/runtime'
 import {
   secretBackends,

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'

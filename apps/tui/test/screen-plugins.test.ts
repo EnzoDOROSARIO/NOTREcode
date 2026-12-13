@@ -58,7 +58,9 @@ const moveTo =
  * A plugin file with a version of its own: `hello.plugin.ts` in the installation's plugin directory, the file
  * `plugins.history` records and `plugins.revert` writes back.
  */
-const pluginFile = (version: string) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const pluginFile = (version: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const hello = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })

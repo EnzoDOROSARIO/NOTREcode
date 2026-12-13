@@ -1,6 +1,6 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { AgentPlanOptions } from '@notrecode/agent-plan/contracts'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { PoliciesOptions } from '@notrecode/policies/contracts'
 import { ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { ReferencesOptions } from '@notrecode/references/contracts'

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chatBridgeStatus } from '@notrecode/chat-bridge/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, Layer, Redacted } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type Invocation, type InvokeError } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { messagesSend, ThreadsStorageFailure, threadsCreate, threadsSearch, threadsWatch, type ThreadsEvent } from '@notrecode/threads/contracts'
 import { type Cause, Effect, Exit, FileSystem, Path, Queue, Scope, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'

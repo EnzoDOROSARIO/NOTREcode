@@ -1,4 +1,4 @@
-import { whenLoaded } from '@notrecode/kernel'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks } from './contracts.ts'
 

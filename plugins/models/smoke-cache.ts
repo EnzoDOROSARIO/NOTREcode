@@ -12,7 +12,7 @@
  * cacheable prefix (2 048 tokens on haiku), which would look like a broken cache instead of a too-short prompt.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { Config, Console, Effect, Layer, Option, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'

@@ -6,7 +6,11 @@ import { makeInboxPlugin } from '@notrecode/inbox'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate, threadsGet, threadsRename } from '@notrecode/threads/contracts'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import {
   clientsDisconnect,
   clientsRename,
@@ -21,7 +25,7 @@ import { serverClientNotificationKinds } from '@notrecode/server-clients/notific
 import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@notrecode/transport'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Schedule, Schema, Stream } from 'effect'
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'

@@ -1,4 +1,4 @@
-import { type Channel, type Invocation, type Participant, withInvocation } from '@notrecode/kernel'
+import { type Channel, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import type { Effect } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 

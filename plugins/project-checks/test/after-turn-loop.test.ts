@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'

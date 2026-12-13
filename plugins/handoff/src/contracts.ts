@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
 const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))

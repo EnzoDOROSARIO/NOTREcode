@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Process, ProcessesError } from '@notrecode/processes/contracts'
 import { Schema } from 'effect'
 import { ProjectScript } from './settings.ts'

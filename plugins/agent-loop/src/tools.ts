@@ -1,4 +1,6 @@
-import { type AnyOperation, isUnaryOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import type { ToolSpec } from '@notrecode/models/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'

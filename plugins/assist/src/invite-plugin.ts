@@ -1,4 +1,6 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Queue, Ref } from 'effect'
 import { AssistDeliverRefused, type AssistDelivery, assistDeliver } from './contracts.ts'

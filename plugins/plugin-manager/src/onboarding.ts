@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { Context, Effect, Option, Schema } from 'effect'
 import type { OnboardingStepStatus } from './contracts.ts'

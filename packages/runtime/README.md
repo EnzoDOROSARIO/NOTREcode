@@ -51,7 +51,7 @@ The composition root every entry point uses (CLI, server, worker, tests): it rea
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer } from 'effect'

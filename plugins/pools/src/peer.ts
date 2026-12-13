@@ -1,4 +1,6 @@
-import { type Kind, Kernel, type OperationDef, OperationFailed, type WireError } from '@notrecode/kernel'
+import { OperationFailed, type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type Kind, type OperationDef } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 import { PoolNotFound, PoolRefused, PoolsError, PoolsFailure } from './contracts.ts'
 

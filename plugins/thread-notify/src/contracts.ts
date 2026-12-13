@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /** A subscription that would wake the two threads forever, or a thread watching itself: the pair is not recorded. */

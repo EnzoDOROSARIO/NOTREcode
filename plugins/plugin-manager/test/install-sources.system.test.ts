@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { PlatformError } from 'effect'

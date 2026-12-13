@@ -1,4 +1,6 @@
-import { definePlugin, Kernel, KernelHandle, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind } from '@notrecode/runs/authoring'
 import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Effect, Exit, Schema } from 'effect'

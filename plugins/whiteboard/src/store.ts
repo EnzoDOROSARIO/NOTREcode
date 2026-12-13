@@ -1,4 +1,4 @@
-import { CurrentInvocation } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

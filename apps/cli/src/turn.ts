@@ -1,5 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@notrecode/agent-loop/contracts'
-import { type KernelShape, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import {
   type PendingApproval,
   type RunEvent,

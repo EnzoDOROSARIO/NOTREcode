@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'

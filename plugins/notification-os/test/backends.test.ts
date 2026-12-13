@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import type { NotificationEvent } from '@notrecode/runtime-contracts/notifications'
 import { clickedAction, deliverable, invocationOf } from '../src/index.ts'
 

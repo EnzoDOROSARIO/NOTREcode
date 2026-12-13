@@ -1,5 +1,6 @@
 import { BusLagged } from '@notrecode/events-bus'
-import { defineOperation, StreamStopped } from '@notrecode/kernel'
+import { StreamStopped } from '@notrecode/kernel/errors'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
 import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'

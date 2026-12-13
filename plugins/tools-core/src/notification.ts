@@ -1,4 +1,5 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import {
   type NotificationKind,
   NotificationKinds,

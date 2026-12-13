@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 
 export class NotFound extends Schema.TaggedError<NotFound>()('NotFound', { id: Schema.String }) {}

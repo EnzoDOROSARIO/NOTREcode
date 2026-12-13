@@ -107,7 +107,7 @@ OTLP header values must be `secret:ALIAS` references; they are resolved server-s
 ## Use
 
 ```ts
-import { layer as kernelLayer } from '@notrecode/kernel'
+import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { Layer } from 'effect'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { decisionRing, makeDecisionsPlugin, sqlUsageStore, tracerLayer, tracingPlugin, usagePlugin } from '@notrecode/observability'

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 

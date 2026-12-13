@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { fleetEnroll, fleetPlugin, fleetRun } from '../src/index.ts'

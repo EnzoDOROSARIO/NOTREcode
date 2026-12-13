@@ -57,7 +57,8 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsRead, shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, Layer } from 'effect'

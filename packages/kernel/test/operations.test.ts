@@ -1,18 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Option, Stream } from 'effect'
-import {
-  contribute,
-  DecisionLog,
-  type Decision,
-  definePlugin,
-  GenerationRejected,
-  Kernel,
-  makeKernel,
-  type Participant,
-  type Plugin,
-  Verdict,
-  withInvocation,
-} from '../src/index.ts'
+import { contribute, Verdict } from '../src/contribution.ts'
+import { GenerationRejected } from '../src/errors.ts'
+import { DecisionLog, type Decision } from '../src/explain.ts'
+import { type Participant, withInvocation } from '../src/invocation.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { Kernel } from '../src/kernel-service.ts'
+import { definePlugin, type Plugin } from '../src/plugin.ts'
 import { coreThreads, threadsCreate, threadsList, threadsWatch, toolsExecute } from './fixtures.ts'
 
 const plugin = (id: string, setup: Plugin['setup']): Plugin => definePlugin({ id, version: '1.0.0', setup })

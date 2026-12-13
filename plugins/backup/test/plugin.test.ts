@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { backupOperations } from '@notrecode/backup/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { builtinPlugins, local, type ProfileOptions, runtimeInfo, type Runtime } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 

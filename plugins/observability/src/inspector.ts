@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import { decisionsRecent, usageReport } from './contracts.ts'
 import type { TraceListQuery } from './trace-store.ts'

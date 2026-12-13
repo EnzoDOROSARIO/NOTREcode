@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { workspaceJjPlugin } from '@notrecode/workspace-jj'
 import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'

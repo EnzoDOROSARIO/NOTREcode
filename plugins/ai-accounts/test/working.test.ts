@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, runKind, runsPlugin, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { Effect, Schema } from 'effect'
 import { accountsAdd, accountsSelect, accountsWorking } from '../src/contracts.ts'

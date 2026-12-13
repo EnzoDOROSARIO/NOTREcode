@@ -1,18 +1,11 @@
 import { agentStopCheck } from '@notrecode/agent-loop/seams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type Invocation,
-  Kernel,
-  minIdPrefix,
-  resolveIdPrefix,
-  Verdict,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { migrate } from '@notrecode/storage'
 import { messagesList } from '@notrecode/threads/contracts'

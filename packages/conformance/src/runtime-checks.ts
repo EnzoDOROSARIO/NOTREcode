@@ -1,4 +1,7 @@
-import { GenerationRejected, type KernelOptions, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { GenerationRejected } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelOptions, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import type { Exposure } from '@notrecode/mcp'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Cause, Effect, Exit } from 'effect'

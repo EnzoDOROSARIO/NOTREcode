@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
 import { Effect, Schema } from 'effect'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import {

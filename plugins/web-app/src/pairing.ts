@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { ServerList, serversConfigKey, WebServer, WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'

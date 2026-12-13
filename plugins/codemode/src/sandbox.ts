@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import type { ApprovalRequired } from '@notrecode/kernel'
+import type { ApprovalRequired } from '@notrecode/kernel/errors'
 import { Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'

@@ -2,16 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@notrecode/docklayout/actions'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Host } from '@notrecode/host'
-import {
-  CallerSession,
-  type CallerSessionShape,
-  contribute,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  makeKernel as makeBareKernel,
-  OperationDenied,
-} from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { ToolSurfaces } from '@notrecode/mcp'

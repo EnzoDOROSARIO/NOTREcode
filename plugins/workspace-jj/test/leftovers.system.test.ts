@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'

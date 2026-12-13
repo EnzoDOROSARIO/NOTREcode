@@ -1,5 +1,5 @@
 import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Schema } from 'effect'
 import {

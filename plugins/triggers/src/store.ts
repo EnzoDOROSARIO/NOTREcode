@@ -1,4 +1,4 @@
-import { ParticipantSchema } from '@notrecode/kernel'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

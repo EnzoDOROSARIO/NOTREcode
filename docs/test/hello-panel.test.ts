@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import scratchpad from '../guide/hello-panel/src/plugin.ts'

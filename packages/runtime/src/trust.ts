@@ -1,5 +1,6 @@
 import { type FileChangeStamp, FileStamp, sameFileStamp } from '@notrecode/host'
-import { CurrentInvocation, defineOperation } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Cause, Clock, Config, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import {

@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Layer, Queue, Schema } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { type FinishedSpan, memoryUsageStore, usagePlugin } from '../src/index.ts'

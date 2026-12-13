@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Ref, Result, Stream } from 'effect'

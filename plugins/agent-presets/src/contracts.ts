@@ -1,5 +1,5 @@
 import { agentPresetsResolve, PresetResolution, PresetResolveFailed } from '@notrecode/agent-loop/seams'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 

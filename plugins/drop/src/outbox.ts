@@ -1,4 +1,6 @@
-import { CurrentInvocation, defineOperation, Kernel, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 import { Drop, DropFailure, DropId, DropKind, SealedEnvelope, textLimitBytes } from './contracts.ts'
 import { publishDropNotice } from './notification.ts'

@@ -7,7 +7,9 @@ import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 
 /** A plugin file as a person drops one into the installation's plugin directory: the public API, nothing else. */
-const droppedPlugin = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const droppedPlugin = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp'
 import { Effect, Schema } from 'effect'
 

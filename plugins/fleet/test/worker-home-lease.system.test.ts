@@ -11,7 +11,7 @@ import {
   Server,
   type ServerShape,
 } from '@notrecode/cli-plugin'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { workerCacheClearCommand } from '../src/cli/worker.ts'

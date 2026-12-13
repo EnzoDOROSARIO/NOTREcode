@@ -12,7 +12,8 @@ import {
   type ServerShape,
   type ServerTarget,
 } from '@notrecode/cli-plugin'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { fleetDrainCommand } from '../src/cli/drain.ts'
 import { fleetDrain, fleetWorkers } from '../src/contracts.ts'

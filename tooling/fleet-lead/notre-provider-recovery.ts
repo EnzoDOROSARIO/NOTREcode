@@ -21,18 +21,13 @@
  * starts an agent, resumes a session, replays a turn or calls `runs.retry`: the notice links the same thread's explicit
  * `agent.run` review and names the edits and effects to inspect.
  */
-import {
-  CallerGrant,
-  CallerOwner,
-  contribute,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  Kernel,
-  type KernelShape,
-  OperationDenied,
-  whenLoaded,
-} from '../../packages/kernel/src/index.ts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { backlogList } from '../../plugins/backlog/src/contracts.ts'
 import { notificationsSend } from '../../plugins/inbox/src/contracts.ts'
 import { activity, awaitTimer, runKind } from '../../plugins/runs/src/authoring.ts'

@@ -1,4 +1,6 @@
-import { OperationFailed, type OperationDef, type Participant, ResolutionError } from '@notrecode/kernel'
+import { OperationFailed, ResolutionError } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type OperationDef } from '@notrecode/kernel/operation'
 import { ProtocolError, type TransportClient } from '@notrecode/transport/client'
 import type { ReplayConnectionInterface, ReplayDivergence } from '@notrecode/replay'
 import { Effect, Layer, Predicate, Schema, Stream } from 'effect'

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Lockfile, pluginsEnable, pluginsInstall, pluginsPermissions, pluginsUpdate } from '../src/contracts.ts'
@@ -23,7 +23,9 @@ const writeVault = (options: { readonly directory: string; readonly version: str
     )
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'vault.ts'),
-      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+      `import { contribute } from '@notrecode/kernel/contribution'
+      import { defineOperation } from '@notrecode/kernel/operation'
+      import { definePlugin } from '@notrecode/kernel/plugin'
 import { Secrets } from '@notrecode/runtime'
 import { Effect, Redacted, Schema } from 'effect'
 

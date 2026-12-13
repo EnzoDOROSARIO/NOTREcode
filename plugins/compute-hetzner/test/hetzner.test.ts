@@ -15,7 +15,7 @@ import {
   computeRelease,
 } from '@notrecode/compute'
 import { fleetPlugin, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin, usageReport } from '@notrecode/observability'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

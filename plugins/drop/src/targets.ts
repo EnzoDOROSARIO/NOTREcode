@@ -1,4 +1,5 @@
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type DropFailure, DropFailure as Failure, type Target, type TargetCandidate } from './contracts.ts'
 import type { DropStore } from './store.ts'

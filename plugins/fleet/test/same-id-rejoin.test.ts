@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, PubSub, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type CoordinatorEvent } from '../src/coordinator.ts'

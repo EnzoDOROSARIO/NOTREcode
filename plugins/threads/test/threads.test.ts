@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { Effect, FileSystem, Path } from 'effect'

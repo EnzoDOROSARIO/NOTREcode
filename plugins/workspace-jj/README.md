@@ -332,7 +332,7 @@ plugin's setup captures the store and the JJ runner in its contributions. It con
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceJjPlugin } from '@notrecode/workspace-jj'

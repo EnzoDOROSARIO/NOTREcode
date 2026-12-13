@@ -1,4 +1,4 @@
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option } from 'effect'
 import { type Account, type AccountKind, AccountNotFound, InvalidAccount } from './contracts.ts'
 import { type AccountModelRow, type AccountModelSettings, type AccountModelSettingsChange } from './panel-contracts.ts'

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { checksGet } from '@notrecode/project-checks/contracts'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Logger, Tracer } from 'effect'

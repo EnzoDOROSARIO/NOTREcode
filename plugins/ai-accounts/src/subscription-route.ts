@@ -1,4 +1,6 @@
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type ModelRecommendation, modelsRecommend } from '@notrecode/models'
 import { Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'

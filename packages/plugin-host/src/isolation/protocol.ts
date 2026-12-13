@@ -1,4 +1,5 @@
-import { bands, participantKinds, scopeLevels, strengths } from '@notrecode/kernel'
+import { bands, strengths } from '@notrecode/kernel/contribution'
+import { participantKinds, scopeLevels } from '@notrecode/kernel/vocabulary'
 import { Effect, Schema } from 'effect'
 
 /**

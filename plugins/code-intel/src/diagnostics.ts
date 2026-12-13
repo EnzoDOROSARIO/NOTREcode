@@ -1,4 +1,4 @@
-import type { InvokeError } from '@notrecode/kernel'
+import type { InvokeError } from '@notrecode/kernel/errors'
 import { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CodeSymbol, type CodeIntelSettings, defaults, symbolKinds, type Unchecked } from './contracts.ts'

@@ -1,4 +1,8 @@
-import { contributeEach, CurrentInvocation, CurrentPin, definePlugin, principalOf } from '@notrecode/kernel'
+import { contributeEach } from '@notrecode/kernel/contribution'
+import { principalOf } from '@notrecode/kernel/delegation'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentPin } from '@notrecode/kernel/pin'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Context, Effect, Option, Schema, Stream, Tracer } from 'effect'
 
 /** A type alias, not an interface, so it stays assignable to Effect's `Record<string, unknown>` span attributes. */

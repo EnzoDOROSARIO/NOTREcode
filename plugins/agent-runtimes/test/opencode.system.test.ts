@@ -1,6 +1,6 @@
 import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsList, isAgentProgress } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { usageReport } from '@notrecode/observability'
 import { runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'

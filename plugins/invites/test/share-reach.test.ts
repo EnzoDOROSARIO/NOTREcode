@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Stream } from 'effect'
 import { reachOf } from '../src/ui/share.ts'

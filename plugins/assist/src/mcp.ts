@@ -1,4 +1,4 @@
-import type { WireError } from '@notrecode/kernel'
+import type { WireError } from '@notrecode/kernel/errors'
 import type { ClientError, TransportClient } from '@notrecode/transport/client'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'

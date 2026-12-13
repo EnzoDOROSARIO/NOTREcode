@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Queue, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { awaitTimer, runKind, runsList, runsPrune, runsStart, runsStorage } from '../src/index.ts'

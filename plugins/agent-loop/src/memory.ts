@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { memoryDigest } from '@notrecode/memory/contracts'
 import { Effect } from 'effect'
 import { registered } from './registry.ts'

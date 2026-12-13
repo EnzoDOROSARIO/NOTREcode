@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, Kernel, KernelHandle, ParticipantSchema, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'

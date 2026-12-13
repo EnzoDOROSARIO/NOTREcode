@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelError, ModelId } from '@notrecode/models'
 import { DecisionVerdict, decisionAskId } from '@notrecode/runtime-contracts/decision-advice'
 import { Schema } from 'effect'

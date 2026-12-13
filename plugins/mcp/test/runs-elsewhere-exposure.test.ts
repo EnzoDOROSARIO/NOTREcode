@@ -8,7 +8,10 @@
  * stays off the catalog.
  */
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { runsElsewhere } from '../../runs/src/contracts.ts'

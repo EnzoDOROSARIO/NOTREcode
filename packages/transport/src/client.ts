@@ -1,19 +1,9 @@
-import {
-  type AnyOperation,
-  defineOperation,
-  Codecs,
-  errorHints,
-  type GenerationInfo,
-  InvalidInput,
-  type InvokeError,
-  type OperationDef,
-  type OperationFailed,
-  type Participant,
-  type PinRef,
-  type StreamKind,
-  type UnaryKind,
-  type WireError,
-} from '@notrecode/kernel'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { InvalidInput, type InvokeError, type OperationFailed, type WireError } from '@notrecode/kernel/errors'
+import { errorHints } from '@notrecode/kernel/hints'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { type GenerationInfo, type PinRef } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Latch, Option, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'

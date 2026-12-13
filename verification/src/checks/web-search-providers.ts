@@ -1,5 +1,5 @@
 import * as NodeDns from '@effect/platform-node/NodeDns'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { type ProviderConfig, type SearchHit, WebSearchFailed, webSearch, webToolsPlugin } from '@notrecode/web-tools'
 import { Effect, Redacted, Result } from 'effect'
 import { type Check, CheckFailure, type CheckContext, Checks, type Cost, type Requirement } from '../check.ts'

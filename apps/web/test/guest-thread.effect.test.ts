@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { unlessNotExposed } from '../src/web/errors.ts'

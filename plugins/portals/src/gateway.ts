@@ -1,4 +1,4 @@
-import { type Participant } from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Cause, Context, Effect, Exit, Layer, Option, Ref, Scope } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'

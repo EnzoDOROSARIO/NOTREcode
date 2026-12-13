@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, FileSystem, Path, Schedule } from 'effect'
 import * as Digest from 'effect/crypto/Digest'

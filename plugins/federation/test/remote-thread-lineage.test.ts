@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, OperationDenied, definePlugin } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend, threadsCreate, threadsDiff, threadsFork, threadsLink, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'

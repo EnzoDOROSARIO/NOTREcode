@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Thread, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'

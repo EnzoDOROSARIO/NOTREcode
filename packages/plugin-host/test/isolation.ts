@@ -1,4 +1,5 @@
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -10,7 +11,10 @@ import { basePlugin } from './fixtures.ts'
  * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping, pid).
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
-import { contribute, defineOperation, definePlugin, invoke } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'

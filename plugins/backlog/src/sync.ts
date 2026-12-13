@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Cause, Clock, Effect, Option } from 'effect'
 import { BoardRules } from './board.ts'
 import {

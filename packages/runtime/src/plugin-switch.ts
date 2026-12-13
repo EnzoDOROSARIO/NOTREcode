@@ -1,6 +1,7 @@
 import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import type { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
-import { contribute, Kernel, type GenerationInfo } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type GenerationInfo } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { ConfigFile } from './config-file.ts'

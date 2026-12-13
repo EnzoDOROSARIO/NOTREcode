@@ -1,4 +1,6 @@
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { ModelChanges, modelChangePartKind } from '@notrecode/threads/contracts'
 import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Terminal from 'effect/Terminal'

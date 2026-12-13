@@ -14,7 +14,9 @@ const Stamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Number, key: 
  * A hot-added exposed operation, as a plugin file writes one: a query marked as a tool, so `tools.list` names it and the
  * generated-command manifest carries it.
  */
-const greeter = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const greeter = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({

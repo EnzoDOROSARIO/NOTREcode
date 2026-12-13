@@ -1,4 +1,8 @@
-import { contribute, defineOperation, type KernelShape, type WireError, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type WireError } from '@notrecode/kernel/errors'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
 
 /**

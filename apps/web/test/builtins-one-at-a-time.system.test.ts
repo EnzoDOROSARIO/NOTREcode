@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { pluginsDisable, pluginsEnable } from '@notrecode/runtime/plugin-switch-contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'

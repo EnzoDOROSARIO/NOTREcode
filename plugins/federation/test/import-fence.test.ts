@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, FileSystem, Fiber, Path, Ref, Result } from 'effect'
 import { type SignedBundle, capabilitiesAccept, capabilitiesGrant, hostingExport, hostingImport, resourcesResolve } from '../src/contracts.ts'

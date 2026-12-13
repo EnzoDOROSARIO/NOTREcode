@@ -1,4 +1,5 @@
-import { contribute, type Contribution, Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { questionsList } from '@notrecode/agent-loop/questions'
 import { runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'

@@ -1,4 +1,8 @@
-import { contribute, defineOperation, definePlugin, makeKernel, OperationDenied, PlanDrift, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied, PlanDrift } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 
 /**

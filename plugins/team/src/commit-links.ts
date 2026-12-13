@@ -1,5 +1,7 @@
 import { ResourceIds } from '@notrecode/federation/contracts'
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { workspacesIntegrate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { Config, Effect, Option, Schema } from 'effect'

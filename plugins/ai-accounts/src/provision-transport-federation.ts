@@ -1,4 +1,7 @@
-import { contribute, defineOperation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Context, Effect, Option, Schema } from 'effect'
 import { accountsProvisionReceive, ProvisionDelivery, ProvisionFailure, ProvisionState } from './provision-contracts.ts'
 import { readProvisionHeader } from './provision-seal.ts'

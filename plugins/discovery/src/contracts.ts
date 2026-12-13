@@ -1,5 +1,5 @@
 import { Did, HostUrl } from '@notrecode/federation/contracts'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**

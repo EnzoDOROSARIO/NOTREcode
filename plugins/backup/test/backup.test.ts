@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '@notrecode/runtime'

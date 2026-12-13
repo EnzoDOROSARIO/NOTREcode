@@ -218,7 +218,8 @@ describe.concurrent('installation plugins', () => {
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'pinned.plugin.ts'),
-          `import { contribute, definePlugin } from '@notrecode/kernel'
+          `import { contribute } from '@notrecode/kernel/contribution'
+          import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 const pinned = { id: 'pinned', title: 'from the plugin', project: null, createdAt: 0, updatedAt: 0, archivedAt: null, forkedFrom: null, importedFrom: null, createdBy: { id: 'plugin', kind: 'service', installation: null } }
@@ -229,7 +230,8 @@ export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'audit.plugin.ts'),
           `import { agentRun } from '@notrecode/agent-loop/contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 export default definePlugin({ id: 'audit-runs', version: '1.0.0', setup: Effect.succeed([contribute(agentRun).observe({ name: 'audit', tap: () => Effect.void })]) })
 `,

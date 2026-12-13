@@ -1,4 +1,5 @@
-import { CallerGrant, Kernel, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect } from 'effect'
 import { harnessUpdateActions, harnessUpdateAvailableKind, harnessUpdateDedupeKey, harnessUpdateProducer, providerLabels } from './notification.ts'

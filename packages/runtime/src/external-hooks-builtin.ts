@@ -1,5 +1,5 @@
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { ExternalHooksSettings } from '@notrecode/external-hooks/contracts'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'

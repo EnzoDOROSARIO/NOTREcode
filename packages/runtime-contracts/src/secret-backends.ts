@@ -1,4 +1,7 @@
-import { contribute, defineOperation, type EachContribution, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
 import { RedactedString } from './redacted-string.ts'

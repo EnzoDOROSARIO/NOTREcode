@@ -3,7 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { notificationRoutingPlugin } from '@notrecode/notification-routing'
 import {
   notificationsMute,

@@ -1,4 +1,5 @@
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, PubSub, Stream } from 'effect'
 import {

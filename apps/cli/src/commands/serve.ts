@@ -1,4 +1,7 @@
-import { contribute, definePlugin, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import {

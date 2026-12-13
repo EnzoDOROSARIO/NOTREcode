@@ -4,7 +4,7 @@ import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** Logs one INFO and one WARN when its generation is set up. */
-const loggy = `import { definePlugin } from '@notrecode/kernel'
+const loggy = `import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 export default definePlugin({
   id: 'loggy',

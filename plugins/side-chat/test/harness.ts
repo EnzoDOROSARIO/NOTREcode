@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { CurrentInvocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'

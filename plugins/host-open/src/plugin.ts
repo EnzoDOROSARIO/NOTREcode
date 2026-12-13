@@ -1,4 +1,6 @@
-import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'

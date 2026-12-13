@@ -1,4 +1,7 @@
-import { defineOperation, type Kernel, OperationDenied, PlanDrift, idempotencyKeyField } from '@notrecode/kernel'
+import { OperationDenied, PlanDrift } from '@notrecode/kernel/errors'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { ApprovalRemember } from './approval.ts'
 import {

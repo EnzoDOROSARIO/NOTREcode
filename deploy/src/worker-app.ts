@@ -1,5 +1,5 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types'
-import type { Plugin } from '@notrecode/kernel'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { EventBuses } from '@notrecode/events-bus'
 import { hostedKernel } from '@notrecode/runtime/hosted'
 import { durableObject } from '@notrecode/storage-sqlite/durable-object'

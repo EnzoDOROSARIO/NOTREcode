@@ -1,4 +1,5 @@
-import { type ParticipantKind, defineOperation } from '@notrecode/kernel'
+import { type ParticipantKind } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Message, Thread } from '@notrecode/threads/contracts'
 import { Context, Schema } from 'effect'
 import { FederationError } from './errors.ts'

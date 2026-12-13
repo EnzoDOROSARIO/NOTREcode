@@ -1,7 +1,8 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one remote-call seam: `ServerCalls` groups the HTTP and socket
    surface, but `serverTarget` and `thinServerTarget` are the pre-boot target resolution `../caller.ts`, the contributed
    runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
-import { type OperationDef, type StreamKind, type UnaryKind, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime'
 import { sameAddress } from '@notrecode/runtime-contracts/servers'
 import type { Connection } from '@notrecode/sdk/client'

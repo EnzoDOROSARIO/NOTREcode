@@ -1,4 +1,5 @@
-import { defineOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 import { SettingApply } from './settings.ts'
 

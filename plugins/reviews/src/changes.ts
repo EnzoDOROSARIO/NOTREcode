@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { workspacesDiff } from '@notrecode/workspace-jj/contracts'
 import { Effect, Hash, Option, Schema } from 'effect'

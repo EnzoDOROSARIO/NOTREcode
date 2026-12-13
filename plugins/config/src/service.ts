@@ -1,4 +1,5 @@
-import { CurrentInvocation, principalOf } from '@notrecode/kernel'
+import { principalOf } from '@notrecode/kernel/delegation'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {

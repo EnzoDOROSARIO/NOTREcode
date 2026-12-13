@@ -59,7 +59,9 @@ const HealthEntries = Schema.fromJsonString(
 /** One plugin file as a person keeps one in the installation's plugin directory, answering `answer`. */
 const greetPlugin = (answer: string) =>
   [
-    "import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'",
+    "import { contribute } from '@notrecode/kernel/contribution'",
+    "import { defineOperation } from '@notrecode/kernel/operation'",
+    "import { definePlugin } from '@notrecode/kernel/plugin'",
     "import { exposeTools } from '@notrecode/mcp'",
     "import { Effect, Schema } from 'effect'",
     '',

@@ -1,7 +1,7 @@
 import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import { Host, resolveNetworkWrapper } from '@notrecode/host'
 import type { ConformanceReport } from '@notrecode/conformance/report'
-import { type GenerationInfo, Kernel, type KernelShape } from '@notrecode/kernel'
+import { type GenerationInfo, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import {
   type BuiltinPlugin,
   isBuiltinEnabled,

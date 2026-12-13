@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
 import { toolsList } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
@@ -148,7 +149,9 @@ describe('plugin manager', () => {
         )
         yield* fs.writeFileString(
           path.join(source, 'src', 'plugin.ts'),
-          `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+          `import { contribute } from '@notrecode/kernel/contribution'
+          import { defineOperation } from '@notrecode/kernel/operation'
+          import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 let calls = 0
 const check = defineOperation({ id: 'probe.check', kind: 'query', description: 'Counts its calls.', input: Schema.Struct({}), output: Schema.Struct({ done: Schema.Boolean }) })

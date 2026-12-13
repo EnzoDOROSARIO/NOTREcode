@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { workstreamAsksMerge } from '../src/contracts.ts'

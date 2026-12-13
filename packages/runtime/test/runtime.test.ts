@@ -1,5 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { decisionsRecent } from '@notrecode/observability'
 import { runsKinds, runsStart } from '@notrecode/runs'
@@ -277,7 +281,9 @@ describe('local profile', () => {
       yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
       yield* fs.writeFileString(
         path.join(home, 'plugins', 'hello.plugin.ts'),
-        `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+        `import { contribute } from '@notrecode/kernel/contribution'
+        import { defineOperation } from '@notrecode/kernel/operation'
+        import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const hello = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello], setup: Effect.succeed([contribute(hello).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })

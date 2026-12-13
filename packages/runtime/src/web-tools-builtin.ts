@@ -1,4 +1,4 @@
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { WebToolsConfig } from '@notrecode/web-tools/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'

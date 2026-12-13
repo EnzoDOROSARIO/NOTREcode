@@ -1,7 +1,7 @@
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf` mappers and `ScriptedScript` from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { UsagePurpose } from '@notrecode/runtime-contracts/usage-purpose'
 import { Context, Effect, Schema } from 'effect'
 

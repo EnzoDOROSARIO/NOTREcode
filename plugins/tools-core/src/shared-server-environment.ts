@@ -1,4 +1,5 @@
-import { contribute, CurrentInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { SharedServerEnvironmentShape } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, Option, Schema } from 'effect'
 import { shellEnvironment } from './contracts.ts'

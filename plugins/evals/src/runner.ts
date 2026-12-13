@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'

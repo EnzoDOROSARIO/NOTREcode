@@ -1,4 +1,6 @@
-import { contribute, type InvokeError, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type ModelMessage, type ModelRequest, modelsInvoke, modelsList, type UserAttachment } from '@notrecode/models/contracts'
 import { Effect, Option, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'

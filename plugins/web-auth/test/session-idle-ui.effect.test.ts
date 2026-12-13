@@ -2,7 +2,7 @@
 import { HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { OperationDef, UnaryKind } from '@notrecode/kernel'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import type { TransportClient } from '@notrecode/transport/client'
 import { webSessions, WebSession } from '../src/contracts.ts'
 import { Effect, Schema, Stream } from 'effect'

@@ -22,7 +22,7 @@ The DSH plugin exposed these as Host API methods (`state`, `save`, `remove`) for
 ## Use
 
 ```ts
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { promptsSave, promptsList } from '@notrecode/prompt-stash/contracts'
 import { promptStashPlugin } from '@notrecode/prompt-stash'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

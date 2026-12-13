@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Cause, Effect, Logger, Schema } from 'effect'
 import { NotificationKinds, notifyPublish, type PublishReceipt } from '../src/notifications.ts'
 

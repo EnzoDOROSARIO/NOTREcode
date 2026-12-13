@@ -1,4 +1,6 @@
-import { contribute, definePlugin, type Participant } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'

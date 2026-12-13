@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Installation, startInstallation } from '@notrecode/federation/node'
-import { type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

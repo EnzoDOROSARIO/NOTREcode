@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { Effect, FileSystem, Path, Schedule, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

@@ -1,6 +1,6 @@
 import { Effect, type FileSystem, type Path, Schema, type Scope, type Stdio, type Terminal } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import type { Plugin } from '@notrecode/kernel'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure } from './errors.ts'

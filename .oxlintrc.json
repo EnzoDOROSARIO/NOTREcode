@@ -98,7 +98,6 @@
     "notrecode/no-deeply-nested-ternary": "error",
     "notrecode/keep-effect-import-names": "error",
     "notrecode/no-barrel": "error",
-    "notrecode/no-kernel-root-import": "warn",
     "no-unused-vars": [
       "error",
       {

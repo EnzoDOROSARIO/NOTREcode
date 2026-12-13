@@ -1,4 +1,5 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner } from '@notrecode/inbox/osc'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import { type ExternalProcessResult, ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'

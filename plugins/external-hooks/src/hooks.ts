@@ -1,13 +1,7 @@
-import {
-  type AnyOperation,
-  type Contribution,
-  contributeEach,
-  CurrentInvocation,
-  type EachContribution,
-  type Invocation,
-  OperationDenied,
-  Verdict,
-} from '@notrecode/kernel'
+import { type Contribution, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { agentStopCheck, ToolFeedback } from '@notrecode/agent-loop/seams'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { ClaudeHooks, type HookEvent } from './format.ts'

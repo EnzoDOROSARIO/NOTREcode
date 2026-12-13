@@ -1,14 +1,8 @@
-import {
-  type Contribution,
-  CurrentInvocation,
-  type Invocation,
-  type InvokeError,
-  Kernel,
-  OperationDenied,
-  type WireError,
-  contribute,
-  defineOperation,
-} from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { LineageVisibility } from '@notrecode/threads'
 import {
   type Thread,

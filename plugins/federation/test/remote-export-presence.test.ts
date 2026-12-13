@@ -1,5 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, OperationDenied, contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { builtin } from '@notrecode/runtime'
 import {
   type MessagesEvent,

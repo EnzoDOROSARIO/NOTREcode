@@ -1,14 +1,8 @@
-import {
-  CallerSession,
-  callerRootedAtOwner,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  type InvokeError,
-  type Kernel,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CallerSession, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Process, processesInput, processesList, processesLogs, processesResize, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { readLogFrom } from '@notrecode/processes/log'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'

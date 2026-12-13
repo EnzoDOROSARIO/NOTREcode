@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { EventBus, EventBuses } from '@notrecode/events-bus'
-import { CurrentInvocation, makeKernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Layer, Stream } from 'effect'

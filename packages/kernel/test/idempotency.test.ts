@@ -1,6 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Ref, Schema } from 'effect'
-import { contribute, defineOperation, definePlugin, idempotencyKeyField, makeKernel, withInvocation } from '../src/index.ts'
+import { contribute } from '../src/contribution.ts'
+import { idempotencyKeyField } from '../src/idempotency-key.ts'
+import { withInvocation } from '../src/invocation.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { defineOperation } from '../src/operation.ts'
+import { definePlugin } from '../src/plugin.ts'
 
 /**
  * Owner 2026-12-11: clicking a confirm button several times made several annotations. A write that opts in runs once

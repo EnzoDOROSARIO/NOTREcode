@@ -1,4 +1,4 @@
-import type { Invocation } from '@notrecode/kernel'
+import type { Invocation } from '@notrecode/kernel/invocation'
 import { Duration, Effect, FiberMap } from 'effect'
 
 /**

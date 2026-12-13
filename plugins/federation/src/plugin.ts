@@ -1,16 +1,9 @@
-import {
-  type InvokeError,
-  CurrentInvocation,
-  Kernel,
-  OperationDenied,
-  type Participant,
-  Verdict,
-  WireError,
-  contribute,
-  contributeEach,
-  definePlugin,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { Verdict, contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   type Message,

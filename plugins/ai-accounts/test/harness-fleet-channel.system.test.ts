@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { envSecrets } from '@notrecode/models'
 import { layerStaticTokens, serve } from '@notrecode/transport'
 import { Effect, Layer } from 'effect'

@@ -1,4 +1,5 @@
-import { defineOperation, idempotencyKeyField } from '@notrecode/kernel'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**

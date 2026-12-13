@@ -1,4 +1,5 @@
-import { defineOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { NotificationAudienceUnsupported, NotificationRecipient, NotificationSeverity, RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Cause, Effect, Option, Schema } from 'effect'
 

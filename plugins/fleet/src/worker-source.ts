@@ -1,4 +1,5 @@
-import { type Contribution, Kernel } from '@notrecode/kernel'
+import { type Contribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type SourceEvent, triggerSource } from '@notrecode/triggers'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { fleetWorkers, type WorkerSummary } from './contracts.ts'

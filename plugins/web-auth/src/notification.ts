@@ -1,4 +1,4 @@
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { type NotificationAction, NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import { webApproveAccess, webDenyAccess } from './contracts.ts'

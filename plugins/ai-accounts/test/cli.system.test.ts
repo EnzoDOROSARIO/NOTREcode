@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, defineOperation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Ref, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsRefresh, accountsSelect, accountsStatus } from '../src/contracts.ts'

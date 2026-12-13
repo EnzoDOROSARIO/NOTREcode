@@ -1,5 +1,6 @@
 import { Array, Effect } from 'effect'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { notesPlugin, textSlugify } from './contracts.ts'
 import { pyTextPlugin } from './python-plugins.ts'
 

@@ -144,7 +144,8 @@ turns it off, and nothing else is required.
 ## Use
 
 ```ts
-import { CurrentInvocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { draftTextName, draftsCreate, draftsGet, draftsUpdate, draftsWatch } from '@notrecode/drafts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Stream } from 'effect'

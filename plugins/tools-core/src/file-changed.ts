@@ -1,4 +1,5 @@
-import { contributeEach, type EachContribution, invoke } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { workspaceRoot } from './contracts.ts'
 import type { ReadLedger, ReadReceipt } from './read-ledger.ts'

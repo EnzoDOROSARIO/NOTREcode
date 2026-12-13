@@ -1,5 +1,5 @@
 import { maxDraftCharacters } from '@notrecode/drafts/contracts'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**

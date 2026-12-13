@@ -1,4 +1,5 @@
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Host } from '@notrecode/host'

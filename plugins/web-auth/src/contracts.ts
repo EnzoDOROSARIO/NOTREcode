@@ -1,4 +1,5 @@
-import { defineOperation, participantKinds } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { participantKinds } from '@notrecode/kernel/vocabulary'
 import { WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Schema } from 'effect'
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Option } from 'effect'

@@ -1,4 +1,5 @@
-import { type Contribution, contribute, type EachContribution, whenLoaded } from '@notrecode/kernel'
+import { type Contribution, contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, type Redacted } from 'effect'
 import {
   type ComputeFailure,

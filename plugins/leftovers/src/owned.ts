@@ -1,5 +1,6 @@
 import type { HostShape } from '@notrecode/host'
-import { type InvokeError, Kernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'

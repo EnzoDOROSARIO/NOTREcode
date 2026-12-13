@@ -1,4 +1,6 @@
-import { contribute, contributeEach, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 import { KitCatalogs } from './catalog.ts'

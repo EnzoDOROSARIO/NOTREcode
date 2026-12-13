@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Effect, FileSystem, Option } from 'effect'
 import { ShellFailure, type ShellRunResult, shellRun } from './contracts.ts'
 import { resolvedPaths, sandboxExecCandidates, sandboxExecCommand, seatbeltProfile } from './sandbox-darwin.ts'

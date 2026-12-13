@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxWatch, notificationsSend } from '@notrecode/inbox/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsCreate, threadsWatch } from '@notrecode/threads/contracts'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'

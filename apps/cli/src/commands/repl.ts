@@ -1,4 +1,4 @@
-import { type Kernel } from '@notrecode/kernel'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { titleProcess } from '@notrecode/host'
 import type { Runtime, Secrets } from '@notrecode/runtime'
 import { Config, Deferred, Effect, Exit, Option, Path } from 'effect'

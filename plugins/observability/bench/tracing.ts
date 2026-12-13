@@ -1,4 +1,4 @@
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import { memoryUsageStore, tracingPlugin, usagePlugin, usageReport } from '../src/index.ts'
 

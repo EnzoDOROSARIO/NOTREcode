@@ -1,4 +1,7 @@
-import { contribute, type Contribution, CurrentInvocation, Kernel, type OperationDef, withInvocation } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type OperationDef } from '@notrecode/kernel/operation'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { projectsList } from '@notrecode/threads/projects'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'

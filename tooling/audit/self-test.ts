@@ -16,7 +16,7 @@ const fakeKey = ['sk', 'live', 'abcdefghijklmnopqrstuvwxyz012345'].join('-')
 
 const bad = `
 import { readFileSync } from '${nodeScheme}'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Queue, Schema } from 'effect'
 
 export class Broken extends Schema.TaggedError<Broken>()('Broken', { message: Schema.String }) {}
@@ -41,7 +41,7 @@ const hidden = { _tag: 'Internal', operation: 'things.hidden', reason: '' }
 `
 
 const good = `
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Queue, Schema } from 'effect'
 import { exposeTools } from '@notrecode/mcp/contracts'
 

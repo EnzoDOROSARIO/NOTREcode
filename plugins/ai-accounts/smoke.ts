@@ -15,7 +15,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { envSecrets } from '@notrecode/models'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path } from 'effect'

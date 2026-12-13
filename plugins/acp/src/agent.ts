@@ -1,5 +1,5 @@
 import { agentInterrupt } from '@notrecode/agent-loop/contracts'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type MessagePart, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { Console, Effect, type Path, Schema } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpNotificationHandler, type AcpPeer, type AcpRequestHandler } from './json-rpc.ts'

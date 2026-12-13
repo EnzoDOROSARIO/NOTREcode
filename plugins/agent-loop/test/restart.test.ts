@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Option, type Scope } from 'effect'

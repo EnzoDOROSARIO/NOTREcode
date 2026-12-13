@@ -60,7 +60,7 @@ The CLI is generated from the contract: `notre checkpoints diff <thread> --since
 ## Use
 
 ```ts
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

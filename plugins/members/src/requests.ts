@@ -1,4 +1,5 @@
-import { contribute, CurrentInvocation, type Participant } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'

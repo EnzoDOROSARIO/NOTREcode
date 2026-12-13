@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Ref } from 'effect'
-import { BootTrace, definePlugin, makeKernel } from '../src/index.ts'
+import { BootTrace } from '../src/boot-trace.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { definePlugin } from '../src/plugin.ts'
 
 /**
  * A `plugin setup` row has to be its own setup's time. With the setups forked unbounded they overlap on one thread, so a

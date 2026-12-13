@@ -13,7 +13,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { definePlugin, makeKernel } from '../../../packages/kernel/src/index.ts'
+import { makeKernel } from '../../../packages/kernel/src/kernel.ts'
+import { definePlugin } from '../../../packages/kernel/src/plugin.ts'
 import { makePluginHost } from '../../../packages/plugin-host/src/index.ts'
 
 const ordered = (values: ReadonlyArray<number>) => values.toSorted((left, right) => left - right)
@@ -57,7 +58,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(plugins, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const file = path.join(plugins, 'bench.plugin.ts')
-  const kernelUrl = import.meta.resolve('../../../packages/kernel/src/index.ts')
+  const kernelUrl = import.meta.resolve('../../../packages/kernel/src/plugin.ts')
   const effectUrl = import.meta.resolve('effect')
 
   const base = definePlugin({ id: 'base', version: '1.0.0', setup: Effect.succeed([]) })

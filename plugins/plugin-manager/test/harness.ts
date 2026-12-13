@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { pluginManagerBuiltin } from '../src/builtin.ts'
@@ -90,7 +90,9 @@ export const writeFixture = (options: {
     yield* fs.makeDirectory(path.join(options.directory, 'src'), { recursive: true })
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'plugin.ts'),
-      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+      `import { contribute } from '@notrecode/kernel/contribution'
+      import { defineOperation } from '@notrecode/kernel/operation'
+      import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 ${options.source ?? ''}
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', description: 'Answers its plugin id.', input: Schema.Struct({}), output: Schema.String })
@@ -157,7 +159,9 @@ export const writeGreeter = (options: {
     yield* fs.makeDirectory(path.join(options.directory, 'src'), { recursive: true })
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'greeter.ts'),
-      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+      `import { contribute } from '@notrecode/kernel/contribution'
+      import { defineOperation } from '@notrecode/kernel/operation'
+      import { definePlugin } from '@notrecode/kernel/plugin'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 

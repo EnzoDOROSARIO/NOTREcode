@@ -1,15 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import {
-  CallerSession,
-  type CallerSessionShape,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  type Invocation,
-  makeKernel as makeBareKernel,
-  OperationDenied,
-  type Participant,
-} from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation, type Participant } from '@notrecode/kernel/invocation'
+import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { tuiCallOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'

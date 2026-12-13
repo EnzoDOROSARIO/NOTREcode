@@ -1,4 +1,4 @@
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { Schema } from 'effect'
 import { type ChatActor, type ChatLink, ChatIdentity, ChatLinks } from './identity.ts'
 

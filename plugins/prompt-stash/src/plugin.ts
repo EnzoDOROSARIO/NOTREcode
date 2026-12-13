@@ -1,4 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

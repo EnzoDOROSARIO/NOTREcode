@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Invocation, makeKernel, type Plugin } from '@notrecode/kernel'
+import { type Invocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'
 import { human } from '@notrecode/kernel-test/invocation'

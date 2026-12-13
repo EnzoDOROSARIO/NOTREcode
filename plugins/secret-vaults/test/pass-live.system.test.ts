@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { backendSecretsLookup, secretBackends, secretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { fileBackend, findOnPath, secretStoresPlugin } from '@notrecode/secret-stores'

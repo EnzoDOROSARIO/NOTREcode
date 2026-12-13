@@ -1,6 +1,6 @@
 import { RuntimeConfig, WebAppMount } from '@notrecode/runtime-contracts/services'
 import { WebAuthOptions } from '@notrecode/web-auth/settings'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'

@@ -1,4 +1,4 @@
-import type { Notice, NoticesShape } from '@notrecode/kernel'
+import type { Notice, NoticesShape } from '@notrecode/kernel/notices'
 import { runtimePaths } from '@notrecode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Output, sinkRenderContext } from './output.ts'

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Contribution, definePlugin, type EachContribution } from '@notrecode/kernel'
+import { type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection, type LocalOptions } from '@notrecode/sdk'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, type Scope } from 'effect'

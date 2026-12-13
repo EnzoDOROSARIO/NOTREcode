@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { leftoversList } from '@notrecode/leftovers/contracts'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'

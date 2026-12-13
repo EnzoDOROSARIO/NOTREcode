@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { builtinPlugins, local } from '@notrecode/runtime'
 import { messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Context, Effect, Exit, FileSystem, Layer, Path } from 'effect'

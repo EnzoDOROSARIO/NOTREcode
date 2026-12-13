@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { layerSqlite } from '@notrecode/events-bus'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import type { EventBus } from '@notrecode/events-bus'
 import { type Context, Effect, Exit, Layer, Scope } from 'effect'
 import type { SqlClient } from 'effect/sql'

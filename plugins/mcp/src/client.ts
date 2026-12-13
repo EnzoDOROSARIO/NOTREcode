@@ -1,4 +1,6 @@
-import { type AnyOperation, type Contribution, contribute, defineOperation, KernelHandle, type KernelHandleShape } from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Redacted, Schema, Scope, Semaphore } from 'effect'
 import { McpClient, McpClientError, McpProtocol, McpSchema } from 'effect/ai'

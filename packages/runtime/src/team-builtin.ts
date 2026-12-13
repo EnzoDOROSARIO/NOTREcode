@@ -1,5 +1,5 @@
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { TeamOptions } from '@notrecode/team/settings'
 import { Effect, Layer } from 'effect'
 import { builtin } from './builtin.ts'

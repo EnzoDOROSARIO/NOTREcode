@@ -30,6 +30,9 @@
         // `node tooling/codemods/web-testing-imports.ts [--write]` moved the web test harness's imports onto its package once;
         // kept for the branches still carrying the old relative imports.
         "tooling/codemods/web-testing-imports.ts",
+        // `node tooling/codemods/kernel-subpaths.ts [--write]` moved every kernel root import onto its subpath when the root
+        // was deleted; kept for the branches still carrying a root import.
+        "tooling/codemods/kernel-subpaths.ts",
         // `node tooling/vitest/load-sensitive-main.ts <log>…` (verification/README.md) reads saved run logs.
         "tooling/vitest/load-sensitive-main.ts",
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
@@ -87,12 +90,7 @@
     "verification": {
       // The repository-wide experiments live inside this package now: each script runs by path
       // (`node verification/bench/<experiment>/<script>.ts`), and `.generated/decoders.js` only exists after a run.
-      "entry": [
-        "bench/*/*.ts",
-        "bench/*/*/*.ts",
-        "bench/*/entries/*.{ts,mjs}",
-        "bench/unit-speed/queue/imbalance.mjs",
-      ],
+      "entry": ["bench/*/*.ts", "bench/*/*/*.ts", "bench/*/entries/*.{ts,mjs}", "bench/unit-speed/queue/imbalance.mjs"],
       // The hard-task fixtures are data a verifier reads, not modules anything imports.
       // The unit-speed boot config is loaded by `--config` and its default export is what vitest reads, not a module API.
       "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts"],

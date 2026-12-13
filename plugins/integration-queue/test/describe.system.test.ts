@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'

@@ -1,5 +1,7 @@
 import { toolNameOf } from '@notrecode/agent-loop'
-import { contribute, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type ModelRequest, modelsInvoke, type ToolSpec } from '@notrecode/models/contracts'
 import { Effect, Option, Stream } from 'effect'
 import { agentIdOf } from './allowlist.ts'

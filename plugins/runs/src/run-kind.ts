@@ -1,4 +1,5 @@
-import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, Schema } from 'effect'
 import { type JournaledStep, RunBodyFailed, RunKindInfo, runsBody, runsForkInput, runsKinds } from './contracts.ts'
 import { describe, isRunControl } from './run-control.ts'

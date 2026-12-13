@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
 import { sqliteDriver } from '@notrecode/storage-sqlite'

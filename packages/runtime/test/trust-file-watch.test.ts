@@ -1,6 +1,6 @@
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { local, makeProjectTrust, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
@@ -21,7 +21,9 @@ const fixture = Effect.gen(function* () {
   const writeJson = (file: string, value: Schema.Json) => writeText(file, JSON.stringify(value))
   yield* writeText(
     path.join(pluginDirectory, 'hello.plugin.ts'),
-    `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+    `import { contribute } from '@notrecode/kernel/contribution'
+    import { defineOperation } from '@notrecode/kernel/operation'
+    import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })

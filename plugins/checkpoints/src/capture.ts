@@ -1,4 +1,6 @@
-import { CurrentInvocation, type InvokeError, Kernel, withInvocation } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@notrecode/workspace-jj/contracts'

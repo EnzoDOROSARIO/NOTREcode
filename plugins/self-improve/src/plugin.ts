@@ -1,21 +1,13 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { improveSettingsSection } from './ui-metadata.ts'
-import {
-  type ApprovalRequired,
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  delegationChain,
-  invoke,
-  Kernel,
-  KernelHandle,
-  type OperationDenied,
-  type Participant,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { delegationChain } from '@notrecode/kernel/delegation'
+import { type ApprovalRequired, type OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { type RunSummary, runsReject, runsRetry } from '@notrecode/runs/contracts'

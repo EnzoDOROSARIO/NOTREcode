@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, awaitEvent, runKind } from '@notrecode/runs/authoring'
 import { type RunSummary, runsStart } from '@notrecode/runs/contracts'
 import runsScreen from '@notrecode/runs/tui/runs'

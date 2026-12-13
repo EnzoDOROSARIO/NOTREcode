@@ -77,7 +77,8 @@ export const identity = {
 } as const
 `,
       'src/protocol.ts': adapterSource,
-      'src/operation.ts': `import { contribute, defineOperation } from '@notrecode/kernel'
+      'src/operation.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { protocol } from './protocol.ts'
 
@@ -104,7 +105,7 @@ export const adapterContribution = contribute(adapter).impl({
     }),
 })
 `,
-      'src/plugin.ts': `import { definePlugin } from '@notrecode/kernel'
+      'src/plugin.ts': `import { definePlugin } from '@notrecode/kernel/plugin'
 import { externalAgentPlugin } from '@notrecode/agent-runtimes'
 import { Effect } from 'effect'
 import { identity } from './identity.ts'
@@ -132,7 +133,9 @@ export default definePlugin({
 })
 `,
       [`test/${id}.test.ts`]: `import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel, layer } from '@notrecode/kernel'
+import { layer } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option } from 'effect'
 import { adapter, adapterContribution } from '../src/operation.ts'
 import { protocol } from '../src/protocol.ts'

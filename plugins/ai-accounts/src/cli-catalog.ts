@@ -1,4 +1,4 @@
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, Option, Schema } from 'effect'
 import type { CliRunner } from './cli-runner.ts'
 import type { AccountKind } from './contracts.ts'

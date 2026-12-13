@@ -1,7 +1,7 @@
 import { Caller, CliSettings, cliKernel, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { titleProcess } from '@notrecode/host'
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Config, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'

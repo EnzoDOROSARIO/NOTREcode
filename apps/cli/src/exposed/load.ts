@@ -1,4 +1,4 @@
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Runtime, Secrets } from '@notrecode/runtime'
 import { Deferred, Effect, Exit, Fiber, Ref } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'

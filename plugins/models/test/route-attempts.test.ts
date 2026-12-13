@@ -1,4 +1,4 @@
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'

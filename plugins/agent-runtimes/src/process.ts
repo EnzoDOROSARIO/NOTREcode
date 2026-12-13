@@ -1,5 +1,6 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Kernel, type InvokeError } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'

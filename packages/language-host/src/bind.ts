@@ -1,14 +1,8 @@
-import {
-  type AnyOperation,
-  type Contribution,
-  CurrentInvocation,
-  defineOperation,
-  Kernel,
-  type KernelShape,
-  type ObserveEvent,
-  OperationDenied,
-  Verdict,
-} from '@notrecode/kernel'
+import { type Contribution, type ObserveEvent, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { exposeTools, type Exposure, InternalExposure } from '@notrecode/mcp/contracts'
 import { Codec, matchesOperation } from '@notrecode/plugin-host'
 import { Cause, type Duration, Effect, Exit, FiberSet, JsonSchema, Option, Schema, SchemaRepresentation, type Scope } from 'effect'

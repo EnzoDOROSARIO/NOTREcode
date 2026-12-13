@@ -1,7 +1,7 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Exit, Layer, Ref } from 'effect'
 import { HttpServerResponse } from 'effect/http'
 import { Dns, NetAddress } from 'effect/net'

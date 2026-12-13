@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { reviewsAccept, reviewsPlugin } from '@notrecode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@notrecode/runs'

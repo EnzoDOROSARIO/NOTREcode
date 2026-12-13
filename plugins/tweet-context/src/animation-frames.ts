@@ -1,4 +1,4 @@
-import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Effect, FileSystem, Path, Schema, type Types } from 'effect'
 import { AnimationModel, type SamplingWindow, type ScanSize, type SourceInfo } from './animation-model.ts'

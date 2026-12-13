@@ -6,7 +6,7 @@ An **operation** is a typed contract (`id`, kind, Effect Schema input/output/err
 
 ## Entry points
 
-`@notrecode/kernel` (the root) is the plugin-author entry: a plugin in `$NOTRECODE_HOME/plugins`, the guide and the scaffold import it, and the plugin host shims it. It forwards every module below, so first-party code imports the module it uses from its own subpath instead (`@notrecode/kernel/operation`, `/contribution`, `/errors`, `/kernel-service`, … one per `src/*.ts` in `package.json`): `notrecode/no-kernel-root-import` reports a root import in `apps`, `packages`, `plugins` and `tooling`, and the composition guard G15 counts the unit test files each module reaches.
+There is no root entry: every module is its own subpath in `package.json` (`@notrecode/kernel/operation` for `defineOperation`, `/plugin` for `definePlugin`, `/contribution` for `contribute`, `/errors`, `/kernel-service`, … one per `src/*.ts`), for first-party code and plugin authors alike, so a consumer loads only what it imports. The plugin host provides each subpath to plugin files (`packages/runtime/src/plugin-api-modules.ts`), `notrecode/no-barrel` keeps a forwarding module from coming back, and composition guard G15 counts the unit test files each module reaches. `node tooling/codemods/kernel-subpaths.ts --write` rewrites a root import a rebased change still carries.
 
 ## What it provides
 
@@ -33,7 +33,10 @@ An **operation** is a typed contract (`id`, kind, Effect Schema input/output/err
 - `resume: { cursor, from }` is the resume contract: `cursor(output)` reads an element's position and `from(input, cursor)` builds the input that continues after it.
 
 ```ts
-import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const threadsList = defineOperation({

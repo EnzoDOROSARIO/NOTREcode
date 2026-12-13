@@ -1,4 +1,6 @@
-import { contribute, CurrentInvocation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Host } from '@notrecode/host'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'

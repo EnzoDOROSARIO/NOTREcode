@@ -11,7 +11,8 @@ import {
   type ServerShape,
   type ServerTarget,
 } from '@notrecode/cli-plugin'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Deferred, Effect, Exit, Path, Stream } from 'effect'
 import { fleetEnrollCommand } from '../src/cli/fleet.ts'
 import { fleetWorkers } from '../src/contracts.ts'

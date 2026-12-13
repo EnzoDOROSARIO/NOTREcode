@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { operations as runsOperations, runsReconcile } from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

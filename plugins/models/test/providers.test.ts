@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'

@@ -1,4 +1,5 @@
-import { CurrentInvocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
 import { type Message, messagesList, PromptRead } from '@notrecode/threads/contracts'

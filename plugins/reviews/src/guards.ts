@@ -1,4 +1,5 @@
-import { CurrentInvocation, Verdict } from '@notrecode/kernel'
+import { Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 
 /** Participant kinds that may never decide a review or approve an envelope; MCP callers go through the MCP server's own approval. */

@@ -1,5 +1,6 @@
 import { slashSkills } from './slash.ts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { skillsMentionSource, skillsSettingsSection } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/mcp/contracts'

@@ -1,4 +1,5 @@
-import { contributeEach, type EachContribution, Kernel } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
 import { Effect, Option, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'

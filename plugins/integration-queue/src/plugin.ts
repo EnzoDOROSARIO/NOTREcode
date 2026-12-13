@@ -1,18 +1,11 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
-import {
-  type Invocation,
-  type KernelShape,
-  Kernel,
-  KernelHandle,
-  CurrentInvocation,
-  contribute,
-  definePlugin,
-  minIdPrefix,
-  resolveIdPrefix,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
-import type { Participant } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { type Invocation, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { eventsPublish } from '@notrecode/mcp/contracts'
 import { type CheckRun, CheckIsolationUnavailable, checksDone, checksList, checksRun, NoChecksDeclared } from '@notrecode/project-checks/contracts'
 import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/authoring'

@@ -1,18 +1,9 @@
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  type EachContribution,
-  type Invocation,
-  invoke,
-  isStreamingOperation,
-  Kernel,
-  OperationDenied,
-  type Participant,
-  Verdict,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
 import {

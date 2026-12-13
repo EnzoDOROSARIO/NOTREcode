@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { type PairingMethod, type PairingRequest, pairingDecide, pairingMethods, pairingRequests } from '@notrecode/pairing/contracts'
 import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'

@@ -86,7 +86,7 @@ describe('Worker bundle: which modules keep their side effects', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(import.meta.dirname, '..', '..')
-        for (const relative of ['packages/kernel/src/index.ts', 'plugins/threads/src/plugin.ts']) {
+        for (const relative of ['packages/kernel/src/kernel.ts', 'plugins/threads/src/plugin.ts']) {
           const file = path.join(root, relative)
           assert.isTrue(yield* fs.exists(file), `${relative} is a real module of this checkout`)
           assert.isFalse(keepSideEffects(file), `${relative} is notrecode's own, so its unused exports may be dropped`)

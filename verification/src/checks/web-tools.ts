@@ -1,5 +1,5 @@
 import * as NodeDns from '@effect/platform-node/NodeDns'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { webFetch, webSearch, webToolsPlugin } from '@notrecode/web-tools'
 import { Context, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'

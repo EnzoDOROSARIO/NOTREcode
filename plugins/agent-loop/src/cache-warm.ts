@@ -1,4 +1,5 @@
-import type { Invocation, Kernel } from '@notrecode/kernel'
+import type { Invocation } from '@notrecode/kernel/invocation'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { Clock, Duration, Effect, FiberMap } from 'effect'
 import { callModel } from './engine.ts'

@@ -1,4 +1,5 @@
-import { defineOperation, participantKinds } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { participantKinds } from '@notrecode/kernel/vocabulary'
 import { Schema } from 'effect'
 
 /**

@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import {
   type CompositionsSection,

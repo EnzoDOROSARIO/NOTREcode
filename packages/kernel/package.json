@@ -5,7 +5,6 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
     "./approval": "./src/approval.ts",
     "./approval-claim": "./src/approval-claim.ts",
     "./arrangement": "./src/arrangement.ts",
@@ -32,7 +31,8 @@
     "./plan-cache": "./src/plan-cache.ts",
     "./plugin": "./src/plugin.ts",
     "./vocabulary": "./src/vocabulary.ts",
-    "./when-loaded": "./src/when-loaded.ts"
+    "./when-loaded": "./src/when-loaded.ts",
+    "./package.json": "./package.json"
   },
   "dependencies": {
     "effect": "catalog:"

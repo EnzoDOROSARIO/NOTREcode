@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Finish } from '@notrecode/models/contracts'
 import { type ModelChange, ModelChanges, type ModelRef, messagesList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'

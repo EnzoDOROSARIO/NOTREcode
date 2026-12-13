@@ -1,5 +1,6 @@
 import type { MountedApp, WebAppMountShape } from '@notrecode/runtime-contracts/services'
-import { Kernel, type KernelShape, type Participant } from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import {
   Authenticate,
   type Authenticated,

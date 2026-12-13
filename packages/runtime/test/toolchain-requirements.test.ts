@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Path, Schema } from 'effect'
 import { local } from '../src/index.ts'
 import { ToolchainRequirements } from '@notrecode/toolchain/contracts'

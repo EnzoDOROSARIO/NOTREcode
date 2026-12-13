@@ -10,7 +10,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugins } from '@notrecode/models'
 import { builtin, builtinPlugins, local } from '@notrecode/runtime'
 import { type Message, messagesList, threadsCreate } from '@notrecode/threads/contracts'

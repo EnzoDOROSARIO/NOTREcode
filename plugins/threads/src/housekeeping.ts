@@ -1,4 +1,5 @@
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Duration, Effect, Option } from 'effect'
 import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
 import { threadsArchive, threadsArchiveHolds } from './contracts.ts'

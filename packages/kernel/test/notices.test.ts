@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Context, Effect, Layer, Logger } from 'effect'
-import { Notices, raiseNotice } from '../src/index.ts'
+import { Notices, raiseNotice } from '../src/notices.ts'
 
 const notice = { id: 'fixture:untrusted', line: 'fixture triggers are not loaded. Run `notre trust` to load them; this shows once.' }
 

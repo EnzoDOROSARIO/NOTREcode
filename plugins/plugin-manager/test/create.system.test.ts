@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsCreate, pluginsPermissions } from '../src/contracts.ts'

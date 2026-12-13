@@ -1,4 +1,6 @@
-import { contribute, Kernel, type Invocation, Verdict, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Message } from '@notrecode/threads/contracts'
 import { Context, Effect, Option, Schema } from 'effect'
 import { agentContextInject, ContextInjection } from './context-injection-contracts.ts'

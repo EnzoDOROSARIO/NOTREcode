@@ -1,17 +1,12 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import {
-  claimApprovalIssuer,
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  isUnaryOperation,
-  Kernel,
-  type ResolutionError,
-  Verdict,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { type ResolutionError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { makeApprovalGrants } from '@notrecode/runs'
 import { runKind } from '@notrecode/runs/authoring'
 import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'

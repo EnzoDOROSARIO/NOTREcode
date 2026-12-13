@@ -1,5 +1,5 @@
-import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel'
-import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel'
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
+import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel/errors'
 import type { CaptureGap, ReplayProjectors } from '@notrecode/replay'
 import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Exit, Option, Schema, Stream } from 'effect'

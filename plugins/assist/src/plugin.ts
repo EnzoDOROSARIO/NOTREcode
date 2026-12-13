@@ -1,4 +1,6 @@
-import { contributeEach, CurrentInvocation, definePlugin, Verdict } from '@notrecode/kernel'
+import { contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema } from 'effect'
 import { AssistScopes } from './scopes.ts'
 import type { AssistCall, AssistSessionShape } from './session.ts'

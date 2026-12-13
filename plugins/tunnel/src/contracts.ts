@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export const TunnelProvider = Schema.Literals(['tailscale-funnel', 'cloudflared'])

@@ -1,4 +1,5 @@
-import { contribute, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { projectsAdd, projectsBrowse } from '@notrecode/threads/projects'
 import { Duration, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'

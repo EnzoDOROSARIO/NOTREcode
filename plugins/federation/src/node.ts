@@ -1,5 +1,7 @@
 import { EventBus, EventBuses } from '@notrecode/events-bus'
-import { type ParticipantKind, type Plugin, makeKernel } from '@notrecode/kernel'
+import { type ParticipantKind } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'

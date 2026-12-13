@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { BackupFailed } from '../src/backup-contracts.ts'

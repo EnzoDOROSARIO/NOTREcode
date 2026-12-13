@@ -35,7 +35,7 @@ const offenders = (file: string, source: string) =>
     const clause = match[1]
     if (specifier === undefined || clause === undefined) return []
     if (!specifier.startsWith('@notrecode/') || !loadsValue(clause)) return []
-    if (allowedPackages.has(specifier)) return []
+    if (allowedPackages.has(specifier.split('/').slice(0, 2).join('/'))) return []
     if ([...contractPackages].some(name => specifier.startsWith(`${name}/`))) return []
     const packageName = specifier.slice('@notrecode/'.length)
     const subpath = packageName.slice(packageName.indexOf('/') + 1)
@@ -76,7 +76,7 @@ describe('built-in entries', () => {
         "import { type UsageStore, type DecisionRing } from '@notrecode/observability'",
         "import { BacklogSettings } from '@notrecode/backlog/settings'",
         "import { Tuning } from '@notrecode/mcp/contracts'",
-        "import { definePlugin } from '@notrecode/kernel'",
+        "import { definePlugin } from '@notrecode/kernel/plugin'",
         "import { Effect, Schema } from 'effect'",
       ]
       assert.deepStrictEqual(

@@ -20,7 +20,7 @@
  */
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { installationBackup, installationRestore, local, type ProfileOptions } from '../../../packages/runtime/src/index.ts'

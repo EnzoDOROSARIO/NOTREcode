@@ -1,4 +1,5 @@
-import { definePlugin, whenLoaded } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 import { TailscaleOptions } from './options.ts'

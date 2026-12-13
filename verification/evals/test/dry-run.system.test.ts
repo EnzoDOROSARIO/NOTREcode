@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin } from '@notrecode/models'
 import { modelsList } from '@notrecode/models/contracts'
 import { builtin, builtinPlugins, local } from '@notrecode/runtime'

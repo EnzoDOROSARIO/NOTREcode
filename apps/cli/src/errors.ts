@@ -1,4 +1,4 @@
-import { GenerationRejected, InvalidInput, WireError } from '@notrecode/kernel'
+import { GenerationRejected, InvalidInput, WireError } from '@notrecode/kernel/errors'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Option, Schema } from 'effect'
 import { replacedOperations } from './replaced-operations.ts'

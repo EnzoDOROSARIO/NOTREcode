@@ -1,4 +1,5 @@
-import { contribute, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { Clock, Effect } from 'effect'

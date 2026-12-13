@@ -1,5 +1,5 @@
 import { agentsList } from '@notrecode/agent-loop/contracts'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { usageReport } from '@notrecode/observability/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@notrecode/threads/contracts'
 import { approvalsSetMode } from '@notrecode/tools-core/contracts'

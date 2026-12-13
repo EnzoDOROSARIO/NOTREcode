@@ -21,7 +21,7 @@ Hot plugin loading for the kernel, with a safety net: every version is kept by c
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, Layer } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -52,7 +52,8 @@ Effect.runFork(Effect.scoped(program).pipe(Effect.provide(Layer.mergeAll(NodeSer
 A plugin file:
 
 ```ts
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { greet } from '../contracts.ts'
 

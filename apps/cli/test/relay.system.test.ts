@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { relayCryptoLayer, relayPlugin } from '@notrecode/relay'
 import { pairDevice, PairingLinks } from '@notrecode/relay/client'
 import { relayServe } from '@notrecode/relay/contracts'

@@ -1,6 +1,6 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '../../../packages/kernel/src/index.ts'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin } from '../../../plugins/observability/src/index.ts'
 import { ConfigProvider, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'

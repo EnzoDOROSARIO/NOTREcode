@@ -1,4 +1,7 @@
-import { contribute, defineOperation, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
 import { ContextCard as ContextCardEntry, ContextCards, ContextCardView } from './context-cards.ts'
 import { approvalButtons, approvalFactNames, approvalFacts } from './approval-buttons.ts'

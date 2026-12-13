@@ -5,7 +5,8 @@ import { Effect, Schema } from 'effect'
 import { buildCli, client, installation, json, notreOk, platform, serve } from './support/installation.ts'
 
 /** Replaces `threads.list`: same storage (through `previous`), ordered by title instead of most recent first. */
-const byTitlePlugin = `import { contribute, definePlugin } from '@notrecode/kernel'
+const byTitlePlugin = `import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 
@@ -27,7 +28,8 @@ export default definePlugin({
 `
 
 /** Decorates `threads.create`: a prepare step that files every new thread under triage. */
-const triagePlugin = `import { contribute, definePlugin } from '@notrecode/kernel'
+const triagePlugin = `import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 

@@ -1,6 +1,6 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { healthList, healthPlugin, UsageStore, UsageStoreError, usagePlugin } from '@notrecode/observability'
 import { Effect, Layer } from 'effect'
 import { FetchHttpClient } from 'effect/http'

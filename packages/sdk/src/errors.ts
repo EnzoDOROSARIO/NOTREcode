@@ -7,10 +7,10 @@ import {
   ResolutionError,
   type InvokeError,
   type WireError,
-} from '@notrecode/kernel'
+} from '@notrecode/kernel/errors'
 import { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
 
-export { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel'
+export { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel/errors'
 export { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
 export { errorHint, type HintChannel } from '@notrecode/runtime-contracts/error-hints'
 

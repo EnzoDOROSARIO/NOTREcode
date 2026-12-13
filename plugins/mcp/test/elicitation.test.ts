@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { layerStaticTokens } from '@notrecode/transport'
 import { type Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { HttpEffect } from 'effect/http'

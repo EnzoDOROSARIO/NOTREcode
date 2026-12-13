@@ -14,7 +14,12 @@ import {
   remoteThreadsCached,
   remoteThreadsRecord,
 } from '@notrecode/federation/contracts'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { type Thread, threadsGet, threadsList } from '@notrecode/threads/contracts'

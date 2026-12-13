@@ -1,5 +1,6 @@
 import { seal } from '@notrecode/drop/seal'
-import { CallerGrant, CallerOwner, CurrentInvocation, Kernel, type Participant } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import type { Aead, Kdf, KeyAgreement, SecureRandom } from 'effect/crypto'

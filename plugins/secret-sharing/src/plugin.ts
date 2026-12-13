@@ -1,5 +1,7 @@
 import { DropCryptoLayer } from '@notrecode/drop/seal'
-import { contribute, contributeEach, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'

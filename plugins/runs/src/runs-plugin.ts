@@ -1,22 +1,9 @@
-import {
-  CallerGrant,
-  callerRootedAtOwner,
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type InvokeError,
-  Kernel,
-  KernelHandle,
-  type KernelShape,
-  minIdPrefix,
-  OperationDenied,
-  type Pin,
-  type PinRef,
-  resolveIdPrefix,
-  Verdict,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied } from '@notrecode/kernel/errors'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'

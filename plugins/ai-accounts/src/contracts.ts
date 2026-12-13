@@ -1,5 +1,6 @@
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
-import { defineOperation, idempotencyKeyField } from '@notrecode/kernel'
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

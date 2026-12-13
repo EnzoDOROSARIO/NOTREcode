@@ -1,5 +1,5 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'

@@ -1,4 +1,5 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { fsApplyPatch, fsEdit, fsGlob, fsGrep, fsList, fsMentions, fsRead, fsReadImage, fsReadText, fsWatch, fsWrite, workspaceRoot } from './contracts.ts'
 import { fsContributions } from './fs-tools.ts'

@@ -1,6 +1,8 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind, runsPlugin, runsStart, runsTimeline } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import {

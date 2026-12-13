@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesPlugin } from '@notrecode/processes'
 import { Effect, FileSystem } from 'effect'
 import { terminalInput, terminalList, terminalOpen } from '../src/contracts.ts'

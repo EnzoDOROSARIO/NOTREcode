@@ -48,7 +48,9 @@ const writeGreeter = (directory: string) =>
     yield* fs.writeFileString(
       path.join(directory, 'src', 'greeter.ts'),
       `import { Effect, Schema } from '${import.meta.resolve('effect')}'
-import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
+import { contribute } from '${import.meta.resolve('@notrecode/kernel/contribution')}'
+import { defineOperation } from '${import.meta.resolve('@notrecode/kernel/operation')}'
+import { definePlugin } from '${import.meta.resolve('@notrecode/kernel/plugin')}'
 import { PluginControl } from '${import.meta.resolve('@notrecode/runtime-contracts/services')}'
 export const configSchema = Schema.Struct({
   greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),

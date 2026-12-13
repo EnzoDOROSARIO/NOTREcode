@@ -1,14 +1,8 @@
-import {
-  type AnyOperation,
-  type ApprovalGrant,
-  type ApprovalIssuerShape,
-  ApprovalRequired,
-  CurrentApproval,
-  CurrentInvocation,
-  Kernel,
-  WireError,
-  withApproval,
-} from '@notrecode/kernel'
+import { type ApprovalGrant, type ApprovalIssuerShape, CurrentApproval, withApproval } from '@notrecode/kernel/approval'
+import { ApprovalRequired, WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'

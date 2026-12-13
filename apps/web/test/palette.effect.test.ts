@@ -4,7 +4,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import type { PaletteScope } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import {

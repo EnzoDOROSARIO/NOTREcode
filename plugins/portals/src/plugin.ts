@@ -3,19 +3,12 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { portalsPanel, portalsStatusItem } from './ui-metadata.ts'
 import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import { type KeyIdentity } from '@notrecode/federation/identity'
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  delegationChain,
-  Kernel,
-  type KernelShape,
-  KernelHandle,
-  KernelNotReady,
-  type Participant,
-  Verdict,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { delegationChain } from '@notrecode/kernel/delegation'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape, KernelHandle, KernelNotReady } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { type Right, threadsAccess } from '@notrecode/members/contracts'
 import { processesList, processesScratchList } from '@notrecode/processes/contracts'

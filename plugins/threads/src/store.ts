@@ -1,4 +1,4 @@
-import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { Effect, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@notrecode/storage'

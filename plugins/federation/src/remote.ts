@@ -1,4 +1,6 @@
-import { type InvokeError, Kernel, type Participant, OperationDenied, WireError } from '@notrecode/kernel'
+import { type InvokeError, OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import {
   type Message,
   type MessagesEvent,

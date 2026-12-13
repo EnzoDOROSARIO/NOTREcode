@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, type Invocation, Kernel, type WireError } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

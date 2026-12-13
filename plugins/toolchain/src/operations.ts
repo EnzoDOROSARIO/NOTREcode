@@ -1,4 +1,4 @@
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type ToolchainPlan, type ToolchainUpgrade, ToolchainUpgradeRefused, toolchainUpgrade } from './contracts.ts'

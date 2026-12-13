@@ -1,5 +1,6 @@
-import type { AnyOperation, OperationDef, Participant, StreamKind, UnaryKind } from '@notrecode/kernel'
-import { ApprovalRequired, InvalidInput, OperationDenied, PlanDrift, ResolutionError } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
+import { ApprovalRequired, InvalidInput, OperationDenied, PlanDrift, ResolutionError } from '@notrecode/kernel/errors'
 import { Drift, type ReplayRecord } from '@notrecode/replay'
 import type { Connection, EncodedCallError } from '@notrecode/sdk/client'
 import { ProtocolError } from '@notrecode/transport/client'

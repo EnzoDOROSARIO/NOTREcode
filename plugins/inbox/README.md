@@ -106,7 +106,8 @@ in code. The desktop channel has one delivery system, `@notrecode/notification-o
 ## Use
 
 ```ts
-import { CurrentInvocation, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'

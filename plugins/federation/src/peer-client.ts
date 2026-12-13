@@ -1,4 +1,6 @@
-import { Kernel, OperationDenied, type Participant, WireError } from '@notrecode/kernel'
+import { OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ProtocolRange } from '@notrecode/transport'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { HttpClientRequest, type HttpClientResponse } from 'effect/http'

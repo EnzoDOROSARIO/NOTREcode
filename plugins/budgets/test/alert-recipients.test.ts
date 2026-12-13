@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Stream } from 'effect'

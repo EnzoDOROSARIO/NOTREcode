@@ -1,4 +1,6 @@
-import { contribute, type Contribution, CurrentInvocation, type EachContribution, invoke } from '@notrecode/kernel'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import {

@@ -33,7 +33,7 @@ const CachedFrame = Schema.Struct({
 const encodeCachedFrame = Schema.encodeSync(Schema.fromJsonString(CachedFrame))
 
 /** A plugin whose setup never finishes, so the boot this command would wait for never answers. */
-const hold = `import { definePlugin } from '@notrecode/kernel'
+const hold = `import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'hold', version: '1.0.0', setup: Effect.never })

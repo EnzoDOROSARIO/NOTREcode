@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitApproval, runKind, runsApprove, runsGet, runsList, runsPlugin, runsStart } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Schema } from 'effect'

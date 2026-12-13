@@ -18,7 +18,9 @@ const manifest = {
     entry: 'src/greeter.ts',
     capabilities: { operations: ['greeter.greet'] },
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/greeter.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 

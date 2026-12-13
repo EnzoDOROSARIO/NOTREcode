@@ -117,7 +117,8 @@ notre memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44
 screen shows `superseded by n:<id8>` on a note whose place in the digest was taken.
 
 ```ts
-import { type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryDigest, memoryNote, memorySearch } from '@notrecode/memory/contracts'
 import { memoryPlugin } from '@notrecode/memory'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

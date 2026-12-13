@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { Effect, type FileSystem, Option, type Path, Schema } from 'effect'

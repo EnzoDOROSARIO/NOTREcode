@@ -1,4 +1,7 @@
-import { contribute, type InvokeError, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, type FileSystem, type Path, type PlatformError } from 'effect'
 

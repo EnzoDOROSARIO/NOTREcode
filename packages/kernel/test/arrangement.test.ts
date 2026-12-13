@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Ref, Schema } from 'effect'
-import { arrangeContributions, type ArrangementSpec, contribute, defineOperation, definePlugin, makeKernel, type Rearrangement } from '../src/index.ts'
+import { arrangeContributions, type ArrangementSpec, type Rearrangement } from '../src/arrangement.ts'
+import { contribute } from '../src/contribution.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { defineOperation } from '../src/operation.ts'
+import { definePlugin } from '../src/plugin.ts'
 
 const greet = defineOperation({ id: 'greet', kind: 'query', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
 

@@ -1,4 +1,4 @@
-import { WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
 import { Effect, Option, Schema } from 'effect'
 
 type Json = typeof Schema.Json.Type

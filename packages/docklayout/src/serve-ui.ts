@@ -1,4 +1,5 @@
-import { contribute, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { uiModule, UiModuleUnavailable } from '@notrecode/runtime-contracts/ui'

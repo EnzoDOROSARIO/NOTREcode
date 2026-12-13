@@ -55,7 +55,8 @@ Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `Th
 ## Use
 
 ```ts
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate, threadsList, threadsSearch } from '@notrecode/threads/contracts'

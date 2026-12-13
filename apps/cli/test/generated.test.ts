@@ -523,7 +523,9 @@ const notesFiles = {
     entry: 'src/notes.ts',
     capabilities: { operations: ['notes.*'] },
   }),
-  'src/notes.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/notes.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 const Note = Schema.Struct({ id: Schema.String, text: Schema.String, tags: Schema.Array(Schema.String), priority: Schema.Literals(['low', 'high']) })
@@ -757,7 +759,9 @@ const journalFiles = {
     entry: 'src/journal.ts',
     capabilities: { operations: ['journal.*'] },
   }),
-  'src/journal.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/journal.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
@@ -869,7 +873,9 @@ const ledgerFiles = {
     entry: 'src/ledger.ts',
     capabilities: { operations: ['ledger.*'] },
   }),
-  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/ledger.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 

@@ -1,5 +1,6 @@
 import { type ArtifactPutInput, artifactsPut } from '@notrecode/artifacts/contracts'
-import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema, type Types } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { StoredImage } from './contracts.ts'

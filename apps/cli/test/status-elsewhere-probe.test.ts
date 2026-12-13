@@ -25,7 +25,9 @@ const fixtureFiles = {
     version: '1.0.0',
     entry: 'src/elsewhere.ts',
   }),
-  'src/elsewhere.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+  'src/elsewhere.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
 const runsElsewhere = defineOperation({

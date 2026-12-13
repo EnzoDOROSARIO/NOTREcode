@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, invoke, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, Schema } from 'effect'
 import { activity, awaitApproval, runKind, runsApprove, runsGet, runsStart } from '../src/index.ts'

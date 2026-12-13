@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { contribute, definePlugin, makeKernel, makePlanCache, type PlanCachePolicy, withInvocation } from '../src/index.ts'
+import { contribute } from '../src/contribution.ts'
+import { withInvocation } from '../src/invocation.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { makePlanCache, type PlanCachePolicy } from '../src/plan-cache.ts'
+import { definePlugin } from '../src/plugin.ts'
 import { coreThreads, threadsList } from './fixtures.ts'
 import { human } from './invocation.ts'
 

@@ -1,5 +1,8 @@
 import { allowPeerOperations, type PeerError, type PeerOperation, peersAsk } from '@notrecode/federation/contracts'
-import { definePlugin, type InvokeError, type KernelShape, OperationFailed, whenLoaded } from '@notrecode/kernel'
+import { type InvokeError, OperationFailed } from '@notrecode/kernel/errors'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Option, Schema } from 'effect'
 import { TeamFailure } from './contracts.ts'
 

@@ -1,15 +1,9 @@
 import { type AgentEvent, AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { hostWhere } from '@notrecode/host-open/contracts'
-import {
-  callerRootedAtOwner,
-  contribute,
-  type Contribution,
-  type InvokeError,
-  OperationDenied,
-  type OperationDef,
-  StreamStopped,
-  type UnaryKind,
-} from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, StreamStopped } from '@notrecode/kernel/errors'
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { MembersFailure, threadsAccess } from '@notrecode/members/contracts'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { usageThreadRoutes } from '@notrecode/observability/contracts'

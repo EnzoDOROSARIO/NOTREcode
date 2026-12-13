@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import { jsonSchemaOf } from '../src/catalog.ts'
 import { toolsList } from '../src/contracts.ts'

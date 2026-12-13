@@ -1,4 +1,6 @@
-import { contribute, type Contribution, CurrentInvocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, Exit, type FileSystem, Option, type Path, Schema, type Types } from 'effect'

@@ -14,7 +14,8 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
  */
 
 /** A plugin file a person drops into the installation's directory: nothing but the public API, so it loads as a generation. */
-const droppedPlugin = `import { defineOperation, definePlugin } from '@notrecode/kernel'
+const droppedPlugin = `import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({ id: 'demo.ping', kind: 'query', description: 'Pings.', input: Schema.Struct({}), output: Schema.String })

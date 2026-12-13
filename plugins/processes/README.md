@@ -61,7 +61,7 @@ thread's `workspace.root` (`@notrecode/tools-core`), and the recipe of a thread 
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesPlugin } from '@notrecode/processes'
 import { processesFollow, processesLogs, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { Effect, Stream } from 'effect'

@@ -1,4 +1,4 @@
-import type { InvokeError } from '@notrecode/kernel'
+import type { InvokeError } from '@notrecode/kernel/errors'
 import { Context, type Effect } from 'effect'
 import type { ProvisionDelivery, ProvisionFailure } from './provision-contracts.ts'
 

@@ -1,7 +1,7 @@
 import type { EventBus } from '@notrecode/events-bus'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Plugin } from '@notrecode/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { envSecrets, type Secrets } from '@notrecode/models'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'

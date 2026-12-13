@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import type { ConnectionRegistry } from '@notrecode/transport'
 import { ClientInfo } from '@notrecode/transport/client'
 import { Context, Schema } from 'effect'

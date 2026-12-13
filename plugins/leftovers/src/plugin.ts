@@ -1,5 +1,8 @@
 import { Host } from '@notrecode/host'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {

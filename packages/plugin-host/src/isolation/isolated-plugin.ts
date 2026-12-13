@@ -1,16 +1,9 @@
-import {
-  type AnyOperation,
-  type Contribution,
-  defineOperation,
-  type EachContribution,
-  Kernel,
-  KernelHandle,
-  type KernelShape,
-  type ObserveEvent,
-  OperationDenied,
-  type Plugin,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
+import { type Plugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Cause, type Context, Deferred, type Duration, Effect, Exit, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Codec } from './codec.ts'

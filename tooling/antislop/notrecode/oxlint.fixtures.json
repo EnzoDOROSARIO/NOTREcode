@@ -14,7 +14,6 @@
   "rules": {
     "notrecode/no-effect-unstable-import": "error",
     "notrecode/no-barrel": "error",
-    "notrecode/no-kernel-root-import": "error",
     "notrecode/require-curried-tagged-error": "error",
     "notrecode/no-effect-api-promise-lift": "error",
     "notrecode/no-try-catch-around-effect": "error",

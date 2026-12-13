@@ -1,4 +1,5 @@
-import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import type { Written, WriteRequest } from '@notrecode/sync/contracts'
 import { Effect } from 'effect'
 import {

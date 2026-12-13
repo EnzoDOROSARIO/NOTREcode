@@ -24,18 +24,13 @@
  * Nothing here approves its own gate, starts an agent outside the plan, enqueues, pushes or moves a bookmark; an agent,
  * a guest, another peer or a restricted transport caller is denied before anything is created.
  */
-import {
-  CallerGrant,
-  CallerOwner,
-  contribute,
-  CurrentInvocation,
-  defineOperation,
-  definePlugin,
-  Kernel,
-  type KernelShape,
-  OperationDenied,
-  whenLoaded,
-} from '../../packages/kernel/src/index.ts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { integrationsList, type IntegrationEntry } from '../../plugins/integration-queue/src/contracts.ts'
 import { plansStart } from '../../plugins/plans/src/contracts.ts'
 import { checksGet, type CheckRun } from '../../plugins/project-checks/src/contracts.ts'

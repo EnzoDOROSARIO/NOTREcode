@@ -1,4 +1,6 @@
-import { callerRootedAtOwner, contribute, CurrentInvocation, invoke, withInvocation } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { Deferred, Effect, FileSystem, Glob, Option, Path, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {

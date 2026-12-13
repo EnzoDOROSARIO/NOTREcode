@@ -1,15 +1,7 @@
-import {
-  CallerGrant,
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  type Invocation,
-  invoke,
-  Kernel,
-  type EachContribution,
-  type Participant,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { reportHealth } from '@notrecode/observability/health'
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
 import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'

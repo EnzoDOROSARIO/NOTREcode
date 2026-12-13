@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentRun, agentSteer, agentInterrupt } from '@notrecode/agent-loop/contracts'
-import { CurrentInvocation, OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { membersPlugin, orgsCreate } from '@notrecode/members'
 import { builtin } from '@notrecode/runtime'
 import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@notrecode/runs'

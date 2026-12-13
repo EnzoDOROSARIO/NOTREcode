@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Console, Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makePluginHost, type ReloadOutcome } from '../../../src/index.ts'
@@ -29,7 +29,9 @@ class CollectFailed extends Schema.TaggedError<CollectFailed>()('CollectFailed',
 
 /** The plugin a swap serves: one operation whose answer names the version that allocated it. */
 const pluginSource = (version: string, probeUrl: string) => `
-import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { probe } from '${probeUrl}'
 

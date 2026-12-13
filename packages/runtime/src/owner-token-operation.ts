@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export class OwnerTokenFailure extends Schema.TaggedError<OwnerTokenFailure>()('OwnerTokenFailure', {

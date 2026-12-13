@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ToolSurface } from '@notrecode/mcp/contracts'
 import { Result, Schema } from 'effect'
 

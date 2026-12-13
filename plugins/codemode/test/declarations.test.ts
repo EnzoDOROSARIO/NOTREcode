@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { codeApi } from '../src/contracts.ts'
 import { declarationsFor } from '../src/declarations.ts'

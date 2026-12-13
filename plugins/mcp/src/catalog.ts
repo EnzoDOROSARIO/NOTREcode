@@ -1,4 +1,6 @@
-import { type AnyOperation, isUnaryOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Context, Effect, Option, Schema } from 'effect'
 import { type Exposure, type ResourceDescriptor, type ToolDescriptor, type ToolExposure, toolsExposed, type ToolsListInput } from './contracts.ts'

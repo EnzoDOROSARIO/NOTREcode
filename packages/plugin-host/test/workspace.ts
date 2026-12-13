@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makePluginHost, type PluginHostOptions, type ReloadOutcome } from '../src/index.ts'
@@ -58,7 +58,8 @@ const pluginSource = (version: Version) => {
         ? `export const check = Effect.fail('${version.check.fail}')`
         : `export const check = gate('${version.check.gate}')`
   return `
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { born, crash, explode, gate, greet, ticker } from '../../../test/fixtures.ts'
 ${version.helper ? "import './helper.ts'" : ''}

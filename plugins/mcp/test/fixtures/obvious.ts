@@ -1,4 +1,6 @@
-import { contribute, defineOperation, definePlugin, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { exposeTools } from '../../src/index.ts'
 

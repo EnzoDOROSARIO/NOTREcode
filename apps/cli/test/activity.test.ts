@@ -21,7 +21,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 /** A plugin file that loads without touching any capability: enough for the plugin host to record a generation. */
-const plugin = `import { definePlugin } from '@notrecode/kernel'
+const plugin = `import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'timekeeper', version: '1.0.0', setup: Effect.succeed([]) })

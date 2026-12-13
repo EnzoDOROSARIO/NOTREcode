@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import { type Message, messagesList, type ReplayMarker, type ThreadReplay } from './contracts.ts'
 import { ModelChanges } from './model-changes.ts'

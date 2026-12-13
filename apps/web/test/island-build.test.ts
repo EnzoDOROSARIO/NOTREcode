@@ -39,9 +39,12 @@ describe('a prebuilt plugin island', () => {
     ])
     assert.deepStrictEqual(unlent("import { Context } from 'effect'"), ['Context from effect'])
     assert.deepStrictEqual(unlent("import * as Schema from 'effect/Schema'"), ['effect/Schema'], 'a second copy of the runtime is never bundled')
-    assert.deepStrictEqual(unlent("import { defineOperation } from '@notrecode/kernel'\nimport { panelClasses } from '@notrecode/web-plugin/panel'"), [])
+    assert.deepStrictEqual(
+      unlent("import { defineOperation } from '@notrecode/kernel/operation'\nimport { panelClasses } from '@notrecode/web-plugin/panel'"),
+      [],
+    )
     assert.deepStrictEqual(unlent("import { a } from 'three'\nimport { b } from '@notrecode/tools-core/contracts'"), [], 'the rest is bundled')
-    assert.deepStrictEqual(unlent("import type { Kernel } from '@notrecode/kernel'"), [])
+    assert.deepStrictEqual(unlent("import type { Kernel } from '@notrecode/kernel/kernel-service'"), [])
   })
 
   it.effect(

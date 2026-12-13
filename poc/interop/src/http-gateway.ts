@@ -1,6 +1,9 @@
 import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { isUnaryOperation, type KernelShape, WireError, withInvocation } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { contractManifest } from './manifest.ts'
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const

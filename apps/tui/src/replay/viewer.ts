@@ -1,4 +1,4 @@
-import type { AnyOperation } from '@notrecode/kernel'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { ReplayMalformed, type ReplayUnsupported } from '@notrecode/replay'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'

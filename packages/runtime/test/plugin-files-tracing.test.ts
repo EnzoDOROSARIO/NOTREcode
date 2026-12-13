@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { builtinPlugins, local } from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
@@ -11,7 +11,9 @@ import { environment, platform, scratch } from './harness.ts'
 registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 /** What `plugins install` writes as `plugins/hello/hello.plugin.ts`: the guide's plugin, its tools exposed ungated. */
-const helloPluginFile = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const helloPluginFile = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp'
 import { Effect, Schema } from 'effect'
 
@@ -38,7 +40,9 @@ export default definePlugin({
  * A plugin file that contributes to an operation nobody defines: it declares `hello.greet` and contributes to
  * `ghost.greet` without declaring it. The kernel must keep rejecting that file, however permissive the base is.
  */
-const brokenPluginFile = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const brokenPluginFile = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const Greet = Schema.Struct({ name: Schema.String })
@@ -165,7 +169,9 @@ describe('an installed plugin that exposes tools', () => {
  * missing one fails the import (the shim package exports only what the host registers), a second copy breaks service
  * identity (`Secrets` from the plugin would not be the `Secrets` the runtime provides).
  */
-const packagePluginFile = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const packagePluginFile = `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import { RedactedString } from '@notrecode/runtime-contracts/redacted-string'

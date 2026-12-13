@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { backlogComment, backlogGet, backlogList, backlogMove, backlogSources, backlogSync, type TrackerSource } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'

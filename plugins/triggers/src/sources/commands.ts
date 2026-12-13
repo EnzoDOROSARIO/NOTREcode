@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'

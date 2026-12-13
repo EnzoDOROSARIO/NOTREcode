@@ -1,5 +1,6 @@
 import { AgentEvent } from '@notrecode/agent-loop/contracts'
-import { defineOperation, StreamStopped } from '@notrecode/kernel'
+import { StreamStopped } from '@notrecode/kernel/errors'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**

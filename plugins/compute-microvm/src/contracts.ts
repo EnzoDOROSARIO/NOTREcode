@@ -1,5 +1,5 @@
 import { ComputeFailure, Isolation } from '@notrecode/compute/contracts'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { EngineId } from './options.ts'
 

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { delegationChain, maxChainDepth, ParticipantSchema, principalOf, type Participant } from '../src/index.ts'
+import { delegationChain, maxChainDepth, ParticipantSchema, principalOf } from '../src/delegation.ts'
+import { type Participant } from '../src/invocation.ts'
 
 const alice: Participant = { id: 'alice', kind: 'human' }
 

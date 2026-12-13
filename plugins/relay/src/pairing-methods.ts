@@ -1,5 +1,5 @@
 import type { KeyIdentity } from '@notrecode/federation/identity'
-import { contribute, type Contribution } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import {
   PairingCodes,
   type PairingAccepted,

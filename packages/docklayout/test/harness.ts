@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'

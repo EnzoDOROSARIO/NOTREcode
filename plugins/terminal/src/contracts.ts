@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ProcessesError, processStatuses, TerminalSize } from '@notrecode/processes/contracts'
 import { Schema } from 'effect'
 

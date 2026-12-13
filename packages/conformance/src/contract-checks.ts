@@ -1,4 +1,4 @@
-import type { AnyOperation } from '@notrecode/kernel'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Exposure } from '@notrecode/mcp'
 import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { Option, Schema } from 'effect'

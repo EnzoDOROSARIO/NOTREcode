@@ -13,7 +13,10 @@ import { expectTag, platform } from './workspace.ts'
 const unenforced = { network: { allowUnenforced: true } } as const
 
 const conditionalSource = (options: { readonly id: string; readonly fixtures: string }) => `
-import { contribute, contributeEach, defineOperation, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
 import { exposedTools, uiEntries } from '${options.fixtures}'
 

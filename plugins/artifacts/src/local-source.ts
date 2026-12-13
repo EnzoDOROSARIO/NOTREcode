@@ -1,4 +1,5 @@
-import { CurrentInvocation, Kernel, localParticipant, type Participant } from '@notrecode/kernel'
+import { CurrentInvocation, localParticipant, type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Context, Effect, FileSystem, Path, Stream } from 'effect'
 import { ArtifactRejected } from './contracts.ts'

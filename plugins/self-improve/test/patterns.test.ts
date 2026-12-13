@@ -1,5 +1,6 @@
 import { assert, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { improvePatterns, improveRecord, improveSignals, type PatternObservation } from '../src/contracts.ts'

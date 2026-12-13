@@ -1,4 +1,4 @@
-import type { KernelNotReady, KernelShape } from '@notrecode/kernel'
+import type { KernelNotReady, KernelShape } from '@notrecode/kernel/kernel-service'
 import type { Migration } from '@notrecode/storage'
 import { Cause, Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

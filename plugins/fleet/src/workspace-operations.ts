@@ -1,15 +1,9 @@
-import {
-  Codecs,
-  contribute,
-  CurrentInvocation,
-  type EachContribution,
-  type InvokeError,
-  OperationDenied,
-  type OperationDef,
-  type UnaryKind,
-  whenLoaded,
-  WireError,
-} from '@notrecode/kernel'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { type InvokeError, OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   fsApplyPatch,
   fsEdit,

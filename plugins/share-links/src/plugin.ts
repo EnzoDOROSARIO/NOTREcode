@@ -1,14 +1,8 @@
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  Kernel,
-  type KernelShape,
-  type Participant,
-  type ParticipantKind,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, type ParticipantKind, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { migrate } from '@notrecode/storage'
 import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'

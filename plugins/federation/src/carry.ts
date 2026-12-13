@@ -1,4 +1,5 @@
-import { Kernel, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Message, MessagePart } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { CarriedAttachment, CarriedSetting, RedactedRule } from './contracts.ts'

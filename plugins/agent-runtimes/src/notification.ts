@@ -1,5 +1,6 @@
 import { type AgentOsc, agentOscDedupeKey, agentOscKind, agentRuntimesProducer } from '@notrecode/agent-runtime-contracts'
-import { CallerGrant, type Kernel, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { NotificationKinds, type NotificationSubject, notificationText, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect } from 'effect'
 

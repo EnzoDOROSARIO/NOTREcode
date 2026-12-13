@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Exit, Schedule, Scope, Stream } from 'effect'
 import { connect } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'

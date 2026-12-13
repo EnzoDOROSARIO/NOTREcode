@@ -1,4 +1,5 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { decisionsActivity } from './activity.ts'
 import { decisionsRecent } from './contracts.ts'

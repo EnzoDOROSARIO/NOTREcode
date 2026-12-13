@@ -2,7 +2,7 @@ import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/
 import { ComputeFailure, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
 import { Ssh } from '@notrecode/compute/ssh'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import type { SshComputeOptions, SshHost } from './options.ts'
 import type { ChildProcessSpawner } from 'effect/process'

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { PluginNeeds } from '@notrecode/runtime-contracts/plugin-needs'
 import { Schema } from 'effect'
 

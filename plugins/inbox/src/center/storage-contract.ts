@@ -1,4 +1,5 @@
-import type { Invocation, Kernel } from '@notrecode/kernel'
+import type { Invocation } from '@notrecode/kernel/invocation'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { NotificationAudienceUnsupported, NotificationRecipient, NotificationResolution, RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Schema } from 'effect'
 import { Notice } from './model.ts'

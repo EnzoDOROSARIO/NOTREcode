@@ -1,15 +1,9 @@
-import {
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  type InvokeError,
-  Kernel,
-  KernelHandle,
-  type KernelHandleShape,
-  whenLoaded,
-} from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type Exposure, exposeTools } from '@notrecode/mcp/contracts'
 import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
 import { runsGet, runsStart } from '@notrecode/runs/contracts'

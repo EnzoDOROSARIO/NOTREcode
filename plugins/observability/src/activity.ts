@@ -1,5 +1,7 @@
 import { type ActivityEntry, activityFailure, activityScan } from '@notrecode/activity/contracts'
-import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect } from 'effect'
 import { type DecisionEntry, decisionsRecent } from './contracts.ts'
 import { type HealthEntry, healthList } from './health-contracts.ts'

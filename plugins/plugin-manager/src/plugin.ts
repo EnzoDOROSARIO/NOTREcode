@@ -1,6 +1,7 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { contribute, type Contribution, definePlugin } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'

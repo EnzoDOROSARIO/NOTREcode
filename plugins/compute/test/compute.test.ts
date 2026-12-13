@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { fleetEnroll, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/observability'
 import { runsGet, runsRecover } from '@notrecode/runs'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Path, Ref } from 'effect'

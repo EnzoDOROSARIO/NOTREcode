@@ -83,7 +83,7 @@ The owner checks that the run it is asked about belongs to that thread, runs the
 One installation on Node, and an invitation for a participant of another one:
 
 ```ts
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { ResourceIds, capabilitiesGrant, federatedOperations, identitiesEnsure, threadsCreate } from '@notrecode/federation/contracts'
 import { startInstallation } from '@notrecode/federation/node'
 import { messagesSend } from '@notrecode/threads/contracts'

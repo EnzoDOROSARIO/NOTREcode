@@ -27,7 +27,9 @@ const writeVault = (directory: string) =>
     yield* fs.writeFileString(
       path.join(directory, 'src', 'vault.ts'),
       `import { Effect, Schema } from '${import.meta.resolve('effect')}'
-import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
+import { contribute } from '${import.meta.resolve('@notrecode/kernel/contribution')}'
+import { defineOperation } from '${import.meta.resolve('@notrecode/kernel/operation')}'
+import { definePlugin } from '${import.meta.resolve('@notrecode/kernel/plugin')}'
 const ping = defineOperation({ id: 'vault.ping', kind: 'query', description: 'Answers pong.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping], setup: Effect.succeed([contribute(ping).impl({ name: 'pong', run: () => Effect.succeed('pong') })]) })
 `,

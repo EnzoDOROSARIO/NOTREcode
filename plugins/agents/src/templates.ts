@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { accountsModelSettings } from '@notrecode/ai-accounts/panel-contracts'
 import { modelsList } from '@notrecode/models/contracts'

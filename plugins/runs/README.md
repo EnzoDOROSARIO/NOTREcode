@@ -57,7 +57,9 @@ the engine or XState, so the plugin's bundle chunk stays small (the CLI's `profi
 re-exports both plus `runsPlugin`.
 
 ```ts
-import { definePlugin, invoke, layer } from '@notrecode/kernel'
+import { layer } from '@notrecode/kernel/kernel'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, awaitApproval, recoverRuns, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, Schema } from 'effect'

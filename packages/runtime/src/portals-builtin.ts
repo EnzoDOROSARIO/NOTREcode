@@ -1,5 +1,5 @@
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { PortalsOptions } from '@notrecode/portals/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'

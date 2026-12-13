@@ -15,7 +15,8 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentContext, agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
-import { CurrentInvocation, Kernel, Kernel as KernelService } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, Kernel as KernelService } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { builtin, builtinPlugins, local } from '@notrecode/runtime'
@@ -25,7 +26,7 @@ import { instructionsPlugin } from '@notrecode/instructions'
 import { memoryPlugin } from '@notrecode/memory'
 import { ConfigProvider, Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import type { Plugin } from '@notrecode/kernel'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { agentDelegate } from '../src/index.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 

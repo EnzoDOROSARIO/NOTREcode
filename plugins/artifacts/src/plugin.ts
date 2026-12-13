@@ -1,15 +1,9 @@
-import {
-  contribute,
-  CurrentInvocation,
-  definePlugin,
-  invoke,
-  localParticipant,
-  minIdPrefix,
-  type Participant,
-  resolveIdPrefix,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { runsFork, runsPrune, runsStorage } from '@notrecode/runs/contracts'

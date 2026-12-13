@@ -1,4 +1,6 @@
-import { CurrentInvocation, type Invocation, type InvokeError, type KernelShape } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'

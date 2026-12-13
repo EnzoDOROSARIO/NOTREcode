@@ -1,4 +1,5 @@
-import { contributeEach, definePlugin } from '@notrecode/kernel'
+import { contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'

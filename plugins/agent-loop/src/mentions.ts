@@ -1,4 +1,6 @@
-import { CurrentInvocation, type InvokeError, Kernel, type WireError, withInvocation } from '@notrecode/kernel'
+import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@notrecode/threads/contracts'
 import { type FsFailure, fsRead, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Predicate } from 'effect'

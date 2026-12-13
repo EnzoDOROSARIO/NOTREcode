@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Shell } from '@notrecode/compute/shell'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { ImageScripts } from '../src/image.ts'

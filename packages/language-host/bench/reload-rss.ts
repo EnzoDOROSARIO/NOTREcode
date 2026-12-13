@@ -6,7 +6,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, FileSystem, Layer, Path, Stdio } from 'effect'
@@ -44,7 +46,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(plugins)
   const examples = yield* path.fromFileUrl(new URL('../examples', import.meta.url))
   const relative = (directory: string) => path.relative(plugins, directory)
-  const kernelUrl = import.meta.resolve('@notrecode/kernel')
+  const kernelUrl = import.meta.resolve('@notrecode/kernel/plugin')
   const effectUrl = import.meta.resolve('effect')
   const tagsScript = yield* fs.readFileString(path.join(examples, 'lua', 'tags.lua'))
   const luaScript = (round: number) => tagsScript.replace('return {', `local payload = '${payload(round)}'\nreturn {`)
@@ -60,7 +62,7 @@ const program = Effect.gen(function* () {
         return Effect.andThen(
           fs.writeFileString(
             path.join(work, 'plugin.ts'),
-            `import { definePlugin } from '@notrecode/kernel'\nimport { Effect } from 'effect'\nexport const payload = '${payload(round)}'\nexport default definePlugin({ id: 'bench', version: '1.0.${round}', setup: Effect.succeed([]) })\n`,
+            `import { definePlugin } from '@notrecode/kernel/plugin'\nimport { Effect } from 'effect'\nexport const payload = '${payload(round)}'\nexport default definePlugin({ id: 'bench', version: '1.0.${round}', setup: Effect.succeed([]) })\n`,
           ),
           fs.writeFileString(
             file,

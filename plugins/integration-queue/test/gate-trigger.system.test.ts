@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type CheckDefinition, checksGet, checksRun, RunTrigger } from '@notrecode/project-checks/contracts'
 import { Effect, Fiber, Schema } from 'effect'
 import { integrationsEnqueue } from '../src/contracts.ts'

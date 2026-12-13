@@ -9,7 +9,8 @@ import {
   checkpointOperations,
   type RewindResult,
 } from '@notrecode/checkpoints/contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'

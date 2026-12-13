@@ -1,4 +1,6 @@
-import { contribute, type Contribution, invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { type Diagnostic, fsApplyPatch, fsEdit, fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path } from 'effect'

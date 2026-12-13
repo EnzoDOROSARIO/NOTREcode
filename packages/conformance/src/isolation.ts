@@ -1,4 +1,5 @@
-import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { type IsolationGrant, type IsolationOptions, makePluginHost } from '@notrecode/plugin-host'
 import { Cause, Effect, Exit, FileSystem, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'

@@ -1,4 +1,6 @@
-import { contribute, defineOperation, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
 
 /** A URL path segment: lower-case words joined by dashes (`camera`). */

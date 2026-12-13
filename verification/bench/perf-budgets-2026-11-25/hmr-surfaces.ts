@@ -14,7 +14,8 @@
  * an installed plugin without writing into the repo. Appends JSON lines to results/hmr-surfaces.jsonl.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, makeKernel } from '../../../packages/kernel/src/index.ts'
+import { makeKernel } from '../../../packages/kernel/src/kernel.ts'
+import { definePlugin } from '../../../packages/kernel/src/plugin.ts'
 import { makePluginHost } from '../../../packages/plugin-host/src/index.ts'
 import { layerEnvSecrets } from '../../../packages/runtime-contracts/src/secrets.ts'
 import { localConnection } from '../../../packages/sdk/src/index.ts'
@@ -51,12 +52,14 @@ const stats = (values: ReadonlyArray<number>) => ({
   samplesMs: values.map(value => round(value)),
 })
 
-const kernelUrl = import.meta.resolve('../../../packages/kernel/src/index.ts')
+const kernelUrl = (module: string) => import.meta.resolve(`../../../packages/kernel/src/${module}.ts`)
 const mcpUrl = import.meta.resolve('../../../plugins/mcp/src/index.ts')
 const effectUrl = import.meta.resolve('effect')
 
 /** A plugin file exposing one tool, which a save adds to the catalog of a running surface. */
-const pluginSource = (operation: string) => `import { contribute, defineOperation, definePlugin } from '${kernelUrl}'
+const pluginSource = (operation: string) => `import { contribute } from '${kernelUrl('contribution')}'
+import { defineOperation } from '${kernelUrl('operation')}'
+import { definePlugin } from '${kernelUrl('plugin')}'
 import { exposeTools } from '${mcpUrl}'
 import { Effect, Schema } from '${effectUrl}'
 

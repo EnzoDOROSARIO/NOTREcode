@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'

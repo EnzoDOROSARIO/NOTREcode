@@ -1,4 +1,7 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, Exit, FileSystem, Option, Path, Schema, Scope, Stream, SynchronizedRef } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TunnelFailed, type TunnelProvider, type TunnelStatus, tunnelStart, tunnelStatus, tunnelStop } from './contracts.ts'

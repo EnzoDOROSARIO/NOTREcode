@@ -1,4 +1,5 @@
-import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsList } from '@notrecode/mcp/contracts'
 import { Clock, Deferred, type Duration, Effect, Schema } from 'effect'
 import {

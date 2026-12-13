@@ -1,4 +1,4 @@
-import { channels } from '@notrecode/kernel'
+import { channels } from '@notrecode/kernel/vocabulary'
 import { Schema } from 'effect'
 import { ApprovalMode } from './approval.ts'
 

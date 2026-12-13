@@ -25,7 +25,6 @@ const browserSafe = new Set([
   'effect/sql',
   // Contract fingerprints hash with `Digest.layerWebCrypto`: the global WebCrypto every supported runtime has.
   'effect/crypto',
-  '@notrecode/kernel',
   '@notrecode/transport/client',
 ])
 

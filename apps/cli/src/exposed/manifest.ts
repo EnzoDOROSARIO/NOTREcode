@@ -1,4 +1,5 @@
-import type { KernelShape, PlanExplanation } from '@notrecode/kernel'
+import type { PlanExplanation } from '@notrecode/kernel/explain'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { ToolsListInput } from '@notrecode/mcp/contracts'
 import type { Caller } from '../caller.ts'

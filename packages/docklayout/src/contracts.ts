@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { uiContextCards, uiContributions, uiModule, uiStatusItems } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'

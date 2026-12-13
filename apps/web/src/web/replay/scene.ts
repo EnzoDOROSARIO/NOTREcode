@@ -1,5 +1,5 @@
 import { agentEvents, agentRun, agentsList } from '@notrecode/agent-loop/contracts'
-import type { AnyOperation } from '@notrecode/kernel'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch } from '@notrecode/threads/contracts'
 

@@ -1,4 +1,4 @@
-import { CurrentInvocation } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type HistoryEntry, WorkstreamFailure } from './contracts.ts'

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { definePlugin, type Plugin } from '@notrecode/kernel'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceJjPlugin } from '@notrecode/workspace-jj'

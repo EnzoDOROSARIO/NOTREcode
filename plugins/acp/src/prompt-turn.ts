@@ -1,5 +1,5 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@notrecode/agent-loop/contracts'
-import { type KernelShape } from '@notrecode/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type PendingApproval, type RunSummary, runsApprove, runsGet, runsReject, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'

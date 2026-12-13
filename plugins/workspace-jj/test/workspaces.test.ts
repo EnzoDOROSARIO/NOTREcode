@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { fsWrite, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'

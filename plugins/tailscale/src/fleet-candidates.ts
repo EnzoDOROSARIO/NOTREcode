@@ -1,4 +1,4 @@
-import { contributeEach, type EachContribution } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { Effect, Schema } from 'effect'
 import type { Machine, TailscaleUnavailable } from './contracts.ts'
 

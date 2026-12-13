@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configGet } from '@notrecode/config/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Context, Deferred, Effect, Layer, Option } from 'effect'

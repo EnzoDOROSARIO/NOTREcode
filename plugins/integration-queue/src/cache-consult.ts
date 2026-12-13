@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 

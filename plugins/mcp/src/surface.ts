@@ -1,4 +1,5 @@
-import { Kernel, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { listTools } from './catalog.ts'
 import {

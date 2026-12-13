@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { isNotExposed } from '@notrecode/web-plugin/client'
 import { describeError, explainError } from '../src/web/errors.ts'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'

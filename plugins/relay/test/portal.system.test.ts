@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { Socket } from 'effect/socket'

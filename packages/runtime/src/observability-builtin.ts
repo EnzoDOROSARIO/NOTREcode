@@ -1,5 +1,5 @@
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Redacted, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'

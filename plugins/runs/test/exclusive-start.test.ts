@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { awaitEvent, RunScope, runKind, runsFence, runsGet, runsLease, runsSignal, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'

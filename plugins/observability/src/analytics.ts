@@ -1,4 +1,6 @@
-import { CurrentInvocation, defineOperation, Kernel, type Invocation, type KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { TraceStoreError } from './traces-contracts.ts'

@@ -1,4 +1,5 @@
-import { contributeEach, CurrentInvocation, type EachContribution } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Deferred, Duration, Effect, Ref } from 'effect'
 
 /**

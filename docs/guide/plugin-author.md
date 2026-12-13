@@ -37,7 +37,7 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 
 The `package.json` beside it holds nothing NOTREcode-specific: NOTREcode, Effect and the kernel are peers the installation
 provides. A plugin imports these, and the installation answers each with the copy it runs, so services and schemas are
-the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, `@notrecode/kernel`,
+the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, every `@notrecode/kernel/*` subpath (`operation`, `contribution`, `plugin`, …; there is no root),
 `@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
 `@notrecode/docklayout/contracts`, `@notrecode/docklayout/serve-ui` and `@notrecode/runtime-contracts/` `ui`, `http-streams`, `page-commands`,
 `redacted-string`, `secrets` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
@@ -108,7 +108,7 @@ two Effect UI bodies, proved by
 
 ```ts
 import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, Path } from 'effect'
 

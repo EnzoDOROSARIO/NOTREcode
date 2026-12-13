@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunState, RunStates, runsGet, runsWatch } from '@notrecode/runs'
 import { type Message, messagesWatch, participantKinds } from '@notrecode/threads/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'

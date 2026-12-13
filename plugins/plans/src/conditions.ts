@@ -1,5 +1,5 @@
 import { decideAsk } from '@notrecode/decide/contracts'
-import { type KernelShape, Kernel } from '@notrecode/kernel'
+import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
 import { checksDone, checksRun } from '@notrecode/project-checks/contracts'
 import { type RunControl, awaitEvent, RunScope } from '@notrecode/runs/authoring'
 import { Template } from '@notrecode/triggers'

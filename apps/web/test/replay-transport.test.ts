@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentsList } from '@notrecode/agent-loop/contracts'
-import { ResolutionError } from '@notrecode/kernel'
+import { ResolutionError } from '@notrecode/kernel/errors'
 import { Codec, type ReplayRecord, replayConnection } from '@notrecode/replay'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesWatch } from '@notrecode/threads/contracts'

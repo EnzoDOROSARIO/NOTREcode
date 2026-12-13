@@ -1,5 +1,5 @@
 import type { AudienceResolver } from '@notrecode/inbox'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 

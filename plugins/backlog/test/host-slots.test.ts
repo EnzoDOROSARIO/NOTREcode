@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, type Scope } from 'effect'
 import { backlogCreate, backlogGet, backlogStart, backlogUpdate, type Item } from '../src/contracts.ts'
 import { initRepo, scratch, session } from './harness.ts'

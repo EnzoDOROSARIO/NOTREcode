@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { AgentLoopSettings } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { mcpServersAdd, mcpServersConfig } from '@notrecode/mcp/contracts'
 import { promptsList, promptsSave } from '@notrecode/prompt-stash/contracts'
 import { builtin } from '@notrecode/runtime'

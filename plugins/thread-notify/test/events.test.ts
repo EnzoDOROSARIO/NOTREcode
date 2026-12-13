@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { goalsBlock, goalsComplete, goalsCreate } from '@notrecode/goals/contracts'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { type Message, messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop'

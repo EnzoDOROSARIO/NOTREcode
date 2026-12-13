@@ -167,7 +167,7 @@ describe('notre activity: the empty window', () => {
 })
 
 /** A plugin file that loads without touching a capability: enough for the plugin host to record one generation. */
-const plugin = `import { definePlugin } from '@notrecode/kernel'
+const plugin = `import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'timekeeper', version: '1.0.0', setup: Effect.succeed([]) })

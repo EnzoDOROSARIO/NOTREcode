@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@notrecode/federation'
 import { capabilitiesAccept, capabilitiesGrant, identitiesEnsure, Invitation, ResourceIds } from '@notrecode/federation/contracts'
 import { startInstallation, type Installation } from '@notrecode/federation/node'
-import { type Invocation, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import {
   makeParticipantsPlugin,
   participantsAnnounce,

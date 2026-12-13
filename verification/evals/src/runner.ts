@@ -2,7 +2,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { codemodePlugin, codemodeToolModePlugin, type ToolMode } from '@notrecode/codemode'
-import { contribute, contributeEach, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import {
   anthropicProvider,
   deepseekProvider,

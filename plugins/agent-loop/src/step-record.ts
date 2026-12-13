@@ -1,4 +1,5 @@
-import { type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { Effect, Schema } from 'effect'
 import { assemblePrompt, type Prompt, threadMessages } from './context.ts'

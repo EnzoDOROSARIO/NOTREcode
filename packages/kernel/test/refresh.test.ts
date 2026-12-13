@@ -1,6 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Schema, Stream } from 'effect'
-import { type AnyOperation, contribute, defineOperation, definePlugin, KernelHandle, type KernelShape, makeKernel, type Plugin } from '../src/index.ts'
+import { contribute } from '../src/contribution.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { KernelHandle, type KernelShape } from '../src/kernel-service.ts'
+import { type AnyOperation, defineOperation } from '../src/operation.ts'
+import { definePlugin, type Plugin } from '../src/plugin.ts'
 import { coreThreads, threadsList } from './fixtures.ts'
 
 const toolOperation = (name: string) =>

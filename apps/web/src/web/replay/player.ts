@@ -1,4 +1,5 @@
-import type { AnyOperation, Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import {
   Archive,
   Codec,

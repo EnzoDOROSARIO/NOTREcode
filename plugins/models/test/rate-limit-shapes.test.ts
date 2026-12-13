@@ -1,6 +1,6 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import type { Plugin } from '@notrecode/kernel'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { ConfigProvider, Effect, Layer, Tracer } from 'effect'
 import { HttpClient, HttpServer, HttpServerResponse } from 'effect/http'
 import { anthropicProvider } from '../src/anthropic.ts'

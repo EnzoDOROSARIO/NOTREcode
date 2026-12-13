@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layerNode } from '@notrecode/host'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { policiesCheck, policiesPlugin } from '@notrecode/policies'
 import { PolicyRule } from '@notrecode/policies/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'

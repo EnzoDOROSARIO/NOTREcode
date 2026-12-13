@@ -1,4 +1,4 @@
-import type { OperationDef } from '@notrecode/kernel'
+import type { OperationDef } from '@notrecode/kernel/operation'
 import type { ClientError } from '@notrecode/web-plugin/errors'
 import { Context, Effect } from 'effect'
 import type { LayoutDocumentMissing, LayoutPresetMissing, LayoutStorageFailure } from './contracts.ts'

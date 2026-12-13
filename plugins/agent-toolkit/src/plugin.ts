@@ -1,4 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { toolkitDescribe } from './contracts.ts'
 import { describeToolkit } from './toolkit.ts'

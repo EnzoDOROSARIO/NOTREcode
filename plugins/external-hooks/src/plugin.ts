@@ -1,4 +1,7 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type EachContribution, Kernel, Verdict } from '@notrecode/kernel'
+import { contribute, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'

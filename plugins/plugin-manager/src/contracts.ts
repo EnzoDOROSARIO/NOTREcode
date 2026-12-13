@@ -1,5 +1,5 @@
 import { ConformanceReport } from '@notrecode/conformance/report'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ServerConfig } from '@notrecode/mcp/contracts'
 import { PromptContent } from '@notrecode/prompt-stash/contracts'
 import { SkillFiles, SkillName } from '@notrecode/skills/contracts'

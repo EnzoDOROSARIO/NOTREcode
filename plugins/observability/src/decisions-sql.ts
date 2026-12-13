@@ -1,4 +1,4 @@
-import { DecisionLog } from '@notrecode/kernel'
+import { DecisionLog } from '@notrecode/kernel/explain'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Layer, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'

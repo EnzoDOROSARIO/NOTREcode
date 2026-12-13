@@ -1,4 +1,5 @@
-import type { KernelOptions, Plugin } from '@notrecode/kernel'
+import type { KernelOptions } from '@notrecode/kernel/kernel-service'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import type { Exposure } from '@notrecode/mcp'
 import { Effect, type FileSystem, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'

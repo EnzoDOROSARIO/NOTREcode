@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { microvmComputePlugin, type MicrovmHost, microvmExposures, microvmProbe } from '@notrecode/compute-microvm'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Path } from 'effect'
 import { platformLayer } from './harness.ts'

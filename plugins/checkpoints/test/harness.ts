@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runKind, runsStart } from '@notrecode/runs'

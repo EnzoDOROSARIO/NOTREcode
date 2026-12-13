@@ -1,4 +1,5 @@
-import type { KernelShape, Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Context, Effect } from 'effect'
 import { type CliFailure, failure } from './errors.ts'
 

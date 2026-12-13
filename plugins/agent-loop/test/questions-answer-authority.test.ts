@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, type Participant, withInvocation } from '@notrecode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber } from 'effect'
 import { questionsAnswer, questionsAsk, questionsGet, questionsList } from '../src/question-contracts.ts'

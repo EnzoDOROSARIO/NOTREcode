@@ -87,7 +87,7 @@ const fixture = (input: {
       yield* fs.writeFileString(path.join(root, 'plugins', name, 'package.json'), JSON.stringify({ name: `@notrecode/${name}` }))
       yield* fs.writeFileString(
         path.join(root, 'plugins', name, 'src', 'operations.ts'),
-        `import { defineOperation } from '@notrecode/kernel'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
+        `import { defineOperation } from '@notrecode/kernel/operation'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
       )
     }
     yield* writeAllow(root, input.allow)

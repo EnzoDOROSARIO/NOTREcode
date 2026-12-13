@@ -1,4 +1,5 @@
-import { type AnyOperation, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { operationsExplain } from '@notrecode/runtime'
 import { Config, Effect, Option, Schema, Stream } from 'effect'

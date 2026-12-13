@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { shellKill, shellOutput, shellRun } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'

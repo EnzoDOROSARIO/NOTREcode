@@ -1,4 +1,5 @@
-import type { KernelShape, WireError } from '@notrecode/kernel'
+import type { WireError } from '@notrecode/kernel/errors'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { sharesList, type IssuedShare, type SharingError } from '@notrecode/federation/contracts'
 import { Effect, Option } from 'effect'
 import { TeamFailure, type TeamVisibilityLevel } from './contracts.ts'

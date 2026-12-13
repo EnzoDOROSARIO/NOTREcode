@@ -1,4 +1,5 @@
-import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList, runsSignal, runsStart } from '@notrecode/runs'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
 import {

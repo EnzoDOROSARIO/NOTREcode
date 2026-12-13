@@ -1,4 +1,5 @@
-import type { GenerationInfo, KernelShape, Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { GenerationInfo, KernelShape } from '@notrecode/kernel/kernel-service'
 import type { PluginApiShimFailed } from '@notrecode/plugin-host'
 import type { Authenticated } from '@notrecode/transport'
 import { Context, type Effect, type FileSystem, type Option, type Path, type Ref, Schema, type Scope, type Stream } from 'effect'

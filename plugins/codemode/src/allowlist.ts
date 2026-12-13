@@ -1,5 +1,8 @@
 import { agentsGet, agentTools } from '@notrecode/agent-loop/contracts'
-import { type AnyOperation, CurrentInvocation, isUnaryOperation, Kernel } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { Effect, Option } from 'effect'
 import { codemodeOperations } from './contracts.ts'
 

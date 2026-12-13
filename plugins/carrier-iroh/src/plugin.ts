@@ -1,4 +1,4 @@
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { RelayCarriers } from '@notrecode/relay/carrier'
 import { Effect, Option, Schema } from 'effect'
 import { type IrohCarrierOptions, makeIrohCarrier } from './carrier.ts'

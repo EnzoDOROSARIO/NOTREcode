@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { keepAwakeStatus } from '@notrecode/keep-awake'
 import { Effect, Layer } from 'effect'

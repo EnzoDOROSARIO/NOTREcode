@@ -1,4 +1,7 @@
-import { contribute, CurrentInvocation, invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { makeResolver } from '@notrecode/tools-core/workspace'

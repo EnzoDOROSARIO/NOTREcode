@@ -1,4 +1,6 @@
-import { type KernelOptions, makeKernel, type Plugin } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelOptions } from '@notrecode/kernel/kernel-service'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { EventBus, EventBuses } from './bus.ts'
 

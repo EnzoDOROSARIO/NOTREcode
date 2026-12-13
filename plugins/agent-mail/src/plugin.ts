@@ -12,7 +12,11 @@ import {
   peersCall,
   ResourceIds,
 } from '@notrecode/federation/contracts'
-import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { inboxReadCommitted, type InboxReadReceipt } from '@notrecode/inbox/contracts'
 import { exposeTools } from '@notrecode/mcp/contracts'

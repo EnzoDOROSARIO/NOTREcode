@@ -442,7 +442,7 @@ const pinnedKey = (sourceCode, entry) => sourceCode.getText().slice(entry.start,
 
 /**
  * `notrecode/no-barrel`: a module that forwards values from two or more modules, or a whole module with `export *`, makes
- * every importer load all of them: the kernel root's 23 re-exports put 1,779 unit test files on every kernel module
+ * every importer load all of them: the deleted kernel root's 23 re-exports put 1,841 of 2,313 unit test files on every kernel module
  * (lead-tools/fanout/report.md, 2026-12-13). Type-only forwards load nothing and stay free. The frozen offenders and
  * their reasons live in `no-barrel.allow.json`, which only shrinks (`tooling/antislop/test/no-barrel.test.ts`).
  */
@@ -453,9 +453,6 @@ const isBarrelScope = perFile(context => {
   return barrelScopePattern.test(filename) && !testFilePattern.test(filename)
 })
 const allowedBarrel = filename => Object.keys(barrelAllowList.offenders).some(path => filename.endsWith(`/${path}`))
-
-/** First-party code that must not import the kernel root: product and test code of every workspace package. */
-const kernelRootScopePattern = /\/(?:packages|plugins|apps|tooling)\/[^/]+\//u
 
 const plugin = {
   meta: { name: 'notrecode' },
@@ -490,33 +487,6 @@ const plugin = {
               node: forwarded[1].node,
               message: `This file forwards values from ${sources.size} modules (a barrel): every importer loads all of them. Give each module its own package subpath in \`exports\` and import it there (no-barrel).`,
             })
-          },
-        }
-      },
-    },
-    'no-kernel-root-import': {
-      create(context) {
-        const filename = normalizePath(context.getFilename())
-        if (!kernelRootScopePattern.test(filename) && !filename.includes(fixturesPath)) return {}
-        const check = (node, source) => {
-          if (source !== '@notrecode/kernel') return
-          context.report({
-            node,
-            message: 'Import the kernel module you use from its subpath (`@notrecode/kernel/operation`, `/contribution`, …): the root is the plugin-author entry and loads every kernel module (no-kernel-root-import).',
-          })
-        }
-        return {
-          ImportDeclaration(node) {
-            check(node, node.source.value)
-          },
-          ExportNamedDeclaration(node) {
-            check(node, node.source?.value)
-          },
-          ExportAllDeclaration(node) {
-            check(node, node.source.value)
-          },
-          ImportExpression(node) {
-            check(node, node.source.type === 'Literal' ? node.source.value : undefined)
           },
         }
       },

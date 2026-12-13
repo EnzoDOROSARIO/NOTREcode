@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop/contracts'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { pluginsHistory } from '@notrecode/plugin-host'
 import { runsApprove } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -16,7 +16,9 @@ const greet = defineOperation({
   output: Schema.String,
 })
 
-const greeterPlugin = (label: string) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const greeterPlugin = (label: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets someone.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })

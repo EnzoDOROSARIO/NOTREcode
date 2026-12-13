@@ -1,17 +1,8 @@
-import {
-  type Contribution,
-  CurrentInvocation,
-  type Invocation,
-  type InvokeError,
-  Kernel,
-  minIdPrefix,
-  type OperationDenied,
-  type Participant,
-  type WireError,
-  contribute,
-  resolveIdPrefix,
-  withInvocation,
-} from '@notrecode/kernel'
+import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { type InvokeError, type OperationDenied, type WireError } from '@notrecode/kernel/errors'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { activity, runKind, runsGet, runsStart, runsWatch } from '@notrecode/runs'
 import {
   type MessageAttachmentFailed,

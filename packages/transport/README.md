@@ -36,7 +36,8 @@ The package defines no operations. It is the boundary through which every operat
 ## Usage
 
 ```ts
-import { Kernel, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { layerStaticTokens, serve } from '@notrecode/transport'
 
 const server =

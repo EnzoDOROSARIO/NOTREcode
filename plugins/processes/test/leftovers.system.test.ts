@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

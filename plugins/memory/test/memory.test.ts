@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import { memoryDigest, memoryForget, memoryList, memoryNote, memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'

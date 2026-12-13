@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, type Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'
 import { registered } from './registry.ts'

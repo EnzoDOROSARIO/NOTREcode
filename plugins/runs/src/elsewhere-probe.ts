@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Duration, Effect, Option, Ref, Schema } from 'effect'
 import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereCacheRow, type ElsewhereProbe, type ElsewhereProbeJob } from './contracts.ts'
 

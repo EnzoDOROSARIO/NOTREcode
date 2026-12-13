@@ -1,4 +1,4 @@
-import { contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { fnv1a } from './fingerprint.ts'

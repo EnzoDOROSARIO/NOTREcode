@@ -1,4 +1,5 @@
-import { CurrentInvocation, type KernelHandleShape, type Participant } from '@notrecode/kernel'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { notificationsTerminal } from '@notrecode/inbox/contracts'
 import { scanOsc } from '@notrecode/inbox/osc'
 import { ParticipantRef } from '@notrecode/threads/contracts'

@@ -1,6 +1,7 @@
 import { TrustError } from '@notrecode/runtime-contracts/services'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
@@ -22,7 +23,9 @@ const fixture = Effect.gen(function* () {
   const plugin = (greeting: string) =>
     fs.writeFileString(
       pluginFile,
-      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+      `import { contribute } from '@notrecode/kernel/contribution'
+      import { defineOperation } from '@notrecode/kernel/operation'
+      import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('${greeting}') })]) })

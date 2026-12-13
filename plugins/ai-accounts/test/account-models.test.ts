@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CurrentInvocation } from '@notrecode/kernel'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Effect, FileSystem, Path } from 'effect'
 import { accountsAdd, accountsDisable, accountsEnable, accountsModels } from '../src/contracts.ts'
 import type { AiAccountsOptions } from '../src/plugin.ts'

@@ -1,6 +1,6 @@
 import { ConfigStoreFailure, PendingRestart } from '@notrecode/runtime-contracts/services'
 import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { SettingApply } from '@notrecode/runtime/schemas'
 import { Schema } from 'effect'
 

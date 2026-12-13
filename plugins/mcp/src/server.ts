@@ -1,16 +1,7 @@
-import {
-  type ApprovalIssuerShape,
-  CallerGrant,
-  CallerOwner,
-  type Invocation,
-  type KernelShape,
-  OperationDenied,
-  type Participant,
-  type ScopeChain,
-  WireError,
-  withApproval,
-  withInvocation,
-} from '@notrecode/kernel'
+import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
+import { OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Option, Predicate, Schema, Stream } from 'effect'

@@ -1,4 +1,6 @@
-import { contribute, defineOperation, Kernel, type KernelShape } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Deferred, Duration, Effect, Exit, Fiber, Option, Ref, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type Account, AccountId, AccountKind, accountsList, localHost } from './contracts.ts'

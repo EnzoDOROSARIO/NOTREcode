@@ -1,15 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import {
-  type ApprovalIssuerShape,
-  type Invocation,
-  type InvokeError,
-  type KernelShape,
-  makeApprovalIssuer,
-  withApproval,
-  withInvocation,
-} from '@notrecode/kernel'
+import { type ApprovalIssuerShape, makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { orgsCreate, threadsShare } from '@notrecode/members/contracts'

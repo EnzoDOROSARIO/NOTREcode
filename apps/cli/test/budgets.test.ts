@@ -143,7 +143,8 @@ describe('notre budgets', () => {
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'guard.plugin.ts'),
           `import { BudgetsRefused, budgetsRemove } from '@notrecode/budgets/contracts'
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 export default definePlugin({ id: 'remove-guard', version: '1.0.0', setup: Effect.succeed([contribute(budgetsRemove).impl({ name: 'guard', overrides: ['budgets/store'], run: () => Effect.fail(new BudgetsRefused({ message: 'a plugin file served budgets.remove', hint: 'Drop the plugin file to let a budget be removed, or list budgets to read them.' })) })]) })
 `,

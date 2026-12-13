@@ -1,4 +1,6 @@
-import { contribute, type Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { ParticipantRef } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { commentsAdd } from './contracts.ts'

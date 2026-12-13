@@ -21,7 +21,6 @@ const browserSafe = new Set([
   'effect/http',
   // Contract fingerprints hash with `Digest.layerWebCrypto`: the global WebCrypto every supported runtime has.
   'effect/crypto',
-  '@notrecode/kernel',
 ])
 
 /** Node-only packages a plausible edit would pull in: the platform layer, the socket library, and the server-side ones. */

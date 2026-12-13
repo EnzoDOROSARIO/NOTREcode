@@ -1,4 +1,6 @@
-import { Codecs, makeKernel, WireError } from '@notrecode/kernel'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { WireError } from '@notrecode/kernel/errors'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope } from 'effect'
 import { Digest } from 'effect/crypto'

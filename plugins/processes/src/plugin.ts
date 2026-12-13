@@ -1,5 +1,6 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { definePlugin, KernelHandle } from '@notrecode/kernel'
+import { KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'

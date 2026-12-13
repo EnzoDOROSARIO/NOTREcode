@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { fsBrowseRoots, fsOpen, FsPathRefused } from '../src/contracts.ts'
 import { alice, workspace } from './harness.ts'

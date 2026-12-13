@@ -24,7 +24,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, type PlatformError, Schema, type Scope, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { makeKernel } from '../../../packages/kernel/src/index.ts'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { temporaryDatabase } from '../../../packages/kernel/test/database.ts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '../../../plugins/tools-core/src/index.ts'
 import { workspacesCreate, workspacesRecipe, workspacesRemove } from '../../../plugins/workspace-jj/src/contracts.ts'

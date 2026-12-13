@@ -3,7 +3,7 @@ export const pluginWebApi = {
   '@effect/ui': () => import('@effect/ui'),
   '@effect/ui-kit': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@effect/ui-kit']),
   '@effect/ui/html': () => import('@effect/ui/html'),
-  '@notrecode/kernel': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/kernel']),
+  '@notrecode/kernel/operation': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/kernel/operation']),
   '@notrecode/runtime-contracts/page-commands': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/runtime-contracts/page-commands']),
   '@notrecode/runtime-contracts/redacted-string': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/runtime-contracts/redacted-string']),
   '@notrecode/threads/contracts': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/threads/contracts']),

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { runConformance } from '@notrecode/conformance'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { packsPreview, pluginsConfigure, pluginsInstall } from '@notrecode/plugin-manager/contracts'
 import { builtinPlugins, local } from '@notrecode/runtime'

@@ -1,6 +1,6 @@
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { projectsAdd } from '@notrecode/threads/projects'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'

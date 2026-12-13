@@ -1,5 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import {

@@ -1,13 +1,8 @@
-import {
-  contribute,
-  CurrentInvocation,
-  type Contribution,
-  type EachContribution,
-  type InvokeError,
-  Kernel,
-  whenLoaded,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Config, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'

@@ -1,4 +1,5 @@
-import type { KernelShape, Plugin } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import { makeDefectMeter } from '@notrecode/plugin-host/defect-meter'
 import { Cause, Duration, Effect, FiberMap, Option, Ref, type Scope, Stream, SubscriptionRef } from 'effect'
 

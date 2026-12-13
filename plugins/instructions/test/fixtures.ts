@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { instructionsList, instructionsResolve, type ResolveInput } from '../src/contracts.ts'
 import { type InstructionsOptions, instructionsPlugin } from '../src/plugin.ts'

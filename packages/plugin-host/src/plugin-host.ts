@@ -1,4 +1,6 @@
-import { contribute, definePlugin, type GenerationInfo, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { type GenerationInfo, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import {
   Cause,
   Clock,
@@ -359,7 +361,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
     /** The installation root that holds `effect` (and with it the kernel): what an isolated child must read to import them. */
     const defaultRuntimeRoots = (runner: string) =>
       Effect.gen(function* () {
-        const files = yield* Effect.forEach([import.meta.resolve('effect'), import.meta.resolve('@notrecode/kernel')], url =>
+        const files = yield* Effect.forEach([import.meta.resolve('effect'), import.meta.resolve('@notrecode/kernel/operation')], url =>
           Effect.flatMap(Effect.orDie(path.fromFileUrl(new URL(url))), file => fs.realPath(file)),
         )
 

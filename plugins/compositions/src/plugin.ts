@@ -1,18 +1,10 @@
-import {
-  type AnyOperation,
-  arrangeContributions,
-  type ArrangementSpec,
-  contribute,
-  contributeEach,
-  CurrentInvocation,
-  definePlugin,
-  type EachContribution,
-  Kernel,
-  type KernelShape,
-  type PlanExplanation,
-  type Contribution,
-  Verdict,
-} from '@notrecode/kernel'
+import { arrangeContributions, type ArrangementSpec } from '@notrecode/kernel/arrangement'
+import { contribute, contributeEach, type EachContribution, type Contribution, Verdict } from '@notrecode/kernel/contribution'
+import { type PlanExplanation } from '@notrecode/kernel/explain'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { migrate } from '@notrecode/storage'

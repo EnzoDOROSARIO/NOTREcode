@@ -1,4 +1,4 @@
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { DagLayers } from '@notrecode/task-graph'
 import {
   approvalReasons,

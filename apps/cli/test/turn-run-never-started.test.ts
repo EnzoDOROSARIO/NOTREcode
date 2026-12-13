@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, turnRunKind } from '@notrecode/agent-loop/contracts'
-import { type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { type RunDetail, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, messagesSend } from '@notrecode/threads/contracts'
 import { Cause, Effect, Exit, Fiber, Option, Schema, Stream } from 'effect'

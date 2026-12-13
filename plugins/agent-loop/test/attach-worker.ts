@@ -6,7 +6,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Console, Deferred, Effect, Stream } from 'effect'
 import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'

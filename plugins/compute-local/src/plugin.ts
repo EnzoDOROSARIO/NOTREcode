@@ -3,7 +3,7 @@ import { ComputeFailure, type ComputeSpec, type ProviderInfo } from '@notrecode/
 import { Shell } from '@notrecode/compute/shell'
 import { runWorker } from '@notrecode/fleet'
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Effect, Exit, FileSystem, Path, Redacted, Scope, Stream } from 'effect'
 import type { PlatformError } from 'effect/PlatformError'
 import type { Digest } from 'effect/crypto'

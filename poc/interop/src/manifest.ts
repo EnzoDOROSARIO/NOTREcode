@@ -1,6 +1,6 @@
 import { Effect, type JsonSchema, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
-import type { AnyOperation, Kind } from '@notrecode/kernel'
+import type { AnyOperation, Kind } from '@notrecode/kernel/operation'
 
 const manifestVersion = 1
 

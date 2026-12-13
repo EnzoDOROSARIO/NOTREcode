@@ -18,7 +18,8 @@ import {
   PresetPolicy,
 } from '@notrecode/agent-presets'
 import { toolsList } from '@notrecode/mcp/contracts'
-import { Kernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend } from '@notrecode/threads/contracts'

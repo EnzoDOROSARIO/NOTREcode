@@ -1,4 +1,4 @@
-import { WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
 import { negotiate, ProtocolRange } from '@notrecode/transport'
 import { Option, Schema } from 'effect'
 import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRecord, SignedRevocation } from './contracts.ts'

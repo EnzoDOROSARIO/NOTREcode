@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import type { VcsWorkspace } from './vcs-contracts.ts'

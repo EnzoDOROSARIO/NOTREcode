@@ -1,4 +1,7 @@
-import { contribute, defineOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Duration, Effect, Option, Ref, Schema, Stream, SubscriptionRef } from 'effect'
 import type { SessionRegistryShape } from './sessions.ts'
 

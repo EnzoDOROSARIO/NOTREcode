@@ -1,18 +1,10 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
-import {
-  type AnyOperation,
-  contribute,
-  type Contribution,
-  contributeEach,
-  CurrentInvocation,
-  Kernel,
-  type KernelHandleShape,
-  type KernelShape,
-  type Plugin,
-  Verdict,
-  withInvocation,
-} from '@notrecode/kernel'
+import { contribute, type Contribution, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelHandleShape, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'

@@ -1,5 +1,7 @@
 import { Host, type HostShape } from '@notrecode/host'
-import { contribute, CurrentInvocation, Kernel, KernelHandle } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { Context, Effect, Option, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
 

@@ -1,5 +1,5 @@
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

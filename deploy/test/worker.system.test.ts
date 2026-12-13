@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expectTypeOf, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { promptsList, promptsSave } from '@notrecode/prompt-stash/contracts'
 import { type MessagePart, messagesList, messagesSend, Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'

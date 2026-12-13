@@ -1,4 +1,6 @@
-import { CurrentInvocation, Kernel, contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { fleetWorkers } from '@notrecode/fleet/contracts'
 import { type OrdersPreview, plansPreviewOrders, OrdersRequest } from '@notrecode/plans/contracts'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'

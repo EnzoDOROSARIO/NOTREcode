@@ -64,7 +64,7 @@ The preset offers `mistral-large-latest` (the default), `mistral-small-latest`, 
 ## Use
 
 ```ts
-import { layer as kernelLayer } from '@notrecode/kernel'
+import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { anthropicProvider, deepseekProvider, envSecrets, modelsConfig, modelsInvoke, modelsPlugin } from '@notrecode/models'
 import { Layer, Stream } from 'effect'

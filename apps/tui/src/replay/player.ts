@@ -1,4 +1,5 @@
-import type { AnyOperation, Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Archive, Codec, type ReplayMalformed, type ReplayManifest, type ReplayRecord, type ReplayUnsupported, VirtualTime } from '@notrecode/replay'
 import { Cause, Effect, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { runCommand, subscriptionStream } from '../app/commands.ts'

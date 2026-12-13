@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, localParticipant, makeKernel, withInvocation } from '@notrecode/kernel'
+import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fsApplyPatch } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'

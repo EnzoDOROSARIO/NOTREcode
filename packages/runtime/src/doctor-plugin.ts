@@ -1,5 +1,7 @@
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { healthList } from '@notrecode/observability/health'
 import { pluginsHistory } from '@notrecode/plugin-host/contracts'

@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'
 import type { Judge } from './scorers.ts'

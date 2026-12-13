@@ -37,7 +37,7 @@ const templateFiles = (options: { readonly id: string; readonly operation: strin
       2,
     )}\n`,
     'package.json': `${JSON.stringify({ name: `notrecode-plugin-${options.id}`, version: '0.1.0', private: true, type: 'module', description: options.description }, null, 2)}\n`,
-    'src/contract.ts': `import { defineOperation } from '@notrecode/kernel'
+    'src/contract.ts': `import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export const ${constant} = defineOperation({
@@ -54,7 +54,8 @@ import type { ${constant} } from './contract.ts'
 /** The behavior, kept apart from the wiring so it can change without touching the plugin. */
 export const ${name} = (input: typeof ${constant}.input.Type) => Effect.succeed({ greeting: \`Hello, \${input.name}!\` })
 `,
-    'src/plugin.ts': `import { contribute, definePlugin } from '@notrecode/kernel'
+    'src/plugin.ts': `import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { ${constant} } from './contract.ts'
 import { ${name} } from './impl.ts'
@@ -67,7 +68,8 @@ export default definePlugin({
 })
 `,
     [`test/${options.id}.test.ts`]: `import { assert, describe, it } from '@effect/vitest'
-import { Kernel, layer } from '@notrecode/kernel'
+import { layer } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { ${constant} } from '../src/contract.ts'
 import plugin from '../src/plugin.ts'

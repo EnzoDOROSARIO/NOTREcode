@@ -1,4 +1,5 @@
-import { contribute, definePlugin, Verdict } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import {
   BrowserRefused,

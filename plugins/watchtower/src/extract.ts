@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { type DecisionAttributedAnswer, DecisionAdvice, type DecisionQuestion } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import type { CatalogFeature } from './catalog.ts'

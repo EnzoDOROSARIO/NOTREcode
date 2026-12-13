@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { scriptedModels } from '@notrecode/models'
 import type { AccountSet } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, ModelChanges, threadsCreate, threadsModel } from '@notrecode/threads/contracts'

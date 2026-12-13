@@ -10,7 +10,7 @@ import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, Thre
 import type { RuntimeInfo } from '@notrecode/runtime'
 import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import type { GeneratedCall } from './exposed/call.ts'

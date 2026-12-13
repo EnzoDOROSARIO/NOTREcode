@@ -1,4 +1,4 @@
-import { Kernel, KernelHandle } from '@notrecode/kernel'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { type RunEvent, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { type Interrupt, interruptPartKind } from '@notrecode/threads/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'

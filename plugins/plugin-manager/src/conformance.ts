@@ -1,5 +1,7 @@
 import { type ConformanceReport, type IsolationTarget, runConformance } from '@notrecode/conformance'
-import { type AnyOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import type { Exposure } from '@notrecode/mcp'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { type BuiltinPlugin, local, type RuntimeServices } from '@notrecode/runtime'

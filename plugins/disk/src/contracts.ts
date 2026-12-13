@@ -4,7 +4,7 @@
  * `unique + shared` is the size and only `unique` (or a set whose every holder is selected) dies with a removal.
  */
 
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 const Bytes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelRequest, TokenUsage } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 

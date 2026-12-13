@@ -1,4 +1,5 @@
-import { CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Deferred, Effect, Schema } from 'effect'
 import type { TuiAnswer, TuiCallOp, TuiDispatch, TuiPairOp, TuiToolsOp } from './contracts.ts'
 import { TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'

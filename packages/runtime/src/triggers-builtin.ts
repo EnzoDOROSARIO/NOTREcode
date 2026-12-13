@@ -1,5 +1,5 @@
 import { RuntimeConfig, TrustStore, type TrustStoreShape } from '@notrecode/runtime-contracts/services'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { DelegationOptions } from '@notrecode/delegation'
 import { Effect, Redacted, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'

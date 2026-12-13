@@ -1,4 +1,6 @@
-import { Kernel, Notices, type Plugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Notices } from '@notrecode/kernel/notices'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
 import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Stdio, type Stream, type Terminal } from 'effect'

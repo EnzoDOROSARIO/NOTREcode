@@ -1,4 +1,4 @@
-import { whenLoaded } from '@notrecode/kernel'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { commentsAdd, commentsList, commentsResolve, commentsWatch } from './contracts.ts'
 

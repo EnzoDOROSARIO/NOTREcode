@@ -1,17 +1,12 @@
 import { Host } from '@notrecode/host'
-import {
-  type AnyOperation,
-  type ApprovalIssuerShape,
-  CurrentPin,
-  type Invocation,
-  Kernel,
-  ParticipantSchema,
-  type Participant,
-  WireError,
-  withApproval,
-  withInvocation,
-} from '@notrecode/kernel'
-import { invoke } from '@notrecode/kernel'
+import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { CurrentPin } from '@notrecode/kernel/pin'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { type AccountChoice, type Finish, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@notrecode/models/contracts'

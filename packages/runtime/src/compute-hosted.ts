@@ -1,4 +1,4 @@
-import { definePlugin, type Plugin } from '@notrecode/kernel'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect, Option } from 'effect'
 import type { RuntimeServices } from './builtins.ts'

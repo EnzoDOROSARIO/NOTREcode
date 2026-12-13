@@ -11,7 +11,7 @@ import {
   Server,
   type ServerShape,
 } from '@notrecode/cli-plugin'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Path, Schedule, Schema, Stream } from 'effect'
 import { workerCacheClearCommand } from '../src/cli/worker.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'

@@ -1,4 +1,6 @@
-import { contribute, definePlugin, Kernel, KernelHandle, type Contribution, type EachContribution } from '@notrecode/kernel'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'

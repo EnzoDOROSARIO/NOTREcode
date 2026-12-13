@@ -1,4 +1,6 @@
-import { type Invocation, Kernel, type ResolutionError, withInvocation } from '@notrecode/kernel'
+import { type ResolutionError } from '@notrecode/kernel/errors'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Finish, ModelError, ModelRouteAudit, type ModelRequest, modelsInvoke, type RouteAttemptSink } from '@notrecode/models/contracts'
 import { type MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Deferred, Effect, type Schema, Stream } from 'effect'

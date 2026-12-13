@@ -1,5 +1,5 @@
 import type { JsonObject } from '@notrecode/runtime-contracts/services'
-import { localParticipant, type Participant } from '@notrecode/kernel'
+import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ConfiguredParticipant } from './config.ts'
 import { ConfigStores } from './config-store.ts'

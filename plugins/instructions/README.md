@@ -15,7 +15,7 @@ Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rul
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { describeReason, instructionsPlugin, instructionsResolve } from '@notrecode/instructions'
 import { Effect } from 'effect'
 

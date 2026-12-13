@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type InvokeError, withInvocation } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'

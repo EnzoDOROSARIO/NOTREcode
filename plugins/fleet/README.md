@@ -52,7 +52,7 @@ Path-taking mutations say they run only when the user asked, as the kernel contr
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { fleetEnroll, fleetPlugin, makeCoordinator, runWorker } from '@notrecode/fleet'
 import { Effect, Layer } from 'effect'

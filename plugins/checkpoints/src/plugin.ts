@@ -1,5 +1,6 @@
 import { turnRunKind } from '@notrecode/agent-loop'
-import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { checkpointsPanel } from './ui-metadata.ts'
 import { runsStart } from '@notrecode/runs'
 import { migrate } from '@notrecode/storage'

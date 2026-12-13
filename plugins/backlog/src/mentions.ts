@@ -1,4 +1,5 @@
-import { contributeEach, type EachContribution, KernelHandle } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { KernelHandle } from '@notrecode/kernel/kernel-service'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'

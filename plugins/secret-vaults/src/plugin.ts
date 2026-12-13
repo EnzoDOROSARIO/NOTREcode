@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { definePlugin } from '@notrecode/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { type Duration, Effect } from 'effect'
 import type { SecretVaultsOptions } from './settings.ts'

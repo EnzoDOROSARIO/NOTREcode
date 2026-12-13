@@ -1,4 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeOwners } from '@notrecode/leftovers'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { makeAttention } from './attention.ts'

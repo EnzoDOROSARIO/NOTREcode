@@ -13,7 +13,11 @@ import {
   type ExternalModelCatalog,
   harnessVersionTargets,
 } from '@notrecode/agent-runtime-contracts'
-import { callerRootedAtOwner, contribute, definePlugin, Kernel, KernelHandle, Verdict, whenLoaded } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Secrets } from '@notrecode/models'
 import { modelsLimits, modelsList, modelsListRender } from '@notrecode/models/contracts'

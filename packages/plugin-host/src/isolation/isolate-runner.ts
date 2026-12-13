@@ -11,22 +11,11 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, titleProcess } from '@notrecode/host'
-import {
-  type AnyOperation,
-  type Contribution,
-  type EachContribution,
-  Kernel,
-  KernelHandle,
-  type KernelShape,
-  type ObserveEvent,
-  OperationDenied,
-  ApprovalRequired,
-  InvalidInput,
-  PlanDrift,
-  type Plugin,
-  ResolutionError,
-  WireError,
-} from '@notrecode/kernel'
+import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
+import { OperationDenied, ApprovalRequired, InvalidInput, PlanDrift, ResolutionError, WireError } from '@notrecode/kernel/errors'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Cause, Context, Deferred, Effect, Exit, FiberMap, Option, Queue, Redacted, Schema, Scope, Stdio, Stream } from 'effect'
 import { Codec } from './codec.ts'
 import { PluginApiChildModules, pluginApiRegistry } from '../plugin-api.ts'

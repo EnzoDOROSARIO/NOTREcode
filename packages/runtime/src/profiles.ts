@@ -19,7 +19,11 @@ import {
   WebAppMount,
 } from '@notrecode/runtime-contracts/services'
 import { type EventBusSettings, layerFromSettings } from '@notrecode/events-bus'
-import { BootTrace, definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@notrecode/kernel'
+import { BootTrace } from '@notrecode/kernel/boot-trace'
+import { layer as kernelLayer } from '@notrecode/kernel/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type ObserverFailureHandler } from '@notrecode/kernel/plan'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { sqlDecisionRing } from '@notrecode/observability/decisions-sql'
 import { reportHealth } from '@notrecode/observability/health'
 import { sqlUsageStore } from '@notrecode/observability/usage-store-sql'

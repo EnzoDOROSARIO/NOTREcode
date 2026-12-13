@@ -1,5 +1,7 @@
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
-import { CallerGrant, CurrentInvocation, Kernel, Verdict } from '@notrecode/kernel'
+import { Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Exposure } from '@notrecode/mcp/contracts'
 import { type Duration, Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'

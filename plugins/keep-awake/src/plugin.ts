@@ -1,4 +1,5 @@
-import { contribute, contributeEach, definePlugin, type EachContribution } from '@notrecode/kernel'
+import { contribute, contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { keepAwakeStatus } from './contracts.ts'

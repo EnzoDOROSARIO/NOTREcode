@@ -1,4 +1,5 @@
-import type { AnyOperation, Plugin } from '@notrecode/kernel'
+import type { AnyOperation } from '@notrecode/kernel/operation'
+import type { Plugin } from '@notrecode/kernel/plugin'
 import type { ModuleLoader } from '@notrecode/plugin-host'
 import { Host } from '@notrecode/host'
 import { Duration, Effect, Exit, FileSystem, Option, Path, Schema, Scope } from 'effect'

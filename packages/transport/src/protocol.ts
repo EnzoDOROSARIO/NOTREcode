@@ -1,4 +1,6 @@
-import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, type PinRef as PinRefType, WireError } from '@notrecode/kernel'
+import { WireError } from '@notrecode/kernel/errors'
+import { type Participant as ParticipantType } from '@notrecode/kernel/invocation'
+import { type GenerationInfo as GenerationInfoType, type PinRef as PinRefType } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 
 /**

@@ -1,4 +1,6 @@
-import { contribute, definePlugin, invoke, type Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Cause, Clock, Effect, Exit, Option, type Redacted, Ref, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account } from './contracts.ts'

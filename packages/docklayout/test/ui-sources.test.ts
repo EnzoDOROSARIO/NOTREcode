@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { IslandParams } from '@notrecode/web-plugin'
 import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'

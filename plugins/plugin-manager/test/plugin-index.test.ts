@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import * as SecureRandom from 'effect/crypto/SecureRandom'

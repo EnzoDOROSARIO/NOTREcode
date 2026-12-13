@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest'
-import { OperationDenied, resolutionError } from '@notrecode/kernel'
+import { OperationDenied, resolutionError } from '@notrecode/kernel/errors'
 import type { Connection } from '@notrecode/sdk/client'
 import { Effect, type Schema, Stream } from 'effect'
 import { runCommand } from '../src/app/commands.ts'

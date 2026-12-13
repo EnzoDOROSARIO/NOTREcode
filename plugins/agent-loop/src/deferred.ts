@@ -1,4 +1,5 @@
-import { type AnyOperation, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { toolsIds, toolsSearch } from '@notrecode/mcp/contracts'
 import type { ToolSpec } from '@notrecode/models/contracts'
 import type { Message } from '@notrecode/threads/contracts'

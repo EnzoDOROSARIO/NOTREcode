@@ -10,7 +10,8 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
-import { DecisionLog, Verdict } from '@notrecode/kernel'
+import { Verdict } from '@notrecode/kernel/contribution'
+import { DecisionLog } from '@notrecode/kernel/explain'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sqlDecisionRing } from '../../../plugins/observability/src/decisions-sql.ts'

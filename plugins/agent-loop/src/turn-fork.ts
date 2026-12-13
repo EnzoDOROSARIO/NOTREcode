@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { JournaledStep } from '@notrecode/runs/contracts'
 import { threadsFork } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'

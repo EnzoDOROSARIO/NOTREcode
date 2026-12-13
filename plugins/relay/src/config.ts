@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Context, Effect, type Option, Ref, Schema, type Scope } from 'effect'
 import type { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { CarrierClosed, CarrierMalformed, CarrierPath, CarrierWriteFailed } from './carrier.ts'

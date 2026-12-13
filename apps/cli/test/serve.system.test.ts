@@ -1,14 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const greet = defineOperation({ id: 'greet.say', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 
-const greeter = (label: string) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+const greeter = (label: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({ id: 'greet.say', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'greeter', version: '1.0.0', operations: [greet], setup: Effect.succeed([contribute(greet).impl({ name: 'hi', run: () => Effect.succeed('${label}') })]) })

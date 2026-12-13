@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsStart } from '@notrecode/runs'
 import { connect } from '@notrecode/transport/client'
 import { Effect, Layer, Option, Schema } from 'effect'

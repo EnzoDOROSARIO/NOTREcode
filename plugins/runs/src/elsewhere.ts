@@ -1,4 +1,5 @@
-import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Schema } from 'effect'
 import { ElsewhereCacheRow, type ElsewhereProbes, type ElsewhereReport, RunState } from './contracts.ts'
 import { type ElsewhereProbeBudgets, scheduleElsewhereProbes, shareProbeJob } from './elsewhere-probe.ts'

@@ -1,6 +1,7 @@
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { layoutPlugin } from '@notrecode/docklayout/plugin'
-import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path, type Schema } from 'effect'
 import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'

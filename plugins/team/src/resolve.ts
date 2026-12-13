@@ -1,5 +1,6 @@
 import { ResourceIds } from '@notrecode/federation/contracts'
-import { type InvokeError, Kernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, Option, Schema, Stream } from 'effect'

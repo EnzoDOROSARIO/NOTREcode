@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList, runsWatch, RunStates } from '@notrecode/runs'
 import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
 import { Effect, Option, Schema, Stream } from 'effect'

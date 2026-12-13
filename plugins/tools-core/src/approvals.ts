@@ -1,4 +1,7 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, type ParticipantKind, Verdict } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, type ParticipantKind } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import {

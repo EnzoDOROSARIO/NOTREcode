@@ -1,4 +1,5 @@
-import { CallerGrant, Kernel } from '@notrecode/kernel'
+import { CallerGrant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, type Result, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'

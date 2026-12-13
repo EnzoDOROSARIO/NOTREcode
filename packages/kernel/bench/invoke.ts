@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Stdio } from 'effect'
-import { contribute, definePlugin, makeKernel, Verdict, withInvocation } from '../src/index.ts'
+import { contribute, Verdict } from '../src/contribution.ts'
+import { withInvocation } from '../src/invocation.ts'
+import { makeKernel } from '../src/kernel.ts'
+import { definePlugin } from '../src/plugin.ts'
 import { coreThreads, threadsList } from '../test/fixtures.ts'
 
 const input = { project: 'p1' }

@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Exit, Schema, Stream } from 'effect'
 import type { PatternKind, PatternObservation } from './contracts.ts'

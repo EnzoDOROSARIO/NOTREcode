@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
 import { defaultCostModel, fleetDrain, fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '../src/index.ts'

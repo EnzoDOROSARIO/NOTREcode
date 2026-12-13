@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

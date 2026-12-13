@@ -1,4 +1,5 @@
-import { contribute, type EachContribution, whenLoaded } from '@notrecode/kernel'
+import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { serversSuggest } from '@notrecode/web-app/contracts'
 import { Effect } from 'effect'
 import type { Machine, TailscaleUnavailable } from './contracts.ts'

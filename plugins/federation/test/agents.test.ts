@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsApprove, runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { CurrentInvocation } from '@notrecode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { budgetsPlugin } from '../../budgets/src/plugin.ts'

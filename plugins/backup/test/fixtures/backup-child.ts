@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { local } from '@notrecode/runtime'
 import { installationBackup, installationRestorePreview } from '../../src/backup-contracts.ts'

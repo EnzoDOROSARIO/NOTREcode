@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, ProfileParts, UserProfileFile } from '@notrecode/runtime'
 import { Schema } from 'effect'
 import { Applied, ConfigConfirmationRequired, ConfigImportInvalid, ConfigScopeRefused, ConfigStoreFailure, ConfigValueInvalid } from './contracts.ts'

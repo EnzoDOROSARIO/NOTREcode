@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Schema } from 'effect'
 import { builtin, local, type ProfileOptions, runtimeInfo } from '../src/index.ts'
 import { importIfInstalled } from '../src/not-installed.ts'

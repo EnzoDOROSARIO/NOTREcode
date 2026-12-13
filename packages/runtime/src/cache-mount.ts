@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { cacheWriteTokenMissing } from '@notrecode/cache/settings'
 import { isCacheKey } from '@notrecode/runtime-contracts/cache-key'
 import { sameToken } from '@notrecode/runtime-contracts/tokens'

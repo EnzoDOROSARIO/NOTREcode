@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { computeFork, computeGet, computeList, computeProviders, computeProvision, computeRelease } from '@notrecode/compute/contracts'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@notrecode/fleet/contracts'

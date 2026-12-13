@@ -1,5 +1,6 @@
 import { turnRunKind } from '@notrecode/agent-loop'
-import { type InvokeError, Kernel } from '@notrecode/kernel'
+import { type InvokeError } from '@notrecode/kernel/errors'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'

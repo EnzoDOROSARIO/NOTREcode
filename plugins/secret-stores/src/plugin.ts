@@ -1,5 +1,8 @@
 import { Host } from '@notrecode/host'
-import { contribute, contributeEach, definePlugin, invoke, whenLoaded } from '@notrecode/kernel'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { invoke } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   type BlockedBackend,

@@ -9,7 +9,9 @@ import {
 } from '@notrecode/runtime-contracts/services'
 import { AlertRecipients, Budget } from '@notrecode/budgets/contracts'
 import type { EventBus } from '@notrecode/events-bus'
-import { BootTrace, definePlugin, type Kernel, type Plugin } from '@notrecode/kernel'
+import { BootTrace } from '@notrecode/kernel/boot-trace'
+import { type Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory, type NotificationChannel } from '@notrecode/inbox/contracts'
 import { inAppChannel, routeNotification, type RouteOutcome } from '@notrecode/notification-routing/contracts'

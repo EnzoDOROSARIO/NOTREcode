@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { startInstallation } from '@notrecode/federation/node'
-import type { Participant } from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel/invocation'
 import { modelsPlugin } from '@notrecode/models'
 import { usageReport } from '@notrecode/observability'
 import { Effect, Exit, FileSystem, Path } from 'effect'

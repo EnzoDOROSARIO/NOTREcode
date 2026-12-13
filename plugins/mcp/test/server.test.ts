@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Queue } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { toolsList } from '../src/contracts.ts'

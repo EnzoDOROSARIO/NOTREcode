@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { assertBrowserSafe } from '@notrecode/kernel-test/browser-safe'
 import { repositoryRootOf } from '@notrecode/kernel-test/repository-root'

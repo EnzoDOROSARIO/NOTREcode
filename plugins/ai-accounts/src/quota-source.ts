@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { type AccountView, accountsList, type Quota } from './contracts.ts'

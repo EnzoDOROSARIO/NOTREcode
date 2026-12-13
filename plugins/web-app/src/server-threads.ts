@@ -1,4 +1,5 @@
-import { callerRootedAtOwner, contribute, type Contribution } from '@notrecode/kernel'
+import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { type Thread, ThreadsEvent, threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '@notrecode/threads/facts'

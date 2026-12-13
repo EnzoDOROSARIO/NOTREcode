@@ -1,4 +1,4 @@
-import { invoke } from '@notrecode/kernel'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { runsRecover } from './contracts.ts'
 
 export type { ApprovalDecision, ApprovalMode } from './approval.ts'

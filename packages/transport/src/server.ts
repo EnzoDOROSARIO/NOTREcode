@@ -1,21 +1,7 @@
-import {
-  type AnyOperation,
-  CallerGrant,
-  CallerOwner,
-  CallerSession,
-  type CallerSessionShape,
-  CurrentInvocation,
-  InvalidInput,
-  type Invocation,
-  type InvokeOptions,
-  Kernel,
-  type KernelShape,
-  OperationDenied,
-  OperationFailed,
-  type PinRef,
-  StreamStopped,
-  WireError,
-} from '@notrecode/kernel'
+import { InvalidInput, OperationDenied, OperationFailed, StreamStopped, WireError } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { type InvokeOptions, Kernel, type KernelShape, type PinRef } from '@notrecode/kernel/kernel-service'
+import { type AnyOperation } from '@notrecode/kernel/operation'
 import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'

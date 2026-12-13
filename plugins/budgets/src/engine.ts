@@ -1,4 +1,6 @@
-import { CallerGrant, CurrentInvocation, type Invocation, Kernel, type Participant, Verdict, withInvocation } from '@notrecode/kernel'
+import { Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ModelRequest, modelsList } from '@notrecode/models/contracts'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'

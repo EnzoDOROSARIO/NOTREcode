@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Participant } from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsList } from '@notrecode/mcp/contracts'
 import { Effect, Schema, type Scope } from 'effect'
 import { backlogCreate, backlogGet, backlogList, backlogMove, backlogReady, backlogSplit, backlogStart, backlogUpdate } from '../src/contracts.ts'

@@ -1,7 +1,7 @@
 import type * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesSend, ModelRef, threadsModel } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { codexProtocol, codexProtocolId } from '../src/index.ts'

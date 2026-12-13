@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { activityList } from '@notrecode/activity/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'

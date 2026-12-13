@@ -1,4 +1,5 @@
-import { type KernelShape, type WireError } from '@notrecode/kernel'
+import { type WireError } from '@notrecode/kernel/errors'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { renderedFromFormatter, type Rendered, type RenderedLine, renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import type { QueryRouteReason } from '@notrecode/runtime-contracts/cli-settings'

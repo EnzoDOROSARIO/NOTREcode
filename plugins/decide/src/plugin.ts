@@ -1,4 +1,7 @@
-import { contribute, contributeEach, definePlugin, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { decisionsSettingsSection } from './ui-metadata.ts'

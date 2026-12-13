@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option } from 'effect'
 import { optionalDefaultTools, type ResolvedAgent } from './settings.ts'
 

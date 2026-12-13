@@ -1,6 +1,6 @@
 import { shareLinksOpen } from '@notrecode/share-links/contracts'
 import { SharePage } from '@notrecode/share-links/page'
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'

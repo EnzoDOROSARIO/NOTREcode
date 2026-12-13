@@ -1,4 +1,4 @@
-import { contribute } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Duration, Effect, Option } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { type FrameProbe, processesProbe, ProcessRequestInvalid } from './contracts.ts'

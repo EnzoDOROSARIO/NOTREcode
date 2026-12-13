@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { interruptPartKind, type Message, messagesList, Quotes } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { ExternalSpent, sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts'

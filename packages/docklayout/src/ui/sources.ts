@@ -1,7 +1,7 @@
 import { Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design'
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import type { PluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { PluginUrl } from '@notrecode/web-plugin/url'

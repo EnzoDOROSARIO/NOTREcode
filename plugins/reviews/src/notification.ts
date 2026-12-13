@@ -1,4 +1,4 @@
-import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { type NotificationAction, NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 import { reviewsAccept, reviewsReject, reviewsRequestChanges } from './contracts.ts'

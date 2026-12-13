@@ -8,7 +8,7 @@
  * estimate `src/provider.ts` bills with next to the input tokens the provider measured (plans/17 X5).
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { makeKernel } from '@notrecode/kernel'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { memoryUsageStore, usagePlugin, usageReport } from '@notrecode/observability'
 import { Config, Console, Effect, Layer, Option, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'

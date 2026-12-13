@@ -1,4 +1,4 @@
-import type { Kernel } from '@notrecode/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError, Semaphore } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { installStepOf, type NixFlakeOwner, nixSystemPackageOf } from './harness.ts'

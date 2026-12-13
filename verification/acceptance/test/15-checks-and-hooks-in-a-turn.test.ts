@@ -6,7 +6,8 @@ import { buildCli, type Installation, installation, notreOk, platform } from './
  * What each model call actually read, recorded by a plugin in the installation's own plugin directory: `models.invoke`
  * is a stream operation, so its `Started` observer receives the request the provider gets.
  */
-const recorderPlugin = (file: string) => `import { contribute, definePlugin } from '@notrecode/kernel'
+const recorderPlugin = (file: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, FileSystem } from 'effect'
 

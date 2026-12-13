@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Option, Ref, Schema, Stream } from 'effect'
 
 /** A resolution failure that names an entry this boot did not compose, on the wire or in process. */

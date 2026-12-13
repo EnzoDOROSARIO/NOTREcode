@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
-import { contribute, CurrentInvocation, localParticipant, type Participant } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { FileNotFound, fsReveal, RevealRefused } from './contracts.ts'

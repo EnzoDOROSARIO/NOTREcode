@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type ChildSpec, startChildren, type Stagger } from '@notrecode/fanout'
 import { activity, RunScope } from '@notrecode/runs/authoring'
 import { runsGet } from '@notrecode/runs/contracts'

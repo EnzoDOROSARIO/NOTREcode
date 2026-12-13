@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelError, ModelId } from '@notrecode/models/contracts'
 import { ReadError, ThreadArchived } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'

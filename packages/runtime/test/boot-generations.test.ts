@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, definePlugin } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'

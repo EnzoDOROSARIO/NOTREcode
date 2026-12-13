@@ -1,5 +1,5 @@
 import type { ConfigStoreShape, JsonObject } from '@notrecode/runtime-contracts/services'
-import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereProbe, type ElsewhereProbeJob } from '@notrecode/runs/contracts'
 import { PairedServers, type WebServer } from '@notrecode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'

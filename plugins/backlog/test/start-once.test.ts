@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Participant } from '@notrecode/kernel'
+import { type Participant } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, type Scope } from 'effect'
 import { backlogClaim, backlogCreate, backlogGet, backlogStart, type Item } from '../src/contracts.ts'

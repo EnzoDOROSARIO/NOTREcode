@@ -1,5 +1,7 @@
 import { Host } from '@notrecode/host'
-import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'

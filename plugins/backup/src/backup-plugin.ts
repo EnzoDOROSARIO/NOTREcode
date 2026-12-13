@@ -1,4 +1,5 @@
-import { contribute, definePlugin } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, type FileSystem, Layer, type Path } from 'effect'

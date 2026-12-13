@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@notrecode/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'

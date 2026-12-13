@@ -1,4 +1,5 @@
-import { contributeEach, type EachContribution, Kernel, type KernelShape } from '@notrecode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { advisorAsk } from './contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'

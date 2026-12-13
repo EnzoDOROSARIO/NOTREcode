@@ -37,7 +37,7 @@ describe('affected scope', () => {
   })
 
   it('covers the whole repository when a shared package reaches most of the workspace', () => {
-    const planned = scope(['packages/kernel/src/index.ts'])
+    const planned = scope(['packages/kernel/src/kernel.ts'])
     assert.strictEqual(planned.mode, 'all')
     assert.include(planned.reason, 'workspace packages depend on the change')
   })

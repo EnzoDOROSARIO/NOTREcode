@@ -15,7 +15,11 @@ import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { EventBus } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   awaitEvent,
   makeApprovalGrants,

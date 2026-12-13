@@ -1,4 +1,6 @@
-import { contribute, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   type LeftoverOwner,
   leftoverFailure,
