@@ -321,7 +321,7 @@ const overflowReserve = 34
 
 /**
  * How many chips the bar's one line takes, each time that changes: the rest fold into its "+N" chip
- * (`QuotaSummary.chipsThatFit`, the same fit-to-width the thread header's phone bar uses in `header-fit.ts`). Without it
+ * (`QuotaSummary.chipsThatFit`, the same fit-to-width the thread header's phone bar uses in `header-measures.ts` (threads)). Without it
  * a person with 16 accounts saw the chips wrap onto three lines and the status bar grow over the work area. The measure
  * reads the row's own boxes, so the stylesheet stays the one place that lays it out.
  */

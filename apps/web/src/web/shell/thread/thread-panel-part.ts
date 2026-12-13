@@ -5,6 +5,7 @@ import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import { turnList } from '@notrecode/web-plugin/turn-list'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import type { ContextColumnPlace } from '../context-column-state.ts'
@@ -18,8 +19,6 @@ import { QueueChange } from '../../views/queue-change.ts'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
-import { ContextShown } from './context-shown.ts'
-import { FitHeader } from './header-fit.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
 import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { type FleetLink, FleetLinks } from '@notrecode/web-app/fleet-link'
@@ -117,9 +116,9 @@ export const ThreadPanelModel = Schema.Struct({
   queue: Schema.Number,
   /** A file drag is over this panel: its drop mask says where the files go. */
   dropping: Schema.Boolean,
-  /** How many pinned header chips a phone's bar has room for (`header-fit.ts`); `null`: all, on a wide page or unmeasured. */
+  /** How many pinned header chips a phone's bar has room for (`@notrecode/threads/header-measures`); `null`: all, on a wide page or unmeasured. */
   headerFit: Schema.NullOr(Schema.Number),
-  /** The context column is on screen beside the conversation (`context-shown.ts`); assumed until the first measure. */
+  /** The context column is on screen beside the conversation (`@notrecode/threads/header-measures`); assumed until the first measure. */
   contextShown: Schema.Boolean,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
@@ -719,7 +718,7 @@ const styles = {
     // A phone draws the drawer, the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
     // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
     // The pinned chips share what the title leaves (`title`'s 96 px floor) and drop whole from the end when it runs out,
-    // the priority+ bar of GitHub's and Linear's phone headers: `header-fit.ts` measures how many fit and the rest move
+    // the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many fit and the rest move
     // into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
     // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
     phone: {

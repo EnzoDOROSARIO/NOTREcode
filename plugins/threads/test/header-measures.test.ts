@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pinnedThatFit } from '../src/web/shell/thread/header-fit.ts'
+import { contextPlace, pinnedThatFit } from '../src/ui/header-measures.ts'
 
-/** How many pinned chips a phone header keeps (`header-fit.ts`): the count the ⋯ takes the rest from. */
+/** How many pinned chips a phone header keeps (`header-measures.ts`): the count the ⋯ takes the rest from. */
 describe('pinned chips that fit a phone header', () => {
   const chip = (width: number) => ({ width, boxes: 1 })
 
@@ -18,5 +18,15 @@ describe('pinned chips that fit a phone header', () => {
     assert.strictEqual(pinnedThatFit({ chips: [chip(44), { width: 0, boxes: 0 }, chip(44)], room: 92, gap: 4 }), 3)
     assert.strictEqual(pinnedThatFit({ chips: [chip(44), chip(44)], room: 91.6, gap: 4 }), 2)
     assert.strictEqual(pinnedThatFit({ chips: [chip(44), chip(44)], room: 91, gap: 4 }), 1)
+  })
+})
+
+describe('thread header: where the context column stands', () => {
+  it('reads the column as shown, folded to its toggle, or absent (a narrow pane or a phone shows the strip)', () => {
+    assert.strictEqual(contextPlace({ shown: true, open: null }), 'column')
+    assert.strictEqual(contextPlace({ shown: true, open: true }), 'column')
+    assert.strictEqual(contextPlace({ shown: true, open: false }), 'folded')
+    assert.strictEqual(contextPlace({ shown: false, open: null }), 'strip')
+    assert.strictEqual(contextPlace({ shown: false, open: false }), 'strip')
   })
 })

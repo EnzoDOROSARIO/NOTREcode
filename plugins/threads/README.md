@@ -149,6 +149,9 @@ The FTS5 table is not a migration: it is created at startup when the SQLite buil
    siblings with their state glyph and the thread's own sub-threads; deep trees fold to `Root / … / Parent / Current`
    (Finder's path bar). Linked work shows as id chips (Linear, GitHub) and the machine as one chip only when a fleet
    worker ran the thread (VS Code Remote's).
+3. **Measures** (`src/ui/header-measures.ts`): on a phone the header keeps the pinned chips that fit its one line and
+   moves the rest into the `⋯` (GitHub's and Linear's priority+ bars); the context column's measured place feeds the
+   `context` slot param.
 
 ## Tests
 

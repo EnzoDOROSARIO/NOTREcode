@@ -122,7 +122,7 @@ interface ChipWidth {
 /**
  * How many chips fit one line of `room`, with `gap` between them and room kept for the "+N" chip that names the rest: a
  * status bar with 16 accounts folded the chips past this count instead of wrapping onto a second line (the thread
- * header's phone fit, `header-fit.ts`).
+ * header's phone fit, `header-measures.ts` (threads)).
  */
 const chipsThatFit = (options: {
   readonly chips: ReadonlyArray<ChipWidth>
