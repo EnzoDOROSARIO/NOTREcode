@@ -459,6 +459,35 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
   return []
 }
 
+/** The one file that decides which test files the `unit` project collects: `vitest.config.ts` reads it. */
+export const quarantinePath = 'tooling/quarantine/quarantine.json'
+
+const QuarantineList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) })
+
+/** The test files a quarantine list names, or `none` when the text is not that shape (a broken edit answers nothing). */
+const quarantineFiles = (text: string): Option.Option<ReadonlyArray<string>> =>
+  Option.map(
+    Schema.decodeUnknownOption(Schema.fromJsonString(QuarantineList))(text),
+    decoded => [...new Set(decoded.entries.map(entry => entry.file))].sort(),
+  )
+
+/**
+ * What a `tooling/quarantine/quarantine.json` edit moves: the test files it released back into the `unit` project (they
+ * must run) and the ones it quarantined (they leave it, so the quarantine job runs them and no gate does). `none` when
+ * either side cannot be read, which is the toolchain answer: a list nobody can parse changes nothing anyone can name.
+ */
+export const quarantineReleased = (input: {
+  readonly before: Option.Option<string>
+  readonly after: Option.Option<string>
+}): Option.Option<{ readonly released: ReadonlyArray<string>; readonly quarantined: ReadonlyArray<string> }> => {
+  const [left, right] = [quarantineFiles(Option.getOrElse(input.before, () => '')), quarantineFiles(Option.getOrElse(input.after, () => ''))]
+  if (Option.isNone(left) || Option.isNone(right)) return Option.none()
+  return Option.some({
+    released: left.value.filter(file => !right.value.includes(file)),
+    quarantined: right.value.filter(file => !left.value.includes(file)),
+  })
+}
+
 /**
  * A picture or a capture stamp: what the capture-freshness check compares, and nothing a unit test imports. The owner's
  * rule (2026-12-07): a PNG or a stamp selects only that check.
@@ -925,8 +954,21 @@ const answer = Effect.fn('test-select answer')(function* (input: {
         captureInput(path) ||
         (path === 'pnpm-lock.yaml' && impact?._tag === 'Importers') ||
         (path === 'pnpm-workspace.yaml' && workspaceYaml)
+  // `tooling/quarantine/quarantine.json` decides which test files the `unit` project collects (vitest.config.ts reads it),
+  // so the record names it as an input and every gate that touched it ran the whole project (12 of the 102 full gates
+  // all-time, 5 of the 10 in 2026-12-11..12). It reaches nothing else: the files an edit released join the unit project and
+  // must run, the ones it quarantined leave it for the quarantine job, and tooling/quarantine's own tests check the entry
+  // (owner target 2026-12-13: a tooling edit selects its own dependents, never everything). A list nobody can parse stays
+  // the toolchain: its own tests check it, and the answer names no reader.
+  const quarantineEdit = changes.some(change => change.path === quarantinePath && change.status === 'M')
+  const quarantineSides = quarantineEdit ? yield* Effect.all([input.before(quarantinePath), input.after(quarantinePath)]) : undefined
+  const quarantineMove =
+    quarantineSides === undefined ? Option.none<{ readonly released: ReadonlyArray<string>; readonly quarantined: ReadonlyArray<string> }>() : quarantineReleased({ before: quarantineSides[0], after: quarantineSides[1] })
+  const quarantineNarrow = Option.isSome(quarantineMove)
+  const released = Option.match(quarantineMove, { onNone: () => [] as ReadonlyArray<string>, onSome: move => move.released })
   const toolchainPaths = changes
     .map(change => change.path)
+    .filter(path => path !== quarantinePath || !quarantineNarrow)
     .filter(path => !(path === 'pnpm-lock.yaml' && impact?._tag === 'Importers'))
     .filter(path => !(path === 'pnpm-workspace.yaml' && workspaceYaml))
     .filter(path => toolchain(path) || rootToolchain.includes(path) || inputs.has(absolute(root, path)) || addedRootManifest(path, changes))
@@ -948,6 +990,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const named = namedBy(records.value, root)
   const unknown = changes
     .filter(change => decides(change) || (change.status === 'M' && manifest(change.path) && !marked(change.path)))
+    .filter(change => change.path !== quarantinePath || !quarantineNarrow)
     .filter(change => !testFile(change.path) && !marked(change.path) && !named.has(absolute(root, change.path)))
     .map(change => change.path)
   if (unknown.length > 0 && Option.isNone(traced)) return selectionFull('unrecorded-input', unknown)
@@ -970,6 +1013,9 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const tables = tableReadersFor({ changed: changes.map(change => change.path), universe })
   // The tree guards read the tree instead of importing it, so no record names them for any change: they always run.
   const guards = treeGuardsIn(universe)
+  // The quarantine edit's own dependents: the files it released back into the unit project, and the tooling that validates
+  // an entry. Nothing else on disk reads that list.
+  const quarantineReaders = [...released, ...universe.filter(file => file.startsWith('tooling/quarantine/test/'))]
   // A data path also carries its name as a mark: a test that spells it and finds the tree may read it in a child process,
   // which no trace sees.
   const marks = [
@@ -997,7 +1043,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     changed: changes,
     universe,
     cwd: root,
-    readers: [...new Set([...tables, ...guards, ...readers, ...loaders, ...captures, ...buildReaders, ...consumers, ...tracedFiles, ...fallbackFiles])],
+    readers: [...new Set([...tables, ...guards, ...readers, ...loaders, ...captures, ...buildReaders, ...consumers, ...tracedFiles, ...fallbackFiles, ...quarantineReaders])],
   })
   const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
   // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
