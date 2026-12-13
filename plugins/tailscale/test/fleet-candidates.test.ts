@@ -41,6 +41,7 @@ describe('tailscale › fleet.candidates', () => {
         const kernel = yield* fleetKernel(fake.binary)
         const first = yield* kernel.invoke(fleetCandidates, {})
         assert.deepStrictEqual(first.notes, [])
+        assert.deepStrictEqual(first.self, { name: 'box-a', address: '100.64.0.1' }, 'this machine is the address the coordinator can listen on')
         assert.deepStrictEqual(
           first.candidates.map(candidate => [candidate.name, candidate.address, candidate.os, candidate.source]),
           [

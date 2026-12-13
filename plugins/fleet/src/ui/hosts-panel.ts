@@ -88,6 +88,8 @@ export const HostsMessage = UiSchema.TaggedEnum({
   JoinCopied: { copied: Schema.Boolean },
   CandidatesSeen: { candidates: Candidates },
   SetUpAsked: { machine: Schema.NullOr(Schema.String) },
+  /** Listen on this machine's network address (the tailnet's), then issue a command the other machine can dial. */
+  ListenAsked: { address: Schema.String },
 })
 
 const failed = (error: unknown) => HostsMessage.Failed({ message: describeError(error) })
@@ -148,6 +150,38 @@ export class Enroll extends Command.Service<Enroll>()('fleet-hosts/Enroll', { ar
 
       return () =>
         client.invoke(fleetEnroll, {}).pipe(
+          Effect.flatMap(enrollment =>
+            Effect.map(Clock.currentTimeMillis, now =>
+              HostsMessage.JoinShown({
+                command: `notre worker join ${enrollment.url} --token ${enrollment.token}`,
+                expiresAt: now + enrollment.expiresInMs,
+                now,
+              }),
+            ),
+          ),
+          Effect.catch(error => Effect.succeed(failed(error))),
+        )
+    }),
+  )
+}
+
+/**
+ * Points the coordinator at `address` (`fleet.listen`, applied at once as a new generation), then issues a fresh join
+ * command on it: the one-click fix for a command only this machine could reach (owner 2026-12-14). By id, so the panel
+ * needs no dependency on the config plugin.
+ */
+export class ListenAndEnroll extends Command.Service<ListenAndEnroll>()('fleet-hosts/ListenAndEnroll', {
+  args: { address: Schema.String },
+  success: HostsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ address }) =>
+        client.invokeById('config.set', { key: 'fleet.listen', value: { host: address, port: 0 } }).pipe(
+          Effect.andThen(client.invoke(fleetEnroll, {})),
           Effect.flatMap(enrollment =>
             Effect.map(Clock.currentTimeMillis, now =>
               HostsMessage.JoinShown({
@@ -555,6 +589,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     NoteSaved: ($, saved) => $.run(setHost({ host: saved.host, note: $.model.draft.trim() })),
     Changed: $ => $.evolve({ error: null }).run(LoadHosts.make({ delayMillis: 0 })),
     JoinAsked: $ => $.run(Enroll.make(), LoadCandidates.make()),
+    ListenAsked: ($, asked) => $.evolve({ renewing: true }).run(ListenAndEnroll.make({ address: asked.address })),
     CandidatesSeen: ($, seen) => $.evolve({ candidates: seen.candidates }),
     SetUpAsked: ($, asked) => ($.model.join === null ? $ : $.evolve({ join: { ...$.model.join, machine: asked.machine, copied: false } })),
     JoinShown: ($, shown) => {
@@ -787,6 +822,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
 
     const joinSection = (join: Join) => {
       const loopback = loopbackHost(join.command)
+      const self = model.candidates?.self
       return h.section
         .attr('aria-label', 'Add a machine')
         .attr('data-fleet-join', '')
@@ -810,12 +846,26 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           ...(loopback === null
             ? []
             : [
-                h.p
+                h.div
                   .attr('role', 'note')
                   .attr('data-fleet-join-loopback', '')
                   .class(styles.error)
                   .children(
-                    `Only this machine can reach ${loopback}: run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`,
+                    self === undefined
+                      ? `Only this machine can reach ${loopback}: run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`
+                      : `Only this machine can reach ${loopback}.`,
+                    ...(self === undefined
+                      ? []
+                      : [
+                          h.button
+                            .attr('type', 'button')
+                            .attr('data-fleet-join-listen', self.address)
+                            .attr('disabled', model.renewing ? '' : undefined)
+                            .attr('aria-busy', model.renewing ? 'true' : 'false')
+                            .on('click', HostsMessage.ListenAsked({ address: self.address }))
+                            .class(buttonClasses.secondary)
+                            .children(`Listen on ${self.address} and retry`),
+                        ]),
                   ),
               ]),
           h.div.class(styles.field).children(
@@ -880,7 +930,17 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
 })
 
 export const HostsPanel = HostsPanelNoDeps.pipe(
-  Component.provide([LoadHosts.layer, SetHost.layer, ForgetHost.layer, Enroll.layer, LoadTitles.layer, LoadCandidates.layer, Tick.layer, CopyJoin.layer]),
+  Component.provide([
+    LoadHosts.layer,
+    SetHost.layer,
+    ForgetHost.layer,
+    Enroll.layer,
+    ListenAndEnroll.layer,
+    LoadTitles.layer,
+    LoadCandidates.layer,
+    Tick.layer,
+    CopyJoin.layer,
+  ]),
 )
 
 export default { component: HostsPanel, events: IslandEvents } satisfies IslandModule

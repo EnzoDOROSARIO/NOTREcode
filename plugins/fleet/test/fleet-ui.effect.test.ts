@@ -5,7 +5,19 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { FleetHost } from '../src/contracts.ts'
 import { FleetChipMessage, FleetChipNoDeps, PollHosts } from '../src/ui/fleet-chip.ts'
-import { CopyJoin, Enroll, ForgetHost, HostsMessage, HostsPanelNoDeps, LoadCandidates, LoadHosts, LoadTitles, SetHost, Tick } from '../src/ui/hosts-panel.ts'
+import {
+  CopyJoin,
+  Enroll,
+  ForgetHost,
+  HostsMessage,
+  HostsPanelNoDeps,
+  ListenAndEnroll,
+  LoadCandidates,
+  LoadHosts,
+  LoadTitles,
+  SetHost,
+  Tick,
+} from '../src/ui/hosts-panel.ts'
 import { fleetChip, fleetHostsPanel } from '../src/ui-metadata.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -200,6 +212,28 @@ describe('fleet: the Fleet panel', () => {
         .resolve(Enroll, HostsMessage.JoinShown({ command: 'notre worker join ws://127.0.0.1:7341 --token 0f', expiresAt: at + 60_000, now: at }))
         .expect(Locator.attr('data-fleet-join-loopback'))
         .toHaveText(/Only this machine can reach 127\.0\.0\.1.*notre config set fleet\.listen/u)
+        .click(Locator.text('Done'))
+        .resolve(Tick, HostsMessage.Ticked({ now: at + 1_000 }))
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  // Owner 2026-12-14: the loopback note only told him which command to type; the tailnet address is known, so one press fixes it.
+  it.effect('fixes a loopback join command in one press when this machine has a tailnet address', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [], now: at }))
+        .click(Locator.attr('data-fleet-add'))
+        .resolve(LoadCandidates, HostsMessage.CandidatesSeen({ candidates: { candidates: [], notes: [], self: { name: 'box-a', address: '100.64.0.1' } } }))
+        .resolve(Enroll, HostsMessage.JoinShown({ command: 'notre worker join ws://127.0.0.1:7341 --token 0f', expiresAt: at + 60_000, now: at }))
+        .expect(Locator.attr('data-fleet-join-loopback'))
+        .toHaveText(/^Only this machine can reach 127\.0\.0\.1\.Listen on 100\.64\.0\.1 and retry$/u)
+        .click(Locator.attr('data-fleet-join-listen', '100.64.0.1'))
+        .expectHas(ListenAndEnroll.make({ address: '100.64.0.1' }))
+        .resolve(ListenAndEnroll, HostsMessage.JoinShown({ command: join, expiresAt: at + 600_000, now: at }))
+        .expect(Locator.attr('data-fleet-join-loopback'))
+        .toBeAbsent()
         .click(Locator.text('Done'))
         .resolve(Tick, HostsMessage.Ticked({ now: at + 1_000 }))
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))

@@ -269,6 +269,11 @@ export const fleetCandidates = defineOperation({
   output: Schema.Struct({
     candidates: Schema.Array(FleetCandidate),
     notes: Schema.Array(Schema.Struct({ source: Schema.String, message: Schema.String })),
+    /**
+     * This machine on the network a plugin found (the tailscale plugin: its name and 100.x address), when one is known:
+     * the address the coordinator can listen on so the candidates reach it. Absent without such a plugin.
+     */
+    self: Schema.optionalKey(Schema.Struct({ name: Schema.String, address: Schema.String })),
   }),
 })
 

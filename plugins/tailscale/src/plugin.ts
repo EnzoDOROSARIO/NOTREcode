@@ -111,7 +111,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
         suggestMachines({ machines: Effect.map(tailnet, status => status.machines), notrePort: settings.notrePort }),
-        fleetCandidatesFromTailnet(Effect.map(tailnet, status => status.machines)),
+        fleetCandidatesFromTailnet(tailnet),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),
       ]
     }),
