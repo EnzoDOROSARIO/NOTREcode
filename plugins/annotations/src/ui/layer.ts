@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
 import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsUpdate, annotationsWatch } from '../contracts.ts'
@@ -74,7 +74,7 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
         }
       }
       return ({ threadId, write }) => {
-        const key = write._tag !== 'Add' ? '' : write.key === '' ? globalThis.crypto.randomUUID() : write.key
+        const key = write._tag !== 'Add' ? '' : write.key === '' ? Intent.fresh() : write.key
         return call(threadId, write, key).pipe(
           Effect.tap(() => (write._tag === 'Add' ? Effect.sync(() => window.getSelection()?.removeAllRanges()) : Effect.void)),
           Effect.match({

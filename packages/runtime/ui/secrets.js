@@ -535,6 +535,7 @@ const effectUi = api => {
 
   const clipboard = value =>
     Effect.tryPromise({
+      // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context throws here and gets the copy-by-hand hint
       try: () => globalThis.navigator.clipboard.writeText(value),
       catch: () => ({ message: 'This page cannot write the clipboard', hint: 'Reveal the value and copy it by hand.' }),
     })

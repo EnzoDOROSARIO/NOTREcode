@@ -136,6 +136,7 @@ export class CopyDocument extends Command.Service<CopyDocument>()('packs-island/
 }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ document }: { readonly document: string }) => {
+      // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context gets the copy-by-hand notice
       const clipboard = globalThis.navigator?.clipboard
       return clipboard === undefined
         ? Effect.succeed(PacksMessage.Failed({ message: 'Copying needs the clipboard here: select the document and copy it, or save it as a pack file.' }))

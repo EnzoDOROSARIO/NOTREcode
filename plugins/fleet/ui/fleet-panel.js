@@ -147,6 +147,7 @@ const hostsOf = api => {
 
   /** Best effort, as the portals chip copies: a page without a clipboard (plain HTTP on a LAN) leaves the command selectable. */
   const copy = text => {
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context leaves the command selectable
     const clipboard = globalThis.navigator?.clipboard
     return clipboard === undefined
       ? Effect.succeed(false)

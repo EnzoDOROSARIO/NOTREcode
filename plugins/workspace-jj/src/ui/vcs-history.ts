@@ -399,6 +399,7 @@ export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRe
 export class CopyId extends Command.Service<CopyId>()('vcs-history/CopyId', { args: { id: Schema.String }, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ id }: { readonly id: string }) => {
+      // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context answers not copied
       const clipboard = globalThis.navigator?.clipboard
       if (clipboard === undefined) return Effect.succeed(VcsHistoryMessage.Copied({ id, copied: false }))
       return Effect.promise(() =>

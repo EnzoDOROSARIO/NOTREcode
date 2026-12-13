@@ -127,6 +127,7 @@ const portals = api => {
   /** Best effort: a page without a clipboard (or one that refuses it) says where to read the link instead. */
   const copy = url =>
     Effect.suspend(() => {
+      // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context says where to read the link
       const clipboard = globalThis.navigator?.clipboard
       return clipboard === undefined
         ? Effect.succeed({ notice: 'This page has no clipboard. Open the portal and copy its address from the tab.' })

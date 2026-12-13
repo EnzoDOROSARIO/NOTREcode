@@ -191,6 +191,7 @@ export const ScrollToNewest = Command.make('media-island/ScrollToNewest', { args
 const CopyImage = Command.make('media-island/CopyImage', { args: { src: Schema.String } }, ({ src }) =>
   Effect.tryPromise(async () => {
     const blob = await (await fetch(src)).blob()
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context throws here and settles not copied
     await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
     return true
   }).pipe(

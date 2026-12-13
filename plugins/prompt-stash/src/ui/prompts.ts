@@ -167,6 +167,7 @@ export class CopyPrompt extends Command.Service<CopyPrompt>()('prompts-island/Co
   static readonly layer = this.toLayer(
     Effect.succeed(({ title, text }: { readonly title: string; readonly text: string }) =>
       Effect.suspend(() => {
+        // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context gets the clipboard hint
         const clipboard = globalThis.navigator?.clipboard
         return clipboard === undefined
           ? Effect.succeed(PromptsMessage.Failed({ message: clipboardHint }))

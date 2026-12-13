@@ -108,9 +108,14 @@ const isNamedUnitSource = perFile(context => {
 })
 
 /** Code that runs in a browser tab: the web shell's client half. */
+/**
+ * Code a page runs: the web shell, the page-side plugin API (`@notrecode/web-plugin`, whose `Intent.fresh` crashed a
+ * plain-HTTP send through `globalThis.crypto.randomUUID`) and every plugin's or package's UI modules.
+ */
+const browserSourcePattern = /\/(?:apps\/web\/src\/web|packages\/web-plugin\/src|(?:plugins|packages)\/[^/]+\/(?:src\/)?ui)\//u
 const isBrowserSource = perFile(context => {
   const filename = normalizePath(context.getFilename())
-  return filename.includes('/apps/web/src/web/') || filename.includes(`${fixturesPath}bad/browser-`) || filename.includes(`${fixturesPath}good/browser-`)
+  return browserSourcePattern.test(filename) || filename.includes(`${fixturesPath}bad/browser-`) || filename.includes(`${fixturesPath}good/browser-`)
 })
 
 const effectProgramMethods = new Set(['fn', 'gen', 'sync', 'try', 'promise', 'tryPromise', 'fail', 'failSync', 'map', 'flatMap', 'catch', 'catchTag', 'catchIf', 'mapError', 'tapError'])
