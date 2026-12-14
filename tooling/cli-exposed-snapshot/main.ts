@@ -67,7 +67,8 @@ const placementsHeader = `
 /**
  * Every built-in entry of this build as the pre-boot off-plugin guard reads it (\`./plugin-state.ts\`): whether it loads
  * with nothing recorded, whether a recorded config can switch it on, and the operation prefixes its manifest declares. The
- * runtime's catalogue says the same, and loading it costs a command that boots nothing about a hundred chunks.
+ * CLI's profile says the same from its entry list, and reading it costs none of the boot that makes about a hundred
+ * chunks.
  */
 export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = `
 
@@ -76,21 +77,25 @@ const list = (rows: ReadonlyArray<unknown>) => `[${rows.length === 0 ? '' : `\n$
 const render = (operations: ReadonlyArray<ExposedOperation>, placements: ReadonlyArray<BuiltinPlacement>) =>
   `${header}${list(operations)}${placementsHeader}${list(placements)}`
 
-/** The runtime's built-in catalogue, projected to what the guard reads: no boot, only the catalogue module. */
-const placementsOf = Effect.promise(() => import('../../packages/runtime/src/index.ts')).pipe(
-  Effect.flatMap(runtime => Effect.map(runtime.distributionBuiltins(), entries => ({ runtime, entries }))),
-  Effect.map(({ runtime, entries }) => {
-    // The shipped default profile's own switches are part of an entry's default: a release turns `members` off, and the
-    // pre-boot guard must read that as off instead of as a boot that lost the plugin's commands.
-    const shipped = runtime.distributionProfile.document.config?.plugins?.builtin ?? {}
-    return entries.map((entry): BuiltinPlacement => ({
-      id: entry.id,
-      enabled: runtime.isBuiltinEnabled(entry, { plugins: { builtin: shipped } }),
-      conditional: entry.enabledWhen !== undefined,
-      operations: entry.manifest?.capabilities?.operations ?? [],
-    }))
-  }),
-)
+/**
+ * The CLI's own entries, projected to what the guard reads: no boot, only the profile module. The distribution ships the
+ * capability entries off, so a table read from its catalogue called `memory` off while the CLI turned it on and served
+ * `notre memory note` (the refusal named a plugin the boot had loaded). What the guard answers for is this surface's
+ * boot, so it reads this surface's entries.
+ */
+const placementsOf = Effect.gen(function* () {
+  const profile = yield* Effect.promise(() => import('../../apps/cli/src/profile.ts'))
+  const runtime = yield* Effect.promise(() => import('../../packages/runtime/src/index.ts'))
+  const entries = yield* profile.cliCatalog({ enabled: new Set(profile.capabilities), scripted: undefined, autoWorkspace: false })
+
+  return entries.map((entry): BuiltinPlacement => ({
+    id: entry.id,
+    // Every switch this surface applies is already the entry's default here; the person's own config stays the boot's job.
+    enabled: runtime.isBuiltinEnabled(entry, { plugins: { builtin: {} } }),
+    conditional: entry.enabledWhen !== undefined,
+    operations: entry.manifest?.capabilities?.operations ?? [],
+  }))
+})
 
 /** A terminal that never reads: the snapshot never asks, and a boot that did would fail instead of hanging. */
 const quietTerminal = Terminal.make({

@@ -262,6 +262,7 @@
     "tooling/cli-exposed-snapshot/main.ts → ../../apps/cli/src/exposed/manifest.ts",
     "tooling/cli-exposed-snapshot/main.ts → ../../apps/cli/src/exposed/plugin-state.ts",
     "tooling/cli-exposed-snapshot/main.ts → ../../apps/cli/src/output.ts",
+    "tooling/cli-exposed-snapshot/main.ts → ../../apps/cli/src/profile.ts",
     "tooling/cli-exposed-snapshot/main.ts → ../../apps/cli/src/runtime.ts",
     "tooling/cli-exposed-snapshot/main.ts → ../../packages/runtime/src/index.ts",
     "tooling/composition/core-bundle.ts → ../../apps/cli/build-options.ts",

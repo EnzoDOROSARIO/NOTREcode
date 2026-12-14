@@ -22,21 +22,26 @@ const covers = (prefix: string, operation: string): boolean =>
   prefix.endsWith('.*') ? operation.startsWith(`${prefix.slice(0, -2)}.`) : operation === prefix || operation.startsWith(`${prefix}.`)
 
 /**
- * Whether a plugin serves an operation: its recorded origin when the boot planned it, else the declared prefix it sits
- * under. Without an origin the prefix is the only evidence of who serves it; with one the prefix is no evidence at all
- * (`web.login` is `web-auth`'s while `web.*` is `web-tools`').
+ * Whether a plugin serves an operation: its recorded origin when that origin is one of these placements, else the declared
+ * prefix the operation sits under. A capability entry and the plugin it loads carry two ids (`tools` loads `tools-core`),
+ * so an origin naming no placement at all attributes nothing and the prefix decides. An origin that is a placement keeps
+ * its own entry's operations to itself, so `web.login` (web-auth's) is never web-tools' evidence.
  */
-const servedBy = (operation: ExposedOperation, placement: BuiltinPlacement): boolean =>
-  operation.origin === undefined ? placement.operations.some(prefix => covers(prefix, operation.operation)) : operation.origin.plugin === placement.id
+const servedBy = (operation: ExposedOperation, placement: BuiltinPlacement, placedIds: ReadonlySet<string>): boolean => {
+  if (operation.origin !== undefined && placedIds.has(operation.origin.plugin)) return operation.origin.plugin === placement.id
+  return placement.operations.some(prefix => covers(prefix, operation.operation))
+}
 
 /** The enabled built-ins that declare operations and contributed none of them, in catalogue order. */
 export const missingBuiltinOperations = (options: {
   readonly placements: ReadonlyArray<BuiltinPlacement>
   readonly operations: ReadonlyArray<ExposedOperation>
-}): ReadonlyArray<BuiltinPlacement> =>
-  options.placements.filter(
-    placement => placement.enabled && placement.operations.length > 0 && !options.operations.some(operation => servedBy(operation, placement)),
+}): ReadonlyArray<BuiltinPlacement> => {
+  const placedIds = new Set(options.placements.map(placement => placement.id))
+  return options.placements.filter(
+    placement => placement.enabled && placement.operations.length > 0 && !options.operations.some(operation => servedBy(operation, placement, placedIds)),
   )
+}
 
 /** Refuses a snapshot that lost an enabled built-in's operations, naming every plugin it lost. */
 export const requireBuiltinOperations = (options: {

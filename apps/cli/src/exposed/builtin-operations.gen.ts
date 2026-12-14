@@ -620,7 +620,8 @@ export const builtinOperations: ReadonlyArray<ExposedOperation> = [
 /**
  * Every built-in entry of this build as the pre-boot off-plugin guard reads it (`./plugin-state.ts`): whether it loads
  * with nothing recorded, whether a recorded config can switch it on, and the operation prefixes its manifest declares. The
- * runtime's catalogue says the same, and loading it costs a command that boots nothing about a hundred chunks.
+ * CLI's profile says the same from its entry list, and reading it costs none of the boot that makes about a hundred
+ * chunks.
  */
 export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"threads","enabled":true,"conditional":false,"operations":["threads.*","messages.*","projects.*"]},
@@ -636,7 +637,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"triggers","enabled":true,"conditional":false,"operations":["triggers.*","wake.*"]},
   {"id":"delegation","enabled":true,"conditional":false,"operations":["agent.delegate","agent.children","delegation.report"]},
   {"id":"goals","enabled":true,"conditional":false,"operations":["goals.*"]},
-  {"id":"models","enabled":false,"conditional":false,"operations":[]},
+  {"id":"models","enabled":true,"conditional":false,"operations":[]},
   {"id":"decide","enabled":true,"conditional":false,"operations":["decide.*"]},
   {"id":"plans","enabled":true,"conditional":false,"operations":["plans.*"]},
   {"id":"handoff","enabled":true,"conditional":false,"operations":["threads.handoff","handoff.*"]},
@@ -646,13 +647,13 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"advisor","enabled":false,"conditional":false,"operations":["advisor.*"]},
   {"id":"reviews","enabled":true,"conditional":false,"operations":["reviews.*","envelopes.*"]},
   {"id":"relay","enabled":false,"conditional":false,"operations":["devices.*","relay.*","pairing.*"]},
-  {"id":"agent-loop","enabled":false,"conditional":false,"operations":["agent.*","questions.*","turns.*","context.*"]},
+  {"id":"agent-loop","enabled":true,"conditional":false,"operations":["agent.*","questions.*","turns.*","context.*"]},
   {"id":"replay","enabled":true,"conditional":false,"operations":[]},
   {"id":"carrier-lan","enabled":false,"conditional":false,"operations":[]},
   {"id":"carrier-iroh","enabled":false,"conditional":false,"operations":[]},
   {"id":"backlog","enabled":false,"conditional":true,"operations":["backlog.*"]},
-  {"id":"tools","enabled":false,"conditional":false,"operations":["fs.*","shell.*","workspace.*"]},
-  {"id":"workspace-jj","enabled":false,"conditional":false,"operations":["workspaces.*","vcs.*","thread.*","projects.*"]},
+  {"id":"tools","enabled":true,"conditional":false,"operations":["fs.*","shell.*","workspace.*"]},
+  {"id":"workspace-jj","enabled":true,"conditional":false,"operations":["workspaces.*","vcs.*","thread.*","projects.*"]},
   {"id":"best-of","enabled":false,"conditional":false,"operations":["bestof.*"]},
   {"id":"evals","enabled":false,"conditional":false,"operations":["evals.*"]},
   {"id":"workflows","enabled":true,"conditional":false,"operations":["workflows.run"]},
@@ -740,16 +741,18 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"tailscale","enabled":false,"conditional":false,"operations":["tailscale.*"]},
   {"id":"tunnel","enabled":false,"conditional":false,"operations":["tunnel.*"]},
   {"id":"disk","enabled":true,"conditional":false,"operations":["disk.usage","disk.scan","disk.preview","disk.reclaim","disk.headroom","disk.rootAssign","disk.roots"]},
-  {"id":"instructions","enabled":false,"conditional":false,"operations":[]},
-  {"id":"memory","enabled":false,"conditional":false,"operations":[]},
-  {"id":"checkpoints","enabled":false,"conditional":false,"operations":[]},
-  {"id":"processes","enabled":false,"conditional":false,"operations":[]},
-  {"id":"processes-supervisor","enabled":false,"conditional":false,"operations":[]},
-  {"id":"terminal","enabled":false,"conditional":false,"operations":[]},
-  {"id":"code-intel","enabled":false,"conditional":false,"operations":["code.*"]},
+  {"id":"instructions","enabled":true,"conditional":false,"operations":[]},
+  {"id":"memory","enabled":true,"conditional":false,"operations":[]},
+  {"id":"checkpoints","enabled":true,"conditional":false,"operations":[]},
+  {"id":"processes","enabled":true,"conditional":false,"operations":[]},
+  {"id":"processes-supervisor","enabled":true,"conditional":false,"operations":[]},
+  {"id":"terminal","enabled":true,"conditional":false,"operations":[]},
+  {"id":"code-intel","enabled":true,"conditional":false,"operations":["code.*"]},
   {"id":"codemode","enabled":false,"conditional":false,"operations":["codemode.*"]},
-  {"id":"watchtower","enabled":false,"conditional":false,"operations":[]},
-  {"id":"sessions","enabled":false,"conditional":false,"operations":["sessions.*"]},
-  {"id":"ai-accounts","enabled":false,"conditional":false,"operations":["accounts.*","harness.*","releases.*"]},
+  {"id":"watchtower","enabled":true,"conditional":false,"operations":[]},
+  {"id":"sessions","enabled":true,"conditional":false,"operations":["sessions.*"]},
+  {"id":"ai-accounts","enabled":true,"conditional":false,"operations":["accounts.*","harness.*","releases.*"]},
   {"id":"agent-runtimes","enabled":false,"conditional":false,"operations":[]},
+  {"id":"plugin-manager","enabled":true,"conditional":false,"operations":["plugins.*","packs.*","onboarding.*","presets.*"]},
+  {"id":"config","enabled":true,"conditional":false,"operations":["config.*","profiles.*"]},
 ]
