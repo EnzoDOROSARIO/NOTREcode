@@ -78,7 +78,7 @@ export interface KeeperOptions {
  */
 interface WarmSession {
   readonly threadId: string
-  readonly messages: ReadonlyArray<{ readonly uuid: string; readonly text: string }>
+  readonly messages: ReadonlyArray<{ readonly uuid: string; readonly text: string; readonly images: ReadonlyArray<ExternalImage> }>
   readonly idleMs: number
   readonly backgroundPinMs: number
   /** Idle sessions kept warm under this home at most: over it, the least recently used idle one stops first. */
@@ -696,10 +696,7 @@ export const runExternalProcess = <E>(
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
-          const lines =
-            session === undefined
-              ? null
-              : unsent.map((message, index) => request.protocol.stdin(message.text, index === unsent.length - 1 ? images : [], message.uuid) ?? '').join('')
+          const lines = session === undefined ? null : unsent.map(message => request.protocol.stdin(message.text, message.images, message.uuid) ?? '').join('')
           if (session !== undefined && resume === undefined && Option.isNone(warm))
             yield* ClaudeSessions.makeRoom({ home: keeper.home, cap: session.maxWarmIdle })
           if (session !== undefined) {

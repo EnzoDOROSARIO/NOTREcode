@@ -227,6 +227,49 @@ describe('warm Claude Code sessions', () => {
   )
 })
 
+describe('pictures on a warm Claude Code turn', () => {
+  // Incident 2026-12-14 (thread dbe0ea6f, seq 260 and 261): two messages with a picture each went out in one turn, and
+  // only the last stdin line carried pictures, so the CLI read 260's "@Image1" as bare text.
+  live('each message written to the CLI carries its own pictures', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const images = path.join(path.dirname(dirs.home), 'images.log')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_IMAGES: images })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'two pictures' })
+          const post = (text: string, base64: string) =>
+            Effect.gen(function* () {
+              const stored = Schema.decodeUnknownSync(Schema.Struct({ uri: Schema.String, size: Schema.Number }))(
+                yield* kernel.invokeEncoded('artifacts.put', { base64, name: 'shot.png', thread: thread.id }),
+              )
+              return yield* kernel.invoke(messagesSend, {
+                thread: thread.id,
+                parts: [
+                  { _tag: 'Text', text },
+                  { _tag: 'AttachmentRef', uri: stored.uri, mediaType: 'image/png', name: 'shot.png', size: stored.size },
+                ],
+              })
+            })
+          const first = yield* post('first picture @Image1', 'AAEC')
+          const second = yield* post('second picture @Image1', 'AwQF')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
+          return { first: first.id, second: second.id, settled: yield* kernel.invoke(runsGet, { runId: run.runId }) }
+        }),
+      )
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      const lines = (yield* fs.readFileString(images)).split('\n').filter(Boolean)
+      assert.deepStrictEqual(lines, [`${outcome.first} AAEC`, `${outcome.second} AwQF`], 'each stdin line carries its own message’s picture')
+    }),
+  )
+})
+
 /** A recorded session replayed by the fake claude, a turn started on it, and a steer written while it runs. */
 const steered = (input: { readonly capture: string; readonly prompt: string; readonly steer: string; readonly mode: 'next-step' | 'now' }) =>
   Effect.gen(function* () {

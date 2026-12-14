@@ -7,6 +7,7 @@
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
 // FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
+// FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
 //                         result answering no message (background-agent-late.ndjson, claude 2.1.332); a message
@@ -139,6 +140,11 @@ process.stdin.on('data', chunk => {
     }
     if (line.type !== 'user') continue
     if (inputs !== undefined) appendFileSync(inputs, `${line.uuid}\n`)
+    const images = process.env.FAKE_WARM_IMAGES
+    if (images !== undefined) {
+      const data = line.message.content.filter(block => block.type === 'image').map(block => block.source.data)
+      appendFileSync(images, `${[line.uuid, ...data].join(' ')}\n`)
+    }
     if (read.has(line.uuid)) continue
     read.add(line.uuid)
     queue.push(line)

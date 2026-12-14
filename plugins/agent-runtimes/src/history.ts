@@ -104,6 +104,8 @@ const isImage = (part: Attachment) => part.mediaType.startsWith('image/')
 /** A picture the artifact store holds: the only kind a turn can read back and hand to a CLI. */
 const isStoredImage = (part: Attachment) => isImage(part) && part.uri.startsWith('artifact:')
 
+const storedImagesOf = (message: Message) => message.parts.filter((part): part is Attachment => part._tag === 'AttachmentRef' && isStoredImage(part))
+
 /**
  * What the CLI is told about one attachment. A picture this turn hands the CLI is only named; one it cannot take is
  * named with `vision_look` (the `vision.look` operation as a tool), which describes it for a text-only reader; any other
@@ -252,12 +254,13 @@ export class ExternalThreadHistory {
 
   /**
    * The pending messages one by one, each with its id: a warm session takes each as its own stream-json line named by
-   * that id, so its result says which messages it answered and a resumed session skips one it already had.
+   * that id, so its result says which messages it answered and a resumed session skips one it already had. Each line
+   * names its own pictures (`imagesOf`), so the picture its text names travels on that line.
    */
   static readonly linesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
     ExternalThreadHistory.pending(messages, input).flatMap(message => {
       const text = promptLine(message, true).join('\n\n')
-      return text === '' ? [] : [{ uuid: message.id, text }]
+      return text === '' ? [] : [{ uuid: message.id, text, pictures: storedImagesOf(message) }]
     })
 
   /** The steers one running turn read (`steeredFor`): the messages a drive resumed from its keeper also waits to answer. */
@@ -357,7 +360,5 @@ export class ExternalThreadHistory {
 
   /** The pictures the pending messages carry, in order: what a CLI that takes images receives beside the prompt. */
   static readonly imagesOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
-    ExternalThreadHistory.pending(messages, input).flatMap(message =>
-      message.parts.filter((part): part is Attachment => part._tag === 'AttachmentRef' && isStoredImage(part)),
-    )
+    ExternalThreadHistory.pending(messages, input).flatMap(storedImagesOf)
 }

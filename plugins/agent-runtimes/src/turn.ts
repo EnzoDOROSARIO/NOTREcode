@@ -1107,9 +1107,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
       // A warm session answers each pending message on its own line; with none (a synthetic prompt) the turn runs alone.
-      const messages = (deps.warmSessions === null || input.wake !== undefined ? [] : ExternalThreadHistory.linesOf(history, range)).map((line, index) =>
-        index === 0 ? { ...line, text: options.withContinuation(line.text) } : line,
-      )
+      // The pictures were written in `pictures` order; each line takes back its own (none when they could not be written).
+      const written = new Map(options.images.length === pictures.length ? pictures.map((picture, index) => [picture.uri, options.images[index]]) : [])
+      const messages = (deps.warmSessions === null || input.wake !== undefined ? [] : ExternalThreadHistory.linesOf(history, range)).map((line, index) => ({
+        uuid: line.uuid,
+        text: index === 0 ? options.withContinuation(line.text) : line.text,
+        images: line.pictures.flatMap(picture => written.get(picture.uri) ?? []),
+      }))
       const warm = deps.warmSessions
       const session =
         warm === null || (messages.length === 0 && input.wake === undefined)
@@ -1232,7 +1236,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             authorize: authorizeLaunch,
             session: {
               threadId: input.threadId,
-              messages: ExternalThreadHistory.linesOf(history, range),
+              // A resumed turn's messages were written by the drive that started it: none goes out again.
+              messages: ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })),
               ...limits,
               resume,
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
