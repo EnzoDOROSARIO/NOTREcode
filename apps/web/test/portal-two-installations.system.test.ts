@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { EventBus, EventBuses } from '@notrecode/kernel-test/events'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -116,7 +117,8 @@ const install = (options: {
 }) =>
   Effect.gen(function* () {
     const database = yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))
-    const context = options.registry === undefined ? database : Context.add(database, RelayPortals, options.registry)
+    const withBus = Context.add(database, EventBus, yield* EventBuses.inProcess())
+    const context = options.registry === undefined ? withBus : Context.add(withBus, RelayPortals, options.registry)
     const kernel = yield* makeKernel(options.plugins).pipe(Effect.provide(context))
 
     return { kernel, context } satisfies Installation

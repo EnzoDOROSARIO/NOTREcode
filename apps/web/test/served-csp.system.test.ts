@@ -52,6 +52,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
         NOTRECODE_HOME: options.home,
         NOTRECODE_PROJECT: options.cwd,
         NOTRECODE_OPEN: '0',
+        NOTRECODE_COMPILE_CACHE: 'off',
       },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
@@ -190,6 +191,8 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
             page.on('console', message => {
               if (message.type() === 'error') pageErrors.push(`${viewport.name}: ${message.text()}`)
             })
+            // The whole shell loads past the default 250 resource timing entries before Pele's lazy chunk arrives.
+            yield* Effect.promise(() => page.addInitScript(() => performance.setResourceTimingBufferSize(2000)))
 
             const link = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
               yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),

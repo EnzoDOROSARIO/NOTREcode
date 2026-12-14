@@ -478,6 +478,8 @@ export const servedSession = Effect.fn('served session open')(function* (
     NOTRECODE_HOME: home,
     NOTRECODE_PROJECT: project,
     NOTRECODE_OPEN: '0',
+    // A scratch home is removed under the still-shutting-down process: its compile cache would race that removal.
+    NOTRECODE_COMPILE_CACHE: 'off',
   }
   const child = yield* Effect.acquireRelease(spawn({ args: [bundle, 'serve'], cwd: project, env }), server => server.kill().pipe(Effect.ignore))
   // The server's own words when it refuses to start: a config it rejects names itself here, not as a bare exit code.

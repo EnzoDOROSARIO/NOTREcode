@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import {
   fill,
   openSession,
@@ -361,7 +362,7 @@ describe('web: registry islands', () => {
             // stop it before the dismissal (the phone pass turns it on again).
             yield* call('config.set', { key: 'tracing.enabled', value: false })
             yield* openSettings(page, viewport)
-            yield* settingsSection(page, 'island:health')
+            yield* settingsSection(page, 'plugin:health')
             yield* seeAttached(page, '#health-list')
             yield* seeText(page, '#health-list', 'could not be posted')
             yield* shoot('health-01-panel')
@@ -410,7 +411,7 @@ describe('web: registry islands', () => {
 })
 
 /**
- * The Settings island host: Health is the core's one left (`island:health`), Backup the backup plugin's own section
+ * The Settings island host: Health is the health plugin's section (`plugin:health`), Backup the backup plugin's own section
  * (`plugin:backup.settings`), and each opens as its own Settings tab through its own host — two hosts in one dialog is
  * where Foldkit's `h.submodel` crashes on a duplicate slotId. Opening one after the other changes nothing.
  */
@@ -424,7 +425,7 @@ describe('web: Settings islands', () => {
           const page = yield* open(desktop)
 
           yield* openSettings(page, desktop)
-          yield* settingsSection(page, 'island:health')
+          yield* settingsSection(page, 'plugin:health')
           yield* seeAttached(page, '#health-panel')
           yield* seeAttached(page, '[data-health-empty]')
           // The kit's empty state, and the Run doctor action is the panel's one write-free action.
@@ -439,7 +440,7 @@ describe('web: Settings islands', () => {
           yield* seeAttached(page, '[data-action="backup"]')
 
           // Back to the first one: the shell re-draws it rather than reusing the other island's slot.
-          yield* settingsSection(page, 'island:health')
+          yield* settingsSection(page, 'plugin:health')
           yield* seeAttached(page, '#health-panel')
           yield* seeGone(page, '#backup-panel')
 
@@ -560,8 +561,15 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
           })
           // The archive of another harness, under the scratch HOME the sessions plugin reads.
           yield* writeClaudeSession(path.join(harnessHome, '.claude', 'projects', '-tmp-fixture-project'))
-          // The instruction files that apply here: one in the scratch HOME's global root, one at the project root.
-          yield* writeText({ file: path.join(harnessHome, '.config', 'notrecode', 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
+          // The instruction files that apply here: one in the scratch HOME's single-person global config root (the
+          // platform's own layout, macOS Application Support or freedesktop .config), one at the project root.
+          const configRoot = InstallationDirectories.configOf({
+            env: { HOME: harnessHome },
+            platform: globalThis.process?.platform ?? 'linux',
+            path,
+          })
+          assert.isNotNull(configRoot, 'the platform has a configuration root')
+          yield* writeText({ file: path.join(configRoot, 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
           yield* writeText({ file: path.join(project, 'AGENTS.md'), text: '# Project rules\n\nUse pnpm.\n' })
           // HOME is the scratch harness home, not the machine's: `skills.importable` and the global instruction root read
           // that folder and nothing else.

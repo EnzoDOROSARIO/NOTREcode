@@ -48,6 +48,8 @@ const startFailed = (request: { readonly name: string; readonly command: string 
 
 export interface ProcessDependencies {
   readonly client: SupervisorClient
+  /** Installation home a process starts in when the calling thread has no workspace root (a home with no project). */
+  readonly home: string
   /** How often `processes.follow` asks the supervisor and the log for changes. Default 100 ms. */
   readonly followPollMs: number
   /** Records who started a process, so its terminal notifications reach them. Absent: notifications are only stripped. */
@@ -65,7 +67,13 @@ const withoutEscapes = (text: string) => scanOsc(text)
  * The `processes.*` implementations: each one resolves what the supervisor needs (cwd, port environment), then talks to
  * the supervisor. Logs are read straight from the file the supervisor appends to, so a follow costs one small read.
  */
-export const processContributions = Effect.fn('process contributions')(function* ({ client, followPollMs, attention, scratchDirectory }: ProcessDependencies) {
+export const processContributions = Effect.fn('process contributions')(function* ({
+  client,
+  home,
+  followPollMs,
+  attention,
+  scratchDirectory,
+}: ProcessDependencies) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
@@ -80,7 +88,14 @@ export const processContributions = Effect.fn('process contributions')(function*
         return absolute
       }
 
-      return path.resolve((yield* invoke(workspaceRoot, {})).root)
+      // A thread with no workspace, in an installation with no project (a home), has no workspace root to name: the
+      // installation home is the one directory a process still has; workspace.root says so by dying, not by failing.
+      const root = yield* invoke(workspaceRoot, {}).pipe(
+        Effect.map(found => found.root),
+        Effect.catchCause(() => Effect.succeed(home)),
+      )
+
+      return path.resolve(root)
     })
 
   /** Snapshot or resume, then poll the record and the log file until the process reaches a terminal status. */

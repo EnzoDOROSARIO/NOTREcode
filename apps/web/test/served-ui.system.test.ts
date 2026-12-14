@@ -43,7 +43,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.cwd,
-      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' },
+      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
@@ -63,7 +63,7 @@ const runNotre = (options: { readonly home: string; readonly env: Readonly<Recor
     const child = yield* spawn({
       args: [cliMain, ...options.args],
       cwd: repoRoot,
-      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0' },
+      env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
     yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)

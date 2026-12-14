@@ -54,8 +54,6 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: [processLine] },
   },
 
-  { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
-
   {
     _tag: 'Tool',
     operation: 'processes.input',
@@ -76,3 +74,9 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
   },
 ]
+
+/**
+ * The supervisor's own row: it stops the supervisor while `processes` is disabled (`processes-supervisor` stays loaded),
+ * so the command cannot live in the processes catalog that turns off with it.
+ */
+export const supervisorEntries: ReadonlyArray<Exposure> = [{ _tag: 'Tool', operation: 'processes.shutdown', destructive: true }]

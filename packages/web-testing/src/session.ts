@@ -155,6 +155,8 @@ const sealedEnv = (home: string) => ({
     ]),
   ),
   HOME: home,
+  // A scratch home is removed under the still-shutting-down process: its compile cache would race that removal.
+  NOTRECODE_COMPILE_CACHE: 'off',
 })
 
 interface DevServerOptions {

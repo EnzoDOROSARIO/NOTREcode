@@ -30,7 +30,7 @@ export const notreCli = Effect.fn('cli run')(function* (home: string, args: Read
       const handle = yield* spawner.spawn(
         ChildProcess.make(globalThis.process.execPath, [cliMain, ...args], {
           cwd: home,
-          env: { HOME: home, NOTRECODE_HOME: home },
+          env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_COMPILE_CACHE: 'off' },
           extendEnv: false,
           stdin: 'ignore',
         }),

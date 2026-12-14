@@ -5,7 +5,7 @@ import { runtimeHome } from '@notrecode/runtime-contracts/profile'
 import { Effect } from 'effect'
 import type { ProcessesConfig, ProcessesSupervisorConfig } from './builtin.ts'
 import { processOperations, supervisorOperations } from './contracts.ts'
-import { entries as catalogRows } from './exposures.ts'
+import { entries as catalogRows, supervisorEntries } from './exposures.ts'
 import { processesPlugin } from './plugin.ts'
 import { processesSupervisorPlugin } from './supervisor-plugin.ts'
 
@@ -13,14 +13,11 @@ import { processesSupervisorPlugin } from './supervisor-plugin.ts'
  * The harness catalog's processes rows ride on this entry's setup, contributed here rather than from `plugin.ts`: that
  * module's setup has two return paths and every processes unit test loads it, so the contribution belongs here (G15).
  */
-const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
+const withCatalog = <R>(plugin: Plugin<R>, name = 'processes-catalog', entries: typeof catalogRows = catalogRows): Plugin<R> => ({
   id: plugin.id,
   version: plugin.version,
   operations: plugin.operations ?? [],
-  setup: Effect.map(plugin.setup, contributions => [
-    ...contributions,
-    whenLoaded(exposeTools({ name: 'processes-catalog', defaults: true, entries: catalogRows })),
-  ]),
+  setup: Effect.map(plugin.setup, contributions => [...contributions, whenLoaded(exposeTools({ name, defaults: true, entries }))]),
 })
 
 /** The `processes` entry's plugin: its supervisor lives under the installation home, not a second reading of the environment. */
@@ -35,9 +32,13 @@ export const processesEntryPlugin = (config: ProcessesConfig) =>
   )
 
 export const supervisorEntryPlugin = (config: ProcessesSupervisorConfig) =>
-  definePlugin({
-    id: 'processes-supervisor',
-    version: '0.1.0',
-    operations: supervisorOperations,
-    setup: Effect.flatMap(runtimeHome, home => processesSupervisorPlugin({ ...config, home }).setup),
-  })
+  withCatalog(
+    definePlugin({
+      id: 'processes-supervisor',
+      version: '0.1.0',
+      operations: supervisorOperations,
+      setup: Effect.flatMap(runtimeHome, home => processesSupervisorPlugin({ ...config, home }).setup),
+    }),
+    'processes-supervisor-catalog',
+    supervisorEntries,
+  )

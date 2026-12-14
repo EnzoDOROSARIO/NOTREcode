@@ -222,6 +222,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
         NOTRECODE_HOME: options.home,
         NOTRECODE_PROJECT: options.outside,
         NOTRECODE_OPEN: '0',
+        NOTRECODE_COMPILE_CACHE: 'off',
       },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)

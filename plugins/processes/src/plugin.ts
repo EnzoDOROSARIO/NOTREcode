@@ -90,12 +90,17 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* client.attach.pipe(Effect.ignore)
       const probe = frameProbeContribution(yield* frameProbeClient)
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi, processStatusLines]
+        return [
+          ...(yield* processContributions({ client, home, followPollMs: options.followPollMs ?? 100, scratchDirectory })),
+          probe,
+          processUi,
+          processStatusLines,
+        ]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
 
       return [
-        ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
+        ...(yield* processContributions({ client, home, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
         probe,
         processUi,
         processStatusLines,
