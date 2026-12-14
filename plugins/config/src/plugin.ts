@@ -24,6 +24,7 @@ import {
   configWrite,
   operations,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { ConfigHistory } from './history.ts'
 import { fleetSwitchCommand, historySettingsSection, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
 import type { Applied, ConfigChange } from './contracts.ts'
@@ -182,6 +183,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
       const settingsOf = Effect.map(service, each => each.config)
       const profiles = Effect.map(service, each => each.profiles)
       return [
+        whenLoaded(exposeTools({ name: 'config-catalog', defaults: true, entries: catalogRows })),
         contribute(configSchema).impl({ name: 'registry', run: input => Effect.flatMap(settingsOf, config => config.schema(input)) }),
         contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.get(input)) }),
         contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
