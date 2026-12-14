@@ -1,4 +1,18 @@
 {
-  "version": 1,
-  "plugins": []
+  "version": 2,
+  "plugins": [
+    {
+      "id": "scratchpad",
+      "name": "Scratchpad",
+      "description": "The plugin-author guide's UI example: a Scratchpad panel kind, open as many times as you like, and a status bar item, both drawn from prebuilt modules in ui/.",
+      "source": "github:astahmer/NOTREcode#33dd4953c8db3424e10cb76dd7a18f4e22810486",
+      "version": "1.0.0",
+      "integrity": "sha256-1f1da625223c46a4fc35d104c32380047cdb7bcd7c0ab1a05a4b98d915dfc014",
+      "path": "docs/guide/hello-panel",
+      "manifest": "https://raw.githubusercontent.com/astahmer/NOTREcode/33dd4953c8db3424e10cb76dd7a18f4e22810486/docs/guide/hello-panel/notrecode.plugin.json",
+      "area": "general",
+      "tags": ["ui"]
+    }
+  ],
+  "packs": []
 }

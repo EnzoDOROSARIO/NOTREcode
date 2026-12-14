@@ -69,40 +69,28 @@
 
 Order: S3 → S4 (the ask's UX), then S5 (trust), S6/S7 (ecosystem), S8 (polish).
 
-## Why the seed registry is empty (2026-12-14)
+## The seed, and what used to block it (2026-12-14)
 
-The lead asked for the default catalog to list NOTREcode's own optional first-party plugins if any is installable from
-the repo, npm or git with a real integrity hash, and to name what blocks it otherwise. Nothing is installable today:
+The lead asked for the default catalog to list one installable community-style plugin so a fresh installation's
+Discover shows the flow. It lists the plugin-author guide's own example, pinned to a commit already on the public
+remote:
 
-1. **There is no optional end-user plugin outside the default distribution.** `packages/runtime/distribution.json` lists
-   132 plugin packages; every `plugins/*/package.json` name is in it except `@notrecode/storage-libsql`, and that one is
-   not a plugin at all: no `notrecode.plugin.json`, `"private": true`, a storage layer library
-   (`plugins/storage-libsql/package.json`). Listing a plugin that every default build already carries would duplicate
-   the build catalog, and there is no first-party optional plugin to list instead.
-2. **Nothing is published to npm.** The root `package.json` is `"private": true`, and `npm view
-   @notrecode/plugin-manager version` answers `E404`: no first-party plugin has an npm release to install from.
-3. **A monorepo subdirectory cannot be expressed by a registry entry.** The repo is public and tagged
-   (`github.com/astahmer/NOTREcode`, tags `cli-v0.0.1` … `cli-v0.1.0`), and `plugins.install { source, path }` can install
-   `plugins/storage-libsql` from a tag with `--path`. But the entry format has no subdirectory: `IndexRelease`
-   (`plugins/plugin-manager/src/plugin-index.ts:50-69`) carries only `source`, `marketplace.ts` sets
-   `entry.install = release.source`, and Discover's `installInputOf` passes source, grant and integrity — never a `path`
-   (`plugins/plugin-manager/src/contracts.ts`, `plugins/plugin-manager/src/ui/discover/discover.ts`). `plugins.publish`
-   even builds its share line with `--path` while the entry it writes drops it.
-4. **No `v<plugin version>` tag exists** for those plugins, so `plugins publish` would also fail its `tagged` check
-   (the repo tags are `cli-v*`).
+```json
+{ "id": "scratchpad", "version": "1.0.0", "path": "docs/guide/hello-panel",
+  "source": "github:astahmer/NOTREcode#33dd4953c8db3424e10cb76dd7a18f4e22810486",
+  "integrity": "sha256-1f1da625…d915dfc014" }
+```
 
-**Update 2026-12-14 (lead):** the lead named a real installable example — the plugin-author guide's own
-`docs/guide/hello-panel` (plugin id `scratchpad`). It had no manifest at all, so it was not installable; it now ships
-`notrecode.plugin.json` (the two `ui.*` operations it contributes to) and exports `contracts`, which an isolated install
-needs to match its `whenLoaded` contributions. `plugins.install`, `notre plugins add docs/guide/hello-panel` and the
-Discover system test on a local mirror of the seed all prove it. The seed entry itself must pin a commit that is already
-on the public remote, so it lands one revision after this one: pin that commit, compute the hash with `plugins publish`
-and write the v2 entry with `path: docs/guide/hello-panel`. Until then the file stays empty, and the reason is a pinning
-order, not an unusable plugin.
+`plugins publish --index … --write` produced the entry (source, version, hash, manifest URL, path); the source and the
+manifest URL were pinned from its release tag to that commit because the repository has no `v1.0.0` tag. The guide
+example itself had no manifest and could not run isolated: it now ships `notrecode.plugin.json`, exports the `ui.*`
+operations it contributes to as `contracts`, and `ui-host` can serve its `ui/` folder in a permission-limited child.
+`plugins/plugin-manager/test/install-guide-plugin.test.ts` installs it and checks the seed entry;
+`apps/web/test/discover-seed.system.test.ts` installs it through Discover on a local mirror.
 
-Until the seed entry lands, `plugins/plugin-manager/registry/notrecode.catalog.json` stays
-`{ "version": 1, "plugins": [] }`. The only thing missing is a pinned ref that is already on the public remote; the
-plugin itself is installable, has its hash, and is proven through Discover on a local mirror.
+What is still true: the only first-party package outside the default distribution is `@notrecode/storage-libsql`, which
+is a storage library and not a plugin, and nothing is published to npm. A first published optional plugin is what would
+add a second seed entry; until then the guide's example is the honest first one.
 
 ## Resolved here, not blocking
 

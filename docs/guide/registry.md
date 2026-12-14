@@ -57,5 +57,7 @@ press it; a registry that did not answer can still be added on purpose. Each row
 releases arrived (`+N`) since the copy it replaced. The grid can be filtered to one registry and grouped by registry, and
 the catalog sources are `notre plugins catalog sources [source] --refresh`.
 
+The default registry is this repository's own file: it seeds the plugin-author guide's Scratchpad, pinned to a commit with its `path`, `integrity` and manifest URL.
+
 The plugin manager's README has the operation table and the settings (`catalog.sources`, `catalog.maxAgeHours`,
 `catalog.enabled`): [plugin-manager](../../plugins/plugin-manager/README.md#catalog-sources).
