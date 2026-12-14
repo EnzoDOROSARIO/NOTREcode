@@ -77,7 +77,6 @@
     "plugins/web-app": 39,
     "plugins/web-auth": 46,
     "plugins/webmcp": 15,
-    "plugins/workflows": 2,
     "plugins/workspace": 31,
     "plugins/workstream": 10
   }

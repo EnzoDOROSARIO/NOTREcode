@@ -31,14 +31,14 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workflows.txt"
+          "recording": "plugins/workflows/artifacts/workflows.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workflows.txt"]
+          "recordings": ["plugins/workflows/artifacts/workflows.txt"]
         }
       }
     },
@@ -70,14 +70,14 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workflows.txt"
+          "recording": "plugins/workflows/artifacts/workflows.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workflows.txt"]
+          "recordings": ["plugins/workflows/artifacts/workflows.txt"]
         }
       }
     }
