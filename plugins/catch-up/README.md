@@ -22,7 +22,10 @@ the thread still opens on its "Since you left" line, without the row.
 ## How it plugs in
 
 The reader's place is the threads plugin's (`threads.seen` / `threads.see`); the "Since you left" line is the timeline's
-own, carries the place it marks (`data-seq`), and the thread view opens on it (`apps/web/test/since-line.system.test.ts`). This plugin adds no table. Each panel's island watches only its own
+own, carries the place it marks (`data-seq`), and the thread view opens on it (`apps/web/test/since-line.system.test.ts`). A page
+that keeps the thread in view never draws it: the place follows what the page shows through a cut `threads.see` (a
+restart, a handoff), and only an absence of two minutes or more that no other tab or device read through gets the line
+(`apps/web/test/since-you-left-present.system.test.ts`). This plugin adds no table. Each panel's island watches only its own
 pane; the dock keeps one tab per thread (`instanceKey: 'threadId'`), so two panels never show the same thread.
 
 Proof: `test/fold.test.ts` (the recap fold), `test/recap.test.ts` (520 new messages, archived, purged, forked),

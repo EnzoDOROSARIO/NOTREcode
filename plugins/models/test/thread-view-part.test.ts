@@ -828,11 +828,79 @@ describe('thread view "Since you left" line', () => {
     assert.isAtLeast(reached.model.shown, 170, 'every row after the line is drawn')
   })
 
-  it('replies that arrive while the tab is hidden draw the line the reader comes back to', () => {
+  const minutes = (count: number) => count * 60_000
+  const delta = (model: ThreadViewModel, next: ThreadMessage) => send(model, received({ _tag: 'Delta', message: next, cursor: next.seq }))
+  const seeing = (step: { readonly commands: ReadonlyArray<Command.Command<unknown, unknown>> }) =>
+    step.commands.filter(command => command.name === 'SeeThread').map(argsOf)
+
+  it('replies that arrive while the tab is hidden a while draw the line the reader comes back to', () => {
     const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
-    const hidden = arrive(read, fromAgent(3), 0)
-    assert.strictEqual(hidden.seen.seq, 2)
-    assert.strictEqual(arrive(hidden, fromAgent(4), 4).seen.seq, 2, 'back in view: the line stays above the first reply missed')
+    const left = send(read, ThreadViewMessage.Left({ at: 0 })).model
+    const missed = delta(left, fromAgent(3))
+    assert.deepStrictEqual(seeing(missed), [], 'a hidden page reports nothing')
+    assert.strictEqual(missed.model.seen.seq, 2)
+    const back = send(missed.model, ThreadViewMessage.Returned({ at: minutes(10) }))
+    assert.deepInclude(argsOf(back.commands.find(command => command.name === 'ReadPlace')), { threadId: 't1' })
+    // Nobody read it elsewhere meanwhile: the server still holds the place this page left at.
+    const placed = send(back.model, ThreadViewMessage.ReceivedPlace({ thread: 't1', seq: 2 }))
+    assert.strictEqual(placed.model.seen.seq, 2)
+    assert.strictEqual(placed.model.seen.line, 'hold')
+    assert.isFalse(ThreadViewPart.rows(missed.model).some(item => item._tag === 'Since'))
+    assert.isTrue(
+      ThreadViewPart.rows(placed.model).some(item => item._tag === 'Since'),
+      'the same rows redraw with the line',
+    )
+    assert.deepStrictEqual(seeing(placed), [{ threadId: 't1', seq: 3 }], 'back in view: the server place moves on')
+    assert.strictEqual(
+      send(delta(placed.model, fromAgent(4)).model, ThreadViewMessage.Saw({ seq: 4 })).model.seen.seq,
+      2,
+      'the line stays above the first reply missed',
+    )
+  })
+
+  it('a long absence that another tab or device read through draws no line', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const missed = delta(send(read, ThreadViewMessage.Left({ at: 0 })).model, fromAgent(3)).model
+    const back = send(missed, ThreadViewMessage.Returned({ at: minutes(10) })).model
+    const placed = send(back, ThreadViewMessage.ReceivedPlace({ thread: 't1', seq: 3 })).model
+    assert.strictEqual(placed.seen.seq, 3)
+    assert.strictEqual(placed.seen.line, 'follow')
+  })
+
+  it('a glance at another tab is not leaving: replies that landed during it draw no line', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const missed = delta(send(read, ThreadViewMessage.Left({ at: 0 })).model, fromAgent(3)).model
+    const drawsLine = (model: ThreadViewModel) => ThreadViewPart.rows(model).some(item => item._tag === 'Since')
+    assert.isFalse(drawsLine(missed), 'no line drawn while away: the place stands still, it does not hold')
+    const back = send(missed, ThreadViewMessage.Returned({ at: 20_000 }))
+    assert.isFalse(drawsLine(back.model))
+    assert.strictEqual(back.model.seen.seq, 3)
+    assert.strictEqual(back.model.seen.line, 'follow')
+    assert.deepStrictEqual(seeing(back), [{ threadId: 't1', seq: 3 }])
+  })
+
+  it('a reply that lands before the open’s first report answered is read live, not missed', () => {
+    // Opened read to its end while a run works: the next tool row arrives before `threads.see` answers.
+    const live = delta(opened(2, [message(1), fromAgent(2)]), fromAgent(3)).model
+    const answered = send(live, ThreadViewMessage.Saw({ seq: 3 })).model
+    assert.strictEqual(answered.seen.line, 'follow')
+    assert.strictEqual(answered.seen.seq, 3)
+  })
+
+  it('an open whose first report was cut follows what it shows: the replies after draw no line', () => {
+    const cut = send(delta(opened(2, [message(1), fromAgent(2)]), message(3)).model, ThreadViewMessage.SeeFailed()).model
+    const next = send(delta(cut, fromAgent(4)).model, ThreadViewMessage.Saw({ seq: 4 })).model
+    assert.strictEqual(next.seen.line, 'follow')
+    assert.strictEqual(next.seen.seq, 4)
+  })
+
+  it('a report a restart or a handoff cut keeps the place following: the next reply draws no line', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const cut = send(delta(read, fromAgent(3)).model, ThreadViewMessage.SeeFailed()).model
+    assert.strictEqual(cut.seen.line, 'follow')
+    const next = delta(cut, fromAgent(4))
+    assert.strictEqual(next.model.seen.seq, 4)
+    assert.deepStrictEqual(seeing(next), [{ threadId: 't1', seq: 4 }], 'the next report carries what the cut one missed')
   })
 })
 

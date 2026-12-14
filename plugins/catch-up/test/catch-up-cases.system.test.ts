@@ -42,13 +42,25 @@ const place = (page: Page) =>
     }),
   )
 
-/** The page as a hidden tab sees itself, then back in view (`visibilitychange`, as the browser sends it). */
-const setHidden = (page: Page, hidden: boolean) =>
+/**
+ * The page as a hidden tab sees itself, then back in view (`visibilitychange`, as the browser sends it). `awayMinutes`
+ * is how long the tab stayed hidden: the page's clock reads that much later as it comes back, since only an absence of
+ * two minutes or more is leaving.
+ */
+const setHidden = (page: Page, hidden: boolean, awayMinutes = 0) =>
   Effect.promise(() =>
-    page.evaluate(value => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (value ? 'hidden' : 'visible') })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, hidden),
+    page.evaluate(
+      ({ value, minutes }) => {
+        // The page's own clock (WallClock reads it), shifted for the one visibilitychange.
+        const clock = window.Date
+        const now = clock.now
+        clock.now = () => now() + minutes * 60_000
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (value ? 'hidden' : 'visible') })
+        document.dispatchEvent(new Event('visibilitychange'))
+        clock.now = now
+      },
+      { value: hidden, minutes: awayMinutes },
+    ),
   )
 
 describe('web: catch-up in real-world cases', () => {
@@ -100,11 +112,11 @@ describe('web: catch-up in real-world cases', () => {
           assert.isTrue(live.atBottom, 'the pane stays at its end')
           assert.strictEqual(yield* Effect.promise(() => first.locator('[data-catch-up="recap"]').count()), 0, 'no row')
 
-          // Replies while the tab is hidden: the line and the row are there when it comes back.
+          // Replies while the tab is hidden a while: the line and the row are there when it comes back.
           yield* setHidden(first, true)
           yield* turn('Keep going while I am away')
           yield* seeText(first, '#messages', 'Arrived while hidden.')
-          yield* setHidden(first, false)
+          yield* setHidden(first, false, 3)
           yield* seeAttached(first, '[data-part="since"]')
           yield* seeText(first, '[data-catch-up="recap"]', '1 turn')
           yield* seeText(first, '[data-catch-up="recap"]', 'Arrived while hidden.')

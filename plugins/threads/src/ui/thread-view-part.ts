@@ -34,6 +34,7 @@ import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { directStreams, makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
 import {
   CallGroups,
@@ -317,6 +318,10 @@ export const ThreadViewModel = Schema.Struct({
   }),
   /** The newest seq this page told the server it showed (`threads.see`). */
   reported: Schema.Number,
+  /** When the page went out of view (epoch ms), null while in view: only an absence of `awayAfter` or more draws a line. */
+  away: Schema.NullOr(Schema.Number),
+  /** This open's first snapshot arrived: with the place read, the open decides its line on what it holds (`settleLine`). */
+  snapshotted: Schema.Boolean,
   /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
   names: Names,
   /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
@@ -539,9 +544,15 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ClosedImageMenu: {},
   /** An image menu's entry, or `page.thread.image.copy|download|reveal`: the image `uri` copied, saved or shown in Finder. */
   ActedOnImage: { uri: Schema.String, action: ImageAction },
-  /** The page came back into view: what arrived while it was hidden is read now. */
-  Returned: {},
+  /** The page went out of view at `at` (epoch ms): it reports nothing and its place stops following until it returns. */
+  Left: { at: Schema.Number },
+  /** The page came back into view at `at`: what arrived while it was hidden is read now. */
+  Returned: { at: Schema.Number },
   Saw: { seq: Schema.Number },
+  /** A `threads.see` that did not land (the server restarting, a handoff): the place keeps following, the next report catches up. */
+  SeeFailed: {},
+  /** The server's place for this reader, read again after a long absence: another tab or device may have read on. */
+  ReceivedPlace: { thread: Schema.String, seq: Schema.Number },
   /** `posted`: the create already posted `text` as the first message. */
   CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String, posted: Schema.Boolean },
   StartedRun: { runId: Schema.String },
@@ -1332,7 +1343,7 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
   )
 }
 
-/** Tells the server the reader saw the thread up to `seq`, only while the page is in view: a hidden tab reads nothing. */
+/** Tells the server the reader saw the thread up to `seq`; the model asks only while the page is in view (`away`). */
 class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
   args: { threadId: Schema.String, seq: Schema.Number },
   success: ThreadViewMessage,
@@ -1342,13 +1353,30 @@ class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
       const client = yield* KernelClient
 
       return ({ threadId, seq }) =>
-        document.visibilityState !== 'visible'
-          ? Effect.succeed(ThreadViewMessage.Saw({ seq: 0 }))
-          : seenContracts.pipe(
-              Effect.flatMap(contracts => client.invoke(contracts.threadsSee, { thread: threadId, seq })),
-              Effect.map(seen => ThreadViewMessage.Saw({ seq: seen.seq })),
-              Effect.catch(() => Effect.succeed(ThreadViewMessage.Saw({ seq: 0 }))),
-            )
+        seenContracts.pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.threadsSee, { thread: threadId, seq })),
+          Effect.map(seen => ThreadViewMessage.Saw({ seq: seen.seq })),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.SeeFailed())),
+        )
+    }),
+  )
+}
+
+/** The server's place for this reader again, after a long absence; a failed read keeps the page's own. */
+class ReadPlace extends Command.Service<ReadPlace>()('ReadPlace', {
+  args: { threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId }) =>
+        seenContracts.pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.threadsSeen, { thread: threadId })),
+          Effect.map(seen => ThreadViewMessage.ReceivedPlace({ thread: threadId, seq: seen.seq })),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedPlace({ thread: threadId, seq: 0 }))),
+        )
     }),
   )
 }
@@ -1398,6 +1426,7 @@ const layer = Layer.mergeAll(
   QueueTurn.layer,
   SteerQueued.layer,
   SeeThread.layer,
+  ReadPlace.layer,
   InterruptTurn.layer,
   RevealImage.layer,
 )
@@ -1421,6 +1450,7 @@ type ThreadViewServices =
   | SteerTurn
   | QueueTurn
   | SeeThread
+  | ReadPlace
   | InterruptTurn
   | RevealImage
 
@@ -1561,7 +1591,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
     pinned: tool => pageRegistry.of().hasItems(`timeline.card:${tool}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
     foldsOpen: model.foldsOpen,
-    seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
+    seenThrough: seenThrough(model),
   }
   // A message this page sent shows at once, marked as sending, instead of a bare "Working": a new thread waits seconds
   // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
@@ -1806,6 +1836,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
       messages: upsertAll(kept, arrived),
       earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier,
       thumbs: { ...sentThumbs(model, arrived), ...model.thumbs },
+      snapshotted: model.snapshotted || event._tag === 'Snapshot',
     },
     arrived,
   )
@@ -1815,7 +1846,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   const nameless = loaded.model.replay ? [] : missingNames(loaded.model, arrived)
   // Following: a reply drawn as it arrives moves the place at once, so no line shows while the report is on its way.
   const place = loaded.model.seen
-  const follows = place.thread === loaded.model.threadId && place.line === 'follow'
+  const follows = place.thread === loaded.model.threadId && place.line === 'follow' && loaded.model.away === null
   const newest = loaded.model.messages.at(-1)?.seq ?? 0
   const seen = reportSeen({
     ...loaded.model,
@@ -1832,9 +1863,10 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
  * Reports the newest message shown once this thread's place was read (reporting before would erase the "Since you left"
  * line the open is about to draw). A replay reads a recording, not the thread: it reports nothing.
  */
-const reportSeen = (model: ThreadViewModel): ThreadViewStep => {
+const reportSeen = (current: ThreadViewModel): ThreadViewStep => {
+  const model = settleLine(current)
   const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
-  if (model.replay || model.threadId === '' || model.seen.thread !== model.threadId || newest <= model.reported) return only(model)
+  if (model.replay || model.away !== null || model.threadId === '' || model.seen.thread !== model.threadId || newest <= model.reported) return only(model)
   return { model, commands: [SeeThread.make({ threadId: model.threadId, seq: newest })] }
 }
 
@@ -1958,15 +1990,58 @@ const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
 }
 
 /**
- * A page that could not report (hidden, or the call failed) holds the place where it last reported: the replies it
- * missed get the line.
+ * The open decides its line once it holds both its place and its first snapshot: replies past the place were missed, and
+ * whatever arrives after is read live. Deciding later, at the first report's answer, counted a reply drawn meanwhile (a
+ * busy run's next tool row) as missed.
  */
+const settleLine = (model: ThreadViewModel): ThreadViewModel => {
+  const seen = model.seen
+  if (!model.snapshotted || seen.thread !== model.threadId || seen.line !== 'pending') return model
+  const missed = model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
+  return { ...model, seen: missed ? { ...seen, line: 'hold' } : { ...seen, seq: Math.max(seen.seq, newestSeq(model)), line: 'follow' } }
+}
+
+/** The place after a report landed: an open with replies past it holds its line, a page that reads on follows. */
 const sawUpTo = (model: ThreadViewModel, seq: number): ThreadViewModel['seen'] => {
   const seen = model.seen
   if (seen.thread !== model.threadId || seen.line === 'hold') return seen
-  if (seq === 0) return { ...seen, seq: Math.min(seen.seq, model.reported), line: 'hold' }
   const opensOnLine = seen.line === 'pending' && model.messages.some(item => item.seq > seen.seq && item.author.id !== model.me)
   return opensOnLine ? { ...seen, line: 'hold' } : { ...seen, seq: Math.max(seen.seq, seq), line: 'follow' }
+}
+
+/**
+ * How long the page must be out of view before what arrived meanwhile gets a "Since you left" line (owner 2026-12-14:
+ * the line showed up while the thread was in front of them). A glance at another tab, a window covering the browser for
+ * a moment, is not leaving.
+ */
+const awayAfter = 2 * 60_000
+
+/** Back in view after a short absence, or with the place already held: the page reads on and reports what it shows. */
+const readOn = (model: ThreadViewModel): ThreadViewStep => {
+  const seen = model.seen
+  const follows = seen.thread === model.threadId && seen.line === 'follow'
+  return reportSeen({ ...model, away: null, seen: follows ? { ...seen, seq: Math.max(seen.seq, newestSeq(model)) } : seen })
+}
+
+/**
+ * Back from a long absence: the replies past the place are missed, unless another tab or device read them meanwhile.
+ * The server's place is read first; the page stays away (reporting nothing) until it answers.
+ */
+const returned = (model: ThreadViewModel, at: number): ThreadViewStep => {
+  if (model.away === null) return reportSeen(model)
+  if (model.replay || at - model.away < awayAfter || model.seen.thread !== model.threadId || model.seen.line === 'hold') return readOn(model)
+  return { model, commands: [ReadPlace.make({ threadId: model.threadId })] }
+}
+
+const placed = (model: ThreadViewModel, thread: string, seq: number): ThreadViewStep => {
+  if (thread !== model.threadId || model.seen.thread !== model.threadId || model.away === null) return only(model)
+  const place = Math.max(model.seen.seq, seq)
+  const missed = model.messages.some(item => item.seq > place && item.author.id !== model.me)
+  return reportSeen({
+    ...model,
+    away: null,
+    seen: missed ? { ...model.seen, seq: place, line: 'hold' } : { ...model.seen, seq: Math.max(place, newestSeq(model)), line: 'follow' },
+  })
 }
 
 /** Replay mode's step, its effects turned into this view's Commands; an edit or a tool call opens its row as a reveal does. */
@@ -2329,8 +2404,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     ReceivedSeen: (message): ThreadViewStep =>
       reachLine(reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, at: message.at, line: 'pending' }, reported: message.seq })),
-    Returned: (): ThreadViewStep => reportSeen(model),
+    Left: (message): ThreadViewStep => only(model.away === null ? { ...model, away: message.at } : model),
+    Returned: (message): ThreadViewStep => returned(model, message.at),
+    ReceivedPlace: (message): ThreadViewStep => placed(model, message.thread, message.seq),
     Saw: (message): ThreadViewStep => only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) }),
+    SeeFailed: (): ThreadViewStep => only(model),
     ReceivedMessages: (message): ThreadViewStep => {
       const next =
         message.event._tag === 'Snapshot'
@@ -2714,12 +2792,15 @@ const readSeen = (threadId: string): Stream.Stream<ThreadViewMessage, never, Ker
     ),
   )
 
+/** The page leaving view and coming back, with when; a page that opens hidden (a background tab) starts away. */
 const returns: Stream.Stream<ThreadViewMessage> = Stream.callback<ThreadViewMessage>(queue =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const onChange = () => {
-        if (document.visibilityState === 'visible') Queue.offerUnsafe(queue, ThreadViewMessage.Returned())
+        const at = WallClock.currentTimeMillis()
+        Queue.offerUnsafe(queue, document.visibilityState === 'visible' ? ThreadViewMessage.Returned({ at }) : ThreadViewMessage.Left({ at }))
       }
+      if (document.visibilityState !== 'visible') onChange()
       document.addEventListener('visibilitychange', onChange)
       return onChange
     }),
@@ -2916,6 +2997,8 @@ const emptyModel: ThreadViewModel = {
   fontSize: defaultFontSize,
   seen: { thread: '', seq: 0, at: null, line: 'pending' },
   reported: 0,
+  away: null,
+  snapshotted: false,
   gallery: '',
   queuedImages: [],
   imageMenu: null,
@@ -3015,6 +3098,12 @@ export const openThread = (
   }
 }
 
+/**
+ * The place the timeline draws its "Since you left" line at: a place that follows what the page shows draws none, also
+ * while the page is away and the place stands still.
+ */
+const seenThrough = (model: ThreadViewModel): number => (model.seen.thread === model.threadId && model.seen.line !== 'follow' ? model.seen.seq : 0)
+
 /** The rows one draw computed, and the Model fields they came from. */
 interface RowsMemo {
   readonly inputs: ReadonlyArray<unknown>
@@ -3040,6 +3129,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.steers,
     model.names,
     model.expanded,
+    seenThrough(model),
     pageRegistry.of().version(),
   ]
   if (inputs.length === lastRows.inputs.length && inputs.every((input, index) => input === lastRows.inputs[index])) return lastRows.items
@@ -3701,6 +3791,8 @@ export class ThreadViewPart {
   static readonly sendsAlone = sendsAlone
   static readonly subscriptions = subscriptions
   static readonly view = view
+  /** The timeline rows a draw shows: what a test reads to see whether a "Since you left" line is drawn. */
+  static readonly rows = rowsOf
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf
 }

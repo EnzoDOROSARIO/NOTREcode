@@ -33,6 +33,8 @@ export const threadsSeenMany = defineOperation({
 export const threadsSee = defineOperation({
   id: 'threads.see',
   kind: 'mutation',
+  // It only moves forward: a call a restart or a handoff cut is sent again instead of failing as `Disconnected`.
+  idempotent: true,
   exposure: ['ui'],
   description:
     "Records that the caller read a thread up to message `seq`; it only moves forward. It runs only when a client shows the thread's newest messages to its reader; it changes nothing another reader sees.",
