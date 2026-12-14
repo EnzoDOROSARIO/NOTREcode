@@ -507,8 +507,12 @@ describe('a composer popover hands the caret back once', () => {
       const opened = yield* page.step(yield* page.withThreadA, ShellMessage.OpenedComposerPopover({ item: 'mcp.servers' }))
       assert.strictEqual(opened.composerPopover, 'mcp.servers')
 
+      // The caret goes back to the draft on a wide page. The page boots phone-sized, where closing moves nothing on
+      // purpose: a phone's keyboard would rise unasked over the thread (dogfood 2026-12-05 d-phone #5).
       const close = ShellMessage.OpenedComposerPopover({ item: '' })
-      const closed = shell.update(opened, close)
+      assert.deepStrictEqual(shell.update(opened, close).commands, [], 'a phone keeps its keyboard down')
+      const wide = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) }))
+      const closed = shell.update(wide, close)
       assert.strictEqual(closed.model.composerPopover, '')
       assert.deepStrictEqual(
         closed.commands.map(command => command.name),
