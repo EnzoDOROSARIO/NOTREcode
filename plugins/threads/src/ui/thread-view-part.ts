@@ -3164,16 +3164,15 @@ interface ThreadViewInputs<M> {
   readonly part: 'timeline' | 'notices' | 'composer' | 'files' | 'find'
   /** The layout's panel id: the composer's and the timeline's facts channels (`composer-facts.ts`, `timeline-facts.ts`). */
   readonly panel: string
-  readonly userMessagesOnly?: boolean
+  /** The rail's "User/Agent messages": the person's messages and the agent's final answers only. */
+  readonly conversationOnly?: boolean
   readonly wrap: (message: ThreadViewMessage) => M
 }
 
 /** The timeline: this draw's rows, windowed, published on the tab's channel the component reads. */
 const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
   const facts = timelineFactsOf(model)
-  timelineChannels
-    .of(inputs.panel)
-    .publish(inputs.userMessagesOnly === true ? { ...facts, items: facts.items.filter(item => item._tag === 'User' || item._tag === 'Divider') } : facts)
+  timelineChannels.of(inputs.panel).publish(inputs.conversationOnly === true ? { ...facts, items: TimelineRead.conversation(facts.items) } : facts)
   return h.div
     .key(`timeline:${inputs.panel}`)
     .attr('data-timeline-island', '')

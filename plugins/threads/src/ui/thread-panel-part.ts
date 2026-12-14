@@ -1646,7 +1646,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 part: 'timeline',
                                 panel: inputs.panel,
                                 wrap: toThreadView,
-                                userMessagesOnly: model.turnScope === 'users',
+                                conversationOnly: model.turnScope === 'users',
                               }),
                             // The card is the run's state now (a failure and its Retry, an approval): a replay shows the thread
                             // at the scrubbed point, which the live state is not part of (owner 2026-12-11).

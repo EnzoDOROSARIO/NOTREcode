@@ -157,19 +157,7 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 0.25,
-    phone: {
-      gap: 0,
-      borderRadius: 'md',
-      backgroundColor: 'bg-muted',
-      '& > [data-part="turn-filter"]': { borderStartEndRadius: 0, borderEndEndRadius: 0 },
-      '& > [data-part="turn-scopes"]': {
-        borderStartStartRadius: 0,
-        borderEndStartRadius: 0,
-        borderInlineStartWidth: '1px',
-        borderInlineStartStyle: 'solid',
-        borderInlineStartColor: 'border',
-      },
-    },
+    phone: { gap: 0, borderRadius: 'md', backgroundColor: 'bg-muted' },
   }),
   step: css.class({ '@container (inline-size < 768px)': { display: 'none' } }),
   menuItem: css.class({
@@ -364,15 +352,6 @@ export const TurnRail = TurnRailDef.make({
       .onMount(WatchTurns({}).pipe(Mount.map(current => TurnRailMessage.Scrolled({ current }))))
       .children(
         h.div.class(styles.filters).children(
-          h.button
-            .attr('type', 'button')
-            .class(styles.control)
-            .attr('data-part', 'turn-filter')
-            .attr('aria-pressed', String(scope === 'users'))
-            .attr('aria-label', 'User messages only')
-            .attr('data-tip', 'User messages only')
-            .on('click', TurnRailMessage.ScopePicked({ scope: scope === 'users' ? 'all' : 'users' }))
-            .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true')),
           MenuTrigger(h, {
             element: h.button
               .attr('id', triggerId)
@@ -382,10 +361,14 @@ export const TurnRail = TurnRailDef.make({
               .attr('data-final-focus', menuId)
               .attr('aria-label', `Turn scopes: ${turnScopeLabels[scope]}`)
               .attr('data-tip', `Turn scopes: ${turnScopeLabels[scope]}`)
-              .attr('data-active', scope !== 'all' && scope !== 'users' ? '' : undefined),
+              .attr('data-active', scope !== 'all' ? '' : undefined),
             props: { open: model.menu, popupId: menuId },
             onPress: TurnRailMessage.MenuToggled(),
-          }).children(h.span.class(styles.phoneLabel).children(turnScopeLabels[scope]), h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+          }).children(
+            h.span.class(iconMasks.filter).attr('aria-hidden', 'true'),
+            h.span.class(styles.phoneLabel).children(turnScopeLabels[scope]),
+            h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+          ),
         ),
         Menu(h, {
           key: 'turn-scopes',

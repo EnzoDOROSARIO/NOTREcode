@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '../src/contracts.ts'
 import { parseBlocks } from '@notrecode/runtime-contracts/markdown'
-import { type AuthorName, CallGroups, type Item, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/ui/timeline.ts'
+import { type AuthorName, CallGroups, type Item, TimelineRead, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/ui/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
   const base: ThreadMessage = {
@@ -833,5 +833,61 @@ describe('a CLI turn’s tool rows', () => {
       item._tag === 'Tool' ? [item.status] : item._tag === 'Calls' ? item.calls.map(call => call.status) : [],
     )
     assert.deepStrictEqual(statuses, ['done'])
+  })
+
+  // Owner 2026-12-14: "User/Agent messages" shows the person's messages and the agent's final answers, without the work.
+  it("keeps only the person's messages and each turn's last prose for the conversation view", () => {
+    const items: ReadonlyArray<Item> = [
+      { _tag: 'Divider', key: 'd', at: 1 },
+      { _tag: 'User', key: 'u1', messageId: 'm1', author: 'web-dev', authorName: undefined, text: 'do it', steer: undefined, files: [], quotes: [], at: 1 },
+      {
+        _tag: 'Prose',
+        key: 'p1',
+        messageId: 'm2',
+        author: 'agent:default',
+        authorName: undefined,
+        text: 'Looking.',
+        live: false,
+        at: 2,
+        media: {},
+        unshown: {},
+        sizes: {},
+      },
+      { _tag: 'Fold', key: 'f', runId: 'r1', count: 3, failed: 0, ms: 10, open: false },
+      { _tag: 'Thought', key: 't', text: 'hmm', open: false },
+      {
+        _tag: 'Prose',
+        key: 'p2',
+        messageId: 'm3',
+        author: 'agent:default',
+        authorName: undefined,
+        text: 'Done.',
+        live: false,
+        at: 3,
+        media: {},
+        unshown: {},
+        sizes: {},
+      },
+      { _tag: 'TurnEnd', key: 'e1', runId: 'r1', latest: false },
+      { _tag: 'Trigger', key: 'g', runId: 'r2', label: 'Background task finished', text: 'ls', at: 4, open: false },
+      {
+        _tag: 'Prose',
+        key: 'p3',
+        messageId: 'm4',
+        author: 'agent:default',
+        authorName: undefined,
+        text: 'Report.',
+        live: false,
+        at: 5,
+        media: {},
+        unshown: {},
+        sizes: {},
+      },
+      { _tag: 'TurnEnd', key: 'e2', runId: 'r2', latest: true },
+    ]
+    assert.deepStrictEqual(
+      TimelineRead.conversation(items).map(item => item.key),
+      ['d', 'u1', 'p2', 'e1', 'p3', 'e2'],
+    )
   })
 })

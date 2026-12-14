@@ -6,7 +6,7 @@ export type TurnScope = typeof TurnScope.Type
 
 export const turnScopeLabels = {
   all: 'All turns',
-  users: 'User messages',
+  users: 'User/Agent messages',
   questions: 'Questions',
   errors: 'Errors',
   edits: 'File edits',

@@ -758,6 +758,32 @@ export class TimelineRead {
   }
 
   /**
+   * The conversation alone (the rail's "User/Agent messages"): the person's messages and each agent turn's final answer,
+   * its last prose before the turn ends, with the day lines, "Since you left" and the running turn. Tool calls, folds,
+   * thoughts, notices and trigger rows are the work between them, so they drop out.
+   */
+  static readonly conversation = (items: ReadonlyArray<Item>): ReadonlyArray<Item> => {
+    const kept: Array<Item> = []
+    let answer: Item | undefined
+    const closeTurn = () => {
+      if (answer !== undefined) kept.push(answer)
+      answer = undefined
+    }
+    for (const item of items) {
+      if (item._tag === 'Prose') answer = item
+      else if (item._tag === 'TurnEnd') {
+        closeTurn()
+        kept.push(item)
+      } else if (item._tag === 'User' || item._tag === 'Divider' || item._tag === 'Since' || item._tag === 'Working') {
+        closeTurn()
+        kept.push(item)
+      }
+    }
+    closeTurn()
+    return kept
+  }
+
+  /**
    * When the running turn started, as every Working clock reads it (the timeline's "Working for 6s" and the composer
    * stack's Working row). The new run can arrive before its prompt: never reach past another run's answer.
    */
