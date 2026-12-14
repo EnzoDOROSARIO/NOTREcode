@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { behindCheckout, git } from './checkout-fixture.ts'
-import { click, notreCli, openMenu, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { click, notreCli, openMenu, openSession, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round 9 on the real app: the status bar's `Update · N` while the NOTREcode checkout is behind (dshfiles' Update
@@ -20,12 +20,31 @@ const viewports: ReadonlyArray<Viewport> = [
 const chip = '[data-notrecode-update="chip"]'
 const incoming = ['feat: one', 'fix: two', 'docs: three']
 
-/** The status row: a phone opens the drawer that carries the thread list. */
+/** The width the shell's phone layout starts at: below it the status bar lives in the sidebar drawer, not across the window. */
+const phoneWidth = 768
+
+/**
+ * The status row: a phone shows `#page-statusbar` inside the sidebar drawer (`display: none` until `[data-sidebar="open"]`,
+ * apps/web's shell media query), so the drawer is the way to the chip there; a wide screen has it across the window's foot
+ * already. The drawer stays open for the rail-foot checks below, which live in the same drawer.
+ */
 const openStatusRow = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
-    yield* openThreads(page, viewport)
+    if (viewport.width < phoneWidth) {
+      yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
+    }
     yield* seeVisible(page, chip, 15_000)
   })
+
+/** The phone drawer covers the work area: the panel it opened is reached once the drawer is away again (Escape closes it). */
+const closeDrawer = (page: Page, viewport: Viewport) =>
+  viewport.width < phoneWidth
+    ? Effect.gen(function* () {
+        yield* Effect.promise(() => page.keyboard.press('Escape'))
+        yield* Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor({ timeout: 10_000 }))
+      })
+    : Effect.void
 
 describe('web: status bar update chip and rail foot', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -56,6 +75,7 @@ describe('web: status bar update chip and rail foot', () => {
             yield* Effect.promise(() => expect(page.locator('[data-update-popover="incoming"] li')).toHaveCount(3))
             yield* shoot('01b-update-popover')
             yield* Effect.promise(() => page.locator('[data-update-popover="details"]').click())
+            yield* closeDrawer(page, viewport)
             yield* seeText(page, '#update-headline', '3 new revisions for notrecode: review them, then Update')
             yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]')).toHaveCount(3))
             yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]').first()).toContainText('docs: three'))
@@ -75,8 +95,9 @@ describe('web: status bar update chip and rail foot', () => {
             // Back behind for the next viewport.
             yield* git(checkout, 'reset', '--quiet', '--hard', start)
 
-            // The rail foot: DSH's gear for Settings and its QR for Pair a phone, right before it.
-            yield* openMenu(page, viewport)
+            // The rail foot: DSH's gear for Settings and its QR for Pair a phone, right before it. A phone's status row
+            // opened the same drawer (`openStatusRow`), so only open it here when it is not already.
+            if ((yield* Effect.promise(() => page.locator('[data-sidebar="open"]').count())) === 0) yield* openMenu(page, viewport)
             const pair = page.getByRole('button', { name: 'Pair a phone', exact: true })
             yield* Effect.promise(() => expect(pair).toBeVisible())
             yield* Effect.promise(() => expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible())
