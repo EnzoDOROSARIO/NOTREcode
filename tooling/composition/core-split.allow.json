@@ -2,61 +2,57 @@
   "bootstrap": [
     {
       "package": "@notrecode/agent-loop",
-      "reason": "static import: plugins/agent-toolkit/src/toolkit.ts → @notrecode/agent-loop; plugins/agent-toolkit/src/toolkit.ts → @notrecode/agent-loop/context; plugins/agent-presets/src/contracts.ts → @notrecode/agent-loop/seams (+8)"
+      "reason": "static import: plugins/agent-toolkit/src/toolkit.ts \u2192 @notrecode/agent-loop; plugins/agent-toolkit/src/toolkit.ts \u2192 @notrecode/agent-loop/context; plugins/agent-presets/src/contracts.ts \u2192 @notrecode/agent-loop/seams (+8)"
     },
     {
       "package": "@notrecode/cli-repl",
-      "reason": "static import: apps/cli/src/commands/repl.ts → @notrecode/cli-repl/loop; apps/cli/src/shared-server/thin-repl.ts → @notrecode/cli-repl/loop"
+      "reason": "static import: apps/cli/src/commands/repl.ts \u2192 @notrecode/cli-repl/loop; apps/cli/src/shared-server/thin-repl.ts \u2192 @notrecode/cli-repl/loop"
     },
     {
       "package": "@notrecode/federation",
-      "reason": "static import: packages/runtime/src/config.ts → @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity"
-    },
-    {
-      "package": "@notrecode/leftovers",
-      "reason": "static import: plugins/threads/src/portable.ts → @notrecode/leftovers; plugins/processes/src/supervisor-plugin.ts → @notrecode/leftovers; plugins/processes/src/leftovers.ts → @notrecode/leftovers (+1)"
+      "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
     },
     {
       "package": "@notrecode/observability",
-      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts → @notrecode/observability/health; packages/runtime/src/profiles.ts → @notrecode/observability/usage-store-sql (+2)"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/health; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/usage-store-sql (+2)"
     },
     {
       "package": "@notrecode/relay",
-      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
     },
     {
       "package": "@notrecode/runs",
-      "reason": "static import: plugins/backlog/src/executor-dispatch.ts → @notrecode/runs/authoring"
+      "reason": "static import: plugins/backlog/src/executor-dispatch.ts \u2192 @notrecode/runs/authoring"
     },
     {
       "package": "@notrecode/skills",
-      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter"
+      "reason": "static import: plugins/plugin-manager/src/claude-code.ts \u2192 @notrecode/skills/frontmatter"
     },
     {
       "package": "@notrecode/threads",
-      "reason": "static import: plugins/catch-up/src/plugin.ts → @notrecode/threads/seen; plugins/workspace-jj/src/clone-contracts.ts → @notrecode/threads/projects"
+      "reason": "static import: plugins/catch-up/src/plugin.ts \u2192 @notrecode/threads/seen; plugins/workspace-jj/src/clone-contracts.ts \u2192 @notrecode/threads/projects"
     },
     {
       "package": "@notrecode/tui-mcp",
-      "reason": "static import: apps/tui/src/app/commands.ts → @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts → @notrecode/tui-mcp/terminal"
+      "reason": "static import: apps/tui/src/app/commands.ts \u2192 @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts \u2192 @notrecode/tui-mcp/terminal"
     }
   ],
   "binary": [
     {
       "package": "@notrecode/federation",
-      "reason": "static import: packages/runtime/src/config.ts → @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity"
+      "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
     },
     {
       "package": "@notrecode/relay",
-      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
+      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
     },
     {
       "package": "@notrecode/skills",
-      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter"
+      "reason": "static import: plugins/plugin-manager/src/claude-code.ts \u2192 @notrecode/skills/frontmatter"
     },
     {
       "package": "@notrecode/tui-mcp",
-      "reason": "static import: apps/tui/src/app/commands.ts → @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts → @notrecode/tui-mcp/terminal"
+      "reason": "static import: apps/tui/src/app/commands.ts \u2192 @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts \u2192 @notrecode/tui-mcp/terminal"
     }
   ]
 }

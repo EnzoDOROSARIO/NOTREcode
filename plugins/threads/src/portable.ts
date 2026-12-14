@@ -16,7 +16,7 @@ import { CurrentInvocation, localParticipant, type Participant, withInvocation }
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers'
+import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Duration, Effect, Option, Semaphore, Stream, type Types } from 'effect'

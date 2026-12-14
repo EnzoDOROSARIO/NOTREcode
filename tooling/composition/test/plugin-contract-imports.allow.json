@@ -207,7 +207,6 @@
     "plugins/team/src/roster.ts → @notrecode/federation",
     "plugins/terminal/src/plugin.ts → @notrecode/processes/log",
     "plugins/threads/src/portable.ts → @notrecode/events-bus",
-    "plugins/threads/src/portable.ts → @notrecode/leftovers",
     "plugins/tools-core/src/shell.ts → @notrecode/inbox/osc",
     "plugins/triggers/src/pipeline.ts → @notrecode/runs",
     "plugins/triggers/src/sources/kernel.ts → @notrecode/runs",
