@@ -220,6 +220,12 @@ it existed, because `landed.log`'s `rc=0` read as "landed" and no verdict file w
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 
+`enqueue` also runs the preflight stamp step before it starts the consumer, the same `preflightIntake` the
+`landing.enqueue` operation runs (`src/landing-preflight.ts`): with `queue=` in landq.conf it resolves the branch's tip
+in the queue repo and treats a line whose merged tree has no fresh stamp as `would refuse: …` in `queue-ops.log`
+(`LANDQ_PREFLIGHT_STAMP=shadow`, the default), refuses it (`enforce`) or skips the check (`0`). Helpers stamp with
+`node --run test:remote -- preflight`.
+
 ### The flake decision (F1)
 
 `node plugins/integration-queue/src/flake-decision-main.ts decide --first <run.json> --quarantine <quarantine.json>

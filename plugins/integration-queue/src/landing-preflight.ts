@@ -123,3 +123,40 @@ const write = Effect.fn('preflight stamp write')(function* (input: {
 
 /** The stamp's Schema and its writer, for the preflight that writes it (`landing-preflight-main.ts`) and the tests. */
 export const PreflightStamps = { schema: PreflightStamp, write }
+
+/**
+ * The enqueue's stamp step for a queued branch: resolve its tip in the queue repo, then run the one intake above. The
+ * `landing.enqueue` operation (landing.ts, which already has the id) and the queue CLI (`landq.sh enqueue`) both end up
+ * in `preflightIntake`: one implementation of the stamp rule, whichever way a line arrives.
+ */
+export const stampIntake = Effect.fn('fleet queue stamp intake')(function* (input: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly spawner: Spawner
+  /** The queue repo: the pushed branches the line names. */
+  readonly repo: string
+  /** The land-runner's queue file: the shadow log is queue-ops.log beside it. */
+  readonly queue: string
+  readonly branch: string
+}) {
+  const tip = yield* captureProcess({
+    command: 'git',
+    args: ['-C', input.repo, 'rev-parse', '--short=12', `origin/${input.branch}`],
+    timeout: '30 seconds',
+    maxBytes: 64 * 1024,
+  }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
+    Effect.map(ran => (ran.exitCode === 0 && !ran.timedOut ? Option.some(ran.stdout.trim()) : Option.none<string>())),
+    Effect.orElseSucceed(() => Option.none<string>()),
+  )
+  if (Option.isNone(tip) || tip.value === '') return
+  yield* preflightIntake({
+    fs: input.fs,
+    path: input.path,
+    spawner: input.spawner,
+    repo: input.repo,
+    queue: input.queue,
+    id: tip.value,
+    bookmark: input.branch,
+  })
+})

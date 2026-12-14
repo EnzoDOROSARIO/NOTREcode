@@ -20,6 +20,8 @@ export interface QueueConfig {
   readonly fleet: string
   /** The queue's state folder: ledger, locks, probes, lane files. */
   readonly directory: string
+  /** The land-runner's queue file (`queue=`): where the enqueue's preflight shadow log sits, `queue-ops.log` beside it. */
+  readonly queue: Option.Option<string>
   readonly state: string
   readonly repo: string
   readonly origin: Option.Option<string>
@@ -88,7 +90,7 @@ interface ConfigProblem {
 
 type Env = (name: string) => Option.Option<string>
 
-const confKeys = new Set(['fleet', 'state', 'repo', 'delete_landed', 'main_check', 'retake_main', 'stats_cmd', 'never', 'origin', 'hold_on_red'])
+const confKeys = new Set(['fleet', 'state', 'repo', 'delete_landed', 'main_check', 'retake_main', 'stats_cmd', 'never', 'origin', 'hold_on_red', 'queue'])
 
 /** One `printf %q` word back to its text: backslash escapes, '…', "…" and $'…'. */
 const unquote = (word: string) => {
@@ -222,6 +224,7 @@ export class QueueConfigRules {
       conf,
       fleet: fleet.value,
       directory,
+      queue: Option.filter(Option.fromNullishOr(keys.get('queue')), found => found !== ''),
       state: Option.getOrElse(value('LANDQ_STATE', 'state'), () => `${directory}/state`),
       repo,
       origin: value('LANDQ_ORIGIN_URL', 'origin'),

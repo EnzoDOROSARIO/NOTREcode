@@ -1,9 +1,11 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
+import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { makeRefusedNotes, RefusedNote } from './refused.ts'
@@ -163,11 +165,14 @@ const program = Effect.gen(function* () {
 
   if (command === 'enqueue') {
     if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]', hint: usageHint })
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     for (const branch of rest) {
       const result = yield* ledger.enqueue(branch, by)
       yield* Console.log(
         result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`,
       )
+      // The same stamp step the `landing.enqueue` operation runs (landing.ts): one intake, whichever way the line arrives.
+      if (Option.isSome(config.queue)) yield* stampIntake({ fs, path: yield* Path.Path, spawner, repo: config.repo, queue: config.queue.value, branch })
     }
     yield* startConsumer(config)
     return
