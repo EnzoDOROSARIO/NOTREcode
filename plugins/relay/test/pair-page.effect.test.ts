@@ -64,7 +64,7 @@ describe('the pairing page on Effect UI', () => {
       s.expect(Locator.attr('id', 'pair-status')).toHaveAttribute('role', 'status')
       s.expect(Locator.attr('id', 'pair-sas')).toHaveText('AB12-CD34')
       s.expect(Locator.attr('id', 'pair-sas-note')).toHaveText(
-        'Compare this code with the installation before it lets this device in; it confirms with `notre devices confirm`.',
+        'Compare this code with the installation before it lets this device in; the installation confirms the device with notre devices confirm.',
       )
       s.expect(name).toBeAbsent()
       s.click(Locator.attr('id', 'pair-open'))

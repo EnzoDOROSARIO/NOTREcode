@@ -179,7 +179,9 @@ export const PairNoDeps = PairDef.make({
               h.p
                 .attr('id', 'pair-sas-note')
                 .class(settingsNote)
-                .children('Compare this code with the installation before it lets this device in; it confirms with `notre devices confirm`.'),
+                .children(
+                  'Compare this code with the installation before it lets this device in; the installation confirms the device with notre devices confirm.',
+                ),
               Button(h, { props: { type: 'button' }, onPress: PairMessage.Opened() })
                 .attr('id', 'pair-open')
                 .class(buttonClasses.primary)
