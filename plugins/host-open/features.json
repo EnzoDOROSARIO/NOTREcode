@@ -10,16 +10,16 @@
         "web": {
           "scenes": ["host-open-populated", "host-open-phone"],
           "screenshots": [
-            "apps/web/artifacts/top-bar/desktop-01-chips.png",
-            "apps/web/artifacts/top-bar/phone-01-chips.png",
-            "apps/web/artifacts/top-bar/desktop-05-open-menu.png"
+            "plugins/host-open/artifacts/desktop-01-chips.png",
+            "plugins/host-open/artifacts/phone-01-chips.png",
+            "plugins/host-open/artifacts/desktop-05-open-menu.png"
           ],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/host-editors.txt"]
+          "recordings": ["plugins/host-open/artifacts/host-editors.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -73,17 +73,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/top-bar-chips.system.test.ts",
+          "file": "plugins/host-open/test/top-bar-chips.system.test.ts",
           "test": "the ports lead the bar, the diff stat and the workspace end it, each from its own plugin"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/top-bar/desktop-05-open-menu.png",
-          "phone": "apps/web/artifacts/top-bar/phone-01-chips.png"
+          "desktop": "plugins/host-open/artifacts/desktop-05-open-menu.png",
+          "phone": "plugins/host-open/artifacts/phone-01-chips.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/host-editors.txt"
+          "recording": "plugins/host-open/artifacts/host-editors.txt"
         }
       ]
     }

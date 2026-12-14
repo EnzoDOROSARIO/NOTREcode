@@ -30,12 +30,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/page-cli-revoked.txt"
+          "recording": "plugins/webmcp/artifacts/page-cli-revoked.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/page-actions-desktop-07-pairing.png",
-          "phone": "apps/web/artifacts/page-actions-phone-07-pairing.png"
+          "desktop": "plugins/webmcp/artifacts/page-actions-desktop-07-pairing.png",
+          "phone": "plugins/webmcp/artifacts/page-actions-phone-07-pairing.png"
         }
       ]
     },
@@ -59,11 +59,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/page-cli.txt"
+          "recording": "plugins/webmcp/artifacts/page-cli.txt"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/webmcp-commands.system.test.ts",
+          "file": "plugins/webmcp/test/webmcp-commands.system.test.ts",
           "test": "runs a catalogue command through the page controller, answers with the frame, and refuses a command the frame forbids"
         }
       ]
@@ -88,8 +88,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/page-actions-desktop-01-palette.png",
-          "phone": "apps/web/artifacts/page-actions-phone-01-palette.png"
+          "desktop": "plugins/webmcp/artifacts/page-actions-desktop-01-palette.png",
+          "phone": "plugins/webmcp/artifacts/page-actions-phone-01-palette.png"
         }
       ]
     },
@@ -112,11 +112,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/page-cli.txt"
+          "recording": "plugins/webmcp/artifacts/page-cli.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/page-cli-refusal.txt"
+          "recording": "plugins/webmcp/artifacts/page-cli-refusal.txt"
         }
       ]
     },
@@ -164,8 +164,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/page-actions-desktop-06-polyfill-switch.png",
-          "phone": "apps/web/artifacts/page-actions-phone-06-polyfill-switch.png"
+          "desktop": "plugins/webmcp/artifacts/page-actions-desktop-06-polyfill-switch.png",
+          "phone": "plugins/webmcp/artifacts/page-actions-phone-06-polyfill-switch.png"
         }
       ]
     },
@@ -198,7 +198,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/web/test/webmcp-pick.system.test.ts",
+          "file": "plugins/webmcp/test/webmcp-pick.system.test.ts",
           "test": "an agent call answers with the clicked button’s file:line, components and crop, and the button is not pressed"
         },
         {
@@ -208,13 +208,13 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/vite-ui-source.test.ts",
+          "file": "plugins/webmcp/test/vite-ui-source.test.ts",
           "test": "stamps each element builder with its file:line and the component defined around it"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/webmcp-pick-desktop.png",
-          "phone": "apps/web/artifacts/webmcp-pick-phone.png"
+          "desktop": "plugins/webmcp/artifacts/webmcp-pick-desktop.png",
+          "phone": "plugins/webmcp/artifacts/webmcp-pick-phone.png"
         }
       ]
     }

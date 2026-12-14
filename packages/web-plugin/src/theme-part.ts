@@ -1,11 +1,11 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
-import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { PageThemeHost } from '@notrecode/web-plugin/page-theme'
+import { loadChunk } from './chunk-load.ts'
+import { KernelClient } from './client.ts'
+import { describeError } from './errors.ts'
+import { pageSettings } from './page-settings.ts'
+import { PageThemeHost } from './page-theme.ts'
+import { FrameRate, PageTheme, themeModes, themeNames, WebTheme } from './theme.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { FrameRate, PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
-import { followWebSettings } from '../web-settings.ts'
 
 /**
  * Light, dark or the system's scheme, and the built-in themes, as a part of the Effect UI shell (`views/theme.ts` on
@@ -76,7 +76,7 @@ const paintContributed = (theme: WebTheme) =>
     if (PageTheme.isBuiltIn(theme.name) && !decorated) return
     decorated = true
     const current = () => paint === latestPaint
-    const painter = yield* loadChunk(() => import('../theme-painter.ts'))
+    const painter = yield* loadChunk(() => import('./theme-painter.ts'))
     const up = yield* painter.paintTheme({ theme, current })
     if (current()) decorated = up
     // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- best effort: the rules painted last stay, and the next Loaded paints again.
@@ -123,17 +123,20 @@ class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { them
       const client = yield* KernelClient
 
       return ({ theme }: { readonly theme: WebTheme }) =>
-        loadChunk(() => import('@notrecode/config/contracts')).pipe(
-          Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: themeKey, value: theme })),
-          Effect.as(ThemeMessage.Saved({ theme })),
-          Effect.catch(error =>
-            Effect.succeed(
-              ThemeMessage.Failed({
-                message: `${describeError(error)} The theme applies to this page only; enable the web built-in (notre plugins enable web) to keep it for every page.`,
-              }),
+        pageSettings
+          .of()
+          .setInstallation({ key: themeKey, value: theme })
+          .pipe(
+            Effect.provideService(KernelClient, client),
+            Effect.as(ThemeMessage.Saved({ theme })),
+            Effect.catch(error =>
+              Effect.succeed(
+                ThemeMessage.Failed({
+                  message: `${describeError(error)} The theme applies to this page only; enable the web built-in (notre plugins enable web) to keep it for every page.`,
+                }),
+              ),
             ),
-          ),
-        )
+          )
     }),
   )
 }
@@ -215,7 +218,7 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
 }
 
 /** `web.theme` now, and again after each change from any client (the CLI, an agent, another page). */
-const installationTheme: Stream.Stream<ThemeMessage, never, KernelClient> = followWebSettings([themeKey]).pipe(
+const installationTheme: Stream.Stream<ThemeMessage, never, KernelClient> = Stream.suspend(() => pageSettings.of().follow([themeKey])).pipe(
   Stream.flatMap(([value]) =>
     Option.match(Option.flatMap(Option.fromNullishOr(value), PageTheme.decode), {
       onNone: () => Stream.empty,

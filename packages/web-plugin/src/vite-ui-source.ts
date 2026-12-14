@@ -1,4 +1,4 @@
-import { UiSource } from '@notrecode/webmcp/ui-source'
+import { UiSource } from './ui-source.ts'
 import type { Plugin } from 'vite'
 
 /**

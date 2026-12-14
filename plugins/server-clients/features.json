@@ -88,7 +88,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/server-clients.system.test.ts",
+          "file": "plugins/server-clients/test/server-clients.system.test.ts",
           "test": "a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {
@@ -127,7 +127,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/server-clients.system.test.ts",
+          "file": "plugins/server-clients/test/server-clients.system.test.ts",
           "test": "a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {
@@ -166,7 +166,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/server-clients.system.test.ts",
+          "file": "plugins/server-clients/test/server-clients.system.test.ts",
           "test": "a remote notre shows live in the chip, the Clients panel folds its sessions into one device row, and it moves to Seen before once gone, at 1280 and 390 px"
         },
         {

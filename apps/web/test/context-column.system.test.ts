@@ -3,7 +3,7 @@ import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contextColumnKey } from '../src/web/shell/context-column-state.ts'
-import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
+import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**

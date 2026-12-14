@@ -32,7 +32,7 @@ import {
   SetConfigValue,
   UnsetConfigValue,
 } from '@notrecode/config/settings-form'
-import { WebTheme } from '../src/web/theme.ts'
+import { WebTheme } from '@notrecode/web-plugin/theme'
 import { ThemeCards } from '@notrecode/themes/theme-cards'
 import { themeCatalog } from '@notrecode/themes'
 

@@ -5,7 +5,7 @@ import { Schema, Stream } from 'effect'
 import { classes, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { modeLabels, PageTheme, themeModes } from '../theme.ts'
+import { modeLabels, PageTheme, themeModes } from '@notrecode/web-plugin/theme'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { ThemeFacts, themeFacts } from './theme-facts.ts'
 

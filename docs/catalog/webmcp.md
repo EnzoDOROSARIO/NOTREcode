@@ -1,7 +1,7 @@
 ---
 readme: plugins/webmcp/README.md
-screenshots: apps/web/artifacts/page-actions-desktop-01-palette.png, apps/web/artifacts/page-actions-desktop-06-polyfill-switch.png, apps/web/artifacts/page-actions-desktop-07-pairing.png, apps/web/artifacts/page-actions-phone-01-palette.png
-recordings: apps/cli/artifacts/page-cli.txt, apps/cli/artifacts/page-cli-refusal.txt
+screenshots: plugins/webmcp/artifacts/page-actions-desktop-01-palette.png, plugins/webmcp/artifacts/page-actions-desktop-06-polyfill-switch.png, plugins/webmcp/artifacts/page-actions-desktop-07-pairing.png, plugins/webmcp/artifacts/page-actions-phone-01-palette.png
+recordings: plugins/webmcp/artifacts/page-cli.txt, plugins/webmcp/artifacts/page-cli-refusal.txt
 ---
 
 WebMCP: you pair a browser tab with its own random id, and an agent — Chrome's, an extension, `notre page tools` / `notre page call`, the `page.tools` / `page.call` operations — calls that tab's exposed operations and the web UI's own actions (open, split or close a panel, open a thread, settings or the palette, type into the message box) as its tools. Every call re-checks the authenticated session, the exposure and the credential ceiling; approvals, reviews and the send stay human. On by default; a browser without WebMCP pays one check.

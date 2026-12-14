@@ -92,7 +92,7 @@ only when drawn:
    the phone layout has no panel chooser in v1: the status-bar chip's list is the phone's touch path.
 
 Every image below was captured by the system test against a real `notre serve` and a real remote `notre` call:
-`NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/server-clients.system.test.ts`.
+`NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/server-clients/test/server-clients.system.test.ts`.
 
 ![The Clients panel: this browser and the remote notre as two connected devices, the CLI's sessions expanded](artifacts/server-clients-desktop-01-live.png)
 ![The remote notre under Seen before once it stopped](artifacts/server-clients-desktop-02-history.png)
@@ -114,7 +114,7 @@ with a `runtime.info` fixture standing in for the runtime's owner participant.
 `2 remote clients · 1 turn running` and its list, a thread and the panel opened from it, hidden and silent after a
 denial, and the in-place rename. `clients-panel.effect.test.ts` draws the panel: device rows (live first, closed sessions
 folded into one count), two instances with their own disclosures and confirms, Disconnect, Revoke… behind its alert
-dialog, and the recovery line when the read is refused. `apps/web/test/server-clients.system.test.ts` is the cross-process proof: a real `notre serve` on a
+dialog, and the recovery line when the read is refused. `plugins/server-clients/test/server-clients.system.test.ts` is the cross-process proof: a real `notre serve` on a
 scratch home, a real `notre ops watch server.activity --remote-url http://<lan-ip>:<port>` from another home, the page
 pointed at that server, and the chip, the live device row with its folded sessions and the same device under "Seen before" asserted at 1280
 and 390 px.

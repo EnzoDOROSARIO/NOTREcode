@@ -2,14 +2,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { ThemeColors } from '@notrecode/design/theme'
 import { themeCatalog } from '@notrecode/themes'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem } from 'effect'
-import { openMenu, openSession, pickOption, platform, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { Effect, FileSystem, Path } from 'effect'
+import { openMenu, openSession, pickOption, platform, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Settings › Appearance's theme picker (owner round 20 item 9, dshfiles' Appearance presets and gallery): every built-in
  * and contributed theme as a card with a light | dark preview; picking one paints its colours at once, draws its
  * decoration behind the conversation, holding still until Motion is on, and a reload paints it again. Screenshots:
- * `apps/web/artifacts/themes/` (`NOTRECODE_SCREENSHOTS=1`).
+ * `plugins/themes/artifacts/` (`NOTRECODE_SCREENSHOTS=1`).
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -71,11 +71,13 @@ describe('Settings › Appearance themes', () => {
       'offers every theme with a preview, paints the picked one with its decoration at rest, and keeps it on reload',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab' } })
-          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
-            yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/themes`, { recursive: true })
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: { NOTRECODE_WEB_SETTINGS_OPENS_IN: 'tab' },
+            artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* (yield* FileSystem.FileSystem).makeDirectory(paths.artifacts, { recursive: true })
           const page = yield* open(desktop)
-          const shoot = (name: string) => paths.shoot(page, `themes/themes-desktop-${name}.png`)
+          const shoot = (name: string) => paths.shoot(page, `themes-desktop-${name}.png`)
           yield* openAppearance(page, desktop, shoot('00-appearance-folded'))
 
           // Every built-in and contributed theme is a card; a theme made for one scheme previews only that one.
@@ -175,16 +177,16 @@ describe('Settings › Appearance themes', () => {
 
           // A phone: the picker in two columns, Koi Pond in light.
           const small = yield* open(phone)
-          yield* openAppearance(small, phone, paths.shoot(small, 'themes/themes-phone-00-appearance-folded.png'))
+          yield* openAppearance(small, phone, paths.shoot(small, 'themes-phone-00-appearance-folded.png'))
           yield* Effect.promise(() => small.locator(`${panel} [data-theme-mode="light"]`).click())
           yield* pick(small, 'koi-pond')
           yield* Effect.promise(() => small.locator(`${panel} [data-theme-name="koi-pond"]`).scrollIntoViewIfNeeded())
-          yield* paths.shoot(small, 'themes/themes-phone-01-picker.png')
+          yield* paths.shoot(small, 'themes-phone-01-picker.png')
           yield* Effect.promise(() => small.locator(`${panel} #setting-web-theme--motion`).scrollIntoViewIfNeeded())
-          yield* paths.shoot(small, 'themes/themes-phone-01b-motion-frame-rate.png')
+          yield* paths.shoot(small, 'themes-phone-01b-motion-frame-rate.png')
           yield* Effect.promise(() => small.locator('[data-wb-switcher] [role="tab"]:has-text("New thread")').first().click())
           yield* seeVisible(small, '[data-thread-panel]', 20_000)
-          yield* paths.shoot(small, 'themes/themes-phone-02-koi-pond-thread.png')
+          yield* paths.shoot(small, 'themes-phone-02-koi-pond-thread.png')
           yield* Effect.promise(() => small.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),

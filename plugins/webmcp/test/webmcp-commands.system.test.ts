@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-plugin/testing'
 import { Effect, Schema } from 'effect'
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }

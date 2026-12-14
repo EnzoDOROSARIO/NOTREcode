@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
-import { ThemeMessage, ThemePart, type ThemeModel } from '../src/web/shell/theme-part.ts'
-import { PageTheme, WebTheme } from '../src/web/theme.ts'
+import { ThemeMessage, ThemePart, type ThemeModel } from '@notrecode/web-plugin/theme-part'
+import { PageTheme, WebTheme } from '@notrecode/web-plugin/theme'
 import { Schema } from 'effect'
 
 /**

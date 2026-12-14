@@ -101,4 +101,9 @@ pageSettings.provide({
       ),
       Effect.asVoid,
     ),
+  setInstallation: options =>
+    configContracts.pipe(
+      Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configSet, { key: options.key, value: options.value }))),
+      Effect.asVoid,
+    ),
 })

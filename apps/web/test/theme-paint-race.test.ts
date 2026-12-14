@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { pageThemeDecorations } from '@notrecode/web-plugin/page-sources'
+import { themeDecorations } from '../src/web/theme-decorations.gen.ts'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { themeCatalog } from '@notrecode/themes'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Deferred, Effect, Fiber } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { ThemePart } from '../src/web/shell/theme-part.ts'
+import { ThemePart } from '@notrecode/web-plugin/theme-part'
 
 /**
  * Switching to a built-in theme while a contributed theme's paint is still reading `ui.contributions` takes the
@@ -51,6 +53,8 @@ const kernelWith = Effect.fn('theme paint kernel')(function* (gate: { current: G
   }
   return KernelClient.of(client)
 })
+
+pageThemeDecorations.provide(() => Promise.resolve(themeDecorations))
 
 describe('Painting a theme while an older paint is in flight', () => {
   it.effect('keeps the decoration down when a built-in theme follows a late contributed paint', () =>

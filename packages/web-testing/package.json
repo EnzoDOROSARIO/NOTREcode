@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./screenshot-write": "./src/screenshot-write.ts",
     "./scene": "./src/scene.ts",
-    "./checkout": "./src/checkout.ts"
+    "./checkout": "./src/checkout.ts",
+    "./popover-contract": "./src/popover-contract.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

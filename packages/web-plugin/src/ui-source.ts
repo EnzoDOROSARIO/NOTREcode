@@ -1,6 +1,6 @@
 /**
  * Element → Effect UI component → `file:line`, from the attributes the web app's dev server stamps on every element
- * builder (`apps/web/src/vite-ui-source.ts`). Effect UI keeps its instance ↔ DOM link internal (no public
+ * builder (`packages/web-plugin/src/vite-ui-source.ts`). Effect UI keeps its instance ↔ DOM link internal (no public
  * `instanceAt(element)`, plans/work/visual-editing.md Open 2), so the stamp is written at the definition site instead,
  * the way React's `_debugSource`, LocatorJS and Vue's inspector do it. A production page carries no stamp and answers
  * only the `data-part` it names.

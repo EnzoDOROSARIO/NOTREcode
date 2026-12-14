@@ -4,7 +4,7 @@ import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-
 import type { Panel } from '@notrecode/docklayout/tree'
 import { Layer, Record } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
-import { ThemePart } from './theme-part.ts'
+import { ThemePart } from '@notrecode/web-plugin/theme-part'
 
 /**
  * The shell root's lazy children: each loads with its first draw, so the page's entry chunk carries none of them

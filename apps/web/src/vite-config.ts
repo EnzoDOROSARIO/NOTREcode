@@ -2,7 +2,7 @@ import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { ViewManifests } from './view-manifest.ts'
-import { UiSourceStamp } from './vite-ui-source.ts'
+import { UiSourceStamp } from '@notrecode/web-plugin/vite-ui-source'
 import { css } from '@notrecode/design/css'
 
 /**
@@ -345,7 +345,7 @@ const effectUiDevtools = (env: Readonly<Record<string, string | undefined>>): De
  */
 const cacheDirEnv = 'NOTRECODE_WEB_VITE_CACHE_DIR'
 
-/** Set to `0` to keep the dev server from stamping elements with their source (`vite-ui-source.ts`); on otherwise. */
+/** Set to `0` to keep the dev server from stamping elements with their source (`packages/web-plugin/src/vite-ui-source.ts`); on otherwise. */
 const uiSourcesEnv = 'NOTRECODE_UI_SOURCES'
 
 /**

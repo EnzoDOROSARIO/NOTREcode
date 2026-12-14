@@ -6,8 +6,8 @@ import { defineThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { paintTheme } from '../src/web/theme-painter.ts'
-import type { WebTheme } from '../src/web/theme.ts'
+import { paintTheme } from '@notrecode/web-plugin/theme-painter'
+import type { WebTheme } from '@notrecode/web-plugin/theme'
 
 /**
  * Whether a theme's picture moves (owner round 37: Koi Pond showed a still picture because `web.theme.motion` was off
@@ -22,10 +22,8 @@ const recorder = defineThemeDecoration(options => {
 })
 const decorations = () =>
   Promise.resolve({
-    themeDecorations: {
-      '@notrecode/themes/theme/koi-pond': () => Promise.resolve({ default: recorder }),
-      '@notrecode/themes/theme/scene': () => Promise.resolve({ default: recorder }),
-    },
+    '@notrecode/themes/theme/koi-pond': () => Promise.resolve({ default: recorder }),
+    '@notrecode/themes/theme/scene': () => Promise.resolve({ default: recorder }),
   })
 
 const paint = (theme: WebTheme) =>

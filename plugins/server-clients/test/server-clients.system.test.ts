@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
+  checkout,
   openPhonePanel,
   openSession,
   openThreads,
@@ -11,14 +12,14 @@ import {
   platform,
   pointAtServer,
   seeAttached,
+  seePopoverContract,
   seeText,
   setupLeft,
   stopSupervisorOnClose,
   type Viewport,
   webmcpBrowser,
   writeScreenshotReported,
-} from '@notrecode/web-testing'
-import { seePopoverContract } from './popover-contract.ts'
+} from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -38,8 +39,6 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 
 const chip = '[data-server-clients="chip"]'
@@ -50,8 +49,9 @@ const hiddenChip = '[data-server-clients="hidden"]'
 const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<string>; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cliMain = (yield* checkout).cliMain
     return yield* spawner.spawn(
-      ChildProcess.make(globalThis.process.execPath, options.args, {
+      ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
         env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', ...options.env },
         extendEnv: false,
         stdin: 'ignore',
@@ -67,7 +67,7 @@ const Endpoints = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUr
 /** `notre serve --json` prints its endpoints on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
-    const child = yield* runIn({ home: options.home, args: [cliMain, 'serve', '--json', '--port', '0'], env: options.env })
+    const child = yield* runIn({ home: options.home, args: ['serve', '--json', '--port', '0'], env: options.env })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
       Stream.decodeText,
@@ -102,7 +102,7 @@ const localAddress = Effect.gen(function* () {
 /** A watcher stream from another installation: a real remote client that stays in flight until it is stopped. */
 const watchServer = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
-    const child = yield* runIn({ home: options.home, args: [cliMain, 'ops', 'watch', 'server.activity', '--remote-url', options.url], env: options.env })
+    const child = yield* runIn({ home: options.home, args: ['ops', 'watch', 'server.activity', '--remote-url', options.url], env: options.env })
     yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
 
@@ -114,7 +114,7 @@ const loginToken = (options: { readonly home: string; readonly url: string; read
   Effect.gen(function* () {
     const child = yield* runIn({
       home: options.home,
-      args: [cliMain, 'web', 'login', '--origin', options.url.replace('0.0.0.0', '127.0.0.1'), '--json'],
+      args: ['web', 'login', '--origin', options.url.replace('0.0.0.0', '127.0.0.1'), '--json'],
       env: options.env,
     })
     const [printed, errors] = yield* Effect.all(
@@ -163,7 +163,7 @@ const assertTargets = (page: Page, viewport: Viewport) =>
 const shoot = (page: Page, name: string) =>
   Effect.gen(function* () {
     if (!screenshots) return
-    const directory = yield* Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'server-clients', 'artifacts')))
+    const directory = yield* Path.Path.pipe(Effect.map(path => path.resolve(import.meta.dirname, '..', 'artifacts')))
     const fs = yield* FileSystem.FileSystem
     yield* fs.makeDirectory(directory, { recursive: true })
     const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { pageCallOp } from '@notrecode/webmcp/contracts'
 import type { Locator, Page } from '@playwright/test'
 import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
-import { openSession, pairedTools, platform, type Viewport, webmcpBrowser, writeScreenshotReported } from '@notrecode/web-testing'
+import { openSession, pairedTools, platform, type Viewport, webmcpBrowser, writeScreenshotReported } from '@notrecode/web-plugin/testing'
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
@@ -38,7 +38,10 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
+            browserArgs: webmcpBrowser,
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           for (const viewport of [desktop, phone]) {
             const page = yield* open(viewport)
             const { call, request, pairing } = yield* pairedTools(page, viewport)

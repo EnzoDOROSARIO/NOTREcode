@@ -80,36 +80,39 @@ const pressTrigger = (trigger: Locator) => step('press the trigger', () => trigg
  * Opens the popover `trigger` controls, then checks a press outside and Escape each close it, the latter giving the focus
  * back; a modal dialog is checked for Escape alone.
  */
-export const seePopoverContract = (options: { readonly page: Page; readonly trigger: Locator; readonly name: string }) =>
-  Effect.gen(function* () {
-    const { page, trigger, name } = options
+export const seePopoverContract = Effect.fn('popover contract see')(function* (options: {
+  readonly page: Page
+  readonly trigger: Locator
+  readonly name: string
+}) {
+  const { page, trigger, name } = options
+  yield* pressTrigger(trigger)
+  yield* expanded(trigger, 'true', `${name}: the trigger opens it`)
+  yield* settled(page, trigger, name)
+  // A modal dialog (Settings as an overlay) covers the page: nothing is outside it to press, Escape is its way out.
+  const modal = yield* step(`${name}: is it modal`, () =>
+    page.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some(found => found.getBoundingClientRect().width > 0)),
+  )
+  if (!modal) {
+    const outside = yield* emptyPoint(page, name)
+    yield* step(`${name}: press outside`, () => page.mouse.click(outside.x, outside.y))
+    yield* expanded(trigger, 'false', `${name}: a press outside at ${outside.x},${outside.y} (${outside.hit}) closes it`)
     yield* pressTrigger(trigger)
-    yield* expanded(trigger, 'true', `${name}: the trigger opens it`)
+    yield* expanded(trigger, 'true', `${name}: the trigger opens it again`)
     yield* settled(page, trigger, name)
-    // A modal dialog (Settings as an overlay) covers the page: nothing is outside it to press, Escape is its way out.
-    const modal = yield* step(`${name}: is it modal`, () =>
-      page.evaluate(() => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].some(found => found.getBoundingClientRect().width > 0)),
-    )
-    if (!modal) {
-      const outside = yield* emptyPoint(page, name)
-      yield* step(`${name}: press outside`, () => page.mouse.click(outside.x, outside.y))
-      yield* expanded(trigger, 'false', `${name}: a press outside at ${outside.x},${outside.y} (${outside.hit}) closes it`)
-      yield* pressTrigger(trigger)
-      yield* expanded(trigger, 'true', `${name}: the trigger opens it again`)
-      yield* settled(page, trigger, name)
-    }
-    yield* step(`${name}: Escape`, () => page.keyboard.press('Escape'))
-    yield* expanded(trigger, 'false', `${name}: Escape closes it`)
-    yield* step(`${name}: Escape gives the focus back to the trigger`, () =>
-      expect(trigger)
-        .toBeFocused({ timeout: 3_000 })
-        .catch(() =>
-          page
-            .evaluate(() => document.activeElement?.outerHTML.slice(0, 160) ?? 'nothing')
-            .then(elsewhere => Promise.reject(new Error(`the focus is on ${elsewhere}`))),
-        ),
-    )
-  })
+  }
+  yield* step(`${name}: Escape`, () => page.keyboard.press('Escape'))
+  yield* expanded(trigger, 'false', `${name}: Escape closes it`)
+  yield* step(`${name}: Escape gives the focus back to the trigger`, () =>
+    expect(trigger)
+      .toBeFocused({ timeout: 3_000 })
+      .catch(() =>
+        page
+          .evaluate(() => document.activeElement?.outerHTML.slice(0, 160) ?? 'nothing')
+          .then(elsewhere => Promise.reject(new Error(`the focus is on ${elsewhere}`))),
+      ),
+  )
+})
 
 /** The regions whose popovers keep the contract: the status bar, both rails and every thread header. */
 export const barRegions = ['[data-statusbar]', '[data-wb-rail]', '[data-wb-center] header'] as const

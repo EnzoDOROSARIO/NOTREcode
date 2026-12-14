@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { pageThemeDecorations } from '@notrecode/web-plugin/page-sources'
+import { themeDecorations } from '../src/web/theme-decorations.gen.ts'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { themeCatalog } from '@notrecode/themes'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { ThemePart } from '../src/web/shell/theme-part.ts'
+import { ThemePart } from '@notrecode/web-plugin/theme-part'
 
 /**
  * A theme made for one scheme paints that scheme whatever the page's mode: Night Reef, Snow Pines and the other dark
@@ -26,6 +28,8 @@ const clientOf = Effect.fn('single scheme kernel')(function* () {
 
   return KernelClient.of(kernel.client)
 })
+
+pageThemeDecorations.provide(() => Promise.resolve(themeDecorations))
 
 describe('A theme made for one scheme', () => {
   it.effect('paints its own scheme and its picture on a page set to the other one', () =>

@@ -2,10 +2,10 @@ import { type Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { Array, Effect, Schema } from 'effect'
-import { classes, truncate } from '@notrecode/web-plugin/design'
+import { classes, truncate } from './design.ts'
 import { css } from '@notrecode/design/css'
-import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
+import { iconMasks, isMask } from './icons.ts'
+import { PaletteCommand, pageCommandId } from './palette-command.ts'
 
 /**
  * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's Mention thread, Change status › and

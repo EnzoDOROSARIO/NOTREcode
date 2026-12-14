@@ -1,6 +1,7 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the web boot seam's contract: the `WebBoot` a checkout registers, and the one registration it calls; the helpers are named as the browser harness names them, so no call site gains a hop. */
 import type { NodeServices } from '@effect/platform-node/NodeServices'
 import type { Locator, Page } from '@playwright/test'
+import type { TransportClient } from '@notrecode/transport/client'
 import type { Effect, Layer, Schema, Scope } from 'effect'
 
 export interface Viewport {
@@ -103,6 +104,29 @@ type WebEffect<A> = Effect.Effect<A, unknown, WebServices>
 
 type WaitState = 'attached' | 'detached' | 'visible' | 'hidden'
 
+export interface WebPaletteTools {
+  readonly answer: (
+    client: TransportClient,
+    request: Schema.Json,
+  ) => Effect.Effect<{ readonly _tag: string; readonly state?: string | undefined; readonly message?: string | undefined }, never, never>
+}
+
+export interface WebSceneCapture {
+  readonly capturing: boolean
+  readonly sceneClock: number
+  readonly captureViewport: (width: '1280' | '390') => { readonly width: number; readonly height: number }
+  readonly captureLink: (scene: string, viewport: '1280' | '390', scheme?: 'light' | 'dark') => string
+  readonly capturePicture: (page: Page, viewport: '1280' | '390') => WebEffect<Uint8Array>
+  readonly serveSandbox: () => WebEffect<{ readonly url: string; readonly port: number }>
+}
+
+interface WebServedSession {
+  readonly call: (participant: string, operation: string, body: Schema.Json) => Effect.Effect<string, never, never>
+  readonly loginLink: (participant: string) => Effect.Effect<string, never, never>
+  readonly open: (viewport: Viewport, label: string) => WebEffect<Page>
+  readonly pageErrors: Array<string>
+}
+
 /** What a checkout's `apps/web/test/web-boot.ts` registers: the browser harness a plugin's `test/` drives. */
 interface WebBoot {
   readonly platform: Layer.Layer<NodeServices>
@@ -147,6 +171,25 @@ interface WebBoot {
   readonly scriptedTurns: (turns: ReadonlyArray<SerializedTurn>) => string
   readonly shootInto: (options: { readonly directory: string }) => (page: Page, name: string) => WebEffect<void>
   readonly writeScreenshotReported: (options: { readonly file: string; readonly bytes: Uint8Array }) => WebEffect<void>
+  readonly openPhonePanel: (page: Page, viewport: Viewport, name: string) => WebEffect<void>
+  readonly pointAtServer: (page: Page, wsUrl: string) => WebEffect<void>
+  readonly stopSupervisorOnClose: (options: { readonly home: string; readonly cli?: string }) => WebEffect<void>
+  readonly servedSession: (options?: {
+    readonly guests?: ReadonlyArray<string>
+    readonly plugins?: Readonly<Record<string, { readonly enabled?: boolean; readonly config: object }>>
+    readonly turns?: ReadonlyArray<SerializedTurn>
+    readonly browserArgs?: ReadonlyArray<string>
+  }) => WebEffect<WebServedSession>
+  readonly startServe: (options: {
+    readonly bundle: string
+    readonly home: string
+    readonly cwd: string
+    readonly env: Readonly<Record<string, string>>
+    readonly ownerPipe?: boolean
+  }) => WebEffect<{ readonly url: string; readonly child: { readonly kill: () => Effect.Effect<void, unknown> } }>
+  readonly paletteTools: WebPaletteTools
+  readonly sceneCapture: WebSceneCapture
+  readonly seePopoverContract: (options: { readonly page: Page; readonly trigger: Locator; readonly name: string }) => WebEffect<void>
 }
 
 let registered: WebBoot | undefined

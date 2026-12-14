@@ -14,12 +14,15 @@ export interface PageSettings {
   readonly thread: (options: { readonly thread: string; readonly key: string }) => Effect.Effect<Schema.Json | undefined, unknown, KernelClient>
   /** Writes one thread-scoped setting (`config.set`). */
   readonly setThread: (options: { readonly thread: string; readonly key: string; readonly value: Schema.Json }) => Effect.Effect<void, unknown, KernelClient>
+  /** Writes one installation-scoped setting (`config.set`). */
+  readonly setInstallation: (options: { readonly key: string; readonly value: Schema.Json }) => Effect.Effect<void, unknown, KernelClient>
 }
 
 const empty: PageSettings = {
   follow: () => Stream.empty,
   thread: () => Effect.succeed(undefined),
   setThread: () => Effect.void,
+  setInstallation: () => Effect.void,
 }
 
 let view: PageSettings = empty

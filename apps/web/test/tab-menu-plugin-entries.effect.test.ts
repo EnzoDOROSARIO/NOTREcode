@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { sectionsOf, type TabFacts, TabMenuView } from '../src/web/shell/tab-menu-view.ts'
+import { sectionsOf, type TabFacts, TabMenuView } from '@notrecode/web-plugin/tab-menu-view'
 
 /**
  * A plugin's `MenuItem` on the `tab` menu is an entry of a tab's menu and of a thread's ⋯ (rule 16: declared as data, no

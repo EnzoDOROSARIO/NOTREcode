@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
-import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
+import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * DSH's top bar over a working thread (owner round 5, r5-img6), on the real dev app with real data: a scratch JJ project,
@@ -19,7 +19,7 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
  *
  * Every value comes from the operations the chips read (`todos.get`, `processes.list`, `reviews.threadDiff`,
  * `workspaces.status`); the fixture writes through the same door the page uses (`workspaces.create`, `todos.write`,
- * `processes.start` with the thread named). Screenshots under `apps/web/artifacts/top-bar/` with `NOTRECODE_SCREENSHOTS=1`.
+ * `processes.start` with the thread named). Screenshots under `plugins/host-open/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -249,9 +249,10 @@ describe("web: DSH's top bar chips", () => {
               devArgs: ['--project', project],
               // The page is the owner's, as `notre serve` on loopback makes it: only the owner may open a window here.
               env: { PATH: `${editor.bin}:${globalThis.process?.env.PATH ?? ''}`, NOTRECODE_WEB_OWNER: '1' },
+              artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
             },
           )
-          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'top-bar'), { recursive: true })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(paths.artifacts, { recursive: true })
           let thread = ''
 
           for (const viewport of viewports) {
@@ -300,7 +301,7 @@ describe("web: DSH's top bar chips", () => {
               const header = yield* phoneHeader(page, thread)
               // The ⋯ keeps the focus Escape gave back; its tooltip is not part of the header.
               yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
-              yield* paths.shoot(page, 'top-bar/phone-00-header.png')
+              yield* paths.shoot(page, 'phone-00-header.png')
               assert.strictEqual(header.chips, 0, 'no chip stays in the phone header')
               assert.strictEqual(header.mores, 1, 'one ⋯ for the thread')
               assert.isAtMost(Math.round(header.height), 53, `the header is one line (${Math.round(header.height)} px)`)
@@ -336,7 +337,7 @@ describe("web: DSH's top bar chips", () => {
             if (viewport.name === 'desktop') {
               // Beside the conversation the column's Changes card has Land: the bar keeps none, nor the workspace.
               yield* seeAttached(page, `[data-thread-panel="${thread}"] [data-context-card="workspace.changes"] [data-context-action="land"]`)
-              yield* paths.shoot(page, 'top-bar/desktop-01-chips.png')
+              yield* paths.shoot(page, 'desktop-01-chips.png')
               assert.isNull(bar.plan, 'the plan step left the header for the context column')
               assert.isNull(bar.land, 'the Changes card is Land’s home while the column shows')
               assert.isNull(bar.ports, 'the ports wait in the ⋯')
@@ -356,7 +357,7 @@ describe("web: DSH's top bar chips", () => {
               yield* seeAttached(page, '[data-tab-menu-chips] #open-in-editor')
               yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #open-in-editor-menu-trigger').click())
               yield* seeAttached(page, '[role="menuitem"]:has-text("Zed")')
-              yield* paths.shoot(page, 'top-bar/desktop-05-open-menu.png')
+              yield* paths.shoot(page, 'desktop-05-open-menu.png')
               yield* Effect.promise(() => page.locator('[role="menuitem"]:has-text("Zed")').first().click())
               // The stub writes its argv as it starts: a bounded wait on that file, the signal the launch reached it.
               const argv = yield* fs.readFileString(editor.argv).pipe(
@@ -376,7 +377,7 @@ describe("web: DSH's top bar chips", () => {
               yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #ports-chip').click())
               yield* seeAttached(page, '[data-port="41730"][target="_blank"]')
               assert.match((yield* Effect.promise(() => page.locator('[data-port="41731"]').getAttribute('href'))) ?? '', /:41731$/u)
-              yield* paths.shoot(page, 'top-bar/desktop-03-ports.png')
+              yield* paths.shoot(page, 'desktop-03-ports.png')
               // The first Escape closes the ports' list, the second the ⋯ it opened from.
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* waitStep({ page, step: 'the ports close', locator: page.locator('[aria-label="Ports"]'), state: 'hidden' })
@@ -396,7 +397,7 @@ describe("web: DSH's top bar chips", () => {
               assert.isBelow(folded.land.right, folded.menu.left + 1, 'Land sits before the ⋯')
               assert.strictEqual(Math.round(folded.land.height), 28, 'a quiet 28 px chip')
               yield* Effect.promise(() => page.mouse.move(0, 400))
-              yield* paths.shoot(page, 'top-bar/desktop-02-folded.png')
+              yield* paths.shoot(page, 'desktop-02-folded.png')
 
               // Shown again, the column takes Land back; a pane too narrow for it (here 960 px with the sidebar) shows the
               // strip above the composer instead, and Land comes back to the bar.
@@ -405,18 +406,18 @@ describe("web: DSH's top bar chips", () => {
               yield* Effect.promise(() => page.setViewportSize({ width: 960, height: 800 }))
               yield* seeAttached(page, 'header [data-land="2"]')
               yield* seeAttached(page, `[data-thread-panel="${thread}"] [data-context-strip]`)
-              yield* paths.shoot(page, 'top-bar/desktop-07-narrow.png')
+              yield* paths.shoot(page, 'desktop-07-narrow.png')
               yield* Effect.promise(() => page.setViewportSize({ width: desktop.width, height: desktop.height }))
 
               // The diff stat opens the Review panel on the thread's change set.
               yield* Effect.promise(() => page.locator('header #diff-stat').click())
               yield* seeText(page, '[data-review-panel]', 'notes.md')
-              yield* paths.shoot(page, 'top-bar/desktop-04-review.png')
+              yield* paths.shoot(page, 'desktop-04-review.png')
             } else {
               // A phone keeps every chip in the ⋯ a 44 px target, above the thread's own entries (each read again as it opens).
               yield* seeAttached(page, '[data-tab-menu-chips] [data-land="2"]')
               for (const chip of yield* menuChips(page)) assert.isAtLeast(chip.height, 44, `${chip.selector} is a 44 px target in the menu`)
-              yield* paths.shoot(page, 'top-bar/phone-01-chips.png')
+              yield* paths.shoot(page, 'phone-01-chips.png')
               // A chip in the menu works as it does in the bar: the diff stat opens the Review panel.
               yield* Effect.promise(() => page.locator('[data-tab-menu-chips] #diff-stat').click())
               yield* seeText(page, '[data-review-panel]', 'notes.md')
@@ -431,7 +432,7 @@ describe("web: DSH's top bar chips", () => {
             yield* openThread(page, desktop, thread)
             yield* Effect.promise(() => page.locator('[data-land="2"]').click())
             yield* seeText(page, '#page-dialog', 'Rebases onto main, then moves it. Nothing is pushed.')
-            yield* paths.shoot(page, 'top-bar/desktop-06-land-confirm.png')
+            yield* paths.shoot(page, 'desktop-06-land-confirm.png')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeAttached(page, '[data-workspace-chip="landed"]')
             yield* Effect.promise(() => page.close())

@@ -12,7 +12,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { ShellLayout, shellKinds } from './shell-layout.ts'
 import { pageRegistry } from './page-registry.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
-import type { TabFacts } from './tab-menu-view.ts'
+import type { TabFacts } from '@notrecode/web-plugin/tab-menu-view'
 import { ThreadAct } from './thread-tab-act.ts'
 
 /**
@@ -75,7 +75,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
 type H = Html.H<ShellMessage>
 
 /** ui-kit's Menu and its modal machinery load with the first menu a person opens, not with the page. */
-const TabMenuChild = Component.lazy('TabMenu', () => import('./tab-menu-view.ts').then(module => module.TabMenuView))
+const TabMenuChild = Component.lazy('TabMenu', () => import('@notrecode/web-plugin/tab-menu-view').then(module => module.TabMenuView))
 
 /**
  * The open tab's menu, against its tab; nothing while no tab's menu is open. Opened from the thread's ⋯ in its header, it

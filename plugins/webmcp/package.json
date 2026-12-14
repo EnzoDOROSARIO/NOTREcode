@@ -12,7 +12,6 @@
     "./bridge": "./src/bridge.ts",
     "./reads": "./src/reads.ts",
     "./pick": "./src/pick.ts",
-    "./ui-source": "./src/ui-source.ts",
     "./polyfill": "./src/polyfill.ts",
     "./driver": "./src/driver.ts",
     "./devtools": "./src/devtools.ts",

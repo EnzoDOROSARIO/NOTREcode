@@ -1,11 +1,12 @@
 import { ThemeColors } from '@notrecode/design/theme'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { isThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
-import { Effect } from 'effect'
+import { loadChunk } from './chunk-load.ts'
+import { KernelClient } from './client.ts'
 import { describeError } from './errors.ts'
-import { KernelClient } from './kernel-client.ts'
+import { pageThemeDecorations, type ThemeDecorationsTable } from './page-sources.ts'
+import { isThemeDecoration } from './theme-decoration.ts'
 import { PageTheme, type WebTheme } from './theme.ts'
+import { Effect } from 'effect'
 
 /**
  * A contributed theme painted, as a lazy chunk the theme part loads the first time one shows: its `Theme` entry from
@@ -20,10 +21,7 @@ interface Shown {
   readonly stop: () => void
 }
 
-/** The page's table of decoration chunks (`theme-decorations.gen.ts`), itself a chunk of its own. */
-type DecorationsTable = () => Promise<{ readonly themeDecorations: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> }>
-
-const generatedDecorations: DecorationsTable = () => import('./theme-decorations.gen.ts')
+type DecorationsTable = () => Promise<ThemeDecorationsTable>
 
 const hostId = 'notre-theme-decoration'
 let shown: Shown | undefined
@@ -67,7 +65,7 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
   const key = `${decoration.module}#${decoration.name}#${request.scheme}#${String(request.moving)}#${String(request.frameRate)}`
   if (shown?.key === key) return true
   const drawn = yield* Effect.gen(function* () {
-    const { themeDecorations } = yield* loadChunk(request.decorations)
+    const themeDecorations = yield* loadChunk(request.decorations)
     const load = Object.entries(themeDecorations).find(([specifier]) => specifier === decoration.module)?.[1]
     const module = load === undefined ? undefined : yield* loadChunk(load)
     if (!request.current()) return shown !== undefined
@@ -134,6 +132,6 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
     moving: budget > 0 && theme.motion !== false && !reducedMotion(),
     frameRate: theme.fps === undefined ? budget : Math.min(theme.fps, budget),
     current: request.current,
-    decorations: request.decorations ?? generatedDecorations,
+    decorations: request.decorations ?? pageThemeDecorations.load,
   })
 })

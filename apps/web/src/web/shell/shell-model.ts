@@ -23,7 +23,7 @@ import {
 } from './chrome-parts.ts'
 import { ContextColumnState } from './context-column-state.ts'
 import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
-import { ThemeMessage, ThemeModel } from './theme-part.ts'
+import { ThemeMessage, ThemeModel } from '@notrecode/web-plugin/theme-part'
 import { ThreadPanelMessage, ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadAct } from './thread-tab-act.ts'
 

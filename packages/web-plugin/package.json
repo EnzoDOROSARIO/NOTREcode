@@ -113,7 +113,15 @@
     "./agent-reads": "./src/agent-reads.ts",
     "./attachment-reads": "./src/attachment-reads.ts",
     "./testing": "./src/testing-boot.ts",
-    "./testing-registry": "./src/testing-registry.ts"
+    "./testing-registry": "./src/testing-registry.ts",
+    "./theme": "./src/theme.ts",
+    "./theme-part": "./src/theme-part.ts",
+    "./tab-menu-view": "./src/tab-menu-view.ts",
+    "./rail-offers": "./src/rail-offers.ts",
+    "./theme-painter": "./src/theme-painter.ts",
+    "./unless-not-exposed": "./src/unless-not-exposed.ts",
+    "./ui-source": "./src/ui-source.ts",
+    "./vite-ui-source": "./src/vite-ui-source.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -132,6 +140,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@playwright/test": "catalog:",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "vite": "catalog:"
   }
 }
