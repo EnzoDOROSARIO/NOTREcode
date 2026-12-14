@@ -206,9 +206,11 @@ export interface ExternalProtocol {
 export interface ExternalToolView {
   readonly tool: string
   readonly label: string
+  /** A glyph of the page's icon set (`users`); the row's generic glyph otherwise. */
+  readonly icon?: string
   readonly summary?: ReadonlyArray<string>
   readonly result?: ReadonlyArray<string>
-  readonly activity?: { readonly verb: string; readonly one: string; readonly many: string }
+  readonly activity?: { readonly verb: string; readonly one: string; readonly many: string; readonly counted?: false }
 }
 
 /** No protocol with this id was loaded, so an `agent.external` runtime cannot build its command line. */

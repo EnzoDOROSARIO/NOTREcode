@@ -8,6 +8,8 @@ export const cliActivity = {
   wrote: { verb: 'Wrote', one: 'file', many: 'files' },
   edited: { verb: 'Edited', one: 'file', many: 'files' },
   searched: { verb: 'Searched', one: 'time', many: 'times' },
+  // dshfiles' subagents share: a launch and the messages sent to it are no count of the subagents.
+  coordinated: { verb: 'Coordinated', one: 'subagent', many: 'subagents', counted: false },
 } as const satisfies Record<string, NonNullable<ExternalToolView['activity']>>
 
 /** The rows `codexEvents` and the app-server post (`shell`, `file_change`, `web_search`). */

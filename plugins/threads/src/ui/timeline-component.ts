@@ -1158,27 +1158,9 @@ const openedPanel = (event: IslandEvents) => {
     : undefined
 }
 
-/** What a tool counts as in a group, when its view names nothing: a tool called. */
-const calledTools = { verb: 'Called', one: 'tool', many: 'tools' }
-
-/**
- * A group's line, DSH's ranked summary with the counts: "Ran 3 commands, read 2 files". Each tool counts under its
- * view's `activity`; the most frequent first, ties in the order they ran.
- */
-const callsLabel = (calls: ReadonlyArray<ToolRow>): string => {
-  const counts = new Map<string, { readonly verb: string; readonly one: string; readonly many: string; count: number }>()
-  for (const call of calls) {
-    const activity = pageRegistry.of().toolView(call.tool)?.activity ?? calledTools
-    const key = `${activity.verb}|${activity.one}|${activity.many}`
-    const entry = counts.get(key) ?? { ...activity, count: 0 }
-    entry.count += 1
-    counts.set(key, entry)
-  }
-  return [...counts.values()]
-    .sort((left, right) => right.count - left.count)
-    .map((entry, index) => `${index === 0 ? entry.verb : entry.verb.toLowerCase()} ${entry.count} ${entry.count === 1 ? entry.one : entry.many}`)
-    .join(', ')
-}
+/** A group's line, DSH's ranked summary with the counts: "Ran 3 commands, read 2 files" (`ToolViews.groupLabel`). */
+const callsLabel = (calls: ReadonlyArray<ToolRow>): string =>
+  ToolViews.groupLabel({ tools: calls.map(call => call.tool), viewOf: tool => pageRegistry.of().toolView(tool) })
 
 /** A DOM id from a row key and a counter: keys hold `:`, which a selector would have to escape. */
 const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')

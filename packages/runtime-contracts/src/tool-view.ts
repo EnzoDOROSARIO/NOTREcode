@@ -214,6 +214,32 @@ const approval = (options: {
   }
 }
 
+/** What a tool counts as in a group, when its view names nothing: a tool called. */
+const calledTools: NonNullable<ToolView['activity']> = { verb: 'Called', one: 'tool', many: 'tools' }
+
+/**
+ * A group's line, DSH's ranked summary: "Ran 3 commands, read 2 files, coordinated subagents". Each tool counts under
+ * its view's `activity`; the most frequent first, ties in the order they ran.
+ */
+const groupLabel = (options: { readonly tools: ReadonlyArray<string>; readonly viewOf: (tool: string) => ToolView | undefined }): string => {
+  const counts = new Map<string, { readonly activity: NonNullable<ToolView['activity']>; count: number }>()
+  for (const tool of options.tools) {
+    const activity = options.viewOf(tool)?.activity ?? calledTools
+    const key = `${activity.verb}|${activity.one}|${activity.many}`
+    const entry = counts.get(key) ?? { activity, count: 0 }
+    entry.count += 1
+    counts.set(key, entry)
+  }
+  return [...counts.values()]
+    .toSorted((left, right) => right.count - left.count)
+    .map((entry, index) => {
+      const verb = index === 0 ? entry.activity.verb : entry.activity.verb.toLowerCase()
+      if (entry.activity.counted === false) return `${verb} ${entry.activity.many}`
+      return `${verb} ${entry.count} ${entry.count === 1 ? entry.activity.one : entry.activity.many}`
+    })
+    .join(', ')
+}
+
 export const ToolViews = {
   /** The row's label: the declared one (`Run`), else the generic one from the tool's id. */
   label: (view: ToolView | undefined, tool: string) => view?.label ?? genericLabel(tool),
@@ -224,4 +250,5 @@ export const ToolViews = {
     call.output === undefined ? '' : firstLine(view.result, call),
   approval,
   shortPath,
+  groupLabel,
 }

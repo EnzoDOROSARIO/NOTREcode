@@ -981,9 +981,17 @@ export const UiContribution = Schema.Union([
     result: Schema.optionalKey(Schema.Array(Schema.String)),
     /**
      * How a run of consecutive calls names this tool's share (DSH's process groups): `Ran` 2 `commands`, `read` 1
-     * `file`. Tools with the same three words count together; a tool without one counts as a tool called.
+     * `file`. Tools with the same three words count together; a tool without one counts as a tool called. `counted:
+     * false` names the share without a number (`coordinated subagents`): its calls are no count of what they act on.
      */
-    activity: Schema.optionalKey(Schema.Struct({ verb: Schema.NonEmptyString, one: Schema.NonEmptyString, many: Schema.NonEmptyString })),
+    activity: Schema.optionalKey(
+      Schema.Struct({
+        verb: Schema.NonEmptyString,
+        one: Schema.NonEmptyString,
+        many: Schema.NonEmptyString,
+        counted: Schema.optionalKey(Schema.Literal(false)),
+      }),
+    ),
     /**
      * What the approval card reads first for a call of this tool, as Claude Code's and Codex's prompts lead: the action
      * and what it acts on ("Write notes.txt"), one quiet risk phrase, and the lines that will change. A tool with none

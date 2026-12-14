@@ -691,8 +691,9 @@ export const claudeCodeProtocol: ExternalProtocol = {
     { tool: 'Grep', label: 'Grep', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
     { tool: 'WebFetch', label: 'Fetch', summary: ['{input.url}'] },
     { tool: 'WebSearch', label: 'Search the web', summary: ['{input.query}'], activity: cliActivity.searched },
-    { tool: 'Agent', label: 'Subagent', summary: ['{input.description}'], result: ['{output.status}'] },
-    { tool: 'Task', label: 'Subagent', summary: ['{input.description}'] },
+    { tool: 'Agent', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], result: ['{output.status}'], activity: cliActivity.coordinated },
+    { tool: 'Task', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], activity: cliActivity.coordinated },
+    { tool: 'SendMessage', label: 'Send message', icon: 'users', activity: cliActivity.coordinated },
     { tool: 'TodoWrite', label: 'Plan' },
   ],
   // A headless claude whose stdin closed stops its background agents and commands 10 min after its last result and exits

@@ -34,4 +34,20 @@ describe('CLI tool views', () => {
     const opencode = cliToolViews('agent-runtimes-opencode', opencodeProtocol)
     assert.strictEqual(ToolViews.summary(viewOf(opencode, 'read'), { input: { filePath: 'README.md' } }), 'README.md')
   })
+
+  it('reads Claude Code’s subagent calls as dshfiles does: their own glyphs and one "coordinated subagents" share', () => {
+    const claude = cliToolViews('agent-runtimes-claude-code', claudeCodeProtocol)
+    const agent = viewOf(claude, 'Agent')
+    assert.deepInclude(agent, { label: 'Subagent', icon: 'bot' })
+    assert.strictEqual(
+      ToolViews.summary(agent, { input: { description: 'Composer @ mentions everywhere', prompt: 'Fix it' } }),
+      'Composer @ mentions everywhere',
+    )
+    assert.deepInclude(viewOf(claude, 'SendMessage'), { label: 'Send message', icon: 'users' })
+    const viewOfTool = (tool: string) => claude.find(view => view.tool === tool)
+    assert.strictEqual(
+      ToolViews.groupLabel({ tools: ['Bash', 'Bash', 'Agent', 'SendMessage', 'TodoWrite'], viewOf: viewOfTool }),
+      'Ran 2 commands, coordinated subagents, called 1 tool',
+    )
+  })
 })

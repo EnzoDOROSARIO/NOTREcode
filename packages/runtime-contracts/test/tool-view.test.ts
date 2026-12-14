@@ -86,3 +86,24 @@ describe('ToolViews.approval with no declared reading', () => {
     assert.throws(() => Schema.decodeUnknownSync(UiContribution)({ ...grep, approval: { verb: 'Grep', noun: '', lines: { field: 'a.b', read: 'added' } } }))
   })
 })
+
+/** A group's line (DSH's process groups): each tool counts under its view's `activity`, the most frequent first. */
+describe('ToolViews.groupLabel', () => {
+  const views: ReadonlyArray<ToolView> = [
+    { ...grep, tool: 'run', activity: { verb: 'Ran', one: 'command', many: 'commands' } },
+    { ...grep, tool: 'read', activity: { verb: 'Read', one: 'file', many: 'files' } },
+    { ...grep, tool: 'launch', activity: { verb: 'Coordinated', one: 'subagent', many: 'subagents', counted: false } },
+    { ...grep, tool: 'message', activity: { verb: 'Coordinated', one: 'subagent', many: 'subagents', counted: false } },
+  ]
+  const viewOf = (tool: string) => views.find(view => view.tool === tool)
+
+  it('counts each share, ranks the most frequent first, and counts an undescribed tool as a tool called', () => {
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['read', 'run', 'run', 'demo.x'], viewOf }), 'Ran 2 commands, read 1 file, called 1 tool')
+  })
+
+  it('names an uncounted share without a number: calls to the same subagents are no count of them (dshfiles)', () => {
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['run', 'launch', 'message', 'message'], viewOf }), 'Coordinated subagents, ran 1 command')
+    assert.strictEqual(ToolViews.groupLabel({ tools: ['run', 'run', 'launch'], viewOf }), 'Ran 2 commands, coordinated subagents')
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(views[2]), views[2])
+  })
+})
