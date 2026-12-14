@@ -47,6 +47,13 @@ export const ThreadFacts = Schema.Struct({
    * you. `''` when no run waits on a person.
    */
   waitingOn: Schema.String,
+  /**
+   * When its latest work began: its latest turn's start, or for a thread that mirrors a CLI subagent the subagent's.
+   * `null` when none is on record.
+   */
+  startedAt: Schema.NullOr(Schema.Number),
+  /** When that work ended; `null` while it still runs, or when none is on record. */
+  endedAt: Schema.NullOr(Schema.Number),
 })
 export type ThreadFacts = typeof ThreadFacts.Type
 
@@ -105,6 +112,8 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  startedAt: null,
+  endedAt: null,
 })
 
 /**

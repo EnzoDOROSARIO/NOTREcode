@@ -55,7 +55,12 @@ const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
     if (last === undefined) return base
     // The binding is the turn's input, which the summary leaves out: one read of the last turn per row.
     const detail = yield* kernel.invoke(runsGet, { runId: last.runId }).pipe(Effect.option)
-    const facts = { ...base, host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }) }
+    const facts = {
+      ...base,
+      host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }),
+      startedAt: last.createdAt,
+      endedAt: working.includes(last.state) || waiting.includes(last.state) ? null : last.updatedAt,
+    }
     if (working.includes(last.state)) return { ...facts, state: 'working' as const, activity: yield* activityOf(facts.thread) }
 
     if (waiting.includes(last.state))

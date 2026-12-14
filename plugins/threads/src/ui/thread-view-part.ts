@@ -11,8 +11,10 @@ import {
   messagesWatch,
   threadsCreate,
   threadsReplay,
+  threadsWatch,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
+import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
@@ -118,6 +120,27 @@ const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
 const decodeEffort = Schema.decodeUnknownOption(Schema.Literals(['low', 'medium', 'high']))
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
+
+/** A CLI subagent's work as the thread it is mirrored into shows it: at work since `since`, or failed. */
+const MirroredWork = Schema.Struct({ state: Schema.Literals(['working', 'failed']), since: Schema.Number })
+type MirroredWork = typeof MirroredWork.Type
+
+/**
+ * A thread that mirrors a CLI subagent has no turn of its own: `threads.facts` names its parent and the subagent's state
+ * and start. A turn of the thread's own (a reply started one) is what the view follows instead.
+ */
+export class MirroredWorks {
+  static readonly of = (facts: ThreadFacts | undefined): MirroredWork | null => {
+    if (facts === undefined || facts.parent === null || facts.startedAt === null) return null
+    if (facts.state === 'working') return { state: 'working', since: facts.startedAt }
+    if (facts.state === 'failed') return { state: 'failed', since: facts.startedAt }
+    return null
+  }
+
+  /** Since when the subagent works, while the thread runs no turn of its own; undefined otherwise. */
+  static readonly workingSince = (model: { readonly runId: string; readonly busy: boolean; readonly mirrored: MirroredWork | null }): number | undefined =>
+    model.runId !== '' || model.busy || model.mirrored?.state !== 'working' ? undefined : model.mirrored.since
+}
 
 const SteerMode = Schema.Literals(['next-step', 'now'])
 const SteerEntry = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: SteerMode })
@@ -360,6 +383,11 @@ export const ThreadViewModel = Schema.Struct({
   /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
   waitingOut: Schema.Boolean,
   /**
+   * The CLI subagent this thread mirrors (`threads.facts` of a thread with no turn of its own): working since `since`, or
+   * failed. Null when it mirrors none, or the subagent settled.
+   */
+  mirrored: Schema.NullOr(MirroredWork),
+  /**
    * The run waits on a question it asked (`ApprovalView.question`): nothing runs, so the composer offers no Stop and says
    * the question is answered above.
    */
@@ -542,6 +570,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedFleetLink: { thread: Schema.String, link: Schema.NullOr(FleetLink) },
   /** `agents.ofThread` answered for the open thread: its agent's id and name (`''` when it has none). */
   ReceivedThreadAgent: { thread: Schema.String, id: Schema.String, name: Schema.String },
+  /** `threads.facts` answered for the open thread: the work of the CLI subagent it mirrors, if any. */
+  ReceivedMirroredWork: { thread: Schema.String, work: Schema.NullOr(MirroredWork) },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
@@ -1523,6 +1553,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
     me: model.me,
     defaultAuthor: `agent:${model.agent.id === '' ? model.threadAgent || 'default' : model.agent.id}`,
     busy: model.busy,
+    subagentSince: MirroredWorks.workingSince(model),
     waiting: model.waitingOut,
     steers: model.steers,
     names: new Map(Object.entries(model.names)),
@@ -2378,6 +2409,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             agentNames: message.name === '' ? model.agentNames : { ...model.agentNames, [message.id]: message.name },
           })
         : only(model),
+    ReceivedMirroredWork: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, mirrored: message.work }) : only(model)),
     ToggledTool: (message): ThreadViewStep =>
       only({
         ...model,
@@ -2620,6 +2652,30 @@ const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, K
     ),
   )
 
+/**
+ * The work of the CLI subagent the thread mirrors, read when it opens and again whenever it or its parent changes (a
+ * subagent's step posts here; its end posts in the parent). A thread with no parent reads once and follows nothing.
+ */
+const followMirroredWork = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      Effect.gen(function* () {
+        const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(Effect.map(answer => answer.facts[0]))
+        const first = yield* read
+        const received = (facts: ThreadFacts | undefined) => ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) })
+        const parent = first?.parent ?? null
+        if (parent === null) return Stream.make(received(first))
+        const changes = client.stream(threadsWatch, {}).pipe(
+          Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
+          Stream.mapEffect(() => read),
+          Stream.map(received),
+        )
+
+        return Stream.concat(Stream.make(received(first)), changes)
+      }),
+    ).pipe(Effect.orElseSucceed(() => Stream.empty)),
+  ).pipe(Stream.catch(() => Stream.empty))
+
 /** Who the thread's turns run when the page names no agent; a server without the operation leaves the seat's wording. */
 const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
@@ -2795,6 +2851,7 @@ const subscriptions = <M>(
                     .pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
+                Subscription.make(`${prefix}mirrored`, model.threadId, threadId => followMirroredWork(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
               ]),
         ]),
@@ -2878,6 +2935,7 @@ const emptyModel: ThreadViewModel = {
   shown: timelinePage,
   seek: null,
   waitingOut: false,
+  mirrored: null,
   answerWait: false,
   answering: '',
   earlier: null,
@@ -3342,6 +3400,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     draftCaret: model.draftCaret ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,
+    subagentWorking: MirroredWorks.workingSince(model) !== undefined,
     answerWait: model.answerWait,
     runId: model.runId,
     pending: model.pending,

@@ -44,6 +44,20 @@ const calledIds = (items: ReadonlyArray<Item>) =>
   items.flatMap(item => (item._tag === 'Tool' ? [item.callId] : item._tag === 'Calls' ? item.calls.map(call => call.callId) : []))
 
 describe('timeline', () => {
+  // Owner 2026-12-14: a running subagent's thread drew no "Working" line while its rows arrived: it has no turn of its own.
+  it('draws the "Working" line, timed from its start, for the CLI subagent a thread mirrors, and none once it settled', () => {
+    const messages = [message(1, agent, [{ _tag: 'Text', text: 'Read the plugin' }])]
+    const working = rows(input({ messages, subagentSince: 42 })).filter(item => item._tag === 'Working')
+    assert.deepStrictEqual(
+      working.map(item => (item._tag === 'Working' ? item.since : null)),
+      [42],
+    )
+    assert.notInclude(
+      rows(input({ messages })).map(item => item._tag),
+      'Working',
+    )
+  })
+
   // Owner 2026-12-13: three agent turns in a row (each started by a background task's report or another agent's message)
   // read as one continuous answer. Each such turn now opens with a row naming what started it.
   it('opens a turn the person did not start with a row naming what started it, before its answer', () => {

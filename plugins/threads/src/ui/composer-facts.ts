@@ -17,6 +17,8 @@ export const ComposerFacts = Schema.Struct({
   /** The draft is an earlier message ↑ recalled, unedited: ↑ and ↓ walk the recall (`composer-recall.ts`). */
   recalling: Schema.Boolean,
   busy: Schema.Boolean,
+  /** The CLI subagent this thread mirrors works, while no turn of the thread's own runs: a reply starts one beside it. */
+  subagentWorking: Schema.Boolean,
   /** The turn waits on a question it asked: the card above answers it, and nothing runs to stop or steer. */
   answerWait: Schema.Boolean,
   runId: Schema.String,
@@ -34,6 +36,7 @@ const emptyFacts: ComposerFacts = {
   draft: '',
   recalling: false,
   busy: false,
+  subagentWorking: false,
   answerWait: false,
   runId: '',
   pending: [],
@@ -48,6 +51,7 @@ const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.draftCaret === right.draftCaret &&
   left.recalling === right.recalling &&
   left.busy === right.busy &&
+  left.subagentWorking === right.subagentWorking &&
   left.answerWait === right.answerWait &&
   left.runId === right.runId &&
   left.pending === right.pending &&

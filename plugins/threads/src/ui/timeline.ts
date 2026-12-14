@@ -197,6 +197,11 @@ export interface TimelineInput {
   /** The default agent's participant id: its messages carry no name either. */
   readonly defaultAuthor: string
   readonly busy: boolean
+  /**
+   * The CLI subagent this thread mirrors works since then, while the thread runs no turn of its own: the "Working" line
+   * stands for it, timed from its start.
+   */
+  readonly subagentSince?: number | undefined
   /** The thread's running turn, for a page that opened mid-step and saw no `StepStarted`: `live.runId` wins when set. */
   readonly runId?: string
   /** The running turn waits out a rate limit (its card counts down): it does no work, so no "Working" line. */
@@ -567,6 +572,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       thought: lastLine(input.live.reasoning ?? ''),
       runId: running,
     })
+  else if (!input.busy && sending === undefined && input.subagentSince !== undefined)
+    shown.push({ _tag: 'Working', key: 'working', since: input.subagentSince, thought: '', runId: '' })
   const pinned = input.pinned ?? (() => false)
   const grouped = groupCalls({
     items: foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }),

@@ -19,9 +19,11 @@ import {
   ModelChanges,
   threadsCreate,
   threadsGet,
+  threadsLink,
   threadsModel,
   threadsTree,
 } from '@notrecode/threads/contracts'
+import { threadsFacts } from '@notrecode/threads/facts'
 import { runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
@@ -717,6 +719,31 @@ describe('the subagents of each running turn', () => {
               ],
               'a background subagent of an ended turn is listed while it runs, its settled siblings are not',
             )
+
+            // The thread it is mirrored into has no turn of its own: it reads the subagent's state and timing, working
+            // while it runs, then settled with the time it ended (owner 2026-12-14: it read idle while its rows arrived).
+            const mirror = yield* kernel.invoke(threadsCreate, { title: 'Land the stack' })
+            yield* kernel.invoke(threadsLink, { threadId: mirror.id, parentId: thread.id, kind: 'subagent' })
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 101 } },
+                { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
+              ],
+            })
+            const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            assert.deepInclude(working, { parent: thread.id, state: 'working', endedAt: null })
+            assert.isNumber(working?.startedAt, 'a running subagent says since when')
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 102 } },
+                { _tag: 'ToolResult', callId: 'cli-2', output: { status: 'completed', summary: 'Landed' }, isError: false },
+              ],
+            })
+            const [ended] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            assert.deepInclude(ended, { state: 'idle', startedAt: working?.startedAt ?? -1 })
+            assert.isNumber(ended?.endedAt, 'a settled subagent says when it ended')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released)],
         )

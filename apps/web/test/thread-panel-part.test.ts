@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
-import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
+import { MirroredWorks, ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
+import { emptyFacts } from '@notrecode/threads/facts'
 
 /**
  * The thread panel as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the cross-talk the Foldkit
@@ -30,6 +31,22 @@ describe('thread panel part', () => {
       ['LoadContext'],
     )
     assert.isNull(opened.model.outbox)
+  })
+
+  // Owner 2026-12-14: a running subagent's thread read idle, with no turn of its own to follow.
+  it('follows the CLI subagent a thread mirrors: working from its start while the thread runs no turn, never over its own turn', () => {
+    const facts = { ...emptyFacts('sub'), parent: 'lead', state: 'working' as const, startedAt: 1_000 }
+    assert.deepStrictEqual(MirroredWorks.of(facts), { state: 'working', since: 1_000 })
+    assert.deepStrictEqual(MirroredWorks.of({ ...facts, state: 'failed', endedAt: 2_000 }), { state: 'failed', since: 1_000 })
+    assert.isNull(MirroredWorks.of({ ...facts, state: 'idle', endedAt: 2_000 }), 'a settled subagent leaves the thread at rest')
+    assert.isNull(MirroredWorks.of({ ...facts, parent: null }), 'a thread with no parent mirrors nothing')
+    const model = onThread('sub', 'Map the plugin')
+    const work = MirroredWorks.of(facts)
+    const next = ThreadPanelPart.update(model, toView(ThreadViewMessage.ReceivedMirroredWork({ thread: 'sub', work })))
+    assert.strictEqual(MirroredWorks.workingSince(next.model.threadView), 1_000)
+    assert.isUndefined(MirroredWorks.workingSince({ ...next.model.threadView, runId: 'reply', busy: true }), "a reply's own turn is what the view follows")
+    const other = ThreadPanelPart.update(model, toView(ThreadViewMessage.ReceivedMirroredWork({ thread: 'elsewhere', work })))
+    assert.isNull(other.model.threadView.mirrored, "another thread's answer changes nothing")
   })
 
   it('a started turn resets the run control to that run', () => {

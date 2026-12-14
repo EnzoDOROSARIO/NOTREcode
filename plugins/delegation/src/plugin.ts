@@ -1,7 +1,7 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi, type ToolView, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { entries as catalogRows } from './exposures.ts'
-import { threadFactsContribution } from './thread-facts.ts'
+import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -893,20 +893,32 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        */
       /** How many of a thread's latest turns are read for subagents still running: a background one outlives its turn. */
       const recentTurns = 6
-      const running = (input: typeof delegationRunning.input.Type) =>
+      /** A thread's latest turns, newest first: any run `agent.run` starts, read from the run kinds. */
+      const recentTurnsOf = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const kinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
+          const turns = yield* Effect.forEach(kinds, kind => kernel.invoke(runsList, { kind, threadId, limit: recentTurns }), { concurrency: 'unbounded' })
+
+          return turns
+            .flat()
+            .toSorted((a, b) => b.updatedAt - a.updatedAt)
+            .slice(0, recentTurns)
+        })
+      /** The CLI subagents a thread's recent turns started, running and settled, each with the thread it is mirrored into. */
+      const mirroredSubagents = (threadId: string) =>
+        Effect.gen(function* () {
+          const perTurn = yield* Effect.forEach(yield* recentTurnsOf(threadId), turn => turnChildren({ threadId, runId: turn.runId }), { concurrency: 2 })
+
+          return perTurn.flat().filter(child => child.source === 'cli' && child.threadId !== null)
+        })
+      const running = (input: typeof delegationRunning.input.Type) =>
+        Effect.gen(function* () {
           const rows = yield* Effect.forEach(
             [...new Set(input.threads)],
             threadId =>
               Effect.gen(function* () {
-                const recent = (yield* Effect.forEach(kinds, kind => kernel.invoke(runsList, { kind, threadId, limit: recentTurns }), {
-                  concurrency: 'unbounded',
-                }))
-                  .flat()
-                  .toSorted((a, b) => b.updatedAt - a.updatedAt)
-                  .slice(0, recentTurns)
+                const recent = yield* recentTurnsOf(threadId)
                 const turn = recent[0]
                 if (turn === undefined) return []
                 // A CLI's background subagent outlives the turn that started it (owner 2026-12-12: the row listed none while
@@ -989,7 +1001,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           name: 'threads',
           run: settledSteps({ children: threadId => children({ threadId }), pollEvery: '500 millis' }),
         }),
-        threadFactsContribution,
+        SubagentFacts.contribution({ subagentsOf: mirroredSubagents }),
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
         contributeUi({
           plugin: 'delegation',

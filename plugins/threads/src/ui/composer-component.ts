@@ -172,6 +172,7 @@ const styles = {
 const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
   if (facts.preparing > 0) return 'Preparing the image…'
   if (answerAs !== '') return 'Type your own answer…'
+  if (facts.subagentWorking) return 'The subagent is working: a reply starts a turn of its own'
   if (!facts.busy) return `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`
   if (facts.answerWait) return 'Or write a message'
   return facts.busyEnter === 'queue' ? 'Queue a message for after this turn' : 'Steer the turn at its next step'

@@ -22,6 +22,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   draft: '',
   recalling: false,
   busy: false,
+  subagentWorking: false,
   answerWait: false,
   runId: '',
   pending: [],
@@ -75,6 +76,15 @@ describe('the composer reports what the person does', () => {
       s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.Submitted())
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
+    }),
+  )
+
+  // Owner 2026-12-14: a running subagent's thread read an idle "Reply" while its rows arrived.
+  it.effect("while the subagent a thread mirrors works, the field says so, and Enter still sends a reply of the thread's own", () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-subagent', { subagentWorking: true, draft: 'a reply' })
+      s.expect(field).toHaveAttribute('placeholder', 'The subagent is working: a reply starts a turn of its own')
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
     }),
   )
 

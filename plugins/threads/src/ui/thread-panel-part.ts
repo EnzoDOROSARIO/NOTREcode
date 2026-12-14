@@ -1299,7 +1299,10 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
   const { threadView, runControl } = model
   const answerWait = RunControlPart.waitsOnAnswer(runControl)
   // A question wait is said once, by the run card that holds the question: the header keeps it for screen readers only.
-  const words = answerWait ? undefined : runStateWords.get(runControl.state)
+  // A thread that mirrors a CLI subagent runs no turn of its own: the header says the subagent's state instead.
+  const shownState =
+    runControl.runId === '' && threadView.mirrored !== null ? (threadView.mirrored.state === 'working' ? 'running' : 'failed') : runControl.state
+  const words = answerWait ? undefined : runStateWords.get(shownState)
   threadHeaderChannels.of(inputs.panel).publish({
     scope: scopedId('').replace(/^--/u, ''),
     threadId: threadView.threadId,
@@ -1348,13 +1351,13 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
           h.span
             .attr('id', scopedId('run-state'))
             .class(styles.runState)
-            .attr('data-state', runControl.state)
+            .attr('data-state', shownState)
             .attr('data-waiting-on', answerWait ? 'answer' : undefined)
             .attr('aria-live', 'polite')
             .children(
               ...(words === undefined
-                ? [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : runControl.state)]
-                : [h.span.class(runDot(runControl.state)), h.span.class(styles.runWords).children(words)]),
+                ? [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
+                : [h.span.class(runDot(shownState)), h.span.class(styles.runWords).children(words)]),
             ),
         // One home per fact (owner round 44): Replay is the thread ⋯'s entry (`tab-menu-view.ts`); the bar draws only Back
         // to live, the way out of a replay.
