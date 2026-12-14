@@ -143,6 +143,62 @@ describe('fleet.exec', () => {
     deadline,
   )
 
+  // 20 s: a real worker, a real child, and one run directory the worker cannot delete.
+  it.live(
+    'a run whose directory cannot be deleted still answers its exit, and says so on stderr',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const runs = path.join(cluster.homes, 'worker-1', 'runs')
+          // Prints, holds the run open long enough for this test to take the write permission away, then exits green.
+          const script = 'console.log("ready"); setTimeout(() => process.exit(0), 2_000)'
+          const collecting = yield* Effect.forkScoped(
+            Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', script],
+                workspace: workspace.root,
+                timeoutMs: 60_000,
+              }),
+            ),
+          )
+          // The run directory exists once the snapshot is materialized: a bounded wait on the OS fact, not a fixed sleep.
+          const waitForRun = Effect.gen(function* () {
+            const present = yield* fs.readDirectory(runs)
+            if (present.length === 0) return yield* Effect.fail('not yet')
+
+            return present
+          })
+          const runDirectories = yield* waitForRun.pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }))
+          assert.strictEqual(runDirectories.length, 1)
+          const runDirectory = path.join(runs, runDirectories[0] ?? '')
+          // A directory with no write bit: removing what it holds now fails the way a real worker hit it.
+          yield* fs.chmod(runDirectory, 0o500)
+          const seen = Array.from(
+            yield* Effect.ensuring(
+              Fiber.join(collecting),
+              Effect.gen(function* () {
+                yield* fs.chmod(runDirectory, 0o700).pipe(Effect.ignore)
+                // A directory the worker kept is the next cache pass's job; this test removes it itself.
+                yield* fs.remove(runDirectory, { recursive: true, force: true }).pipe(Effect.ignore)
+              }),
+            ),
+          )
+          const exited = seen.filter(event => event._tag === 'Exited')
+          assert.deepStrictEqual(exited, [{ _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' }])
+          const stderr = seen.flatMap(event => (event._tag === 'Stderr' ? [event.text] : [])).join('')
+          assert.include(stderr, 'could not be deleted')
+          assert.include(stderr, 'the next cache pass retries')
+        }),
+      ),
+    20_000,
+  )
+
   // 15 s: a real worker over a loopback WebSocket plus real `node` processes.
   it.live(
     'streams one program stdout and stderr on a worker, feeds stdin, applies env (a null removes an inherited name), and ends with the exit',

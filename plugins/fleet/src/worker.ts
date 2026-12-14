@@ -462,6 +462,15 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       yield* removeRunDirectory(snapshotId)
     })
 
+  /**
+   * A run directory the worker could not delete is the worker's own cleanup problem, never the run's answer: the program
+   * already ended and its exit was read. It is reported on that run's stderr and left for the next cache pass, because a
+   * failure here used to fail the whole frame and the coordinator re-ran the shard (for `test:remote -- typecheck`, that
+   * meant the typecheck ran on the M4 after the worker had already answered — 2026-12-14).
+   */
+  const noteCleanup = (requestId: string, error: WorkerError) =>
+    send({ _tag: 'Output', requestId, stream: 'stderr', text: `[worker] ${error.message}; the next cache pass retries\n` }).pipe(Effect.ignore)
+
   /** How many run directories one cache report lists: enough to see what a worker holds, never a whole disk. */
   const cacheReportRuns = 200
 
@@ -757,7 +766,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
               }
               return Option.some(result)
             }),
-          () => endRun(message.snapshotId, true),
+          () => endRun(message.snapshotId, true).pipe(Effect.catch(error => noteCleanup(message.requestId, error))),
         ).pipe(
           Effect.flatMap(result =>
             Option.match(result, {
@@ -794,7 +803,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             const exit = yield* Effect.acquireUseRelease(
               beginRun(own),
               () => streamProgram(ownDirectory, message),
-              () => endRun(own, true),
+              () => endRun(own, true).pipe(Effect.catch(error => noteCleanup(message.requestId, error))),
             )
             if (exit === undefined) return
             // `signal` stays null: Effect's process handle reports a killed child as a failed exit code, not a signal name.
