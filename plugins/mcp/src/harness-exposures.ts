@@ -991,14 +991,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no events retained; next: notre events publish --source demo --type demo.ping',
     },
   },
-  // Federation, fleet and tests.
-  { _tag: 'Tool', operation: 'federation.installation.info', cli: { path: ['installation', 'info'] } },
-  { _tag: 'Tool', operation: 'capabilities.list' },
-  { _tag: 'Tool', operation: 'capabilities.grant' },
-  { _tag: 'Tool', operation: 'capabilities.accept' },
-  { _tag: 'Tool', operation: 'capabilities.revoke', destructive: true },
-  { _tag: 'Tool', operation: 'hosting.export', destructive: true },
-  { _tag: 'Tool', operation: 'hosting.import' },
   { _tag: 'Tool', operation: 'fleet.workers' },
   { _tag: 'Tool', operation: 'fleet.enroll' },
   { _tag: 'Tool', operation: 'fleet.run' },
@@ -1118,7 +1110,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
-  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
   {
     _tag: 'Internal',
     operation: 'events.watch',
@@ -1141,10 +1132,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
   { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
-  { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
-  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
-  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
-  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
   { _tag: 'Internal', operation: 'notify.reconcile', reason: 'producer seam: plugins page a snapshot of their open notifications through Notify' },
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },

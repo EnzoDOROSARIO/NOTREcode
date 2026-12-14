@@ -61,7 +61,7 @@ import {
   revocationsAccept,
 } from './contracts.ts'
 import { ThreadCarry } from './carry.ts'
-import { federationExposures } from './exposures.ts'
+import { catalogEntries as catalogRows, federationExposures } from './exposures.ts'
 import { KeyIdentities } from './identity.ts'
 import { PeerClient, peerTimeoutDefaultMs } from './peer-client.ts'
 import {
@@ -663,6 +663,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         })
 
       return [
+        whenLoaded(exposeTools({ name: 'federation-catalog', defaults: true, entries: catalogRows })),
         contribute(identitiesEnsure).impl({
           name: 'store',
           strength: 'default',

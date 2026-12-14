@@ -173,3 +173,30 @@ export const federationExposures: ReadonlyArray<Exposure> = [
     },
   },
 ]
+
+/** The harness catalog’s federation rows, moved next to the plugin that owns them (composition wave 6c). */
+export const catalogEntries: ReadonlyArray<Exposure> = [
+  { _tag: 'Tool', operation: 'federation.installation.info', cli: { path: ['installation', 'info'] } },
+
+  { _tag: 'Tool', operation: 'capabilities.list' },
+
+  { _tag: 'Tool', operation: 'capabilities.grant' },
+
+  { _tag: 'Tool', operation: 'capabilities.accept' },
+
+  { _tag: 'Tool', operation: 'capabilities.revoke', destructive: true },
+
+  { _tag: 'Tool', operation: 'hosting.export', destructive: true },
+
+  { _tag: 'Tool', operation: 'hosting.import' },
+
+  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
+
+  { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
+
+  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
+
+  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
+
+  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
+]
