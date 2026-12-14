@@ -1,10 +1,9 @@
 import { HtmlFiles } from '@effect/ui/html'
-import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
 import type { MessagePart } from '@notrecode/threads/contracts'
-import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
-import { KernelClient } from '../../kernel-client.ts'
+import type { KernelClient } from '@notrecode/web-plugin/client'
+import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
 
 /**
@@ -13,6 +12,9 @@ import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
  */
 
 const nameOf = (file: globalThis.File) => (file.name === '' ? 'pasted' : file.name)
+
+/** A stored attachment's part: the only part `uploadAttachments` answers (`messages.send`, `agent.queue.add`). */
+type AttachmentRefPart = Extract<MessagePart, { readonly _tag: 'AttachmentRef' }>
 
 /**
  * Reads files into pending attachments; files over the limit are reported by name instead, and so is each one whose read
@@ -86,12 +88,13 @@ export const loadImage = Effect.fn('image load')(function* (
   if (input.uri.startsWith('artifact:')) {
     const id = input.uri.slice('artifact:'.length)
     const base = viewer.artifactBase
-    if (base !== null) return `${base}${(yield* client.invoke(artifactsGet, { id })).handle.path}`
-    const found = yield* client.invoke(artifactsGet, { id, include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
+    if (base !== null) return `${base}${(yield* attachmentReads.of().get(client, { id })).handle.path}`
+    const found = yield* attachmentReads.of().get(client, { id, include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
     return found.base64 === null ? '' : `data:${found.thumbnail?.mediaType ?? found.artifact.mediaType};base64,${found.base64}`
   }
-  const image = yield* client
-    .invoke(fsReadImage, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
+  const image = yield* attachmentReads
+    .of()
+    .readImage(client, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
     .pipe(Effect.mapError(error => pathReadFailure(error, input.uri)))
 
   return `data:${image.mediaType};base64,${image.base64}`
@@ -106,14 +109,15 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
   input: { readonly threadId: string; readonly files: ReadonlyArray<Pending>; readonly correlationId: string },
 ) {
   return yield* Effect.forEach(input.files, file =>
-    client
-      .invoke(
-        artifactsPut,
+    attachmentReads
+      .of()
+      .put(
+        client,
         { base64: file.dataUrl, name: file.name, thread: input.threadId, pinned: true },
         input.correlationId === '' ? undefined : { correlationId: input.correlationId },
       )
       .pipe(
-        Effect.map((artifact): MessagePart => {
+        Effect.map((artifact): AttachmentRefPart => {
           const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
           const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
           return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }

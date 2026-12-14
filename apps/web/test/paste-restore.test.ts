@@ -4,6 +4,9 @@ import type { TransportClient } from '@notrecode/transport/client'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { restoredFiles } from '../src/web/shell/thread/paste-restore.ts'
+import { providePageViews } from './fixtures/page-views.ts'
+
+providePageViews()
 
 /**
  * Owner 2026-12-12: copying a message carries its attachments and annotations, and pasting it into the composer gives them

@@ -1,12 +1,19 @@
-import { agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '@notrecode/agent-loop/queue'
-import type { MessagePart } from '@notrecode/threads/contracts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
-import { Effect, Match } from 'effect'
+import { Effect, Match, Option, Schema } from 'effect'
 import type { Pending } from '@notrecode/threads/web/attachments'
-import { describeError } from '../../errors.ts'
-import type { KernelClient } from '../../kernel-client.ts'
+import { agentReads, type QueuedAttachment } from '@notrecode/web-plugin/agent-reads'
+import { describeError } from '@notrecode/web-plugin/errors'
+import type { KernelClient } from '@notrecode/web-plugin/client'
 import type { QueueChange } from '@notrecode/threads/web/queue-change'
 import { restoredFiles } from './paste-restore.ts'
+
+/** A refusal's words and recovery, as every kernel error carries them. */
+const Refusal = Schema.Struct({ message: Schema.String, hint: Schema.String })
+const refused = Schema.decodeUnknownOption(Refusal)
+
+/** A refused dialog's one line: its words and its recovery, in the page's own `message: hint.` shape. */
+const failureText = (error: unknown): string =>
+  Option.match(refused(error), { onNone: () => describeError(error), onSome: value => `${value.message}: ${value.hint}.` })
 
 /** What an edit took out of the queue, for the composer: its words and its files. */
 interface Edited {
@@ -26,7 +33,7 @@ interface Changed {
  * own: the annotations plugin restores the drafts a removed message held. A file that can no longer be read is left out
  * rather than failing the edit.
  */
-const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<MessagePart>): Effect.Effect<ReadonlyArray<Pending>> =>
+const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<QueuedAttachment>): Effect.Effect<ReadonlyArray<Pending>> =>
   Effect.map(
     restoredFiles(client, {
       files: parts.flatMap(part =>
@@ -58,18 +65,18 @@ export const runQueueChange = (
   const done: Changed = { error: '', edited: null }
   const change = input.change
   const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {
-    Move: change => Effect.as(client.invoke(agentQueueMove, { ...target, index: change.index }), done),
-    Remove: () => Effect.as(client.invoke(agentQueueRemove, target), done),
-    SendNow: () => Effect.as(client.invoke(agentQueueSend, target), done),
+    Move: change => Effect.as(agentReads.of().queue.move(client, { ...target, index: change.index }), done),
+    Remove: () => Effect.as(agentReads.of().queue.remove(client, target), done),
+    SendNow: () => Effect.as(agentReads.of().queue.send(client, target), done),
     RunNext: () =>
-      input.busy ? Effect.as(client.invoke(agentQueueMove, { ...target, index: 0 }), done) : Effect.as(client.invoke(agentQueueSend, target), done),
+      input.busy ? Effect.as(agentReads.of().queue.move(client, { ...target, index: 0 }), done) : Effect.as(agentReads.of().queue.send(client, target), done),
     Edit: () =>
-      Effect.flatMap(client.invoke(agentQueueRemove, target), found =>
+      Effect.flatMap(agentReads.of().queue.remove(client, target), found =>
         found.removed === null
           ? Effect.succeed(done)
           : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
       ),
-    Retry: () => Effect.as(client.invoke(agentQueueSend, target), done),
+    Retry: () => Effect.as(agentReads.of().queue.send(client, target), done),
     SendAgain: () =>
       dialogs
         .confirm({
@@ -80,8 +87,8 @@ export const runQueueChange = (
           tone: 'primary',
         })
         .pipe(
-          Effect.flatMap(confirmed => (confirmed ? Effect.as(client.invoke(agentQueueSend, target), done) : Effect.succeed(done))),
-          Effect.catch(busy => Effect.succeed({ error: `${busy.message}: ${busy.hint}.`, edited: null })),
+          Effect.flatMap(confirmed => (confirmed ? Effect.as(agentReads.of().queue.send(client, target), done) : Effect.succeed(done))),
+          Effect.catch(busy => Effect.succeed({ error: failureText(busy), edited: null })),
         ),
   })
   return run.pipe(Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })))
@@ -92,10 +99,10 @@ export const runQueueChange = (
  * the turn's next step instead of each opening a turn of its own.
  */
 export const steerQueued = (client: KernelClient['Service'], threadId: string): Effect.Effect<void, unknown> =>
-  Effect.flatMap(client.invoke(agentQueueList, { threadId }), listed =>
+  Effect.flatMap(agentReads.of().queue.list(client, { threadId }), listed =>
     Effect.forEach(
-      listed.messages.filter(queued => queued.state === 'queued'),
-      queued => client.invoke(agentQueueSend, { threadId, id: queued.id }),
+      listed.filter(queued => queued.state === 'queued'),
+      queued => agentReads.of().queue.send(client, { threadId, id: queued.id }),
       { discard: true },
     ),
   )

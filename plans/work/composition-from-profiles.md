@@ -568,3 +568,37 @@ row per provider, no new plugin edge), and it needs 3 seams against B's 5 packag
 state for the operations once the panel is out of the shell — the seams then delete themselves.
 
 The owner picks in the morning; the row stays `OPEN` until `apps/web/src/web/shell/thread/` holds no panel code.
+
+#### 13:30 — A's seam half is in the tree (`comp-4f-seams`): the moves are pure file moves now
+
+`@notrecode/web-plugin` gains seven page views: `page-url` (`PageUrlView`: the thread and the Replay playhead), `context-column`
+(`ContextColumnPlace`), `page-settings` (`PageSettings`: the `web.*` follow and one thread's setting), `fleet-link`
+(`FleetLink`, `FleetLinksView.watch/down/sentence`, `FleetCatalogView.agents/models/accounts`), `agent-reads` (`AgentReads`
+and its `AgentQueueReads`, the `AgentEvent` union, `ThreadModelRoute`, the agent/account/queued rows), `attachment-reads`
+(`AttachmentReads`: `artifacts.get/put/reveal` and `fs.readImage`), and `add-machine-draft` (moved out of `web-app`). The page
+names each view once at boot: `url-state.ts`, `web-settings.ts`, `context-column-state.ts`, and the new
+`shell/{fleet-link,agent-reads,attachment-reads}.ts`, called from `shell/page-registry.ts`.
+
+The seven files `apps/web/src/web/shell/thread/` still holds now read those views instead of the plugins they came from:
+`agent-loop` (`/contracts`, `/queue`), `ai-accounts`, `web-app` (`fleet-link`, `add-machine-draft`), `artifacts`,
+`tools-core` and `config`. That is what made the moves impossible: each of those plugins lists `@notrecode/threads`, so a
+`threads → X` import is a workspace cycle. Nothing in `shell/thread/` names one of them any more, and
+`node tooling/workspace-cycles/main.ts` is clean.
+
+Behaviour is identical: the page hands the plugin's **own** operations over (`agent.run`, `agent.steer`, `agent.events`,
+`agents.list`, `agent.queue.*`, `accounts.list`, `artifacts.*`, `fs.readImage`), so the transport's contract-drift check
+compares the real contracts; only the rows and events the panel names are the page's narrowed shapes, decoded by the plugin's
+schemas. The queue's contracts still load with the first queued message (the provider imports them lazily, as the panel did).
+
+G1: **71 keys / 197 offences → 72 keys / 192 offences**. Three provider rows join (`shell/agent-reads.ts` 4,
+`shell/attachment-reads.ts` 2, `shell/fleet-link.ts` 1) against six panel rows shrinking and two leaving
+(`thread-view-part` 33 → 27, `thread-panel-part` 18 → 17, `attachment-io` 3 → 1, `paste-restore` 2 → 1, `image-actions` and
+`queue-change-run` gone). The three providers are the rows the panel move then deletes with the panel; A20 stays `OPEN`
+until `apps/web/src/web/shell/thread/` holds no panel code. `packages/web-plugin` keeps no unused export (knip's cap is 0
+for it), so every view has its real consumer in the tree. Unit tests that run the panel's commands without booting the
+shell fill the views through `apps/web/test/fixtures/page-views.ts`.
+
+Next: the moves, in typecheck-green subsets over this line — `attachment-io`/`image-actions`/`paste-restore`/`queue-change-run`,
+then `composer-bar` + `thread-view-part`, then `thread-panel-part`, each importing `./attachments.ts`-style relatives once
+inside `plugins/threads/src/ui`. `plugins/threads` gains `@notrecode/runs` (the run card) and the `./web/run-control-part`
+row in `runs`' `notrecode.extends`; every test importing a moved path repoints at `@notrecode/threads/web/*`.

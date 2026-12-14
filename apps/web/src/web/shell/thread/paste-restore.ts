@@ -1,7 +1,7 @@
-import { artifactsGet } from '@notrecode/artifacts/contracts'
 import type { CopiedFile } from '@notrecode/web-plugin/clipboard'
 import { Effect } from 'effect'
-import type { KernelClient } from '../../kernel-client.ts'
+import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
+import type { KernelClient } from '@notrecode/web-plugin/client'
 import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
 
 /**
@@ -32,19 +32,22 @@ const dataUrlOf = (input: { readonly mediaType: string; readonly base64: string 
  */
 const restoredFile = (client: KernelClient['Service'], file: CopiedFile & { readonly imageRef?: string }): Effect.Effect<Pending | undefined> => {
   if (!file.uri.startsWith('artifact:')) return Effect.succeed(undefined)
-  return client.invoke(artifactsGet, { id: file.uri.slice('artifact:'.length), include: 'base64' }).pipe(
-    Effect.map(found => {
-      if (found.base64 === null || found.artifact.size > maxBytes) return undefined
-      const pending = {
-        name: file.name === '' ? (found.artifact.name ?? 'pasted') : file.name,
-        mediaType: found.artifact.mediaType,
-        size: found.artifact.size,
-        dataUrl: dataUrlOf({ mediaType: found.artifact.mediaType, base64: found.base64 }),
-      }
-      return file.imageRef === undefined ? pending : { ...pending, imageRef: file.imageRef }
-    }),
-    Effect.catch(() => Effect.succeed(undefined)),
-  )
+  return attachmentReads
+    .of()
+    .get(client, { id: file.uri.slice('artifact:'.length), include: 'base64' })
+    .pipe(
+      Effect.map(found => {
+        if (found.base64 === null || found.artifact.size > maxBytes) return undefined
+        const pending = {
+          name: file.name === '' ? (found.artifact.name ?? 'pasted') : file.name,
+          mediaType: found.artifact.mediaType,
+          size: found.artifact.size,
+          dataUrl: dataUrlOf({ mediaType: found.artifact.mediaType, base64: found.base64 }),
+        }
+        return file.imageRef === undefined ? pending : { ...pending, imageRef: file.imageRef }
+      }),
+      Effect.catch(() => Effect.succeed(undefined)),
+    )
 }
 
 /** Every file a message carried, read back in the order the message held them. */

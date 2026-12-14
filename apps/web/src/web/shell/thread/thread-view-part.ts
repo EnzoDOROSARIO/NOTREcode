@@ -1,17 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
-import {
-  AgentEvent,
-  agentEvents,
-  agentInterrupt,
-  agentRun,
-  agentSteer,
-  agentsList,
-  agentsOfThread,
-  isAgentProgress,
-  ThreadModelRoute,
-} from '@notrecode/agent-loop/contracts'
-import { accountsList } from '@notrecode/ai-accounts/contracts'
+import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
@@ -32,16 +21,16 @@ import { Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, S
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { describeError, explainError } from '../../errors.ts'
+import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { Format } from '@notrecode/web-plugin/format'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
-import { KernelClient } from '../../kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
-import { FleetCatalog, FleetLink, FleetLinks } from '@notrecode/web-app/fleet-link'
+import { FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
 import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
-import { pageRegistry } from '../page-registry.ts'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
 import {
@@ -67,14 +56,14 @@ import { DraftCaret, DraftSelection, ImageDraft } from '@notrecode/threads/web/i
 import { ComposerRecall, PromptRecall, RecallStep } from '@notrecode/threads/web/composer-recall'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
-import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-app/add-machine-draft'
+import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-plugin/add-machine-draft'
 import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
 import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
-import { followWebSettings } from '../../web-settings.ts'
-import { PageUrl } from '../../url-state.ts'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
@@ -101,8 +90,6 @@ const ImageMenu = Component.lazy('ImageMenu', () => import('@notrecode/threads/w
 /** A thread started in its own workspace or on another machine (`thread-start.ts`): its own chunk, on first use. */
 const startChunk = loadChunk(() => import('@notrecode/threads/web/thread-start'))
 /** Settings' contract is a chunk of its own (bundle-budget.test.ts): an open thread's route read fetches it. */
-const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
-
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
 
@@ -645,20 +632,23 @@ class LoadContext extends Command.Service<LoadContext>()('LoadContext', { args: 
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(agentsList, {}).pipe(
-          Effect.orElseSucceed(() => []),
-          Effect.map(agents => {
-            const agent = agents.find(candidate => candidate.isDefault) ?? agents[0]
-            return ThreadViewMessage.ReceivedContext({
-              me: client.participant.id,
-              // A page that may not list the agents (an invited guest) names none, so the server runs the thread's own.
-              agentId: agent?.id ?? '',
-              model: agent?.model ?? '',
-              agents: Object.fromEntries(agents.flatMap(each => (each.name === undefined || each.name === '' ? [] : [[each.id, each.name] as const]))),
-              profiles: agents.flatMap(each => (each.external === true || each.harness != null ? [] : [each.id])),
-            })
-          }),
-        )
+        agentReads
+          .of()
+          .agents(client, {})
+          .pipe(
+            Effect.orElseSucceed(() => []),
+            Effect.map(agents => {
+              const agent = agents.find(candidate => candidate.isDefault) ?? agents[0]
+              return ThreadViewMessage.ReceivedContext({
+                me: client.participant.id,
+                // A page that may not list the agents (an invited guest) names none, so the server runs the thread's own.
+                agentId: agent?.id ?? '',
+                model: agent?.model ?? '',
+                agents: Object.fromEntries(agents.flatMap(each => (each.name === undefined || each.name === '' ? [] : [[each.id, each.name] as const]))),
+                profiles: agents.flatMap(each => (each.external === true || each.harness != null ? [] : [each.id])),
+              })
+            }),
+          )
     }),
   )
 }
@@ -749,7 +739,7 @@ class LoadReplayPage extends Command.Service<LoadReplayPage>()('LoadReplayPage',
 /** The playhead in the address bar (`?at=`), so a link opens the replay where its sender was; `null` clears it. */
 const WriteReplayUrl = Command.make('WriteReplayUrl', { args: { at: Schema.NullOr(Schema.String) } }, ({ at }) =>
   Effect.sync(() => {
-    PageUrl.write({ at })
+    pageUrl.of().write({ at })
     return ThreadViewMessage.Replay({ event: ThreadReplayEvent.Settled() })
   }),
 )
@@ -1174,22 +1164,23 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
           if (route !== null && keepRoute)
-            yield* configContracts.pipe(
-              Effect.flatMap(config =>
-                client.invoke(config.configSet, { key: routeSetting, scope: 'thread', thread: threadId, value: route }, correlated(correlationId)),
-              ),
-            )
+            yield* pageSettings.of().setThread({ thread: threadId, key: routeSetting, value: route }).pipe(Effect.provideService(KernelClient, client))
           if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
-          const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
-          if (route !== null) input.route = route
-          if (agentId !== '') input.agent = agentId
-          if (model !== '') input.model = model
           const reasoningEffort = decodeEffort(effort)
-          if (Option.isSome(reasoningEffort)) input.reasoningEffort = reasoningEffort.value
-          return yield* client.invoke(agentRun, input, correlated(correlationId)).pipe(
-            Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId })),
-            Effect.catch(error => sendFailed(error, true)),
-          )
+          const input = {
+            threadId,
+            ...(route === null ? {} : { route }),
+            ...(agentId === '' ? {} : { agent: agentId }),
+            ...(model === '' ? {} : { model }),
+            ...(Option.isNone(reasoningEffort) ? {} : { reasoningEffort: reasoningEffort.value }),
+          }
+          return yield* agentReads
+            .of()
+            .run(client, input, correlated(correlationId))
+            .pipe(
+              Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId })),
+              Effect.catch(error => sendFailed(error, true)),
+            )
         }).pipe(Effect.catch(error => sendFailed(error, false, idempotencyKey)))
       }
     }),
@@ -1210,16 +1201,19 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
           Effect.flatMap(lost =>
             Option.isSome(lost)
               ? Effect.succeed(lost.value)
-              : client.invoke(agentSteer, { runId, text, mode }, correlated(correlationId)).pipe(
-                  Effect.map(result =>
-                    ThreadViewMessage.Steered({
-                      runId: result.runId,
-                      delivered: result.delivered,
-                      messageId: result.messageId ?? '',
-                      mode: result.mode ?? mode,
-                    }),
+              : agentReads
+                  .of()
+                  .steer(client, { runId, text, mode }, correlated(correlationId))
+                  .pipe(
+                    Effect.map(result =>
+                      ThreadViewMessage.Steered({
+                        runId: result.runId,
+                        delivered: result.delivered,
+                        messageId: result.messageId ?? '',
+                        mode: result.mode ?? mode,
+                      }),
+                    ),
                   ),
-                ),
           ),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error) }))),
         )
@@ -1253,14 +1247,10 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
         Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
-          // The queue's contract loads with the first queued message, not with the page.
-          const { agentQueueAdd } = yield* Effect.promise(() => import('@notrecode/agent-loop/queue'))
           const clientId = correlationId === '' ? senderId() : correlationId
           const attachments =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
-          const input: Types.Mutable<typeof agentQueueAdd.input.Type> = { threadId, text, clientId }
-          if (attachments.length > 0) input.attachments = attachments
-          yield* client.invoke(agentQueueAdd, input, correlated(clientId))
+          yield* agentReads.of().queue.add(client, { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }) }, correlated(clientId))
 
           return ThreadViewMessage.QueuedMessage()
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))))
@@ -1319,10 +1309,13 @@ class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { 
       const client = yield* KernelClient
 
       return ({ runId }) =>
-        client.invoke(agentInterrupt, { runId }).pipe(
-          Effect.map(() => ThreadViewMessage.Interrupted()),
-          Effect.catch(failed),
-        )
+        agentReads
+          .of()
+          .interrupt(client, { runId })
+          .pipe(
+            Effect.map(() => ThreadViewMessage.Interrupted()),
+            Effect.catch(failed),
+          )
     }),
   )
 }
@@ -1505,8 +1498,8 @@ const liveItemsOf = (model: ThreadViewModel) => {
     steers: model.steers,
     names: new Map(Object.entries(model.names)),
     expanded: model.expanded,
-    pinned: tool => pageRegistry.slotItems(`timeline.card:${tool}`).length > 0,
-    partViews: kind => pageRegistry.slotItems(`timeline.part:${kind}`).length > 0,
+    pinned: tool => pageRegistry.of().hasItems(`timeline.card:${tool}`),
+    partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
     foldsOpen: model.foldsOpen,
     seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
   }
@@ -2444,8 +2437,7 @@ const watchAgent = (threadId: string, replay: boolean, prefix = '') =>
   readStream(
     replay,
     `${prefix}agent:${threadId}`,
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
-      Stream.filter(isAgentProgress),
+    Stream.unwrap(KernelClient.use(client => Effect.succeed(agentReads.of().events(client, { threadId })))).pipe(
       Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
       Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
     ),
@@ -2491,18 +2483,19 @@ const readModelRoute = (thread: string, changed: boolean): Stream.Stream<ThreadV
     : Stream.unwrap(
         KernelClient.use(client =>
           Effect.gen(function* () {
-            const config = yield* configContracts
-            const found = yield* client.invoke(config.configGet, { thread, key: routeSetting })
-            const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found.settings[0]?.value)
+            const found = yield* pageSettings.of().thread({ thread, key: routeSetting })
+            const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found)
             if (Option.isNone(decoded)) return Stream.empty
             const route = decoded.value
             const prefix = route.model.split('/')[0] ?? ''
             // A paired server's thread runs there: its agents and accounts are that machine's, read through its link.
             const host = ThreadRow.hostOf(thread)
-            const readAgents: Effect.Effect<typeof agentsList.output.Type, unknown, KernelClient> =
-              host === '' ? client.invoke(agentsList, { includeModels: true }) : FleetCatalog.agents(host, { includeModels: true })
-            const readAccounts: Effect.Effect<typeof accountsList.output.Type, unknown, KernelClient> =
-              host === '' ? client.invoke(accountsList, {}) : FleetCatalog.accounts(host)
+            const readAgents: Effect.Effect<ReadonlyArray<AgentRow>, unknown, KernelClient> = host === ''
+              ? agentReads.of().agents(client, { includeModels: true })
+              : fleetLink.of().catalog.agents(host, { includeModels: true })
+            const readAccounts: Effect.Effect<ReadonlyArray<AccountRow>, unknown, KernelClient> = host === ''
+              ? agentReads.of().accounts(client)
+              : fleetLink.of().catalog.accounts(host)
             // Bounded: a server slow to list its agents or accounts still gets the chip its route, named by the account id.
             const [agents, accounts] = yield* Effect.all(
               [
@@ -2555,7 +2548,7 @@ const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, K
 /** Who the thread's turns run when the page names no agent; a server without the operation leaves the seat's wording. */
 const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
-    KernelClient.use(client => client.invoke(agentsOfThread, { thread: threadId })).pipe(
+    KernelClient.use(client => agentReads.of().ofThread(client, { thread: threadId })).pipe(
       Effect.map(agent => ThreadViewMessage.ReceivedThreadAgent({ thread: threadId, id: agent.id, name: agent.name ?? '' })),
       Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedThreadAgent({ thread: threadId, id: '', name: '' }))),
     ),
@@ -2623,9 +2616,10 @@ const preferencesOf = (values: { readonly toolCalls: SettingValue; readonly busy
  * Enter does while a turn runs) and `web.fontSize` (the conversation's text size). A page without the config plugin
  * keeps the defaults.
  */
-const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = followWebSettings(['web.toolCalls', 'web.busyEnter', 'web.fontSize']).pipe(
-  Stream.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })),
-)
+const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = pageSettings
+  .of()
+  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize'])
+  .pipe(Stream.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })))
 
 /** The delay between two markers while a replay plays at 1x. */
 const replayTickMillis = 800
@@ -2645,8 +2639,8 @@ const replaySubscriptions = <M>(
   const follow = scrub?.follow ?? null
   return [
     Subscription.make(`${prefix}replayUrl`, [model.threadId, model.opened], ([threadId]) =>
-      Stream.concat(Stream.make(undefined), PageUrl.changes).pipe(
-        Stream.map(() => PageUrl.read()),
+      Stream.concat(Stream.make(undefined), pageUrl.of().changes).pipe(
+        Stream.map(() => pageUrl.of().read()),
         Stream.filter(url => url.thread === threadId && url.at !== ''),
         Stream.map(url => replay(ThreadReplayEvent.Opened({ at: url.at }))),
       ),
@@ -2708,7 +2702,10 @@ const subscriptions = <M>(
                 Subscription.make(`${prefix}seen`, model.threadId, threadId => readSeen(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}access`, model.threadId, threadId => readAccess(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}fleet`, model.threadId, threadId =>
-                  FleetLinks.watch(threadId).pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
+                  fleetLink
+                    .of()
+                    .links.watch(threadId)
+                    .pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
@@ -2893,7 +2890,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.steers,
     model.names,
     model.expanded,
-    pageRegistry.version(),
+    pageRegistry.of().version(),
   ]
   if (inputs.length === lastRows.inputs.length && inputs.every((input, index) => input === lastRows.inputs[index])) return lastRows.items
   lastRows = { inputs, items: itemsOf(model) }
@@ -2960,7 +2957,7 @@ export const Recording = {
   }),
   streams: (model: ThreadViewModel): ReadonlyArray<RecordedStream> => [
     { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
-    { operation: agentEvents.id, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
+    { operation: agentEventsOperation, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
     { operation: 'config.get', stream: readModelRoute(model.threadId, false) },
   ],
@@ -2980,7 +2977,7 @@ export const pendingCall = (
     (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
   )
   if (row === undefined) return null
-  const view = pageRegistry.toolView(row.tool)
+  const view = pageRegistry.of().toolView(row.tool)
   return {
     tool: Format.toolLabel(row.tool),
     summary: Format.summarizeInput(row.input),

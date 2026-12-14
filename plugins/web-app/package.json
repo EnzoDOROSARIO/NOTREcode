@@ -14,7 +14,6 @@
     "./cli/servers": "./src/cli/servers.ts",
     "./ui/copy-url": "./src/ui/copy-url.ts",
     "./add-machine": "./src/ui/add-machine.ts",
-    "./add-machine-draft": "./src/ui/add-machine-draft.ts",
     "./fleet-link": "./src/ui/fleet-link.ts"
   },
   "dependencies": {

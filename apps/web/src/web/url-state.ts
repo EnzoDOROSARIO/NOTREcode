@@ -1,4 +1,5 @@
 import { addressChanges, urlRestoredEvent } from '@notrecode/web-plugin/address-changes'
+import { pageUrl, type UrlPatch } from '@notrecode/web-plugin/page-url'
 import { Option, Schema, Stream } from 'effect'
 
 /**
@@ -38,7 +39,7 @@ export class BootFlags {
 }
 
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
-export type UrlPatch = Readonly<Record<string, string | null>>
+export type { UrlPatch } from '@notrecode/web-plugin/page-url'
 
 /**
  * A Settings section: a shell tab (`general`, `plugins`), an island's own tab (`island:health`), a plugin's page
@@ -230,3 +231,14 @@ export class PageUrl {
     return where()?.search ?? ''
   }
 }
+
+// What a plugin's panel reads of the same address bar (`@notrecode/web-plugin/page-url`): the thread it shows and that
+// thread's Replay playhead. The panel moves into `plugins/threads` (`4f-panel`), and the page keeps the URL itself.
+pageUrl.provide({
+  read: () => {
+    const state = PageUrl.read()
+    return { thread: state.thread, at: state.at }
+  },
+  write: (changes, mode) => PageUrl.write(changes, mode),
+  changes: PageUrl.changes,
+})

@@ -10,7 +10,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema } from 'effect'
-import { AddMachineDraft, emptyMachineDraft } from './add-machine-draft.ts'
+import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-plugin/add-machine-draft'
 
 /**
  * Add a machine…, hung from the Runs on chip: the machines already paired (`web.servers`, a live dot from

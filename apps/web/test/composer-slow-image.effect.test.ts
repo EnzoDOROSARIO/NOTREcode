@@ -7,6 +7,9 @@ import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { appeared } from './fixtures/appeared.ts'
+import { providePageViews } from './fixtures/page-views.ts'
+
+providePageViews()
 
 /**
  * QA 2026-12-11 row 4: while a turn ran, a PNG was pasted and Queue pressed before its thumbnail arrived. The text went

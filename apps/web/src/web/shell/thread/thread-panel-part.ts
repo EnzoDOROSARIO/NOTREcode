@@ -8,12 +8,12 @@ import { Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import type { ContextColumnPlace } from '../context-column-state.ts'
+import type { ContextColumnPlace } from '@notrecode/web-plugin/context-column'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { TimelineRead } from '@notrecode/threads/timeline'
-import { KernelClient } from '../../kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -21,9 +21,9 @@ import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channe
 import { ComposerBar } from './composer-bar.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
-import { type FleetLink, FleetLinks } from '@notrecode/web-app/fleet-link'
+import { type FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
 import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
-import { PageUrl } from '../../url-state.ts'
+import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
@@ -367,7 +367,7 @@ const wrapped = <A, R, B>(commands: ReadonlyArray<Command.Command<A, R>>, wrap: 
 
 const saveTurnScope = Command.make('SaveTurnScope', { args: { panel: Schema.String, scope: TurnScope }, mode: 'queue' }, ({ panel, scope }) =>
   Effect.sync(() => {
-    PageUrl.write(turnUrl.patch({ instance: panel, values: { turnScope: scope } }), 'push')
+    pageUrl.of().write(turnUrl.patch({ instance: panel, values: { turnScope: scope } }), 'push')
     return ThreadPanelMessage.SavedTurnScope()
   }),
 )
@@ -1501,13 +1501,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 wrap: toThreadView,
                               }),
                             'core:reader': () =>
-                              FleetLinks.down(model.threadView.fleetLink)
+                              fleetLink.of().links.down(model.threadView.fleetLink)
                                 ? machineOffline(h, model.threadView.fleetLink)
                                 : model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue')
                                   ? viewOnly(h)
                                   : null,
                             'core:composer': () =>
-                              FleetLinks.down(model.threadView.fleetLink) ||
+                              fleetLink.of().links.down(model.threadView.fleetLink) ||
                               (model.threadView.threadId !== '' && !ThreadAccess.may(model.threadView.rights, 'queue'))
                                 ? null
                                 : h.div
@@ -1699,7 +1699,7 @@ const machineOffline = <M>(h: Html.H<M>, link: FleetLink) =>
     .attr('data-part', 'machine-offline')
     .attr('role', 'status')
     .class(styles.viewOnly)
-    .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), FleetLinks.sentence(link))
+    .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), fleetLink.of().links.sentence(link))
 
 /**
  * The folder chip: on the new-thread page the start bar's lead, browsing the chosen host's folders; on an open thread a

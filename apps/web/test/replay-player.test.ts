@@ -5,6 +5,9 @@ import { runsList } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { ReplayViewDivergence, threadReplay, type ReplayRun, type ThreadReplay } from '../src/web/replay/player.ts'
+import { providePageViews } from './fixtures/page-views.ts'
+
+providePageViews()
 
 /**
  * The web pilot: a `.notrereplay` drives the real thread view (`views/thread-view.ts`) — its dispatch, its Commands and its

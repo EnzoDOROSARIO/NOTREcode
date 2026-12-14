@@ -10,6 +10,9 @@ import { pageSettingsFixes } from '@notrecode/web-plugin/settings-fix'
 import { pageOperations, pageSlots, pageThemeDecorations, pageToolViews, pageTurns, type SlotSource } from '@notrecode/web-plugin/page-sources'
 import { pageRegistry as pluginPageRegistry } from '@notrecode/web-plugin/page-registry'
 import { Effect, Stream, Struct } from 'effect'
+import { provideAgentReads } from './agent-reads.ts'
+import { provideAttachmentReads } from './attachment-reads.ts'
+import { provideFleetLink } from './fleet-link.ts'
 import { registerSettingPickers } from './setting-pickers.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
@@ -100,3 +103,10 @@ pageTurns.provide(() => Stream.unwrap(Effect.promise(() => import('./turn-steps.
 
 // The theme cards' previews read the generated decorations table, which only the shell carries.
 pageThemeDecorations.provide(() => import('../theme-decorations.gen.ts').then(module => module.themeDecorations))
+
+// What a plugin's panel reads of the plugins that depend on `threads` itself (`fleet-link`, `agent-reads`,
+// `attachment-reads`): the panel moves into `plugins/threads` (`4f-panel`), so the page names these views once at boot,
+// as it names the registry above.
+provideFleetLink()
+provideAgentReads()
+provideAttachmentReads()

@@ -1,6 +1,6 @@
-import { artifactsReveal } from '@notrecode/artifacts/contracts'
 import { Effect, Schema } from 'effect'
-import type { KernelClient } from '../../kernel-client.ts'
+import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
+import type { KernelClient } from '@notrecode/web-plugin/client'
 
 /**
  * What an image's right-click menu runs (DSH's Copy image / Download / Show in Finder, owner round 12): loaded with the
@@ -51,6 +51,6 @@ export class ImageActions {
 
   /** Shows a stored image in the file manager of the machine notrecode runs on (`artifacts.reveal`). */
   static readonly reveal = Effect.fn('image reveal')(function* (client: KernelClient['Service'], uri: string) {
-    yield* client.invoke(artifactsReveal, { id: uri.slice('artifact:'.length) })
+    yield* attachmentReads.of().reveal(client, uri.slice('artifact:'.length))
   })
 }

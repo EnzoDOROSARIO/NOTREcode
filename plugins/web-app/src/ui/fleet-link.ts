@@ -11,8 +11,8 @@ import { ServerThreadIds } from '../server-thread-ids.ts'
  * while such a thread is open, so the composer's place can say the machine is off instead of a send that fails.
  * `readAt`: when the page read it, so the age it draws moves on with each read.
  */
-export const FleetLink = Schema.Struct({ host: Schema.String, status: Schema.String, lastSeenAt: Schema.NullOr(Schema.Number), readAt: Schema.Number })
-export type FleetLink = typeof FleetLink.Type
+const FleetLink = Schema.Struct({ host: Schema.String, status: Schema.String, lastSeenAt: Schema.NullOr(Schema.Number), readAt: Schema.Number })
+type FleetLink = typeof FleetLink.Type
 
 const Servers = Schema.Struct({
   servers: Schema.Array(
