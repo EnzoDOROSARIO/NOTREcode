@@ -23,13 +23,13 @@ type StartTurn = (
   input: (typeof agentRun)['input']['Type'],
 ) => Effect.Effect<(typeof agentRun)['output']['Type'], NonNullable<(typeof agentRun)['error']>['Type'] | InvokeError, Kernel>
 
-/** What a steer on a warm session's live turn answers, as `agent.steer` declares it. */
+/** What a steer on a warm session's live turn answers, as `agent.steer` declares it; none once that turn settled. */
 type SteerLive = (input: {
   readonly runId: string
   readonly warm: WarmTurn
   readonly text: string
   readonly mode: 'next-step' | 'now'
-}) => Effect.Effect<(typeof agentSteer)['output']['Type'], NonNullable<(typeof agentSteer)['error']>['Type'] | InvokeError, Kernel>
+}) => Effect.Effect<Option.Option<(typeof agentSteer)['output']['Type']>, NonNullable<(typeof agentSteer)['error']>['Type'] | InvokeError, Kernel>
 
 /** One CLI turn, with the CLI this boot resolved. */
 type TurnBody = (input: ExternalTurnInput) => ReturnType<ReturnType<typeof externalTurnBody>>

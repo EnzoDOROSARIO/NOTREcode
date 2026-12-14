@@ -147,16 +147,59 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       if (Option.isSome(line) && line.value.type === 'system') countTasks(line.value)
     }
   }
-  const expect = (uuid: string) =>
-    Effect.gen(function* () {
-      const known = tracked.get(uuid)
-      if (known !== undefined) return known
-      const entry = { delivered: yield* Deferred.make<void>(), applied: yield* Deferred.make<void>() }
+  /** Adds a message synchronously, so no line can settle the turn between the check and the add. */
+  const expectNow = (uuid: string) => {
+    const known = tracked.get(uuid)
+    if (known !== undefined) return known
+    const entry = { delivered: Deferred.makeUnsafe<void>(), applied: Deferred.makeUnsafe<void>() }
 
-      tracked.set(uuid, entry)
-      return entry
+    tracked.set(uuid, entry)
+    return entry
+  }
+  yield* Effect.sync(() => {
+    for (const uuid of uuids) expectNow(uuid)
+  })
+  /** Whether a wake turn read the result of the CLI's own turn. */
+  let woken = false
+  /** Set once a line settled the turn: nothing it reads afterwards answers a message, so no steer may join it. */
+  let closed = false
+  /** Steers that joined but whose message is not posted yet: the turn does not settle while one is pending. */
+  let reserving = 0
+  let reserved = Deferred.makeUnsafe<void>()
+  /**
+   * A steer joins the turn before it posts its message: the turn then waits for that message's answer, or the steer is
+   * refused (none) because the turn already settled and reads no more lines (incident 2026-12-14: a steer posted while
+   * the turn settled was written to a CLI nobody followed). `expect` adds the posted message; `release` leaves it
+   * unposted. Both end the reservation, once.
+   */
+  const reserve = Effect.sync(() => {
+    if (closed) return Option.none()
+    if (reserving === 0) reserved = Deferred.makeUnsafe<void>()
+    reserving += 1
+    let ended = false
+    const end = () => {
+      if (ended) return
+      ended = true
+      reserving -= 1
+      if (reserving === 0) Deferred.doneUnsafe(reserved, Effect.void)
+    }
+    return Option.some({
+      expect: (uuid: string) =>
+        Effect.sync(() => {
+          const entry = expectNow(uuid)
+          end()
+          return entry
+        }),
+      release: Effect.sync(end),
     })
-  yield* Effect.forEach(uuids, expect, { discard: true })
+  })
+  /** Whether every message is answered and no steer is still posting; waits for those before it settles the turn. */
+  const settles: Effect.Effect<boolean> = Effect.suspend(() => {
+    if (![...tracked.values()].every(entry => Deferred.isDoneUnsafe(entry.applied))) return Effect.succeed(false)
+    if (reserving > 0) return Effect.andThen(Deferred.await(reserved), settles)
+    closed = true
+    return Effect.succeed(true)
+  })
 
   /** Moves the messages a line names; true once every tracked message has its result. */
   const observe = (text: string) =>
@@ -175,19 +218,19 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
         return false
       }
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
-      if (wake) return line.value.user_message_uuids === undefined
+      if (wake && line.value.user_message_uuids === undefined) woken = true
       for (const uuid of line.value.user_message_uuids ?? []) {
         const entry = tracked.get(uuid)
         if (entry === undefined) continue
         yield* Deferred.succeed(entry.delivered, undefined)
         yield* Deferred.succeed(entry.applied, undefined)
       }
-      const pending = yield* Effect.forEach([...tracked.values()], entry => Deferred.isDone(entry.applied))
+      if (wake && !woken) return false
 
-      return pending.every(Boolean)
+      return yield* settles
     })
   return {
-    expect,
+    reserve,
     observe,
     seed,
     running: () => [...running],
@@ -718,7 +761,7 @@ export const runExternalProcess = <E>(
                 }
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
                 if (session !== undefined && tracker !== undefined) {
-                  ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, expect: tracker.expect })
+                  ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, reserve: tracker.reserve })
                   yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.unfollow(keeper.runId)))
                 }
                 if (prompt === undefined) return

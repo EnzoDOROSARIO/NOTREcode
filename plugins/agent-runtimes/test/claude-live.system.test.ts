@@ -1,15 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun, agentSteer } from '@notrecode/agent-loop'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsList, runsRecord, runsRecover, runsResume } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { Host } from '@notrecode/host'
 import { ClaudeSessions } from '../src/claude-session.ts'
+import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
 import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
 
@@ -483,6 +487,128 @@ describe('Now on a warm Claude Code turn', () => {
       assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
       assert.lengthOf(read, 3)
       assert.lengthOf(yield* spawnsOf(spawns), 1)
+    }),
+  )
+})
+
+describe('a message that arrives as a warm Claude Code turn ends', () => {
+  // Incident 2026-12-14 (thread dbe0ea6f, seq 260): the queue sent its row the moment the turn completed; agent.run found
+  // the finished turn's claim still recorded, joined it and started nothing, so the message sat unanswered.
+  live('a message the queue sends when the turn completes starts the next turn, answered once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'queued at the end' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'queued while the turn ran' })
+          assert.isNull(queued.sent, 'the turn still ran: the message waits in the queue')
+          yield* fs.writeFileString(files.gate, '')
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: each => each.includes('echo: queued while the turn ran') }),
+            Effect.timeout('20 seconds'),
+            Effect.catchTag('TimeoutError', () => Effect.map(messagesOf(thread.id), textOf)),
+          )
+          const turns = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 10 })
+
+          return { text, turns }
+        }),
+      )
+      assert.include(outcome.text, 'echo: queued while the turn ran', 'a turn answered the queued message')
+      assert.strictEqual(outcome.text.split('echo: queued while the turn ran').length - 1, 1, 'its answer was posted once')
+      assert.lengthOf(outcome.turns, 2, 'the queued message started a turn of its own')
+      const read = (yield* fs.readFileString(files.inputs)).split('\n').filter(Boolean)
+      assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
+    }),
+  )
+
+  live('a steer still posting when the turn reads its last result is answered by that turn, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const posting = yield* Deferred.make<void>()
+      const posted = yield* Deferred.make<void>()
+      // Holds the steer's post, so the turn reads its last result while the steer is between its check and its write.
+      const heldSteerPost = definePlugin({
+        id: 'test-held-steer-post',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesSend).around({
+            name: 'hold-steer-post',
+            wrap: next => input =>
+              input.parts.some(part => part._tag === 'Extension' && part.kind === steeredPartKind)
+                ? Effect.andThen(Effect.andThen(Deferred.succeed(posting, undefined), Deferred.await(posted)), next(input))
+                : next(input),
+          }),
+        ]),
+      })
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [heldSteerPost] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'steer at the end' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const steer = yield* Effect.forkChild(kernel.invoke(agentSteer, { runId: run.runId, text: 'late steer', mode: 'next-step' }))
+          yield* Deferred.await(posting)
+          yield* fs.writeFileString(files.gate, '')
+          // The turn has read its own answer; before the fix it then settled and stopped following its CLI.
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each.includes('echo: held turn') }),
+            Effect.timeout('15 seconds'),
+          )
+          const followedThrough = yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn === undefined }),
+            Effect.timeout('2 seconds'),
+            Effect.as(false),
+            Effect.catchTag('TimeoutError', () => Effect.succeed(true)),
+          )
+          yield* Deferred.succeed(posted, undefined)
+          // Before the fix the steer wrote to the connection the settled turn had closed, and never returned.
+          const steered = yield* Fiber.join(steer).pipe(Effect.timeout('10 seconds'), Effect.option)
+          assert.isTrue(Option.isSome(steered), 'the steer returned')
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: each => each.includes('echo: late steer') }),
+            Effect.timeout('20 seconds'),
+            Effect.catchTag('TimeoutError', () => Effect.map(messagesOf(thread.id), textOf)),
+          )
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+
+          return { text, settled, followedThrough }
+        }),
+      )
+      assert.isTrue(outcome.followedThrough, 'the turn kept following its CLI while the steer was posting')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.include(outcome.text, 'echo: late steer', 'a turn read and posted the steer’s answer')
+      assert.strictEqual(outcome.text.split('echo: late steer').length - 1, 1, 'its answer was posted once')
+      const read = (yield* fs.readFileString(files.inputs)).split('\n').filter(Boolean)
+      assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
     }),
   )
 })

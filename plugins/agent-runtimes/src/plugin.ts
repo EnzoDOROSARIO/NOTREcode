@@ -12,7 +12,7 @@ import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notreco
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Config, Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -261,19 +261,23 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * A steer on a warm session's running turn: posted to the thread, then written to the CLI's stdin named by the
        * message id (`next` joins the turn at its next tool boundary or becomes the next one; `now` interrupts first). The
        * turn waits for its answer too. SteerDelivery events say when the CLI started it (`delivered`) and answered it
-       * (`applied`).
+       * (`applied`). None when the turn settled before the steer joined it: nothing was posted or written.
        */
       const steerLive = (input: { readonly runId: string; readonly warm: WarmTurn; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
         Effect.gen(function* () {
+          const reservation = yield* input.warm.reserve
+          if (Option.isNone(reservation)) return Option.none()
           const kernel = yield* Kernel
-          const message = yield* kernel.invoke(messagesSend, {
-            thread: input.warm.threadId,
-            parts: [
-              { _tag: 'Text', text: input.text },
-              { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } },
-            ],
-          })
-          const progress = yield* input.warm.expect(message.id)
+          const message = yield* kernel
+            .invoke(messagesSend, {
+              thread: input.warm.threadId,
+              parts: [
+                { _tag: 'Text', text: input.text },
+                { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } },
+              ],
+            })
+            .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
+          const progress = yield* reservation.value.expect(message.id)
           const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
           yield* input.warm.write(ClaudeSessions.steerInput({ text: input.text, uuid: message.id, mode: input.mode, requestId }))
           const event = (state: 'queued' | 'delivered' | 'applied') =>
@@ -295,7 +299,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.forkIn(forkScope),
           )
 
-          return { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
+          return Option.some({ runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const })
         })
       /** Where a pending wake waits on disk, so a server that restarts while the task runs follows it again. */
       const wakeFile = (wake: { readonly keeperId: string; readonly after: number }) =>
@@ -681,10 +685,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // The claim under this lock is read before the journal: a caller that arrives while the first one is waiting
               // for `runs.start` to record its row finds no run yet, and must join that claim instead of claiming again.
               const pending = claims.get(thread.id)
+              // A claim outlives its run by the moment `runs.start` takes to return: a caller that arrives once the run
+              // settled (the queue sends on `completed`) would join a turn that reads nothing more (incident 2026-12-14).
+              const pendingState = pending === undefined ? undefined : yield* claimedState(pending.runId)
               const running: JoinedTurn | null =
-                pending === undefined
+                pending === undefined || pendingState === undefined || RunStates.isTerminal(pendingState)
                   ? yield* activeRun(thread.id, definition.id)
-                  : { runId: pending.runId, state: yield* claimedState(pending.runId), execution: pending.execution }
+                  : { runId: pending.runId, state: pendingState, execution: pending.execution }
               if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
                 return yield* joinRefusal(running.runId, input.execution, running.execution)
               const posted = input.message === undefined ? {} : yield* post(input.message)

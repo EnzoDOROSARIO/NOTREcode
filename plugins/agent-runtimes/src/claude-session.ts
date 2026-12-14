@@ -95,13 +95,22 @@ const steerInput = (input: { readonly text: string; readonly uuid: string; reado
 
 /**
  * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
- * S9), and where each written message is. The turn waits for the result of every message added with `expect`.
+ * S9), and where each written message is. The turn waits for the result of every message a reservation `expect`s.
  */
 export interface WarmTurn {
   readonly threadId: string
   readonly write: (text: string) => Effect.Effect<void>
-  /** Adds a message the turn answers before it settles: a steer joins the running turn, or becomes the CLI's next one. */
-  readonly expect: (uuid: string) => Effect.Effect<{ readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>
+  /**
+   * Joins the turn before the steer's message exists: the turn does not settle until the reservation `expect`s that
+   * message (it then answers it: a steer joins the running turn, or becomes the CLI's next one) or is `release`d. None
+   * once the turn settled: it reads no more lines, so the steer must start a turn of its own.
+   */
+  readonly reserve: Effect.Effect<
+    Option.Option<{
+      readonly expect: (uuid: string) => Effect.Effect<{ readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>
+      readonly release: Effect.Effect<void>
+    }>
+  >
 }
 const turns = new Map<string, WarmTurn>()
 

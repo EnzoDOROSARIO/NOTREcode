@@ -3,7 +3,7 @@ import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
@@ -28,8 +28,10 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
         const mode = sources.queuesSteering ? 'next-step' : (input.mode ?? 'next-step')
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
-        if (warm !== undefined) return yield* sources.steerLive({ runId: input.runId, warm, text: input.text, mode })
-        if (mode === 'now')
+        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, text: input.text, mode })
+        if (Option.isSome(live)) return live.value
+        // A warm turn that settled before the steer joined it reads nothing more: the message waits for the next turn.
+        if (mode === 'now' && warm === undefined)
           return yield* new SteerUnsupported({
             runId: input.runId,
             mode,
