@@ -3,10 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { Cause, Effect, Fiber, FileSystem, Option, Path, Queue } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TestClock } from 'effect/testing'
-import { openTuiReplay, type TuiReplayViewer } from '@notrecode/replay-plugin/tui/viewer'
-import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
-import { keyInput } from './harness.ts'
-import { tuiLoop } from '../src/loop-host.ts'
+import { openTuiReplay, type TuiReplayViewer } from '../src/tui/viewer.ts'
+import { tuiReplayOperations } from '../src/tui/scene.ts'
+import { tuiLoop, keyInput } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * A recording opened from a file can reach the end of its input: a person piped keys into a script, or closed the
@@ -87,7 +86,11 @@ describe('the replay viewer at the end of its input', () => {
         const file = path.join(import.meta.dirname, '..', 'artifacts', 'h3-replay-input-end.txt')
         const text = `${samples(output)}\n`
         if (process.env['NOTRECODE_SCREENSHOTS'] === '1') yield* fs.writeFileString(file, text)
-        assert.strictEqual(yield* fs.readFileString(file), text, 'apps/tui/artifacts/h3-replay-input-end.txt drifted; refresh it with NOTRECODE_SCREENSHOTS=1')
+        assert.strictEqual(
+          yield* fs.readFileString(file),
+          text,
+          'plugins/replay/artifacts/h3-replay-input-end.txt drifted; refresh it with NOTRECODE_SCREENSHOTS=1',
+        )
       }),
     )
   })

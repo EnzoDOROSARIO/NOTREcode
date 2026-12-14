@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { maskFrameText } from '../src/tui/frames.ts'
+import { maskFrameText } from '@notrecode/cli-plugin/tui'
 
 /** What a captured frame masks so it compares on every host: the pairing lease and the machine a receipt names. */
 describe('the frame mask', () => {

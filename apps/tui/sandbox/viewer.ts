@@ -3,6 +3,8 @@ import type { FileSystem, Path, PlatformError } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { SceneIndex, type SceneIndexEntry, type SceneIndexError } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+
+export { SceneIndex, SceneKernel }
 import type { Model } from '../src/app/model.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
 import type { Frame } from '../src/app/view.ts'

@@ -3,11 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { Codec, ReplayMalformed, type ReplayManifest, replayFormatVersion } from '@notrecode/replay'
 import { Cause, Effect, Exit, Option, Queue, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { ReplayUnsettled } from '@notrecode/replay-plugin/tui/divergence'
-import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
-import { openTuiReplay } from '@notrecode/replay-plugin/tui/viewer'
-import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
-import { tuiLoop } from '../src/loop-host.ts'
+import { ReplayUnsettled } from '../src/tui/divergence.ts'
+import { startTuiRecording } from '../src/tui/recorder.ts'
+import { openTuiReplay } from '../src/tui/viewer.ts'
+import { tuiReplayOperations } from '../src/tui/scene.ts'
+import { tuiLoop } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * An archive nothing can be drawn from, and a recording that never quiesced: both are the person's file or session

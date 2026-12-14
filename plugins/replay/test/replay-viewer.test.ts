@@ -2,10 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { openTuiReplay, viewerControls } from '@notrecode/replay-plugin/tui/viewer'
-import { tuiReplayOperations } from '@notrecode/replay-plugin/tui-scene'
-import { makeTestTerminal } from './harness.ts'
-import { tuiLoop } from '../src/loop-host.ts'
+import { openTuiReplay, viewerControls } from '../src/tui/viewer.ts'
+import { tuiReplayOperations } from '../src/tui/scene.ts'
+import { tuiLoop, makeTestTerminal } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The TUI player a person opens: the committed archive drawn into a terminal through `space`, the arrows, `home`/`end`

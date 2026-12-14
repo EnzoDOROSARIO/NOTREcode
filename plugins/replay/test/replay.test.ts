@@ -5,16 +5,23 @@ import { Host } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Archive, Codec, type ReplayRecord } from '@notrecode/replay'
-import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { TuiReplayDivergence } from '@notrecode/replay-plugin/tui/divergence'
-import { tuiReplay, type TuiReplayRun } from '@notrecode/replay-plugin/tui/player'
-import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
-import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
-import { runTui } from '../src/runtime.ts'
-import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { loopFrame, tuiLoop } from '../src/loop-host.ts'
+import { TuiReplayDivergence } from '../src/tui/divergence.ts'
+import { tuiReplay, type TuiReplayRun } from '../src/tui/player.ts'
+import { startTuiRecording } from '../src/tui/recorder.ts'
+import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '../src/tui/scene.ts'
+import {
+  tuiLoop,
+  loopFrame,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  demoPlugin,
+  type Seen,
+  localConnection,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * A session recorded through the real loop (`runTui`, a real kernel, a real SQLite home) and replayed through the TUI's

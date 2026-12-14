@@ -1,14 +1,21 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
-import { tuiReplayOperations as operations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
-import { openTuiReplay, viewerControls } from '@notrecode/replay-plugin/tui/viewer'
-import { runTui } from '../src/runtime.ts'
-import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { loopFrame, tuiLoop } from '../src/loop-host.ts'
+import { startTuiRecording } from '../src/tui/recorder.ts'
+import { tuiReplayOperations as operations, tuiReplayProjectors as projectors } from '../src/tui/scene.ts'
+import { openTuiReplay, viewerControls } from '../src/tui/viewer.ts'
+import {
+  tuiLoop,
+  loopFrame,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  demoPlugin,
+  type Seen,
+  localConnection,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The product round trip, at the surfaces a person uses: a short session is driven through the real TUI loop (a real

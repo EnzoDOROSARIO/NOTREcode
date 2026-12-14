@@ -56,6 +56,36 @@
           "kind": "unit",
           "file": "apps/cli/test/replay.test.ts",
           "test": "a bare group prints its two verbs, and a file that is not a recording says which line or version refused it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/replay/test/replay-roundtrip.system.test.ts",
+          "test": "a recorded session opens in the player on its own frames, and twice in a row draws the same ones"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay.test.ts",
+          "test": "records a real session, and replays it to the same frames twice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay-quit-batch.test.ts",
+          "test": "records the call the command made, so the replay folds the same session"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay-viewer.test.ts",
+          "test": "opens the archive paused, steps with the arrows and quits on q"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/replay-empty-archive.test.ts",
+          "test": "opening it fails with ReplayMalformed, not a defect"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/replay/test/h3-replay-input-end.test.ts",
+          "test": "ending the input after → draws frame 2 and exits"
         }
       ]
     }

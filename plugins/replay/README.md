@@ -24,7 +24,8 @@ Record a terminal session to a `.notrereplay` and play one back offline, with no
 The TUI loop and its raw terminal are `apps/tui` and `apps/cli` code, which a plugin may not import. The CLI lends them
 through `TuiLoopHost` (`@notrecode/cli-plugin/tui`): the loop as data (`step`, `view`, the commands, the subscriptions,
 the painter, the input decoder), the live TUI on a kernel with the recorder's taps, and the raw terminal. The tests that
-fold a real session stay in `apps/tui/test/replay*.test.ts`, because they drive the TUI's own loop.
+fold a real session live in `test/replay*.test.ts` and drive the app's own loop through the TUI test boot
+(`@notrecode/cli-plugin/testing/tui`, registered by `apps/tui/test/tui-boot.ts`).
 
 The offline web player (`?replay`) stays in `apps/web/src/web/replay/` until the thread view it folds through
 (`ThreadViewPart`, `Recording`, the timeline and the scrubber) is lent to plugins (composition plan, 4f-panel).

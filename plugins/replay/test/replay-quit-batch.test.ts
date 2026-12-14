@@ -1,15 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Archive, Codec } from '@notrecode/replay'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { tuiReplay } from '@notrecode/replay-plugin/tui/player'
-import { startTuiRecording } from '@notrecode/replay-plugin/tui/recorder'
-import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '@notrecode/replay-plugin/tui-scene'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
-import { loopFrame, tuiLoop } from '../src/loop-host.ts'
+import { tuiReplay } from '../src/tui/player.ts'
+import { startTuiRecording } from '../src/tui/recorder.ts'
+import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '../src/tui/scene.ts'
+import { tuiLoop, loopFrame, runTui, makeFrames, makeTestTerminal, scratchHome, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * A message and ctrl+q in one batch: the loop applies both, the first forks a command and the second ends the session.

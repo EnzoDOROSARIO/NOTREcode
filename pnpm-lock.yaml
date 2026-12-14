@@ -733,9 +733,6 @@ importers:
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay
-      '@notrecode/replay':
-        specifier: workspace:*
-        version: link:../../packages/replay
       '@notrecode/reviews':
         specifier: workspace:*
         version: link:../../plugins/reviews
@@ -812,9 +809,6 @@ importers:
       '@notrecode/processes':
         specifier: workspace:*
         version: link:../../plugins/processes
-      '@notrecode/replay-plugin':
-        specifier: workspace:*
-        version: link:../../plugins/replay
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../plugins/workspace
@@ -7335,9 +7329,18 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@notrecode/replay':
         specifier: workspace:*
         version: link:../../../packages/replay

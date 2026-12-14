@@ -12,7 +12,7 @@ import { darkTheme } from '../src/app/theme.ts'
 import type { Frame } from '../src/app/view.ts'
 import { view } from '../src/app/view.ts'
 import { makeRawDecoder } from '../src/input/raw.ts'
-import { maskFrameText } from '@notrecode/replay-plugin/tui/frames'
+import { maskFrameText } from '@notrecode/cli-plugin/tui'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 

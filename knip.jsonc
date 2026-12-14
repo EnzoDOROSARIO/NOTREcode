@@ -177,9 +177,10 @@
     },
     "apps/tui": {
       // `node --run sandbox:tui` launches the repository-only scene browser, which is never a `notre` command.
-      // `node apps/tui/scripts/replay-transcript.ts` regenerates the committed player transcript after a new fixture.
       // `notre tui --hot` loads `src/hot/entry.ts` by path through Vite's module runner; it is the module a save replaces.
-      "entry": ["bench/*.ts", "sandbox/main.ts", "scripts/*.ts", "src/hot/entry.ts"],
+      // `test/tui-boot.ts` is loaded by path on the first `@notrecode/cli-plugin/testing/tui` import: the app registers the
+      // TUI loop test boot there, and nothing imports it, which keeps the plugin package free of a dependency on the app.
+      "entry": ["bench/*.ts", "sandbox/main.ts", "src/hot/entry.ts", "test/tui-boot.ts"],
     },
     "apps/web": {
       // The service worker install.ts registers by URL, and index.html loads theme-boot.js by path; a browser probe in test/fixtures is imported by URL from a page.

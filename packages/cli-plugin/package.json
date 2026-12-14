@@ -17,7 +17,9 @@
     "./testing/clock": "./src/testing-clock.ts",
     "./testing/scratch": "./src/testing-scratch.ts",
     "./testing/recording": "./src/testing-recording.ts",
-    "./testing/checkout": "./src/testing-checkout.ts"
+    "./testing/checkout": "./src/testing-checkout.ts",
+    "./testing/tui": "./src/testing-tui.ts",
+    "./testing/tui-registry": "./src/testing-tui-registry.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
