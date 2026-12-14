@@ -22,11 +22,17 @@ interface Orphan {
   readonly command: string
 }
 
-const execute = (
-  argv: ReadonlyArray<string>,
-  files: Readonly<Record<string, string>> = {},
-  options: { readonly path?: string; readonly shell?: string } = {},
-) =>
+interface ExecuteOptions {
+  readonly path?: string
+  readonly shell?: string
+  /**
+   * Executables written into a `bin` directory that `{bin}` names, so a case can break one stage (`awk`, `sort`) ahead of
+   * the host's own: a rule that answers with nothing when a stage dies is what the gate reads as clean.
+   */
+  readonly bins?: Readonly<Record<string, string>>
+}
+
+const execute = (argv: ReadonlyArray<string>, files: Readonly<Record<string, string>> = {}, options: ExecuteOptions = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -38,13 +44,26 @@ const execute = (
       written[name] = path.join(directory, name)
       yield* fs.writeFileString(written[name] ?? '', content)
     }
-    const resolved = argv.map(argument => Object.entries(written).reduce((value, [name, file]) => value.replaceAll(`{${name}}`, file), argument))
+    const bin = options.bins === undefined ? undefined : path.join(directory, 'bin')
+    if (bin !== undefined) {
+      yield* fs.makeDirectory(bin)
+      for (const [name, content] of Object.entries(options.bins ?? {})) {
+        const file = path.join(bin, name)
+        yield* fs.writeFileString(file, content)
+        yield* fs.chmod(file, 0o755)
+      }
+    }
+    const substitute = (value: string) => {
+      const named = Object.entries(written).reduce((text, [name, file]) => text.replaceAll(`{${name}}`, file), value)
+      return bin === undefined ? named : named.replaceAll('{bin}', bin)
+    }
+    const resolved = argv.map(substitute)
     const handle = yield* spawner.spawn(
       ChildProcess.make(options.shell ?? 'bash', resolved, {
         cwd: repoRoot,
         // The gate runs its steps from a non-login shell whose PATH starts at /usr/bin: a rule that only works with a
         // package manager's awk ahead of the system one is red there, which is what this option reproduces.
-        env: options.path === undefined ? {} : { PATH: options.path },
+        env: options.path === undefined ? {} : { PATH: substitute(options.path) },
         extendEnv: true,
         stdin: 'ignore',
       }),
@@ -172,6 +191,66 @@ describe('orphan-sweep', () => {
       const result = yield* runSourced(`orphan_pids 60 ${root}/gate-wt < {ps}`, { ps })
       assert.strictEqual(result.code, 0, result.stderr)
       assert.deepStrictEqual(result.stdout.trim().split('\n'), ['601'])
+    }),
+  )
+
+  /**
+   * The gate sweeps what this prints and the periodic check reports it, so "exit 0, nothing printed" is read as "no
+   * orphan was left behind". A stage that dies must therefore never leave that shape behind: the 26 recorded flakes of
+   * this file were exactly `exit 0` with an empty selection, while the failing stage's own message was the only sign of
+   * it. Each case below breaks one stage of the pipeline the rule runs through.
+   */
+  it.effect('a broken awk is a loud failure, never an empty selection the gate reads as clean', () =>
+    Effect.gen(function* () {
+      const ps = dump(`  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`)
+      const result = yield* execute(
+        [script, '--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
+        { ps },
+        {
+          bins: { awk: '#!/bin/sh\necho "awk: newline in string" >&2\nexit 2\n' },
+          path: '{bin}:/usr/bin:/bin:/usr/sbin:/sbin',
+          shell: '/bin/bash',
+        },
+      )
+      assert.strictEqual(result.code, 3, `a failed stage exits 3, never 0 with nothing printed: ${result.stderr}`)
+      assert.match(result.stderr, /stage: awk/u)
+      assert.strictEqual(result.stdout, '')
+    }),
+  )
+
+  it.effect('a broken sort is a loud failure too, and the selection it could not order is not printed as none', () =>
+    Effect.gen(function* () {
+      const ps = dump(`  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`)
+      const result = yield* execute(
+        [script, '--root', `${root}/gate-wt`, '--budget-seconds', '0', '--ps-file', '{ps}'],
+        { ps },
+        {
+          bins: { sort: '#!/bin/sh\necho "sort: not today" >&2\nexit 1\n' },
+          path: '{bin}:/usr/bin:/bin:/usr/sbin:/sbin',
+          shell: '/bin/bash',
+        },
+      )
+      assert.strictEqual(result.code, 3, `a failed sort exits 3, never 0 with nothing printed: ${result.stderr}`)
+      assert.match(result.stderr, /stage: sort/u)
+      assert.strictEqual(result.stdout, '')
+    }),
+  )
+
+  it.effect('a stage missing from PATH is refused by name, before its absence can answer as clean', () =>
+    Effect.gen(function* () {
+      const ps = dump(`  401     1 00:05:00 /usr/bin/node ${root}/gate-wt/a.ts`)
+      const result = yield* execute(
+        [script, '--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids', '--ps-file', '{ps}'],
+        { ps },
+        {
+          bins: {},
+          path: '{bin}',
+          shell: '/bin/bash',
+        },
+      )
+      assert.strictEqual(result.code, 3, `a missing stage exits 3, never 0: ${result.stderr}`)
+      // `cut` is the first stage the `--pids` form runs through, so it is the one this PATH lacks: the refusal names it.
+      assert.match(result.stderr, /required tool\(s\) not on PATH: cut/u)
     }),
   )
 
