@@ -112,7 +112,7 @@ is a surface computed from it.
 
 Recorded: [`apps/cli/artifacts/tool-context-mcp.txt`](../apps/cli/artifacts/tool-context-mcp.txt),
 [`tool-context-webmcp.txt`](../apps/cli/artifacts/tool-context-webmcp.txt),
-[`tools-surface.txt`](../apps/cli/artifacts/tools-surface.txt).
+[`tools-surface.txt`](../plugins/mcp/artifacts/tools-surface.txt).
 
 ## 5. Tests (each checked red without the change)
 

@@ -205,7 +205,7 @@ and per-thread scope.
 5. [test/surface.test.ts](test/surface.test.ts): the surface selection, and through an MCP client on a 120-tool catalog
    a small `tools/list`, search → describe → `tools.call` of a hidden tool, guards kept, `claude-code` flat.
    `apps/cli/test/tool-context.system.test.ts` proves the same with the real catalog over `notre mcp serve` and in a browser.
-6. CLI: `apps/cli/test/mcp.test.ts` (`notre tools`, `notre tool`, `notre mcp add/list/refresh/remove`) and
+6. CLI: `plugins/mcp/test/mcp-cli.test.ts` (`notre tools`, `notre tool`, `notre mcp add/list/refresh/remove`) and
    `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `notre mcp serve`, creates and lists a thread).
 
 ## Open

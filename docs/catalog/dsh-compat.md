@@ -1,6 +1,6 @@
 ---
 readme: plugins/dsh-compat/README.md
-recordings: apps/cli/artifacts/dsh-inspect.txt, apps/cli/artifacts/dsh-import.txt, apps/cli/artifacts/dsh-sync.txt
+recordings: plugins/dsh-compat/artifacts/dsh-inspect.txt, plugins/dsh-compat/artifacts/dsh-import.txt, plugins/dsh-compat/artifacts/dsh-sync.txt
 ---
 
 Load existing DSH/Cordis plugins unmodified, each isolated in its own process, their tools exposed as NOTREcode operations; map DSH profiles. Off by default.

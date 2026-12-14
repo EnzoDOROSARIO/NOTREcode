@@ -6,8 +6,10 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/tools-core": "workspace:*"
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/webmcp": "workspace:*"
   }
 }

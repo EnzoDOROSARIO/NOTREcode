@@ -4804,6 +4804,9 @@ importers:
       '@notrecode/agent-plan':
         specifier: workspace:*
         version: link:../../agent-plan
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/dsh-compat':
         specifier: workspace:*
         version: link:..
@@ -5872,6 +5875,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -5881,6 +5887,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
+      '@notrecode/webmcp':
+        specifier: workspace:*
+        version: link:../../webmcp
 
   plugins/members:
     dependencies:

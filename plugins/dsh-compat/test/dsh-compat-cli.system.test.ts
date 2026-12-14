@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { runCliIn, type CliResult } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
 import { Effect, FileSystem, Path } from 'effect'
-import { type CliResult, recordOutput, runCliIn } from './harness.ts'
 
 // Boots the runtime per command and each DSH plugin starts its own confined Node child with real Cordis: seconds per step.
 const boots = 120_000
@@ -29,13 +30,14 @@ describe.skipIf(!hasDshfiles)('notre dsh: DSH plugins loaded unmodified', () => 
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
             name,
             command: `notre ${args.join(' ').replaceAll(dshfiles, '<dshfiles>')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
             replace: [
               [root, '<tmp>'],
               [dshfiles, '<dshfiles>'],
-              [import.meta.dirname.replace(/\/apps\/cli\/test$/u, ''), '<repo>'],
+              [path.resolve(import.meta.dirname, '..', '..', '..'), '<repo>'],
               [globalThis.process.execPath, '<node>'],
             ],
           })

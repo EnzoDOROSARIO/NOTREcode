@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
 import { PageToolsLayout } from '@notrecode/webmcp/cli/page'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { Effect, Path, type Scope } from 'effect'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -193,6 +195,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const path = yield* Path.Path
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         assert.isTrue((yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])).success)
         assert.isTrue((yield* run(['mcp', 'add', 'local', '--', 'node', '-e', ''])).success)
@@ -215,7 +218,13 @@ describe('exposed tools and MCP servers on the CLI', () => {
           '$ notre mcp logout offline --yes',
           out.output.trimEnd(),
         ].join('\n')
-        yield* recordOutput({ name: 'mcp-login', command: 'notre mcp add offline --url http://127.0.0.1:9/mcp', text, replace: [] })
+        yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          name: 'mcp-login',
+          command: 'notre mcp add offline --url http://127.0.0.1:9/mcp',
+          text,
+          replace: [],
+        })
       }),
     20_000,
   )

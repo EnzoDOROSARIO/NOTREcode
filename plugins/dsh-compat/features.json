@@ -18,8 +18,8 @@
           "file": "plugins/dsh-compat/test/dsh-compat.system.test.ts",
           "test": "client UI (mermaid-diagrams) loads but serves nothing; a library (jj-cli) is reported as not a Host plugin"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-inspect.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-inspect-unsupported.txt" }
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-inspect.txt" },
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-inspect-unsupported.txt" }
       ]
     },
     {
@@ -40,8 +40,8 @@
           "file": "plugins/dsh-compat/test/mapping.test.ts",
           "test": "maps packages and tools onto plugin and operation ids"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-import.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-enable.txt" }
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-import.txt" },
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-enable.txt" }
       ]
     },
     {
@@ -99,7 +99,7 @@
           "file": "plugins/dsh-compat/test/native-ports.test.ts",
           "test": "give every import a plugin id, operation ids, tool names and a CLI group of its own"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-generated-command.txt" }
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-generated-command.txt" }
       ]
     },
     {
@@ -111,10 +111,10 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/cli/test/dsh-compat.system.test.ts",
+          "file": "plugins/dsh-compat/test/dsh-compat-cli.system.test.ts",
           "test": "enable dsh-compat, inspect, import (plugins.install, isolated), run the imported tools, sync, and report an unsupported shape"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-sync.txt" }
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-sync.txt" }
       ]
     },
     {
@@ -154,7 +154,7 @@
           "file": "plugins/dsh-compat/test/policies.test.ts",
           "test": "a profile with no policies row converts nothing"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/dsh-policies.txt" }
+        { "kind": "cli", "recording": "plugins/dsh-compat/artifacts/dsh-policies.txt" }
       ]
     }
   ]
