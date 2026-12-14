@@ -1,4 +1,6 @@
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -25,6 +27,7 @@ import {
   watchtowerScan,
   watchtowerSources,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { Extractors } from './extract.ts'
 import { buildFeatureMap } from './featuremap.ts'
 import { makeGit, makeRunner } from './git.ts'
@@ -278,6 +281,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
             ]
 
       return [
+        whenLoaded(exposeTools({ name: 'watchtower-catalog', defaults: true, entries: catalogRows })),
         DecisionCallers.declare({
           plugin: 'watchtower',
           callers: [
