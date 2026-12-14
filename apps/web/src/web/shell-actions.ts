@@ -2745,6 +2745,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded })],
   }),
   action({
+    name: 'context.width',
+    affects: ['context.column'],
+    paletteless: "it needs a width: the context column's edge is dragged, nudged with the arrows or double-clicked to reset",
+    webmcpLocal: true,
+    title: 'Resize the context column',
+    description:
+      'Sets the thread context column\'s width in px (`width`, kept between 240 and 520; below 200 it folds to its icon strip), or back to its default (`null`), as dragging its edge does. Kept on this device.',
+    input: Schema.Struct({ width: Schema.NullOr(Schema.Number) }),
+    run: call => [call.m.ResizedContextColumn({ width: call.input.width })],
+  }),
+  action({
     name: 'thread.rename',
     affects: [WebPaths.tabs],
     paletteless: 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',

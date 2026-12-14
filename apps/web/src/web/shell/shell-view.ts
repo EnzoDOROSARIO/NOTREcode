@@ -376,6 +376,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       // The column's place, from this device's fold and before any card answers: the panel draws its box (320 px, or the
       // 40 px toggle) on the first paint, so the cards' read never moves the conversation beside it.
       contextColumn: ShellRead.contextColumnPlace(model.contextColumn),
+      contextWidth: ShellRead.contextColumnWidth(model.contextColumn),
       // The context column and its phone strip: what a card asks (its fold, a row's command) runs as the palette runs it.
       context: (part: 'column' | 'strip'): Content | null =>
         threadId === ''
@@ -389,6 +390,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 since: threadView.seen.thread === threadId ? threadView.seen.at : null,
                 open: model.contextColumn.open,
                 folded: model.contextColumn.folded,
+                width: ShellRead.contextColumnWidth(model.contextColumn),
                 phone: model.panels.phone,
                 answering: threadView.answerWait,
               },

@@ -1196,6 +1196,8 @@ interface ThreadPanelInputs<M, RS = never> {
    * takes on the first paint, so a card's answer never moves the conversation.
    */
   readonly contextColumn: ContextColumnPlace
+  /** The column's width on this device in px (dragged by its edge, `page.context.width`), taken on the first paint too. */
+  readonly contextWidth: number
   /** The first-run checklist, on the empty page only. */
   readonly onboarding: () => View.Content<M, RS> | null
   /** The threads to resume, on a phone's empty page only. */
@@ -1413,6 +1415,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
         h.div
           .key('thread-stage')
           .class(styles.stage)
+          .attr('data-part', 'thread-stage')
           .children(
             h.div
               .class(styles.conversation)
@@ -1678,6 +1681,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
               .class(styles.context)
               .attr('data-part', 'context-host')
               .attr('data-context-slot', model.threadView.threadId === '' ? undefined : inputs.contextColumn)
+              .style(inputs.contextColumn === 'column' ? { width: `${String(inputs.contextWidth)}px` } : {})
               .onMount(ContextShown({}).pipe(Mount.map(shown => inputs.wrap(ThreadPanelMessage.ContextMeasured({ shown })))))
               .children(inputs.region(ThreadRegions.context, { 'core:context': () => inputs.context('column') })),
           ),

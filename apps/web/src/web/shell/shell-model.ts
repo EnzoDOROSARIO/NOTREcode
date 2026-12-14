@@ -319,6 +319,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledContextColumn: { open: Schema.Boolean },
   /** `page.context.fold`: one card of the context column folds to its one line, or opens. */
   FoldedContextCard: { card: Schema.String, folded: Schema.Boolean },
+  /** `page.context.width`: the context column's edge was dragged (`null`: back to its default width). */
+  ResizedContextColumn: { width: Schema.NullOr(Schema.Number) },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
   RanStatusMenu: { command: PaletteCommand },
   ReceivedPanelNames: { names: Schema.Record(Schema.String, Schema.String) },

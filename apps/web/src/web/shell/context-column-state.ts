@@ -13,23 +13,44 @@ export const ContextColumnState = Schema.Struct({
   open: Schema.NullOr(Schema.Boolean),
   /** The cards folded to their one line (`plugin.id`). */
   folded: Schema.Array(Schema.String),
+  /** The width the person dragged it to, in px; `null` is the default (`contextColumnWidth.initial`). */
+  width: Schema.NullOr(Schema.Number),
 })
 export type ContextColumnState = typeof ContextColumnState.Type
 
 export const contextColumnKey = 'notrecode.context-column'
 
-export const contextColumnDefault: ContextColumnState = { open: null, folded: [] }
+export const contextColumnDefault: ContextColumnState = { open: null, folded: [], width: null }
 
 const store = deviceStore(contextColumnKey, ContextColumnState, contextColumnDefault)
 
 /** What this browser kept; the default when nothing is kept, the storage is refused or the value is not ours. */
-export const readContextColumn = (): ContextColumnState => store.read()
+const readContextColumn = (): ContextColumnState => store.read()
 
 /** The next state after a card is folded or unfolded. */
-export const foldedCard = (state: ContextColumnState, input: { readonly card: string; readonly folded: boolean }): ContextColumnState => ({
+const foldedCard = (state: ContextColumnState, input: { readonly card: string; readonly folded: boolean }): ContextColumnState => ({
   ...state,
   folded: input.folded ? [...state.folded.filter(card => card !== input.card), input.card] : state.folded.filter(card => card !== input.card),
 })
+
+/**
+ * The column's width bounds (the council's 240–520 px, VS Code's secondary side bar). A drag stops at the minimum rather
+ * than folding: the handle would leave the pointer mid-drag; the head's button folds it.
+ */
+export const contextColumnWidth = { initial: 320, min: 240, max: 520 } as const
+
+/** The next state after a drag of its edge (`null`: back to the default width). */
+const resizedColumn = (state: ContextColumnState, width: number | null): ContextColumnState => ({
+  ...state,
+  width: width === null ? null : Math.min(contextColumnWidth.max, Math.max(contextColumnWidth.min, Math.round(width))),
+})
+
+/** The column's kept state on this device: read once at boot, then folded and resized cards' next state. */
+export class ContextColumnStore {
+  static readonly read = readContextColumn
+  static readonly foldedCard = foldedCard
+  static readonly resized = resizedColumn
+}
 
 /**
  * The place the column takes beside the thread: the 320 px column, or its 40 px toggle. Read from the state above alone

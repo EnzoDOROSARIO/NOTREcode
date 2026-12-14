@@ -12,7 +12,8 @@ import { css } from '@notrecode/design/css'
  *
  * `anchor: 'centre'` is a centred column: its width is twice the pointer's distance from the centre, so the left arrow
  * widens it. `anchor: 'start'` is a column hanging from its container's start edge (a file tree beside its file): its
- * width is the pointer's distance from that edge, so the right arrow widens it.
+ * width is the pointer's distance from that edge, so the right arrow widens it. `anchor: 'end'` hangs from the box's end
+ * edge (the thread's context column at the pane's right): its width is the distance to that edge, so the left arrow widens it.
  */
 
 /** The element whose edge and width the pointer drags against. */
@@ -25,8 +26,8 @@ const ColumnHandleProps = Schema.Struct({
   scope: Schema.String,
   /** Inside `scope`, the box the column is measured against when it is not the scope itself (`null`: the scope). */
   track: Schema.NullOr(Schema.String),
-  /** Which of the two the width comes from: a centred column, or one hanging from the box's start edge. */
-  anchor: Schema.Literals(['centre', 'start']),
+  /** Where the width comes from: a centred column, or one hanging from the box's start or end edge. */
+  anchor: Schema.Literals(['centre', 'start', 'end']),
   label: Schema.String,
   tip: Schema.String,
 })
@@ -42,7 +43,7 @@ const ColumnHandleEvents = UiSchema.TaggedEnum({ Resized: { width: Schema.NullOr
  */
 const DragColumn = Mount.makeStream(
   'DragColumn',
-  { args: { scope: Schema.String, track: Schema.NullOr(Schema.String), widest: Schema.Number, anchor: Schema.Literals(['centre', 'start']) } },
+  { args: { scope: Schema.String, track: Schema.NullOr(Schema.String), widest: Schema.Number, anchor: Schema.Literals(['centre', 'start', 'end']) } },
   (handle: HTMLElement, args) =>
     Stream.callback<number>(queue =>
       Effect.gen(function* () {
@@ -54,8 +55,11 @@ const DragColumn = Mount.makeStream(
           const box = (args.track === null ? scope : (scope.querySelector(args.track) ?? scope)).getBoundingClientRect()
           const centre = box.left + box.width / 2
           const widest = box.width > 0 ? box.width : args.widest
-          const onMove = (move: PointerEvent) =>
-            Queue.offerUnsafe(queue, Math.round(Math.min(widest, args.anchor === 'centre' ? 2 * Math.abs(move.clientX - centre) : move.clientX - box.left)))
+          const reach = (move: PointerEvent) => {
+            if (args.anchor === 'centre') return 2 * Math.abs(move.clientX - centre)
+            return args.anchor === 'start' ? move.clientX - box.left : box.right - move.clientX
+          }
+          const onMove = (move: PointerEvent) => Queue.offerUnsafe(queue, Math.round(Math.min(widest, reach(move))))
           const onUp = () => {
             window.removeEventListener('pointermove', onMove)
             window.removeEventListener('pointerup', onUp)

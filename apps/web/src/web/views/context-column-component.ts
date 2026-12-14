@@ -11,6 +11,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
 import { Effect, Schema, Stream } from 'effect'
+import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
@@ -46,6 +47,8 @@ const ContextColumnProps = Schema.Struct({
   open: Schema.NullOr(Schema.Boolean),
   /** The cards folded to their one line, by id. */
   folded: Schema.Array(Schema.String),
+  /** Its width on this device in px (`page.context.width`): what its edge's handle carries. */
+  width: Schema.Number,
   /** A phone's page: its header folds Land into the ⋯, so the strip keeps the lines a narrow pane's header shows. */
   phone: Schema.Boolean,
   /** The thread's run card answers a question in place: a card that declares `answeredInPlace` folds to that counter. */
@@ -74,6 +77,12 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   PressedPlace: { action: Schema.String },
   /** A place picked in that menu: the action's command runs with `to` set. */
   PickedPlace: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  /** The folded strip: the pointer or the focus rests on a card's icon (its card floats beside it), or left (`''`). */
+  Peeked: { card: Schema.String },
+  /** The folded strip: a card's icon pressed pins the column open with that card unfolded. */
+  PressedStripIcon: { card: Schema.String },
+  /** The column's edge dragged (`null`: its default width). */
+  Resized: { width: Schema.NullOr(Schema.Number) },
 })
 type ContextColumnMessage = typeof ContextColumnMessage.Type
 
@@ -96,6 +105,8 @@ const ContextColumnModel = Schema.Struct({
   copied: Schema.String,
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
   answeredInPlace: Schema.Boolean,
+  /** The folded strip's card that floats beside it (VS Code's activity bar peek), `''` for none. */
+  peek: Schema.String,
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
@@ -234,7 +245,7 @@ const columnBase = {
 } as const
 
 const styles = {
-  column: css.class(columnBase, { height: '100%' }),
+  column: css.class(columnBase, { position: 'relative', height: '100%' }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   headTitle: css.class({ flex: 1, minWidth: 0 }),
   iconButton: css.class({
@@ -285,7 +296,7 @@ const styles = {
   }),
   chevron: css.class(iconBox, { transition: 'transform 120ms ease-out', '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' } }),
   icon: css.class(iconBox),
-  cardTitle: css.class({ flex: 'none' }),
+  cardTitle: css.class({ flex: 'none', color: 'fg' }),
   cardSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
   settled: css.class({ width: '12px', height: '12px', marginRight: 0.5, verticalAlign: '-2px' }),
   /** A card that needs the person says so in its own header, once: the count is its only accent. */
@@ -554,6 +565,60 @@ const styles = {
     gap: 1,
     paddingTop: 1,
   }),
+  // The folded strip's cards, under its toggle: one 28 px icon each, a dot on the one that needs you or failed.
+  stripRule: css.class({ width: '16px', height: '1px', backgroundColor: 'border', marginBlock: 0.5 }),
+  stripSlot: css.class({ position: 'relative', display: 'flex', justifyContent: 'center', width: '100%' }),
+  stripIcon: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  stripGlyph: css.class(iconBox, { width: '18px', height: '18px', color: 'inherit' }),
+  stripFlag: css.class({
+    position: 'absolute',
+    top: '4px',
+    right: '4px',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'round',
+    backgroundColor: 'warning',
+    '&[data-flag="failed"]': { backgroundColor: 'danger' },
+  }),
+  // The card floating beside the strip: over the conversation, never moving it; it fades in after a short rest so a
+  // pointer passing over the strip shows nothing.
+  peek: css.class({
+    position: 'absolute',
+    top: 0,
+    // Flush with the strip: a gap between the icon and the float would close it on the way across.
+    right: '100%',
+    zIndex: 20,
+    width: '300px',
+    maxHeight: '60vh',
+    overflowY: 'auto',
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'palette',
+    textAlign: 'left',
+    animation: 'enter 120ms ease-out 200ms both',
+  }),
+  // The edge the column is dragged by: a 12 px strip along its left border, inside the scroll so nothing clips it.
+  edge: css.class({ position: 'absolute', top: 0, bottom: 0, left: 0, width: '12px', zIndex: 2, overflow: 'hidden', '& [data-part="column-line"]': { left: 0 } }),
   badge: css.class({
     minWidth: '16px',
     paddingInline: 0.5,
@@ -1179,6 +1244,56 @@ const loadingView = (h: H) =>
 const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-empty').children('Nothing to show for this thread yet.')
 
 /**
+ * One card's icon in the folded strip (VS Code's activity bar, Linear's collapsed rail): the card's own icon, a dot when it
+ * needs you or failed, its title and summary as its name. Resting on it floats the card itself beside the strip, over the
+ * conversation and never moving it; pressing pins the column open on that card.
+ */
+const stripIconView = (h: H, model: ContextColumnModel, card: Cards[number], options: { readonly id: string; readonly phone: boolean }) => {
+  const icon = iconOf(card.icon) ?? iconMasks.sidebar
+  const failed = card.rows.some(row => markTone(row.state) === 'failed')
+  const flag = card.needs !== null ? 'needs' : failed ? 'failed' : undefined
+  const name = [card.title, card.needs ?? card.summary ?? ''].filter(each => each !== '').join(': ')
+  const peeking = model.peek === card.id
+  return h.div
+    .key(`strip:${card.id}`)
+    .class(styles.stripSlot)
+    .attr('data-part', 'context-strip-slot')
+    .on('mouseleave', ContextColumnMessage.Peeked({ card: '' }))
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.stripIcon)
+        .attr('data-part', 'context-strip-icon')
+        .attr('data-card', card.id)
+        .attr('data-flag', flag)
+        .attr('aria-label', name)
+        .attr('aria-expanded', peeking ? 'true' : 'false')
+        .on('mouseenter', ContextColumnMessage.Peeked({ card: card.id }))
+        .on('focus', ContextColumnMessage.Peeked({ card: card.id }))
+        .on('click', ContextColumnMessage.PressedStripIcon({ card: card.id }))
+        .children(h.span.class(classes(styles.stripGlyph, icon)).attr('aria-hidden', 'true'), flag !== undefined && h.span.class(styles.stripFlag).attr('data-flag', flag).attr('aria-hidden', 'true')),
+      peeking &&
+        h.div
+          .class(styles.peek)
+          .attr('data-part', 'context-peek')
+          .attr('role', 'dialog')
+          .attr('aria-label', card.title)
+          .children(
+            cardView(h, card, {
+              folded: false,
+              now: model.now,
+              id: options.id,
+              placing: model.placing,
+              copied: model.copied,
+              phone: options.phone,
+              pinned: '',
+              single: true,
+            }),
+          ),
+    )
+}
+
+/**
  * The column, drawn from the device's fold and never from its cards: the frame takes its 320 px (or its 40 px toggle) on the
  * first paint, its cards fill it as they answer, and an empty thread keeps it. A column that waited for `ui.contextCards`
  * pushed the conversation aside half a second after the thread opened.
@@ -1204,6 +1319,8 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .on('click', ContextColumnMessage.PressedToggle({ open: true }))
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
         needing !== 0 && h.span.class(styles.badge).attr('data-part', 'context-badge').children(String(needing)),
+        model.loaded && cards.length > 0 && h.span.class(styles.stripRule).attr('aria-hidden', 'true'),
+        ...(model.loaded ? cards.map(card => stripIconView(h, model, card, { id, phone: props.phone })) : []),
       )
   return h.aside
     .attr('data-part', 'context-column')
@@ -1212,6 +1329,28 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
     .attr('aria-label', 'Thread context')
     .class(styles.column)
     .children(
+      // Its left edge (VS Code's secondary side bar): dragged, nudged or double-clicked back to the default width.
+      h.div
+        .class(styles.edge)
+        .attr('data-part', 'context-edge')
+        .children(
+          ColumnHandle(h, {
+            key: `context-handle:${props.panel}`,
+            props: {
+              id: `${id}-handle`,
+              width: props.width,
+              min: 240,
+              max: 520,
+              // The stage, not the column: its right edge is the column's, and its width is how far the column may grow.
+              scope: '[data-part="thread-stage"]',
+              track: null,
+              anchor: 'end',
+              label: 'Context column width',
+              tip: 'Drag to widen or narrow the context column; double-click to reset',
+            },
+            onEmit: event => ContextColumnMessage.Resized({ width: event.width }),
+          }),
+        ),
       h.div.class(styles.head).children(
         h.span.class(styles.headTitle).children('Context'),
         h.button
@@ -1342,7 +1481,7 @@ const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel 
 
 export const ContextColumnNoDeps = ContextColumnDef.make({
   init: $ => {
-    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false, sheetTall: false, placing: '', copied: '', answeredInPlace: false }
+    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false, sheetTall: false, placing: '', copied: '', answeredInPlace: false, peek: '' }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
       return $.set(known === null ? empty : withCards(empty, known))
@@ -1372,7 +1511,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
         : false,
       timed ? Subscription.make('tick', ticks) : false,
       // The places menu closes itself on Escape (the kit's menu); this one is the sheet's.
-      $.model.sheet ? Subscription.make('escape', escapes) : false,
+      $.model.sheet || $.model.peek !== '' ? Subscription.make('escape', escapes) : false,
     ]
   },
   update: {
@@ -1401,7 +1540,17 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     Copied: ($, { label, copied }) => $.evolve({ copied: copied ? label : '' }),
     OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: false }).run(focusSheet(open)),
     ToggledSheet: $ => $.evolve({ sheetTall: !$.model.sheetTall }),
-    PressedKey: $ => ($.model.placing !== '' ? $.evolve({ placing: '' }) : $.evolve({ sheet: false }).run(focusSheet(false))),
+    PressedKey: $ => {
+      if ($.model.peek !== '') return $.evolve({ peek: '' })
+      return $.model.placing !== '' ? $.evolve({ placing: '' }) : $.evolve({ sheet: false }).run(focusSheet(false))
+    },
+    Peeked: ($, { card }) => $.evolve({ peek: card }),
+    // Pinned open on the card pressed: unfolded, then the column shown.
+    PressedStripIcon: ($, { card }) =>
+      $.evolve({ peek: '' })
+        .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false } }))
+        .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } })),
+    Resized: ($, { width }) => $.emit(ContextColumnEvents.Ran({ command: 'context.width', input: { width } })),
     Focused: $ => $,
   },
   view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),

@@ -102,7 +102,7 @@ const renderedCard = (threadId: 't-1' | 't-2') =>
       threadId,
       since,
       open: null,
-      folded: [],
+      folded: [], width: 320,
       phone: false,
       answering: false,
     })
@@ -175,7 +175,7 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         threadId: 't-1',
         since: null,
         open: null,
-        folded: [],
+        folded: [], width: 320,
         phone: false,
         answering: false,
       })

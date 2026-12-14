@@ -80,7 +80,8 @@ const subagents = card('delegation.subagents', {
   ],
 })
 
-const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], phone: true, answering: false } as const
+const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [],
+  width: 320, phone: true, answering: false } as const
 
 const loaded = (
   cards: ReadonlyArray<ContextCardView>,
@@ -243,6 +244,33 @@ describe('the context column', () => {
       scene.expect(Locator.attr('data-part', 'context-column')).toHaveAttribute('data-folded', '')
       scene.expect(Locator.attr('data-part', 'context-open')).toExist()
       scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-14: folded, the column is a strip with one icon per card; resting on one floats that card, pressing pins
+  // the column open on it.
+  it.effect('folded, draws one icon per card, floats a card on hover and pins the column open on it when pressed', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { open: false })
+      scene.expect(Locator.attr('data-card', 'delegation.subagents')).toExist()
+      scene.expect(Locator.attr('data-card', 'host-open.where')).toExist()
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+      scene.fire(Locator.attr('data-card', 'delegation.subagents'), 'mouseenter')
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
+      scene
+        .click(Locator.attr('data-card', 'delegation.subagents'))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+    }),
+  )
+
+  it.effect('open, keeps an edge for its width handle; folded, it has none', () =>
+    Effect.gen(function* () {
+      const open = yield* loaded([where])
+      open.expect(Locator.attr('data-part', 'context-edge')).toExist()
+      const folded = yield* loaded([where], { open: false })
+      folded.expect(Locator.attr('data-part', 'context-edge')).toBeAbsent()
     }),
   )
 

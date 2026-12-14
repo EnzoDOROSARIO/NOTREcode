@@ -46,6 +46,7 @@ const hostWith = (name: string, seed: (model: ThreadPanelModel) => ThreadPanelMo
         launchers: () => null,
         context: part => h.span.attr('data-context-part', part),
         contextColumn: 'column',
+        contextWidth: 320,
         lead: () =>
           h.button
             .attr('id', 'show-other')

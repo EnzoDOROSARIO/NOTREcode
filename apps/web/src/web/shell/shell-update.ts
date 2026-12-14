@@ -23,7 +23,7 @@ import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import type { Layout, Panel } from '@notrecode/docklayout/tree'
 import { Layouts } from '@notrecode/docklayout/tree'
-import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
+import {RememberContextColumn, ContextColumnStore } from './context-column-state.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
@@ -931,7 +931,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
       },
       FoldedContextCard: (message): ShellStep => {
-        const contextColumn = foldedCard(model.contextColumn, message)
+        const contextColumn = ContextColumnStore.foldedCard(model.contextColumn, message)
+        return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
+      },
+      ResizedContextColumn: (message): ShellStep => {
+        const contextColumn = ContextColumnStore.resized(model.contextColumn, message.width)
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
       },
       RanStatusMenu: (message): ShellStep => runCommand({ ...model, statusMenu: false }, message.command),
@@ -1383,7 +1387,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsExpanded: false,
       regionLayout: {},
       statusMenu: false,
-      contextColumn: readContextColumn(),
+      contextColumn: ContextColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',
       settingsRestoring: false,
