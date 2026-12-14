@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { pushSettingsSection } from '@notrecode/inbox/ui-metadata'
 import { profileSection } from '@notrecode/participants/ui-metadata'
+import { setupSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { SettingsGroups } from '../src/web/settings-groups.ts'
 import { SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
@@ -34,8 +35,20 @@ describe('Settings lists what plugins registered', () => {
 
 describe('Settings › Setup', () => {
   it('lists Setup under General, beside General and Plugins, so the first run is reachable again', () => {
-    const sections = SettingsSectionsPart.sections(createRegistry<ShellBodyRequirements>(), index, undefined)
-    const setup = sections.find(entry => entry.value === 'setup')
+    // Setup is the plugin-manager's section (5fd0935228ab moved it out of the shell): register it the way
+    // `registerContributions` does, then read the list a person sees.
+    const registry = createRegistry<ShellBodyRequirements>()
+    registry.registerSettingsSection({
+      plugin: setupSettingsSection.plugin,
+      id: setupSettingsSection.id,
+      title: setupSettingsSection.title,
+      group: setupSettingsSection.group,
+      category: setupSettingsSection.category,
+      icon: setupSettingsSection.icon,
+      keywords: setupSettingsSection.keywords,
+    })
+    const sections = SettingsSectionsPart.sections(registry, index, undefined)
+    const setup = sections.find(entry => entry.value === 'plugin:setup')
     assert.deepStrictEqual([setup?.label, setup?.group, setup?.category], ['Setup', 'harness', 'general'])
   })
 })
