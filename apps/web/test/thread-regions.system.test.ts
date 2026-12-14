@@ -97,7 +97,8 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
     for (const [name, ids] of Object.entries(regions).filter(([name]) => expected.includes(name)))
       assert.deepStrictEqual(
         (state.items[name] ?? []).filter((id: string | null) => id?.startsWith('core:') === true),
-        ids,
+        // The map names the plugin items beside the core ones (`models.picker`); only the core items are the panel's.
+        ids.filter(id => id.startsWith('core:')),
         `${name} draws its core items in order`,
       )
     assert.isTrue(state.wrapperless, 'every child of a region is an item')
@@ -140,6 +141,13 @@ describe('the thread panel’s regions on the real page', () => {
             yield* pressKey(page, 'Enter')
             yield* seeText(page, '#messages', `Answered (${look.id}).`)
             yield* waitStep({ page, step: 'the thread tab drew', locator: page.locator('[data-thread-panel]:not([data-thread-panel=""])') })
+            // The models seat is a plugin item (`models.picker`): its island body loads after the panel, so wait for the chip.
+            yield* waitStep({
+              page,
+              step: 'the model chip drew',
+              locator: page.locator('[data-part="composer-card"] [data-ui-item="models.picker"] button').first(),
+              state: 'attached',
+            })
 
             // The thread's own panel draws every region but the start bar's: its folder is the quiet chip in the
             // composer's start group, and the start bar is gone with the page that picked it.
