@@ -1,4 +1,4 @@
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * The plugin API a bundled CLI hands its isolated child, as one file (`dist/isolation/plugin-api.mjs`, written by

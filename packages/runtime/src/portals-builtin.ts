@@ -4,7 +4,7 @@ import { PortalsOptions } from '@notrecode/portals/settings'
 import { FleetSettings } from '@notrecode/fleet/settings'
 import { Effect, Option, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /** A host no browser can open as an origin (`0.0.0.0` accepts every interface, but names none). */
 const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])

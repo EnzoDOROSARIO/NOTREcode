@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { OsNotificationsSettings } from '@notrecode/notification-os/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * OS notifications with one-click Approve / Deny for the person at this machine (the installation's participant). Off

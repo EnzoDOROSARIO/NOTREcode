@@ -5,7 +5,7 @@ import { ReferencesOptions } from '@notrecode/references/contracts'
 import { Effect, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * References (plans/22-dsh-ports.md), off until enabled. The entry stays in the runtime until `PluginControl` is a

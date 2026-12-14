@@ -1,6 +1,6 @@
 import { DiscoverySettings } from '@notrecode/discovery/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Public discovery over federation (`discovery.*`). Off by default: nothing is published until the installation lists the

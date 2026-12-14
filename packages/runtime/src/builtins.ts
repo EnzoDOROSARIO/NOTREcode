@@ -1,6 +1,7 @@
 import type { ConfigStore, FederationMount, LiveConfig, PluginControl, RuntimeConfig, TrustStore, WebAppMount } from '@notrecode/runtime-contracts/services'
 import type { EventBus } from '@notrecode/events-bus'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import type { NotificationInstallation } from '@notrecode/runtime-contracts/notifications'
 import type { DecisionRing, UsageStore } from '@notrecode/observability'
@@ -120,6 +121,11 @@ declare module '@notrecode/runtime-contracts/services' {
   interface PluginControlShape {
     /** Every built-in this runtime can load, enabled or not. */
     readonly catalog: ReadonlyArray<BuiltinPlugin>
+    /**
+     * The operations of the kernel's current generation, `[]` before the first one is live: what a built-in whose setup
+     * runs before the kernel service exists reads the declared exposure audiences from.
+     */
+    readonly operations: Effect.Effect<ReadonlyArray<AnyOperation>>
   }
 }
 
@@ -127,7 +133,7 @@ export { builtin } from './builtin.ts'
 import { builtin, type BuiltinNotInstalled } from './builtin.ts'
 import { settingUnitKey } from './settings.ts'
 import { carriedBuiltins, distributedBuiltinIds } from './distribution-entries.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 const NoConfig = Schema.Struct({})
 

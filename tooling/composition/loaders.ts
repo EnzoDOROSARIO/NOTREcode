@@ -57,7 +57,7 @@ const render = (packages: ReadonlyArray<string>): string =>
     " * writing `import('@notrecode/threads')` itself. One generated list rather than 70 literals over 50 files, and",
     ' * `packages/runtime/distribution.json` decides what may be listed: a package it does not ship cannot appear here.',
     ' */',
-    'type PluginModules = {',
+    'export type PluginModules = {',
     ...packages.map(name => `  '${name}': typeof import('${name}')`),
     '}',
     '',

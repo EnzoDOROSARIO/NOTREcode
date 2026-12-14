@@ -5,7 +5,7 @@ import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Ref, Stream } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 import { Secrets } from './secrets.ts'
 
 /**

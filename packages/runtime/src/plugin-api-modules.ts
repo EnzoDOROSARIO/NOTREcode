@@ -1,5 +1,5 @@
 import type { PluginApiModule } from '@notrecode/plugin-host'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * The modules a plugin file may import: the installation provides every one, as the plugin-author guide's `package.json`

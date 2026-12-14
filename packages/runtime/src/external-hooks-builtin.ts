@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ExternalHooksSettings } from '@notrecode/external-hooks/contracts'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * External hooks (`hooks.*`): Claude Code / Codex `hooks.json` handlers as typed contributions (PreToolUse → admit and

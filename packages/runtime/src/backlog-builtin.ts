@@ -3,7 +3,7 @@ import { BacklogSettings } from '@notrecode/backlog/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * The backlog (`backlog.*`): a board of items linked to threads, runs, reviews and workspaces, with claims, `b:<id>`

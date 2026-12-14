@@ -6,7 +6,7 @@ import { Effect, Path } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'
 import { Secrets } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Content-addressed artifacts and message attachments (`artifacts.*`). On by default: attaching an image or a file is

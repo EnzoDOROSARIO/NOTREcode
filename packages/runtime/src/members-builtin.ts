@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { MembersOptions } from '@notrecode/members/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Organizations, members, roles, invitations and per-thread sharing (`orgs.*`, `members.*`, `threads.share`,

@@ -2,7 +2,7 @@ import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/servi
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Backup and restore of a whole installation (`installation.backup`, `installation.restorePreview`,

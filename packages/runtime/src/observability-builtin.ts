@@ -4,7 +4,7 @@ import { HealthSettings, TracingSettings } from '@notrecode/observability/settin
 import { Effect, Redacted } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * One span per operation call, kept in the local trace store and optionally exported over OTLP/HTTP. Off by default:

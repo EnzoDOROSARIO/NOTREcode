@@ -5,7 +5,7 @@ import { Effect, Redacted, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
 import { Secrets, type SecretsShape } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /** The kernel services the triggers plugin reaches: each generation's setup fills them in. */
 interface TriggerServices {

@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { LeftoversSettings } from '@notrecode/leftovers/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * `leftovers.list` / `leftovers.remove` (`notre leftovers`): orphaned processes, thread workspaces whose thread is archived

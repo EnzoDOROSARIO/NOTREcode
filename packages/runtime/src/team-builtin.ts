@@ -5,7 +5,7 @@ import { FederationSettings } from '@notrecode/federation/settings'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { builtin } from './builtin.ts'
 import type { BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * Team space (`team.*`): a signed roster of installations working on the same repository, the commit trailer that links

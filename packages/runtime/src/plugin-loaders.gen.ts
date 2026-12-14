@@ -5,7 +5,7 @@
  * writing `import('@notrecode/threads')` itself. One generated list rather than 70 literals over 50 files, and
  * `packages/runtime/distribution.json` decides what may be listed: a package it does not ship cannot appear here.
  */
-type PluginModules = {
+export type PluginModules = {
   '@notrecode/artifacts': typeof import('@notrecode/artifacts')
   '@notrecode/backlog': typeof import('@notrecode/backlog')
   '@notrecode/backup': typeof import('@notrecode/backup')

@@ -1,4 +1,4 @@
-import { RuntimeConfig, WebAppMount } from '@notrecode/runtime-contracts/services'
+import { PluginControl, RuntimeConfig, WebAppMount } from '@notrecode/runtime-contracts/services'
 import { WebAuthOptions } from '@notrecode/web-auth/settings'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Ref } from 'effect'
@@ -7,7 +7,7 @@ import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { notreCommandFor } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 /**
  * How a browser signs in to the served web UI (PP7): login links, owner-approved requests, browser sessions and their
@@ -56,6 +56,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
             const mount = yield* WebAppMount
             const runtimeConfig = yield* RuntimeConfig
             const sql = yield* SqlClient.SqlClient
+            const control = yield* PluginControl
             // The owner credential `notre serve` minted reaches `@ui` without `server.expose` naming it, so its links carry no warning.
             const owner = ownerAuthorityOf(runtimeConfig)
             const plugin = auth.webAuthPlugin({
@@ -84,7 +85,10 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
                 yield* auth.WebSessions.fromSql({
                   sql,
                   idleHours: config.sessionIdleHours,
-                  ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
+                  ceilingOf: name =>
+                    name === guestExposure
+                      ? Effect.map(control.operations, operations => new Set(exposureOf({ expose: [guestExposure], operations })))
+                      : Effect.succeed(undefined),
                 }),
               ),
             )

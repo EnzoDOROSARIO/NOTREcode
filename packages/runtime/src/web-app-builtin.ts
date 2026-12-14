@@ -7,7 +7,7 @@ import { WebAppOptions } from '@notrecode/web-app/settings'
 import { Effect, FileSystem, Option, Path, Redacted, Ref } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 const frameInvocation: Invocation = { participant: { id: 'web-frame', kind: 'service' }, scope: {}, correlationId: 'web-frame' }
 

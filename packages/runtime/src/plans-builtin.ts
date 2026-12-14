@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { loadPlugin } from './plugin-loader.ts'
 
 const PlansConfig = Schema.Struct({
   /** Step rounds a plan gets when a step's `loop` names none. Default 20, capped at 256 like a goal. */
