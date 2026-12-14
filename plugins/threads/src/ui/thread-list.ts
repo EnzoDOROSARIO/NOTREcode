@@ -188,6 +188,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ProjectRemoved: { project: Schema.String, error: Schema.String },
   ReceivedPage: {
     threads: Schema.Array(Thread),
+    /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
+    firstPage: Schema.Array(Schema.String),
     next: Schema.NullOr(Schema.String),
     append: Schema.Boolean,
     empty: Schema.Array(Schema.String),
@@ -425,9 +427,13 @@ const slowLoadMillis = 400
  * it, which the re-read did not cover. Replacing them all dropped those pages, so the end marker came back into view and
  * loaded them again, flashing "Loading…" at every refresh (owner 2026-12-12).
  */
-const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
+const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>, firstPage: ReadonlyArray<string>): ReadonlyArray<Thread> => {
   const fresh = new Set(page.map(thread => thread.id))
-  return [...page, ...current.slice(page.length).filter(thread => !fresh.has(thread.id))]
+  // The rows of the *old* first page are the ones the re-read answers: a thread archived since it was read left that page,
+  // so a row of it is not a later page's, even when the list shifts up (an archived row at the top used to be kept, and
+  // the sidebar showed the archived thread until the next reload).
+  const replaced = new Set(firstPage)
+  return [...page, ...current.filter(thread => !fresh.has(thread.id) && !replaced.has(thread.id))]
 }
 
 /** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
@@ -1426,6 +1432,8 @@ const ThreadListDef = Html.component({
     /** False for an invitation's guest, read once: no New thread, project `+` or Add project it would be refused. */
     startsThreads: Schema.Boolean,
     threads: Schema.Array(Thread),
+    /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
+    firstPage: Schema.Array(Schema.String),
     next: Schema.NullOr(Schema.String),
     /**
      * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
@@ -1522,6 +1530,7 @@ const makeThreadList = (compact: boolean) =>
         compact,
         startsThreads: !viewer.guest(),
         threads: [],
+        firstPage: [],
         next: null,
         empty: [],
         query: ListUrl.read().q,
@@ -1773,7 +1782,12 @@ const makeThreadList = (compact: boolean) =>
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
         return $.evolve({
-          threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads) : threads,
+          threads: append
+            ? mergePage($.model.threads, threads)
+            : keeps
+              ? refreshedRows($.model.threads, threads, $.model.firstPage)
+              : threads,
+          firstPage: append ? $.model.firstPage : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
           empty: append || keeps ? [...new Set([...$.model.empty, ...empty])] : empty,
           next: keeps ? $.model.next : next,

@@ -162,6 +162,30 @@ describe('the thread list pages and searches', () => {
     }),
   )
 
+  // An archived thread leaves the first page the re-read answers: a row of that page is not a later page's, even when the
+  // list above it shifts up (the sidebar used to keep the archived row until a reload).
+  it.effect('a background refresh drops a row the first page no longer has, and keeps only the pages after it', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('b', 3), thread('a', 2)], 'cursor-1')
+      s.send(ThreadListMessage.ReachedEnd())
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('c', 1)], next: 'cursor-2', append: true, empty: [] }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+        .check(current => assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['b', 'a', 'c']))
+        .send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('b', 3)], next: 'cursor-1', append: false, empty: [], refresh: true }),
+        )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+        .check(current =>
+          assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['b', 'c'], 'the archived row left, the second page stayed'),
+        )
+    }),
+  )
+
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)], 'cursor-1')
