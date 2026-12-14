@@ -23,7 +23,7 @@ const pairingFailed = run({
   kind: 'tests',
   failed: [pairingTest],
   messages: { [pairingTest]: 'no matching frame; last frame:\n┌─ threads 0 ───┐ ⌐ local idle' },
-  frames: { [pairingTest]: ['at /Users/ada/dev/maocode/apps/tui/test/harness.ts:159:45', 'at node:internal/timers:123:4'] },
+  frames: { [pairingTest]: ['at /Users/ada/dev/notrecode/apps/tui/test/harness.ts:159:45', 'at node:internal/timers:123:4'] },
 })
 
 const entryOf = (input: Partial<WaiverEntry>): WaiverEntry => ({
@@ -50,7 +50,7 @@ describe('the flake signature', () => {
       assert.strictEqual(Flakes.normalizeMessage('waiting 30 s for data-3f2a9c1b'), Flakes.normalizeMessage('waiting 25 s for data-77aa01fe'))
       assert.include(Flakes.normalizeMessage('a 2026-12-14T04:00:00Z stamp'), 'a # stamp')
       assert.notStrictEqual(Flakes.normalizeMessage('expected 1 to be above 0'), Flakes.normalizeMessage('expected 1 to be below 0'))
-      assert.strictEqual(Flakes.normalizeFrame('at /Users/ada/dev/maocode/apps/tui/test/harness.ts:159:45'), 'apps/tui/test/harness.ts')
+      assert.strictEqual(Flakes.normalizeFrame('at /Users/ada/dev/notrecode/apps/tui/test/harness.ts:159:45'), 'apps/tui/test/harness.ts')
       assert.isUndefined(Flakes.normalizeFrame('at node:internal/timers:123:4'), 'an internal frame says nothing about the change')
     }),
   )
