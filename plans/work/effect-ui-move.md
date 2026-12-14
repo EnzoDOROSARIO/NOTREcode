@@ -66,7 +66,7 @@ Examples (path:line on main `ff54186e`):
 ```diff
 - .attr('aria-expanded', String(model.settings.isOpen))          // apps/web/src/web/shell/chrome.ts:398
 + .attr('aria-expanded', model.settings.isOpen ? 'true' : 'false')
-- dialog.portal(h.dialog.attr('role', 'presentation'))           // apps/web/src/web/replay/scrubber.ts:533
+- dialog.portal(h.dialog.attr('role', 'presentation'))           // plugins/threads/src/ui/scrubber.ts:533
 + dialog.portal(h.div)                                           // role="dialog" now sits on the popup part
 - .on('mouseenter', PickerMessage.Hovered({ key: row.key }))     // apps/web/src/web/views/picker-component.ts:575
 + .on('pointerenter', PickerMessage.Hovered({ key: row.key }))

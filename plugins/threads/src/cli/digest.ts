@@ -1,8 +1,8 @@
 import { Caller, defineCliCommand, Output, render } from '@notrecode/cli-plugin'
-import { messageText } from '@notrecode/threads/cli/message-text'
-import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'
+import { messageText } from './message-text.ts'
+import { type Message, messagesList, threadsGet } from '../contracts.ts'
 import { Effect, Schema } from 'effect'
-import { runsList } from '../contracts.ts'
+import { runsList } from '@notrecode/runs/contracts'
 import { digestMarkdown, digestThread } from './thread-digest.ts'
 
 /** At most this many pages of 500 messages: a digest stays a bounded read. */

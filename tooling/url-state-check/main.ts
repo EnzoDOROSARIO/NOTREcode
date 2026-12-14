@@ -68,6 +68,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['plugins/launcher/src/ui/launcher.ts', "Choose a view's search is a picker over a pending choice: the pick replaces the tab and the query with it"],
   ['plugins/threads/src/ui/project-picker.ts', "the project picker's query is a combobox popover over a pending folder choice"],
   [
+    'plugins/threads/src/ui/thread-replay.ts',
+    "the replay's actor and file filter narrows the scrubber's own marker strip over a recording, and the replay clears it when it closes",
+  ],
+  [
     'plugins/chat-bridge/src/ui/channels.ts',
     "Add channels' query is a combobox popover over a pending pick; it is cleared when the popover opens, closes or adds",
   ],

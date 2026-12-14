@@ -7265,9 +7265,6 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -7277,13 +7274,48 @@ importers:
       xstate:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
+
+  plugins/runs/test:
     devDependencies:
+      '@notrecode/activity':
+        specifier: workspace:*
+        version: link:../../activity
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../events-bus
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@notrecode/kernel-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
+        version: link:../../../packages/kernel/test
+      '@notrecode/leftovers':
+        specifier: workspace:*
+        version: link:../../leftovers
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -8577,6 +8609,9 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts

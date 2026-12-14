@@ -57,7 +57,11 @@
     "./web/mention-rows": "./src/ui/mention-rows.ts",
     "./web/source-reads": "./src/ui/source-reads.ts",
     "./web/timeline-component": "./src/ui/timeline-component.ts",
-    "./web/timeline-facts": "./src/ui/timeline-facts.ts"
+    "./web/timeline-facts": "./src/ui/timeline-facts.ts",
+    "./web/scrub": "./src/ui/scrub.ts",
+    "./web/thread-replay": "./src/ui/thread-replay.ts",
+    "./web/scrubber": "./src/ui/scrubber.ts",
+    "./cli/digest": "./src/cli/digest.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -68,6 +72,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
+    "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
@@ -187,6 +192,23 @@
         ],
         "capabilities": [],
         "json": "Thread"
+      },
+      {
+        "path": [
+          "threads",
+          "digest"
+        ],
+        "summary": "A compact Markdown digest: participants, one line per turn, tool and file counts, final state, attention (no model call).",
+        "module": "./cli/digest",
+        "export": "digestThreadCommand",
+        "operations": [
+          "threads.get",
+          "messages.list",
+          "runs.list"
+        ],
+        "capabilities": [],
+        "json": "ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}",
+        "complete": "thread"
       }
     ],
     "cliGroups": [

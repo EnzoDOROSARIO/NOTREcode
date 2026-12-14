@@ -1,9 +1,9 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { type ReplayMarker, threadsReplay } from '@notrecode/threads/contracts'
+import { type ReplayMarker, threadsReplay } from './contracts.ts'
 import { Effect } from 'effect'
-import { runsList, runsTimeline } from './contracts.ts'
+import { runsList, runsTimeline } from '@notrecode/runs/contracts'
 
 /** A replay reads the approvals of at most this many runs of the thread, the most recently updated. */
 const runLimit = 100

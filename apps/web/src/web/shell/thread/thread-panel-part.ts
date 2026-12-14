@@ -25,8 +25,8 @@ import { type FleetLink, FleetLinks } from '@notrecode/web-app/fleet-link'
 import { ThreadAccess } from './thread-rights.ts'
 import { PageUrl } from '../../url-state.ts'
 import { TurnScope, turnUrl } from './turn-scope.ts'
-import { ScrubberEvents } from '../../replay/scrub.ts'
-import { ThreadReplayEvent, type ThreadReplayState } from '../../replay/thread-replay.ts'
+import { ScrubberEvents } from '@notrecode/threads/web/scrub'
+import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
@@ -39,7 +39,7 @@ const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-
 const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
 const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('@notrecode/web-app/add-machine').then(module => module.AddMachineDialog))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
-const Scrubber = Component.lazy('Scrubber', () => import('../../replay/scrubber.ts').then(module => module.Scrubber))
+const Scrubber = Component.lazy('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
 /**

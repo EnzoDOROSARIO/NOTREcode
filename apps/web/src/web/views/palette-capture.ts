@@ -1,6 +1,6 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema } from 'effect'
-import { MentionTemplating } from './mention-templates.ts'
+import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
 
 /**
  * What a palette scope's create made (`PaletteScope.capture`): the operation its row named, with the input its declaration

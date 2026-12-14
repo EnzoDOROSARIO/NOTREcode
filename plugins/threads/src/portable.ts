@@ -14,6 +14,7 @@ import { delegationChain } from '@notrecode/kernel/delegation'
 import { InvalidInput } from '@notrecode/kernel/errors'
 import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { replayApprovals } from './replay-approvals.ts'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
@@ -710,6 +711,7 @@ export const makePortableThreadsPlugin = (
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
         contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: ThreadModels.report }),
         contribute(threadsReplay).impl({ name: 'messages', strength: 'default', run: ReplayIndex.read }),
+        replayApprovals,
         contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
         contribute(threadsRename).impl({
           name: 'sqlite',

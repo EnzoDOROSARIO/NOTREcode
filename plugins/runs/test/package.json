@@ -1,0 +1,24 @@
+{
+  "name": "@notrecode/runs-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@notrecode/activity": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "happy-dom": "catalog:",
+    "yumcss": "catalog:"
+  }
+}

@@ -79,7 +79,6 @@
     "plugins/runs/src/journal.ts": 904,
     "plugins/runs/src/leftovers.ts": 904,
     "plugins/runs/src/records.ts": 904,
-    "plugins/runs/src/replay-approvals.ts": 904,
     "plugins/runs/src/replay.ts": 904,
     "plugins/runs/src/run-control.ts": 933,
     "plugins/runs/src/run-kind.ts": 929,

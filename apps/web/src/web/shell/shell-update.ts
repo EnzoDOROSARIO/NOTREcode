@@ -41,7 +41,7 @@ import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './thread/thread-view-part.ts'
-import { ThreadReplayEvent } from '../replay/thread-replay.ts'
+import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 
 /**
  * The Effect UI shell root's update (`plans/30-effect-ui.md` §6), translated from `main.ts`: every message

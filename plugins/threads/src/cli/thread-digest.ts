@@ -1,7 +1,7 @@
 import type { RunSummary } from '@notrecode/runs/contracts'
-import type { Message, Thread } from '@notrecode/threads/contracts'
+import type { Message, Thread } from '../contracts.ts'
 import { isoTime } from '@notrecode/cli-plugin'
-import { type AuthorNames, messageText } from '@notrecode/threads/cli/message-text'
+import { type AuthorNames, messageText } from './message-text.ts'
 import { Option, Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 

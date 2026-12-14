@@ -4,8 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { ReplayMarker } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
-import { ScrubberEvents } from '../src/web/replay/scrub.ts'
-import { Scrubber, type ScrubberProps } from '../src/web/replay/scrubber.ts'
+import { ScrubberEvents } from '@notrecode/threads/web/scrub'
+import { Scrubber, type ScrubberProps } from '@notrecode/threads/web/scrubber'
 
 /** The one replay player (`scrubber.ts`), for a recording's waypoints and for a thread's markers. */
 

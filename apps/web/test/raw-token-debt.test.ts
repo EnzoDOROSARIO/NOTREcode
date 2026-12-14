@@ -284,7 +284,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // The replay's phone sheet is docked to the screen's bottom: it clears the home indicator, which no token spells.
   {
-    file: 'src/web/replay/scrubber.ts',
+    file: '../../plugins/threads/src/ui/scrubber.ts',
     recipe: 'styles.sheet',
     property: 'paddingBottom',
     value: 'max(16px, env(safe-area-inset-bottom))',
@@ -306,7 +306,13 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // `web.fontSize`: the thread panel sets the conversation's size per installation (13–18 px) on a custom property, and
   // a token would resolve it at the root instead of at the panel that sets it.
-  { file: '../../plugins/threads/src/ui/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/timeline-component.ts',
+    recipe: 'styles.timeline',
+    property: 'fontSize',
+    value: 'var(--notre-conversation-text, 14px)',
+    count: 1,
+  },
   // DSH's phone prose step: the reader's own size, never under 15 px on a phone.
   {
     file: '../../plugins/threads/src/ui/timeline-component.ts',

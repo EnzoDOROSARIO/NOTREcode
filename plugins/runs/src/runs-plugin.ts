@@ -5,7 +5,6 @@ import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } f
 import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
-import { threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
@@ -72,7 +71,6 @@ import { elsewhereChecked } from './elsewhere.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
-import { replayApprovals } from './replay-approvals.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -1367,6 +1365,23 @@ const makeEngine = (options: {
    * this project adopts through their thread. A runtime with no project scope recovers every run, as before; a legacy
    * run whose thread belongs elsewhere is reported parked instead of being resumed here.
    */
+
+  /** A wire failure's own tag: an operation's typed error sits encoded inside `OperationFailed`. */
+  const TaggedFailure = Schema.Struct({ _tag: Schema.String })
+  const taggedFailure = Schema.decodeUnknownOption(TaggedFailure)
+  const ThreadProject = Schema.Struct({ project: Schema.NullOr(Schema.String) })
+  /** The project a thread records, from the encoded answer of `threads.get`; `undefined` when the answer is not one. */
+  const threadProjectOf = (value: Schema.Json): string | null | undefined =>
+    Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(ThreadProject)(value), decoded => decoded.project))
+
+  const failureTagOf = (failure: { readonly _tag: string; readonly error?: unknown }): string =>
+    failure._tag === 'OperationFailed'
+      ? Option.getOrElse(
+          Option.map(taggedFailure(failure.error), tagged => tagged._tag),
+          () => failure._tag,
+        )
+      : failure._tag
+
   const recoveryScope: Effect.Effect<
     { readonly scope: ProjectScope | undefined; readonly parked: ReadonlyArray<RecoveryReport['parked'][number]> },
     JournalError,
@@ -1391,24 +1406,29 @@ const makeEngine = (options: {
                 hint: `run ${row.run_id} records no project and no thread, so no project runtime adopts it: resume it with runs.resume from the runtime of its project`,
               },
             }
-          const thread = yield* Effect.result(kernel.invoke(threadsGet, { thread: row.thread_id }))
+          // Read by id: `@notrecode/runs` may not import `@notrecode/threads` (a workspace cycle), and the encoded
+          // failure keeps the operation's own tag inside `OperationFailed`.
+          const thread = yield* Effect.result(kernel.invokeEncoded('threads.get', { thread: row.thread_id }))
+          const threadProject = thread._tag === 'Failure' ? undefined : threadProjectOf(thread.success)
 
-          if (thread._tag === 'Failure')
+          if (thread._tag === 'Failure' || threadProject === undefined)
             return {
               row,
               adopted: undefined,
               parked: {
                 runId: row.run_id,
                 project: null,
-                hint: `run ${row.run_id} records no project and its thread cannot be read (${thread.failure._tag}): install the threads plugin, or resume it with runs.resume from the runtime of its project`,
+                hint: `run ${row.run_id} records no project and its thread cannot be read (${
+                  thread._tag === 'Failure' ? failureTagOf(thread.failure) : 'InvalidInput'
+                }): install the threads plugin, or resume it with runs.resume from the runtime of its project`,
               },
             }
-          if (thread.success.project === project) return { row, adopted: row.run_id, parked: undefined }
+          if (threadProject === project) return { row, adopted: row.run_id, parked: undefined }
           return {
             row,
             adopted: undefined,
             parked:
-              thread.success.project === null
+              threadProject === null
                 ? {
                     runId: row.run_id,
                     project: null,
@@ -1416,8 +1436,8 @@ const makeEngine = (options: {
                   }
                 : {
                     runId: row.run_id,
-                    project: thread.success.project,
-                    hint: `run ${row.run_id} belongs to ${thread.success.project}: that project's runtime resumes it`,
+                    project: threadProject,
+                    hint: `run ${row.run_id} belongs to ${threadProject}: that project's runtime resumes it`,
                   },
           }
         }),
@@ -2305,7 +2325,6 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
         contribute(runsLease).impl({ name: 'journal', run: input => withRunId(input.runId, engine.lease) }),
         contribute(runsFence).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fence({ runId, epoch: input.epoch })) }),
-        replayApprovals,
         contribute(runsList).impl({
           name: 'journal',
           run: input =>

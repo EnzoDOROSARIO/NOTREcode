@@ -75,7 +75,7 @@ import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { followWebSettings } from '../../web-settings.ts'
 import { PageUrl } from '../../url-state.ts'
-import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '../../replay/thread-replay.ts'
+import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
 /** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
@@ -408,7 +408,7 @@ export const ThreadViewModel = Schema.Struct({
   /** The link to the machine a paired server's thread lives on (`@notrecode/web-app/fleet-link`); null for a thread of this server. */
   fleetLink: Schema.NullOr(FleetLink),
   /**
-   * Replay mode (`replay/thread-replay.ts`): the thread as it was at a playhead, read-only, with the scrubber in the
+   * Replay mode (`@notrecode/threads/web/thread-replay`): the thread as it was at a playhead, read-only, with the scrubber in the
    * composer's place; null for the live thread.
    */
   scrub: Schema.NullOr(ThreadReplayState),
@@ -564,7 +564,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   FindScoped: { kind: Schema.Literals(['all', 'user', 'agent', 'tools']) },
   /** The revealed row was drawn, or it never was (the call left the window). */
   RevealSettled: { found: Schema.Boolean },
-  /** Replay mode: open, load, seek, play, follow, close (`replay/thread-replay.ts`). */
+  /** Replay mode: open, load, seek, play, follow, close (`@notrecode/threads/web/thread-replay`). */
   Replay: { event: ThreadReplayEvent },
   Interrupt: {},
   Interrupted: {},

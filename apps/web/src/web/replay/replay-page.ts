@@ -7,7 +7,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { Timeline } from '@notrecode/threads/web/timeline-component'
-import { Scrubber } from './scrubber.ts'
+import { Scrubber } from '@notrecode/threads/web/scrubber'
 import { TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 
 /**

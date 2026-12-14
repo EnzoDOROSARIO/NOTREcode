@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message, ReplayMarker, ThreadReplay } from '@notrecode/threads/contracts'
-import { ScrubberEvents } from '../src/web/replay/scrub.ts'
-import { ThreadReplayEvent, ThreadReplays, type ThreadReplayState } from '../src/web/replay/thread-replay.ts'
+import { ScrubberEvents } from '@notrecode/threads/web/scrub'
+import { ThreadReplayEvent, ThreadReplays, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 
 const marker = (id: string, seq: number, fields: Partial<ReplayMarker> = {}): ReplayMarker => ({
   id,
