@@ -25,7 +25,7 @@ One `exposeTools` declaration in [src/plugin.ts](src/plugin.ts): every published
 a generated `notre discovery publish|list|search|revoke` command and a web palette action (the four declare the
 `default` audience on their contracts, `exposure`).
 
-Recorded CLI session: [apps/cli/artifacts/discovery-session.txt](../../apps/cli/artifacts/discovery-session.txt) (enable,
+Recorded CLI session: [plugins/discovery/artifacts/discovery-session.txt](../../plugins/discovery/artifacts/discovery-session.txt) (enable,
 the opt-in refusal with its recovery hint, opt in, publish, list, search, revoke, list revoked, search again).
 
 ## Identity, TTL and revocation
@@ -122,7 +122,7 @@ Open for that future: a `discovery.bridges.atproto` config with a PDS url and a 
   verifies B's signature and reports the source; B's signed revocation removes the entry from A's next search; stray
   queries match nothing.
 - `pnpm exec vitest run plugins/discovery` — 6 tests, three consecutive green runs.
-- `apps/cli/artifacts/discovery-session.txt` — the real `notre` session above: `discovery publish` refuses before the
+- `plugins/discovery/artifacts/discovery-session.txt` — the real `notre` session above: `discovery publish` refuses before the
   opt-in and names the config key; after it the entry is signed, listed, searched, revoked and gone from the next search.
 
 ## Open
