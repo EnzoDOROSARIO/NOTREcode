@@ -265,8 +265,22 @@ const styles = {
     _focusWithin: { opacity: 1 },
     touch: { opacity: 1 },
   }),
-  carries: css.class({ flex: 'none', fontSize: 'xs', color: 'fg-muted', whiteSpace: 'nowrap' }),
-  carriesOpen: css.class({ cursor: 'zoom-in', _hover: { color: 'fg', textDecoration: 'underline' } }),
+  carries: css.class({
+    flex: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '2',
+    fontSize: 'xs',
+    color: 'fg-muted',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+    backgroundColor: 'transparent',
+    borderWidth: '0',
+    padding: '0',
+  }),
+  carriesOpen: css.class({ cursor: 'zoom-in', _hover: { color: 'fg' } }),
+  carriedGlyph: css.class({ display: 'inline-flex', alignItems: 'center', gap: '0.5' }),
+  carriedIcon: css.class({ width: '12px', height: '12px' }),
   imageRef: css.class({ color: 'accent', cursor: 'zoom-in', whiteSpace: 'nowrap' }),
   /** A row that did not go out: its state in words, the reason on hover and focus. */
   state: css.class({
@@ -286,10 +300,25 @@ const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} $
  * What a queued message carries besides its words, which goes out with it: its pictures, files and annotations (the
  * annotations plugin moves the composer's drafts into the row it queues). `''` for words alone.
  */
-const carried = (attachments: QueuedMessage['attachments']): string => {
+const carriedCounts = (attachments: QueuedMessage['attachments']) => {
   const files = attachments.flatMap(part => (part._tag === 'AttachmentRef' ? [part] : []))
   const images = files.filter(file => file.mediaType.startsWith('image/')).length
-  return [...counted(images, 'image'), ...counted(files.length - images, 'file'), ...counted(Quotes.of(attachments).length, 'annotation')].join(' · ')
+  return { images, files: files.length - images, annotations: Quotes.of(attachments).length }
+}
+
+const carried = (attachments: QueuedMessage['attachments']): string => {
+  const counts = carriedCounts(attachments)
+  return [...counted(counts.images, 'image'), ...counted(counts.files, 'file'), ...counted(counts.annotations, 'annotation')].join(' · ')
+}
+
+/** The glyphs a row draws for what it carries (dshfiles' muted icon and count), the words staying its accessible name. */
+const carriedGlyphs = (attachments: QueuedMessage['attachments']) => {
+  const counts = carriedCounts(attachments)
+  return [
+    { icon: iconMasks.image, count: counts.images },
+    { icon: iconMasks.file, count: counts.files },
+    { icon: iconMasks.chat, count: counts.annotations },
+  ].filter(glyph => glyph.count > 0)
 }
 
 /** What a row that is not simply waiting says about itself: sending, not sent (with why) or maybe already sent. */
@@ -394,6 +423,10 @@ export const Queue = QueueDef.make({
               .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: segment.imageRef }))
               .children(segment.imageRef),
       )
+    const glyphs = (queued: QueuedMessage) =>
+      carriedGlyphs(queued.attachments).map(glyph =>
+        h.span.class(styles.carriedGlyph).children(h.span.class(classes(glyph.icon, styles.carriedIcon)).attr('aria-hidden', 'true'), String(glyph.count)),
+      )
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
       return h.li
@@ -432,14 +465,20 @@ export const Queue = QueueDef.make({
             .children(...wordsOf(queued)),
           carries !== '' &&
             (imagesOf(queued, null).length === 0
-              ? h.span.class(styles.carries).attr('data-queue-carries', '').attr('aria-hidden', 'true').children(carries)
+              ? h.span
+                  .class(styles.carries)
+                  .attr('data-queue-carries', carries)
+                  .attr('data-tip', carries)
+                  .attr('aria-hidden', 'true')
+                  .children(...glyphs(queued))
               : h.button
                   .attr('type', 'button')
                   .class(classes(styles.carries, styles.carriesOpen))
-                  .attr('data-queue-carries', '')
+                  .attr('data-queue-carries', carries)
+                  .attr('data-tip', carries)
                   .attr('aria-label', `Open the pictures of: ${queued.text}`)
                   .on('click', QueueMessage.OpenedImages({ id: queued.id, imageRef: null }))
-                  .children(carries)),
+                  .children(...glyphs(queued))),
           queued.state !== 'queued' &&
             h.span
               .class(styles.state)

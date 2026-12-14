@@ -143,7 +143,9 @@ describe('the queue in the composer stack', () => {
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying, queued('q2', 'plain')] })).expectMount(
         DragQueued({}),
       )
-      s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveText('2 images · 1 file · 4 annotations')
+      // Owner 2026-12-14: the bordered "6 images · 1 annotation" pill read badly; dshfiles draws muted icon and count glyphs.
+      s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveText('214')
+      s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveAttribute('data-tip', '2 images · 1 file · 4 annotations')
       s.expect(row('q1')).toHaveAttribute('aria-label', 'Queued 1 of 2: look at these, with 2 images · 1 file · 4 annotations')
       s.expect(Locator.inside(row('q2'), Locator.attr('data-queue-carries'))).toBeAbsent()
     }),
