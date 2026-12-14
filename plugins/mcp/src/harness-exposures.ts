@@ -15,14 +15,6 @@ const threadArgument = (field: string) => ({ field, env: 'NOTRE_THREAD_ID' })
 
 const runArgument = { field: 'runId', env: 'NOTRE_RUN_ID' }
 
-/**
- * What `notre trust status` and `notre trust revoke` lead with: the state as a word a person reads (`statusLabel`'s roles —
- * ok, warning, error), the project, and where the trust comes from in the reader's words. A source is a schema value
- * (`nothing-to-load`), never what a reader should see.
- */
-const trustStateLine =
-  '{status|map:trusted=✓ trusted,untrusted=✗ untrusted,changed=! changed}  {project}[[ · {source|map:store=a stored grant,default=config trust.default,environment=NOTRECODE_TRUST_ALL=1,nothing-to-load=nothing to load,none=no grant recorded}]]'
-
 const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
 
 /** One tree node, indented by depth, with how it left its parent (`fork@3`, `delegation`, `handoff@12`). */
@@ -252,64 +244,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'presence.get',
     reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
-  },
-  { _tag: 'Tool', operation: 'operations.explain' },
-  { _tag: 'Tool', operation: 'operations.contracts' },
-  {
-    _tag: 'Tool',
-    operation: 'operations.list',
-    render: {
-      _tag: 'Text',
-      lines: ['generation {generation}', { each: 'operations', lines: ['{id}\t{kind}\t{implementedBy|default:-}\t{contributions}[[\t{unresolved}]]'] }],
-    },
-  },
-  { _tag: 'Tool', operation: 'config.resolve' },
-  {
-    _tag: 'Tool',
-    operation: 'trust.status',
-    cli: { capabilities: [] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        // One line a person reads at a glance: the state with the glyph that repeats it, the project it is about, and
-        // where that state comes from — `nothing to load` is the reason a project nobody granted is still trusted.
-        trustStateLine,
-        'fingerprint {fingerprint}',
-        '[[config  {loads.config.path} ({loads.config.keys|join|default:no keys})]]',
-        { each: 'loads.files', lines: ['file    .notrecode/{.}'] },
-        { each: 'loads.large', lines: ['large   .notrecode/{.} (fingerprinted by size, mtime and its first and last 64 KiB)'] },
-        { each: 'loads.plugins', lines: ['plugin  {.}'] },
-        { each: 'loads.hooks', lines: ['hooks   {.} (each still needs notre hooks approve)'] },
-        { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },
-        // The fix rides on stderr, so stdout stays the report a script reads, and absent means there is nothing to do.
-        { status: '[[next: {hint}]]' },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'trust.grant' },
-  // `notre serve --restart` is hand-written (it waits until the new server serves); this entry is the agent tool, the MCP
-  // tool and the palette row of the same operation.
-  {
-    _tag: 'Tool',
-    operation: 'serve.restart',
-    title: 'Restart the server',
-    render: { _tag: 'Text', lines: ['restarted {url}: the new server serves it, the old one finishes its turns and exits', 'log: {log}'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'trust.revoke',
-    destructive: true,
-    cli: { capabilities: [] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        trustStateLine,
-        {
-          when: '{status|map:trusted=yes,*=}',
-          lines: [{ status: 'still trusted through {source}; that setting is not a grant `notre trust revoke` can remove.' }],
-        },
-      ],
-    },
   },
   // A render for the entry `secret-stores` already marks (entries merge by operation): the stores in one column each,
   // which of them take a new key, and where the paste lands — with the one command that makes a locked or missing store
@@ -910,7 +844,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
   { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
-  { _tag: 'Internal', operation: 'notify.reconcile', reason: 'producer seam: plugins page a snapshot of their open notifications through Notify' },
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },

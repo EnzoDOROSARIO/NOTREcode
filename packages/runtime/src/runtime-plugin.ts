@@ -1,10 +1,12 @@
 import { LiveConfig, PendingRestart, RuntimeConfig, TrustError, TrustInfo, TrustStore } from '@notrecode/runtime-contracts/services'
 import { contribute } from '@notrecode/kernel/contribution'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ResolutionError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contractManifest, ContractManifestSchema } from '@notrecode/language-host/manifest'
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -18,6 +20,7 @@ import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-cont
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure } from '@notrecode/runtime-contracts/serve-restart'
 import { RestartFailures } from './restart-failure.ts'
+import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 
@@ -185,6 +188,8 @@ export const runtimePlugin = (
               )
             : Effect.succeed(project)
       return [
+        // The harness catalog's runtime rows: this plugin impls them, so its own setup marks them (composition wave 6c).
+        whenLoaded(exposeTools({ name: 'runtime-catalog', defaults: true, entries: catalogRows })),
         ...(yield* pluginSwitch),
         httpStreamsBase,
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
