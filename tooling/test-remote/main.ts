@@ -253,8 +253,9 @@ const program = Effect.gen(function* () {
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
   const inventory = yield* gitIgnoredInventory(root)
-  // The snapshot carries no `.jj` or `.git`, so a test that reads the tree (`no-old-product-name`) cannot ask the VCS on
-  // the worker: the inventory travels with it as one untracked file, the same `jj file list` that test runs here.
+  // The snapshot carries no `.jj`, and the commit `worker.sh` makes on the worker is the snapshot's own, not this
+  // workspace's history, so a test that reads this tree (`no-old-product-name`) cannot ask the VCS there: the inventory
+  // travels with it as one untracked file, the same `jj file list` that test runs here.
   yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(path.join(root, remoteTreeFile), inventory.join('\0'))
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-remote-' })

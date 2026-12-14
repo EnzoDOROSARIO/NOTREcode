@@ -40,6 +40,24 @@ else
 fi
 exec 9>&-
 
+# The snapshot never carries history: `.git` and `.jj` are denied names, so a test that asks the VCS for this tree
+# (`tooling/cache` reads `git ls-files`, `git status` and `git rev-parse HEAD`) answered `not a git repository` here and
+# went red only on the worker. One commit of exactly the files this run sees gives those tests a repository that answers,
+# and it is this run's own: no sender history, refs or remotes travel with it. `.git/info/exclude` keeps the installed
+# `node_modules` out even in a workspace whose `.gitignore` does not name it.
+started_git=$(date +%s)
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf '[remote] the snapshot already is a git checkout\n' >&2
+elif ! command -v git >/dev/null 2>&1; then
+  printf '[remote] no git on this machine: a test that reads the VCS (tooling/cache) will fail here\n' >&2
+elif git init -q && printf 'node_modules\n' >.git/info/exclude && git add -A &&
+  git -c user.name='notrecode test:remote' -c user.email='test-remote@notrecode.invalid' commit -q -m 'test:remote snapshot'; then
+  printf '[remote] a scratch commit holds the tree (%s, %s files, %ss): tests that read the VCS work here\n' \
+    "$(git rev-parse --short HEAD)" "$(git ls-files | wc -l | tr -d ' ')" "$(( $(date +%s) - started_git ))" >&2
+else
+  printf '[remote] a scratch git commit could not be made here: a test that reads the VCS (tooling/cache) will fail\n' >&2
+fi
+
 project=$1
 shift
 # Every run starts its own fleet worker here, whichever machine sent it, so only a lock on this host counts them: hold

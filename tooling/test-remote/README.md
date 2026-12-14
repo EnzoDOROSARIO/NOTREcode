@@ -10,17 +10,30 @@ Beside it, the gate's test plan runs sharded over every worker: the unit files `
 `.notrecode/preflight/<merged tree>.json` (keyed by `@` merged onto main@origin), the stamp `notre landing enqueue` asks for (`LANDQ_PREFLIGHT_STAMP=0` skips that check:
 the lead's bypass; see [the integration-queue README](../../plugins/integration-queue/README.md#the-fleet-queues-preflight-stamp)).
 
-| File           | What it owns                                                                                                                                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.ts`      | the run: inventory the workspace, enroll each configured worker, plan one shard per worker, stream every shard, merge one report, exit with the first failure                                              |
-| `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle and stops that worker when the sender's stdin closes                                                                                   |
-| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`), and where it runs when no worker answers: a unit batch and the typecheck here, `system`/`acceptance` never                  |
-| `worker.ts`    | the worker list from `NOTRECODE_TEST_REMOTE_WORKERS`, `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, or the untracked `.notrecode/test-workers.json`; no machine is named in the repository |
-| `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                   |
-| `runner.ts`    | one shard on one worker through `fleet.exec`, keeping the tail of each channel                                                                                                                             |
-| `snapshot.ts`  | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH bootstrap                                                                                       |
-| `worker.sh`    | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, then one vitest shard (or the typecheck) in one of the host's slots, under its sleep inhibitor               |
-| `test/`        | the unit tests for those pieces                                                                                                                                                                            |
+| File           | What it owns                                                                                                                                                                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.ts`      | the run: inventory the workspace, enroll each configured worker, plan one shard per worker, stream every shard, merge one report, exit with the first failure                                                                                                                    |
+| `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle and stops that worker when the sender's stdin closes                                                                                                                                                         |
+| `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`), and where it runs when no worker answers: a unit batch and the typecheck here, `system`/`acceptance` never                                                                                        |
+| `worker.ts`    | the worker list from `NOTRECODE_TEST_REMOTE_WORKERS`, `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, or the untracked `.notrecode/test-workers.json`; no machine is named in the repository                                                                       |
+| `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                                                                                         |
+| `runner.ts`    | one shard on one worker through `fleet.exec`, keeping the tail of each channel                                                                                                                                                                                                   |
+| `snapshot.ts`  | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH bootstrap                                                                                                                                                             |
+| `worker.sh`    | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, one scratch commit of the snapshot (so a test that reads the VCS has a repository), then one vitest shard (or the typecheck) in one of the host's slots, under its sleep inhibitor |
+| `test/`        | the unit tests for those pieces                                                                                                                                                                                                                                                  |
+
+## The snapshot has no history, so the worker commits it
+
+`.git` and `.jj` are denied names in every fleet snapshot, and rightly so: a workspace's history carries refs, remotes and
+whatever a `.git/config` holds. But a test that asks the VCS for the tree it runs in (`tooling/cache` reads `git ls-files`,
+`git status` and `git rev-parse HEAD`; `apps/cli` completions asks for a key) then answered `fatal: not a git repository`
+on the worker and went red only there — phantom reds every full run (2026-12-14).
+
+So `worker.sh` makes one commit of exactly the files it was sent, as the run's own repository: no sender history, refs or
+remotes travel with it, and `.git/info/exclude` names `node_modules` so the installed tree never enters the commit even
+in a workspace whose `.gitignore` does not. The cost is one `git add` of the snapshot (22 s for 13.8k files on the
+2026-12-14 host), paid once per shard. A machine without `git`, or a workspace that could not be committed, says so on
+stderr and still runs the shard: the report carries the line, and only the VCS-reading tests are affected.
 
 ## Keeping the worker awake
 
