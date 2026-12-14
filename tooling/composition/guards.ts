@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
-import { parseSync, Visitor } from 'oxc-parser'
+import { parse, parseSync, Visitor } from 'oxc-parser'
 import { Frozen, type Offenders } from './frozen.ts'
 import { CompositionImports, type PluginPackage, type SourceFile } from './imports.ts'
 import { Tree } from './tree.ts'
@@ -174,12 +174,15 @@ const resolveRelative = (from: string, specifier: string): string => {
 /**
  * G12: the relative specifiers one file writes that leave its root for another of the four (`../../../tooling/…` from a
  * plugin). A relative path from one plugin into another is the plugin-boundaries check's business.
+ *
+ * The parse is the guard's whole cost (3 100 files at ~2 ms each), so it goes through oxc's async parser: it runs on the
+ * thread pool, so the files parse side by side instead of one after another on this thread.
  */
-const crossRootImports = (file: SourceFile): ReadonlyArray<string> => {
+const crossRootImports = Effect.fn('composition cross-root imports')(function* (file: SourceFile) {
   if (!/['"]\.\.\//u.test(file.text)) return []
   const own = rootOf(file.path)
   const starts: globalThis.Array<string> = []
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
+  const parsed = yield* Effect.promise(() => parse(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' }))
   const record = (source: { readonly value?: unknown } | null | undefined) => {
     if (typeof source?.value === 'string' && source.value.startsWith('../')) starts.push(source.value)
   }
@@ -191,11 +194,12 @@ const crossRootImports = (file: SourceFile): ReadonlyArray<string> => {
       if (node.source.type === 'Literal') record(node.source)
     },
   }).visit(parsed.program)
+
   return starts.filter(specifier => {
     const reached = rootOf(resolveRelative(file.path, specifier))
     return reached !== undefined && reached !== own
   })
-}
+})
 
 const systemBoot = /\b(?:openSession|startServe)\(|\bchromium\.launch\(/gu
 
@@ -403,8 +407,14 @@ const noCrossRoot: Guard = {
     Effect.gen(function* () {
       const paths = yield* Effect.forEach(roots, directory => Tree.files({ root, directory, keep: isSource }))
       const files = yield* Tree.read({ root, paths: paths.flat() })
+      // One file's own crossing, computed beside its neighbours: the async parser hands the work to the thread pool.
+      const found = yield* Effect.forEach(
+        files,
+        file => Effect.map(crossRootImports(file), specifiers => [...new Set(specifiers)].map(specifier => `${file.path} → ${specifier}`)),
+        { concurrency: 12 },
+      )
 
-      return tally(files.flatMap(file => [...new Set(crossRootImports(file))].map(specifier => `${file.path} → ${specifier}`)))
+      return tally(found.flat())
     }),
 }
 
@@ -559,8 +569,10 @@ const program = Effect.gen(function* () {
   const write = args.includes('--write')
   const named = args.filter(arg => !arg.startsWith('--'))
   const selected = Array.isReadonlyArrayEmpty(named) ? guards : named.map(CompositionGuards.byId)
-  for (const guard of selected) {
-    const verdict = yield* judge({ root, guard })
+  // The guards are independent scans of one tree, so they judge side by side: 27 s one at a time, about half that at
+  // four, and the slowest scan (the import walk) is the floor. The verdicts print in row order, as they always did.
+  const verdicts = yield* Effect.forEach(selected, guard => Effect.map(judge({ root, guard }), verdict => ({ guard, verdict })), { concurrency: 4 })
+  for (const { guard, verdict } of verdicts) {
     if (write) {
       yield* Frozen.write({ file: frozenFile({ root, guard }), found: verdict.found, counted: guard.counted, regenerate: regenerate(guard) })
       yield* Console.log(
