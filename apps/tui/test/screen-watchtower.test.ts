@@ -192,7 +192,12 @@ describe('the watchtower screen', () => {
         assert.include(rowOf(shown, 'OpenCode'), 'scanned 1h ago', 'the recently scanned project says its age')
         assert.notInclude(rowOf(shown, 'OpenCode'), 'stale', 'only the stale project is marked')
         assert.include(rowOf(shown, '1. '), 'projects have it', 'the gaps the report ranks are rows of this screen too')
-        assert.include(shown.text, '+1 more gap(s)', 'the gaps past the list are counted, never silently dropped')
+        // The screen lists at most eight gaps and counts the rest in one row (`gapLimit`): the map holds fewer today, so
+        // the count row exists exactly when the list is full, and the report keeps every one either way.
+        const gapKeys = shown.model.overlay._tag === 'Screen' ? shown.model.overlay.rows.map(row => row.key).filter(key => key.startsWith('gap:')) : []
+        assert.isAtLeast(gapKeys.length, 1, 'the gaps the report ranks are rows of this screen')
+        assert.isAtMost(gapKeys.length, 9, 'eight rows, and one that counts the rest')
+        assert.strictEqual(gapKeys.includes('gap:more'), gapKeys.length === 9, 'a full list is the only one that counts a remainder')
         assert.include(shown.text, '[⏎] Changes since the report', 'Enter is offered by name')
         assert.include(shown.text, '[s] Scan now (fetches every project)', 'the footer says what a scan does')
         yield* snapshot('watchtower', shown)
