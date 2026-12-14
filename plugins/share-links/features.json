@@ -18,7 +18,11 @@
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "renders text only: credentials and home paths redacted, tool input and output never shown, the title escaped"
         },
-        { "kind": "screenshot", "desktop": "plugins/share-links/artifacts/share-links-desktop-01-page.png", "phone": "plugins/share-links/artifacts/share-links-phone-01-page.png" },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/share-links/artifacts/share-links-desktop-01-page.png",
+          "phone": "plugins/share-links/artifacts/share-links-phone-01-page.png"
+        },
         { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-create.txt" }
       ]
     },

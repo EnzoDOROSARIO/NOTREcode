@@ -24,11 +24,11 @@
           "file": "plugins/skills/test/skills.test.ts",
           "test": "parses SKILL.md front matter: scalars, lists and block text"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/skills-list.txt" },
+        { "kind": "cli", "recording": "plugins/skills/artifacts/skills-list.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/skills-01-list-desktop.png",
-          "phone": "apps/web/artifacts/skills-01-list-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.png",
+          "phone": "plugins/skills/artifacts/skills-01-list-phone.png"
         }
       ]
     },
@@ -51,8 +51,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/skills-02-detail-desktop.png",
-          "phone": "apps/web/artifacts/skills-02-detail-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-02-detail-desktop.png",
+          "phone": "plugins/skills/artifacts/skills-02-detail-phone.png"
         }
       ]
     },

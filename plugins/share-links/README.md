@@ -148,7 +148,7 @@ thread with two messages, links made by `notre share-links create`); the token i
 repository.
 
 | ![](../../plugins/share-links/artifacts/share-links-desktop-01-page.png)       | ![](../../plugins/share-links/artifacts/share-links-phone-01-page.png)       |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | ![](../../plugins/share-links/artifacts/share-links-desktop-02-passphrase.png) | ![](../../plugins/share-links/artifacts/share-links-phone-02-passphrase.png) |
 
 At 390 px neither page overflows (`scrollWidth` 390) and the passphrase input and Open button are 44 px tall.
