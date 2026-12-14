@@ -3,6 +3,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -75,7 +76,7 @@ import { FirstTask } from './first-task.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
 import { Store } from './store.ts'
-import { installationUpdatesRender } from './exposures.ts'
+import { catalogEntries as catalogRows, installationUpdatesRender } from './exposures.ts'
 import {
   discoverPanel,
   packsPanel,
@@ -754,6 +755,7 @@ export const makePluginManagerPlugin = (options: {
         plugin: managerId,
         entries: [pluginsSettingsSection, setupSettingsSection, discoverPanel, packsPanel, pluginPanel, whatsNewPanel, updatePanel, updateChip, pluginRowKind],
       })
-      return active.builtin.includes('mcp') ? [...contributions, exposures, ui] : [...contributions, ui]
+      const catalog = whenLoaded(exposeTools({ name: 'plugin-manager-catalog', defaults: true, entries: catalogRows }))
+      return active.builtin.includes('mcp') ? [...contributions, exposures, catalog, ui] : [...contributions, ui]
     }),
   })
