@@ -258,4 +258,59 @@ describe('the landing consumer', () => {
       assert.deepStrictEqual((yield* t.details('b'))[1], 'running batch of 1 on m1 (lane 1) mode=selected')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('re-takes a lease that went missing while this consumer still runs', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const lock = t.path.join(t.directory, 'consumer.lock')
+      const owner = t.path.join(lock, 'owner')
+      const retaken = yield* Deferred.make<void>()
+      const seen = yield* Ref.make('')
+      let turns = 0
+      const consumer = yield* t.consumer({
+        // A consumer that believed it lost the lease removed the lock and exited; this one still runs.
+        tick: Effect.gen(function* () {
+          turns += 1
+          yield* t.note('tick')
+          if (turns === 1) yield* t.fs.remove(lock, { recursive: true })
+          if (turns === 2) {
+            yield* Ref.set(seen, yield* t.fs.readFileString(owner).pipe(Effect.orElseSucceed(() => 'none')))
+            yield* Deferred.succeed(retaken, undefined)
+          }
+        }).pipe(Effect.orDie),
+        lane: (_lane, lander, _mode, lines) =>
+          Effect.gen(function* () {
+            yield* t.note(`lane 1 ${lander}`)
+            yield* Deferred.await(retaken)
+            yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+          }).pipe(Effect.orDie),
+      })
+      yield* consumer.run()
+      assert.match((yield* Ref.get(seen)).trim(), /^777 here \d+ landq run$/u)
+      const logs = Array.filter(yield* Ref.get(t.calls), line => line.startsWith('log ') && line.includes('re-took its lease'))
+      assert.strictEqual(logs.length, 1)
+      assert.isFalse(yield* t.fs.exists(lock))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('leaves a newer consumer’s lock alone when another consumer takes the lease', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const owner = t.path.join(t.directory, 'consumer.lock', 'owner')
+      let taken = false
+      const consumer = yield* t.consumer({
+        // The next turn finds consumer.lock naming a newer consumer.
+        tick: Effect.gen(function* () {
+          yield* t.note('tick')
+          if (taken) return
+          taken = true
+          yield* t.fs.writeFileString(owner, '999 other 0 landq run\n')
+        }).pipe(Effect.orDie),
+      })
+      yield* consumer.run()
+      assert.strictEqual(yield* t.fs.readFileString(owner), '999 other 0 landq run\n')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

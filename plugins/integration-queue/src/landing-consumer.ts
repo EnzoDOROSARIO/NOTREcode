@@ -108,6 +108,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const path = yield* Path.Path
   const { ledger, ports } = input
   const lock = path.join(input.directory, 'consumer.lock')
+  /** Set when another consumer takes the lease: this run stops at its next turn and leaves that owner's lock alone. */
+  const lost = yield* Ref.make(false)
   const seconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
   const file = (name: string) => path.join(input.directory, name)
   const write = (name: string, text: string) => fs.writeFileString(file(name), text).pipe(Effect.ignore)
@@ -145,13 +147,39 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     return Option.none<string>()
   })
 
-  /** The heartbeat beside the landing: it stops when the lease is no longer this consumer's. */
+  /** The heartbeat beside the landing: it keeps the lease, and re-takes it when consumer.lock went missing. */
   const heartbeat = Effect.gen(function* () {
     while (true) {
       yield* Effect.sleep(Duration.seconds(input.heartbeatSeconds))
-      if ((yield* read('consumer.lock/owner')).split(' ')[0] !== input.pid) return
+      if ((yield* assertLease()) === 'foreign') return
       yield* write('consumer.lock/heartbeat', `${String(yield* seconds)}\n`)
     }
+  })
+
+  /**
+   * `own` while consumer.lock/owner names this consumer, `foreign` once another one does. No owner file means the lease
+   * vanished under a consumer that still runs (an exiting consumer removes the lock it thinks is its own): the lease is
+   * re-taken, so `status` and the push locks see an owner again instead of reading a live consumer as dead.
+   */
+  const assertLease = Effect.fnUntraced(function* () {
+    const pid = (yield* read('consumer.lock/owner')).trim().split(' ')[0] ?? ''
+    if (pid === input.pid) return 'own' as const
+    if (pid !== '') {
+      yield* Ref.set(lost, true)
+      return 'foreign' as const
+    }
+    yield* fs.makeDirectory(lock).pipe(Effect.ignore)
+    yield* write('consumer.lock/owner', `${input.pid} ${input.hostname} ${String(yield* seconds)} landq run\n`)
+    yield* write('consumer.lock/heartbeat', `${String(yield* seconds)}\n`)
+    yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} consumer.lock was missing: pid ${input.pid} re-took its lease`)
+
+    return 'own' as const
+  })
+
+  /** The lease ends with the run, but only this consumer's own lock is removed: a newer owner keeps its lease. */
+  const release = Effect.gen(function* () {
+    if ((yield* read('consumer.lock/owner')).trim().split(' ')[0] !== input.pid) return
+    yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
   })
 
   /** What a dead consumer may have left: down marks, cached line files, mirror and push locks, verify counters. */
@@ -185,6 +213,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     let lastLander = Option.none<string>()
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the consumer's turns: each reads the ledger and lanes the previous one changed
     while (true) {
+      if (yield* Ref.get(lost)) return
+      if ((yield* assertLease()) === 'foreign') return
       yield* ports.importLegacy
       yield* ports.expire
       yield* ports.tick
@@ -271,7 +301,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       yield* Effect.forkScoped(heartbeat)
       yield* cleanup
       yield* loop
-    }).pipe(Effect.scoped, Effect.ensuring(fs.remove(lock, { recursive: true }).pipe(Effect.ignore)))
+    }).pipe(Effect.scoped, Effect.ensuring(release))
 
     return Option.none<string>()
   })
