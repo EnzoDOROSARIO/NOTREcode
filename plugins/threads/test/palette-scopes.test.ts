@@ -27,8 +27,15 @@ describe('the threads plugin’s palette scopes', () => {
   // Council 2026-12-14: a thread row reads project and age; the state word is added only while the thread is not idle,
   // so an idle thread does not print "Idle" beside a mark that draws nothing.
   it('keeps the state out of the row’s line, and declares the word the palette appends when it is not idle', () => {
-    assert.deepStrictEqual(threadsPaletteScope.recent.detail, ['{project|name}', '{updatedAt|ago}'])
-    assert.deepStrictEqual(threadsPaletteScope.search.detail, ['{thread.project|name}', '{thread.updatedAt|ago}'])
+    // The line's source leads it, with the machine as the fallback: a thread with no project never reads an age alone.
+    assert.deepStrictEqual(
+      [threadsPaletteScope.recent.source, threadsPaletteScope.recent.detail],
+      [['{project|name}', 'This machine'], ['{updatedAt|ago}']],
+    )
+    assert.deepStrictEqual(
+      [threadsPaletteScope.search.source, threadsPaletteScope.search.detail, messagesPaletteScope.search.source],
+      [['{thread.project|name}', 'This machine'], ['{thread.updatedAt|ago}'], ['{thread.project|name}', 'This machine']],
+    )
     assert.deepStrictEqual(threadsPaletteScope.state, ['{facts.state}'])
     // The archived state travels with the row: its ⌘K page offers Unarchive rather than a second Archive (council r4).
     assert.deepStrictEqual(

@@ -125,8 +125,10 @@ export const threadsPaletteScope = {
     target: 'thread.id',
     label: ['{thread.title}'],
     // The row's mark already says working/waiting/failed, and the palette adds the state word only when it is not idle
-    // (council 2026-12-14): project and age are what tell two threads of the same title apart.
-    detail: ['{thread.project|name}', '{thread.updatedAt|ago}'],
+    // (council 2026-12-14): project and age are what tell two threads of the same title apart. A thread with no project
+    // ran on this machine, the word the composer's own folder chip uses, so the line never reads an age alone.
+    source: ['{thread.project|name}', 'This machine'],
+    detail: ['{thread.updatedAt|ago}'],
     // An archived hit's actions page offers Unarchive, never a second Archive (council 2026-12-14).
     archived: '{thread.archivedAt}',
   },
@@ -137,7 +139,8 @@ export const threadsPaletteScope = {
     list: 'threads',
     target: 'id',
     label: ['{title}'],
-    detail: ['{project|name}', '{updatedAt|ago}'],
+    source: ['{project|name}', 'This machine'],
+    detail: ['{updatedAt|ago}'],
     archived: '{archivedAt}',
   },
   facts: { operation: 'threads.facts', input: { threads: '{targets}' }, list: 'facts', match: 'thread' },
@@ -164,7 +167,8 @@ export const messagesPaletteScope = {
     target: 'thread.id',
     label: ['{snippet}', '{thread.title}'],
     // Its own thread is the line a message does not repeat (council round 2): the project and the age place it instead.
-    detail: ['{thread.project|name}', '{thread.updatedAt|ago}'],
+    source: ['{thread.project|name}', 'This machine'],
+    detail: ['{thread.updatedAt|ago}'],
     archived: '{thread.archivedAt}',
   },
   open: { command: 'page.thread.open', input: { threadId: '{target}' } },

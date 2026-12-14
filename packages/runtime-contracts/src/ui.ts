@@ -400,6 +400,11 @@ const PaletteScopeRows = Schema.Struct({
   list: Schema.optionalKey(FieldPath),
   target: Schema.optionalKey(FieldPath),
   label: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+  /**
+   * The row's source, as the first segment of its muted line: the first template that fills (a thread's project, else the
+   * machine it ran on). A `detail` line of an age alone (`now`) says nothing about where the row is (council 2026-12-14).
+   */
+  source: Schema.optionalKey(MentionTemplates),
   detail: Schema.optionalKey(MentionTemplates),
   /**
    * The field that says a row's object sits in its kind's archived state (a thread's `archivedAt`): when its template

@@ -45,13 +45,17 @@ const restLimit = 6
 const searchLimit = 20
 
 /**
- * A row's muted line: every `detail` template that fills (council 2026-12-14: a thread row reads `notrecode · 1m`). The
- * state is the mark beside the plate, whose word a reader hears there, so the line never says it a second time.
+ * A row's muted line: its source first (the first of the scope's `source` templates that fills: a thread's project, else
+ * the machine), then every `detail` template that fills (council 2026-12-14: a thread row reads `notrecode · 1m`). The
+ * state is the mark beside the plate, whose word a reader hears there, so the line never says it a second time, and an
+ * age never stands alone (`now` said nothing about where the row is).
  */
 export const detailLine = (
   detail: ReadonlyArray<string> | undefined,
   over: { readonly row: Schema.Json; readonly now: number; readonly target?: string },
-): string => MentionTemplating.filled(detail, over).join(' · ')
+  source?: ReadonlyArray<string> | undefined,
+): string =>
+  [...MentionTemplating.filled(source, over).slice(0, 1), ...MentionTemplating.filled(detail, over)].filter(part => part !== '').join(' · ')
 
 const { fieldOf, textOf, listAt } = MentionTemplating
 
@@ -117,7 +121,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
       {
         target,
         label: MentionTemplating.filled(read.label, over)[0] ?? target,
-        detail: detailLine(read.detail, over),
+        detail: detailLine(read.detail, over, read.source),
         state,
         ...(archived === undefined ? {} : { archived }),
       },
