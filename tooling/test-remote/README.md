@@ -35,6 +35,13 @@ in a workspace whose `.gitignore` does not. The cost is one `git add` of the sna
 2026-12-14 host), paid once per shard. A machine without `git`, or a workspace that could not be committed, says so on
 stderr and still runs the shard: the report carries the line, and only the VCS-reading tests are affected.
 
+## A shard's wall clock
+
+`unit` and `typecheck` shards are killed after 30 minutes; `system` and `acceptance` get an hour, because they drive real
+browsers, served processes and CLIs (2026-12-14: both `system` shards of the baseline run were killed at 30 minutes, so
+`main-system/reds.txt` was never written and every gate counted main's system reds as new). One call that needs another
+wall sets `NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS=<s>`; empty, zero or junk keeps the project's default.
+
 ## Keeping the worker awake
 
 A shard can outlast its worker's idle timer, and a machine that suspends mid-shard loses the run. So `worker.sh` runs the

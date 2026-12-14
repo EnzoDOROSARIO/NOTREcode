@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { mergeShardRuns, planShards, prefixLines, shardArgs, type ShardRun } from '../shards.ts'
+import { mergeShardRuns, planShards, prefixLines, shardArgs, shardTimeoutMs, shardTimeoutSeconds, type ShardRun } from '../shards.ts'
 
 const run = (input: {
   readonly workerId: string
@@ -191,6 +191,25 @@ describe('the merged report', () => {
     assert.equal(merged.exitCode, 1)
     assert.include(text, '[remote] shard 2/2 unplaced on worker-b: lost worker-b')
     assert.include(text, '[remote] 1 of 2 shards red: shard 2/2 unplaced')
+  })
+})
+
+describe('a shard wall clock', () => {
+  it('gives the system and acceptance projects an hour: browsers and served processes do not fit half an hour', () => {
+    assert.equal(shardTimeoutMs({ project: 'system' }), 60 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'acceptance' }), 60 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'unit' }), 30 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'typecheck' }), 30 * 60_000)
+  })
+
+  it('lets one call override its wall, and ignores an empty, zero or junk override', () => {
+    assert.equal(shardTimeoutMs({ project: 'unit', overrideSeconds: 45 }), 45_000)
+    assert.equal(shardTimeoutMs({ project: 'system', overrideSeconds: 5400 }), 5_400_000)
+    assert.isUndefined(shardTimeoutSeconds(''))
+    assert.isUndefined(shardTimeoutSeconds(undefined))
+    assert.isUndefined(shardTimeoutSeconds('0'))
+    assert.isUndefined(shardTimeoutSeconds('soon'))
+    assert.equal(shardTimeoutSeconds('120'), 120)
   })
 })
 

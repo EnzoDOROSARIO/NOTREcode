@@ -17,6 +17,8 @@ import {
   planShards,
   prefixLines,
   shardArgs,
+  shardTimeoutMs,
+  shardTimeoutSeconds,
   type Shard,
   type ShardAssignment,
   type ShardFailure,
@@ -101,6 +103,8 @@ const runShard = Effect.fn('remote tests shard')(function* (input: {
   readonly candidates: ReadonlyArray<Connection>
   /** What `worker.sh` runs: a project and its filters, or `typecheck`. */
   readonly job: ReadonlyArray<string>
+  /** `NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS`, when the caller asked for one wall for every shard. */
+  readonly shardTimeoutSeconds?: number | undefined
   readonly kernel: KernelShape
   readonly root: string
   readonly stdio: Stdio.Stdio
@@ -121,7 +125,7 @@ const runShard = Effect.fn('remote tests shard')(function* (input: {
         binary: 'bash',
         args: ['tooling/test-remote/worker.sh', ...input.job.slice(0, 1), ...shardArgs(input.assignment.shard), ...input.job.slice(1)],
         env: { NOTRECODE_ENROLLMENT_TOKEN: null, NOTRECODE_TEST_REMOTE_SLOTS: String(connection.worker.slots) },
-        timeoutMs: 30 * 60_000,
+        timeoutMs: shardTimeoutMs({ project: input.job[0] ?? '', overrideSeconds: input.shardTimeoutSeconds }),
       },
       stdout: out.write,
       stderr: err.write,
@@ -223,6 +227,7 @@ const program = Effect.gen(function* () {
   const identity = plan === undefined ? undefined : yield* PreflightStamp.identify({ root, plan })
   const testProject = plan === undefined ? request.project : 'unit'
   const testFiles = plan === undefined ? request.files : plan.files
+  const shardTimeoutOverride = shardTimeoutSeconds(yield* Config.String('NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS').pipe(Config.withDefault('')))
   const configured = yield* Config.all({
     workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
     worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
@@ -291,7 +296,7 @@ const program = Effect.gen(function* () {
   const outcomes = yield* Effect.forEach(
     jobs,
     job =>
-      runShard({ assignment: job.assignment, candidates: connections, job: job.job, kernel, root, stdio }).pipe(
+      runShard({ assignment: job.assignment, candidates: connections, job: job.job, shardTimeoutSeconds: shardTimeoutOverride, kernel, root, stdio }).pipe(
         Effect.map(outcome => ({ label: job.label, outcome })),
       ),
     { concurrency: 'unbounded' },

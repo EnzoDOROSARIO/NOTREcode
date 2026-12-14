@@ -25,6 +25,29 @@ export const planShards = (workers: ReadonlyArray<Pick<RemoteWorker, 'workerId'>
  */
 export const shardArgs = (shard: Shard): ReadonlyArray<string> => (shard.total > 1 ? [`--shard=${shard.index}/${shard.total}`, '--passWithNoTests'] : [])
 
+/**
+ * How long one shard may run before the coordinator kills it. The unit project fits half an hour on any fleet worker; the
+ * `system` and `acceptance` projects drive real browsers, servers and CLIs and do not (2026-12-14: the system baseline's
+ * two shards were both killed at 30 minutes, so `main-system/reds.txt` was never written and every gate counted main's
+ * system reds as new). Their shard wall is an hour, inside `main-system.sh`'s own `timeout 3600`. One call can ask for
+ * another wall through `shardTimeoutSeconds`.
+ */
+export const shardTimeoutMs = (input: { readonly project: string; readonly overrideSeconds?: number | undefined }) =>
+  input.overrideSeconds !== undefined && input.overrideSeconds > 0
+    ? input.overrideSeconds * 1000
+    : input.project === 'system' || input.project === 'acceptance'
+      ? 60 * 60_000
+      : 30 * 60_000
+
+/**
+ * `NOTRECODE_TEST_REMOTE_SHARD_TIMEOUT_SECONDS`: one wall for every shard this call sends, for a one-off run that needs
+ * longer (or shorter) than its project's default. Empty, zero or junk keeps the default rather than failing the run.
+ */
+export const shardTimeoutSeconds = (raw: string | undefined): number | undefined => {
+  const seconds = Number(raw ?? '')
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined
+}
+
 export interface ShardTranscript {
   readonly stdout: ReadonlyArray<string>
   readonly stderr: ReadonlyArray<string>
