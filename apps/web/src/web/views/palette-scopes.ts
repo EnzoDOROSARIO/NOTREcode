@@ -54,8 +54,7 @@ export const detailLine = (
   detail: ReadonlyArray<string> | undefined,
   over: { readonly row: Schema.Json; readonly now: number; readonly target?: string },
   source?: ReadonlyArray<string> | undefined,
-): string =>
-  [...MentionTemplating.filled(source, over).slice(0, 1), ...MentionTemplating.filled(detail, over)].filter(part => part !== '').join(' · ')
+): string => [...MentionTemplating.filled(source, over).slice(0, 1), ...MentionTemplating.filled(detail, over)].filter(part => part !== '').join(' · ')
 
 const { fieldOf, textOf, listAt } = MentionTemplating
 
@@ -116,7 +115,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
     const known = factsOf(target)
     const over = { row: known !== undefined && isRecord(row) ? { ...row, facts: known } : row, now, target }
     const state = MentionTemplating.filled(scope.state, over)[0] ?? ''
-    const archived = scope.archived === undefined ? undefined : MentionTemplating.filled([scope.archived], over).some(text => text.trim() !== '')
+    const archived = read.archived === undefined ? undefined : MentionTemplating.filled([read.archived], over).some(text => text.trim() !== '')
     return [
       {
         target,

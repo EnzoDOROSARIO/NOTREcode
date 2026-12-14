@@ -536,6 +536,8 @@ export interface ScopedRows {
   readonly rows: Record.ReadonlyRecord<string, ReadonlyArray<ScopeRow>>
   /** The rows a plugin contributes for a query nothing matched (`palette-scopes.ts`), by `rank`. */
   readonly fallbacks?: ReadonlyArray<PaletteFallback>
+  /** The scopes whose read failed, by title (`ScopesRead.failures`): they offer no fallback or create row. */
+  readonly failures?: Record.ReadonlyRecord<string, string>
 }
 
 const noScopes: ScopedRows = { scopes: [], rows: {} }
@@ -544,6 +546,12 @@ const noScopes: ScopedRows = { scopes: [], rows: {} }
 /** The heading one dead query carries: past 40 characters a pasted text would wrap the list off the panel, so its middle
  * goes and both of its ends stay readable (council 2026-12-14). */
 const fallbackHeading = (query: string) => `Use "${clampedQuery(query)}" with…`
+
+/**
+ * What the block is called when a scope could not be read: the query was never searched there, so the palette must not
+ * promise what it could be "used with" (council r4: the `Use "q" with…` heading over a failed read read as a result).
+ */
+const unreadHeading = 'Not searched'
 
 /** A fallback row's line: the first of its templates that fills with the query. */
 const fallbackLabel = (fallback: PaletteFallback, query: string): string =>
@@ -573,13 +581,13 @@ const fallbackNames = (fallback: PaletteFallback, query: string): boolean => {
  * contribute for a query nothing matched, each one a page command with the query filled in. The first row is the one Enter
  * runs.
  */
-const fallbackRow = (fallback: PaletteFallback, query: string): PaletteRow => ({
+const fallbackRow = (fallback: PaletteFallback, query: string, heading: string): PaletteRow => ({
   key: `fallback:${fallback.plugin}:${fallback.id}`,
   label: fallbackLabel(fallback, query),
   description: '',
   keywords: fallback.keywords ?? '',
   action: { _tag: 'Page', name: fallback.command.replace(/^page\./u, ''), input: fallbackInput(fallback.input, query) },
-  group: fallbackHeading(query),
+  group: heading,
   // A fallback is a command: the plate takes the tint of what it acts on, and the word stays the noun every command has.
   kind: 'Command',
   icon: fallback.icon ?? '',
@@ -674,14 +682,23 @@ export class PaletteRows {
       // fallback that may be about to be replaced by a real hit (council r3: one deterministic set of rows).
       if (matched.length === 0 && input.loading === true) return []
       if (matched.length === 0) {
-        // One block, one order: the plugins' fallbacks by rank, and each scope's own create rows ranked as the second
-        // thing one could make (`Add "…" to backlog` next to Draft new thread), never after every fallback.
-        const ways = [...captureActions(scoped.scopes, query), ...creates].map(row => ({ ...row, group: fallbackHeading(query), fallback: true }))
+        // A scope whose read failed is left out: its rows are unknown, so the palette offers neither its create nor a
+        // scope's way in, and the block's heading stops promising what the typed text could be used with (council r4).
+        const failed = new Set(Object.keys(scoped.failures ?? {}))
+        const offered = scoped.scopes.filter(scope => !failed.has(scope.title))
+        const heading = failed.size === 0 ? fallbackHeading(query) : unreadHeading
+        const ways = [
+          ...captureActions(offered, query),
+          ...creates.filter(row => {
+            const action = row.action
+            return action._tag === 'Capture' && offered.some(scope => scope.id === action.scope)
+          }),
+        ].map(row => ({ ...row, group: heading, fallback: true }))
         const ranked = [
           ...(scoped.fallbacks ?? [])
             // A row that acts inside a thread waits for one, as its scope does: no fallback to a surface not on offer.
             .filter(fallback => fallbackNames(fallback, query) && (fallback.needsThread !== true || input.context.threadId !== ''))
-            .map(fallback => ({ rank: fallback.rank, row: fallbackRow(fallback, query) })),
+            .map(fallback => ({ rank: fallback.rank, row: fallbackRow(fallback, query, heading) })),
           ...ways.map(row => ({ rank: 20, row })),
         ].sort((left, right) => left.rank - right.rank)
         return ranked.map(entry => entry.row)
@@ -689,10 +706,7 @@ export class PaletteRows {
       // One flat ranked list across the commands and the scopes' rows (council 2026-12-14): a thread title that starts the
       // typed word outranks a command that only holds it inside another one. A scope row the plugin matched in its own
       // index (a message body) keeps a place under every row the query names in its face, and the create rows stay last.
-      const rankedRows = orderRanked([
-        ...ranked([...leading, ...actions, ...operationsRow(query, tools.length)], query),
-        ...ranked(scopes, query, scopes),
-      ])
+      const rankedRows = orderRanked([...ranked([...leading, ...actions, ...operationsRow(query, tools.length)], query), ...ranked(scopes, query, scopes)])
       return [...rankedRows, ...captureActions(scoped.scopes, query), ...creates]
     }
     const context = actions.filter(row => row.group === groups.context)

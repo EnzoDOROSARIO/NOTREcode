@@ -28,10 +28,7 @@ describe('the threads plugin’s palette scopes', () => {
   // so an idle thread does not print "Idle" beside a mark that draws nothing.
   it('keeps the state out of the row’s line, and declares the word the palette appends when it is not idle', () => {
     // The line's source leads it, with the machine as the fallback: a thread with no project never reads an age alone.
-    assert.deepStrictEqual(
-      [threadsPaletteScope.recent.source, threadsPaletteScope.recent.detail],
-      [['{project|name}', 'This machine'], ['{updatedAt|ago}']],
-    )
+    assert.deepStrictEqual([threadsPaletteScope.recent.source, threadsPaletteScope.recent.detail], [['{project|name}', 'This machine'], ['{updatedAt|ago}']])
     assert.deepStrictEqual(
       [threadsPaletteScope.search.source, threadsPaletteScope.search.detail, messagesPaletteScope.search.source],
       [['{thread.project|name}', 'This machine'], ['{thread.updatedAt|ago}'], ['{thread.project|name}', 'This machine']],

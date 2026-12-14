@@ -100,6 +100,18 @@ describe('@notrecode/design preset', () => {
     expect(low).toEqual([])
   })
 
+  // Council r4: the palette marks the typed word in accent-ink over the selected row's wash (bg-active over bg-raised)
+  // and over a row's tinted plate; the mark must clear 4.5:1 there too, in every theme, light and dark.
+  it('accent-ink clears 4.5:1 over a selected row’s wash, as the palette’s match mark draws it', () => {
+    const low = variants.flatMap(({ theme, scheme }) => {
+      const raised = color(scheme, 'bg-raised', theme)
+      const selected = over(color(scheme, 'bg-active', theme), raised)
+      const ratio = contrast(color(scheme, 'accent-ink', theme), selected)
+      return ratio >= 4.5 ? [] : [`${theme} ${scheme} accent-ink on a selected row: ${ratio.toFixed(2)}`]
+    })
+    expect(low).toEqual([])
+  })
+
   it('the high-contrast theme keeps 7:1 for body and muted text (WCAG 1.4.6)', () => {
     const low = (['light', 'dark'] as const).flatMap(scheme =>
       ['fg', 'fg-muted', 'fg-subtle'].flatMap(text =>

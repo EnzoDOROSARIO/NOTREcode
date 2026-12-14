@@ -116,7 +116,8 @@ describe('quick add from the palette', () => {
       s.expectExact(ReadScopes.make({ query: 'fix login', threadId: 't1' }))
       s.resolve(ReadScopes, found('fix login'))
       s.expect(Locator.attr('data-value', 'capture:backlog.items')).toExist()
-      s.expect(Locator.attr('data-value', 'capture:backlog.items')).toHaveText('Add “fix login” to backlogCommand')
+      // A scoped list says its kind once, in the chip, so the row prints no kind word (decision item 4).
+      s.expect(Locator.attr('data-value', 'capture:backlog.items')).toHaveText('Add “fix login” to backlog')
       s.keydown(input, 'Enter').emitted(
         PaletteEvents.Ran({
           command: { id: 'page.palette.capture', input: { scope: 'backlog.items', operation: 'backlog.capture', input: { text: 'fix login' } } },
@@ -168,6 +169,7 @@ describe('quick add from the palette', () => {
       const rows = paletteRows(
         {
           prefilled: false,
+          answered: true,
           query: 'new backlog',
           active: '',
           scope: '',

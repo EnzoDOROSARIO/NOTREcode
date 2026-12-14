@@ -373,7 +373,11 @@ const styles = {
     _placeholder: { color: 'fg-subtle' },
     phone: { height: '52px' },
   }),
-  list: css.class({ minHeight: 0, padding: 0.75, overflowY: 'auto' }),
+  /**
+   * A row that the list's bottom edge cuts keeps a gap before the footer's hairline, so it reads as a row below rather
+   * than as a row sliced by the bar (council r4: no half row looks clipped at the footer).
+   */
+  list: css.class({ minHeight: 0, padding: 0.75, paddingBlockEnd: '12px', overflowY: 'auto', scrollPaddingBlockEnd: '12px' }),
   /** At rest a section label pins to the list's top: its rows never slide under it and a fold never shows it alone. */
   sectionHeading: css.class({
     position: 'sticky',
@@ -834,6 +838,7 @@ export const paletteRows = (model: PaletteModel, context: PaletteContext, object
               scopes: model.scoped.scopes,
               rows: {},
               ...(model.scoped.fallbacks === undefined ? {} : { fallbacks: model.scoped.fallbacks }),
+              ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? {} : { failures: model.scoped.failures }),
             },
       scope: model.scope,
       object: objectRowsOf(model, object),
@@ -1197,10 +1202,10 @@ export const PaletteNoDeps = PaletteDef.make({
               ),
           ]
 
-    // The noun at the row's right edge (council 2026-12-14): always in the ordinary list, never on a scoped list or the
-    // actions page, whose header names it; on a phone sheet it folds into the muted line (S7).
-    // Council r3: the kind column stays on every desktop list (a scoped list included): a title ellipsizes, never the noun.
-    const showKind = !h.props.sheet
+    // The noun at the row's right edge (council 2026-12-14): in the ordinary list it names what each row is; an explicitly
+    // scoped list and a row's actions page already say it in the chip or the header, so they omit the column (decision:
+    // omit). A phone sheet folds it into the muted line instead.
+    const showKind = !h.props.sheet && model.scope === everything
 
     /** The muted line, split at its separators: the project truncates first, the age and the state word stay readable. */
     const metaView = (row: BoundPaletteRow, onActive: boolean) => {
@@ -1368,7 +1373,9 @@ export const PaletteNoDeps = PaletteDef.make({
                   .class(overlayStyles.group)
                   .children(
                     ...section.rows.flatMap(row =>
-                      row.divided === true ? [h.div.key(`divider:${row.key}`).attr('data-divider', 'true').class(styles.divider), rowView(row)] : [rowView(row)],
+                      row.divided === true
+                        ? [h.div.key(`divider:${row.key}`).attr('data-divider', 'true').class(styles.divider), rowView(row)]
+                        : [rowView(row)],
                     ),
                   ),
               ])

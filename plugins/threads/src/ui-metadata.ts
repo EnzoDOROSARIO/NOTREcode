@@ -76,12 +76,12 @@ export const threadHoldsPanel = {
   source: { _tag: 'Island', module: '@notrecode/threads/ui/holds' },
 } satisfies UiContribution
 
-/** ⌘K › Archive holds on the focused thread: opens its holds panel; the thread is not changed. */
+/** ⌘K › What blocks archiving on the focused thread: opens its holds panel; the thread is not changed. */
 export const threadHoldsCommand = {
   _tag: 'PageCommand',
   plugin: 'threads',
   id: 'page.threads.holds',
-  title: "Show the focused thread's archive holds",
+  title: 'Show what blocks archiving',
   description:
     'Shows what keeps the focused thread from archiving: one row per plugin that holds it, what it holds for and how to release it (`threads.archiveHolds` is the same list). The thread is not changed.',
   input: PageCommands.input(Schema.Struct({})),
@@ -89,7 +89,9 @@ export const threadHoldsCommand = {
   readOnly: true,
   needsThread: true,
   run: { _tag: 'OpenPanel', kind: 'threads.holds', params: { threadId: '{threadId}' } },
-  palette: [{ label: 'Archive holds', icon: 'archive', keywords: 'holds archive unfinished goal blocks kept release why', input: {} }],
+  // What it does, in a person's words (council r4): the row opens the list of what keeps this thread from archiving, and
+  // "Archive holds" named nothing a reader could act on.
+  palette: [{ label: 'What blocks archiving', icon: 'archive', keywords: 'holds archive blocked unfinished goal blocks kept release why', input: {} }],
 } satisfies UiContribution
 
 /** A phone's new-thread page opens on the threads to resume, above its composer (plans/09-decisions.md, Phone landing). */

@@ -278,9 +278,7 @@ describe('command palette rows', () => {
       assert.strictEqual(row?.tone, 'backlog', 'the plate takes the backlog tone, on desktop and phone alike')
       assert.deepStrictEqual(row?.action, { _tag: 'OpenTool', operation: 'backlog.create' }, 'an unfilled row opens the title form')
       // Its words find it too, so it is searchable and not only visible.
-      assert.isTrue(
-        PaletteRows.rows({ query: 'add backlog', context, actions: pageActions() }).some(candidate => candidate.label === 'Add to backlog'),
-      )
+      assert.isTrue(PaletteRows.rows({ query: 'add backlog', context, actions: pageActions() }).some(candidate => candidate.label === 'Add to backlog'))
     } finally {
       remove()
     }
@@ -601,6 +599,16 @@ const tool = (operation: string, inputSchema: PaletteTool['inputSchema'], extra:
   inputSchema,
   outputSchema: {},
   ...extra,
+})
+
+describe('the words a row reads as', () => {
+  it('reads an operation id as a person’s verb: sentence case, an acronym kept (council r4)', () => {
+    // The council's actions page read "Set Project", a title where a verb belongs.
+    assert.strictEqual(ToolCatalog.verb('threads.setProject'), 'Set project')
+    assert.strictEqual(ToolCatalog.verb('threads.archive'), 'Archive')
+    assert.strictEqual(ToolCatalog.verb('threads.copyID'), 'Copy ID')
+    assert.strictEqual(ToolCatalog.verb('backlog.dispatchOrder'), 'Dispatch order')
+  })
 })
 
 describe('generated palette actions', () => {

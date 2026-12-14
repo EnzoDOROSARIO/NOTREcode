@@ -119,6 +119,26 @@ const identifiedRows = (state: string) =>
     },
   })
 
+/** A scope whose rows the page can create, as the backlog's own scope declares it: the row a failed read must not offer. */
+const captureScope: PaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'backlog',
+  id: 'backlog.items',
+  title: 'Backlog',
+  rank: 40,
+  search: { operation: 'backlog.list', input: { search: '{query}' }, list: 'items', target: 'id', label: ['{title}'] },
+  open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
+  capture: {
+    operation: 'backlog.capture',
+    input: {},
+    label: ['Add “{query}” to backlog'],
+    title: 'New backlog item',
+    statuses: [{ value: 'inbox', label: 'Inbox' }],
+    hint: 'Type a title, then pick a column.',
+    made: { label: ['Added “{title}”'] },
+  },
+}
+
 /** Two scopes with prefixes, nothing listed: the tabs and prefixes a plugin set contributes. */
 const twoScopes = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [threadsScope, filesScope], rows: {}, error: '', failures: {} } })
 
@@ -195,6 +215,7 @@ const restingRows = () =>
   paletteRows(
     {
       prefilled: false,
+      answered: true,
       query: '',
       active: '',
       scope: '',
@@ -574,14 +595,17 @@ describe("the palette's row anatomy, from the identity each contributor declares
     }),
   )
 
-  it.effect('keeps the kind column on a scoped list too (council r3: a title ellipsizes, never the noun)', () =>
+  it.effect("names each row's kind in the ordinary list, and omits the column on a scoped list that says it once", () =>
     Effect.gen(function* () {
       const s = yield* openedOn(identifiedRows('idle'))
       s.expect(Locator.attr('data-kind', 'Thread')).toHaveCount(1)
       s.click(Locator.attr('id', 'palette-scope'))
       s.click(Locator.attr('data-value', 'scope-choice:threads.threads')).resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toExist()
-      s.expect(Locator.attr('data-kind', 'Thread')).toHaveCount(1)
+      // Council r4 / decision item 4: the scoped list's rows are all one kind, which the chip already names, so the
+      // column goes rather than repeating "Thread" down the panel.
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('Threads')
+      s.expect(Locator.attr('data-kind', 'Thread')).toHaveCount(0)
     }),
   )
   it.effect('draws each command with its own neutral glyph, and a scope that names none keeps the generic one', () =>
@@ -718,6 +742,7 @@ describe("the palette's action bar and a row's actions page", () => {
             const s = yield* HtmlScene.make(PaletteNoDeps, props())
             s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools })).resolve(FocusInput, PaletteMessage.Focused()).resolve(ReadScopes, rows(archived))
             s.keydown(input, 'k', { meta: true }).resolve(ReadScopes, rows(archived))
+
             return s
           })
         // An open thread offers Archive only, at the bottom of the page, in the danger ink, under a hairline.
@@ -739,6 +764,31 @@ describe("the palette's action bar and a row's actions page", () => {
       } finally {
         remove()
       }
+    }),
+  )
+
+  it.effect('a failed read draws no "Use … with…" heading, and offers no fallback for the scope that failed', () =>
+    Effect.gen(function* () {
+      // The council typed a query while one scope's read failed: the block promised what the text could be used with,
+      // and offered the failed scope's own create row, over a search that never ran (council r4).
+      const s = yield* openedOn(
+        PaletteMessage.ScopesFound({
+          query: '',
+          read: { scopes: [captureScope], rows: {}, error: '', failures: { Backlog: 'the kernel is not answering' } },
+        }),
+      )
+      s.type(input, 'zzz')
+      s.resolve(
+        ReadScopes,
+        PaletteMessage.ScopesFound({
+          query: 'zzz',
+          read: { scopes: [captureScope], rows: {}, error: '', failures: { Backlog: 'the kernel is not answering' }, fallbacks: contributedFallbacks },
+        }),
+      )
+      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText('Not searched')
+      s.expect(Locator.attr('data-value', 'capture:backlog.items')).toBeAbsent()
+      // The plugins that could be read still offer their row: a failed scope costs its own rows, never the others'.
+      s.expect(Locator.attr('data-value', 'fallback:threads:threads.draft')).toExist()
     }),
   )
 

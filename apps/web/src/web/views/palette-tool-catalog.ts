@@ -24,10 +24,19 @@ const idWords = (id: string): string =>
 const toolTitle = (tool: PaletteTool): string => tool.title ?? idWords(tool.operation)
 
 /**
- * The verb of an operation, read off its own id (`threads.setProject` → `Set Project`): a row on its object's actions
- * page reads as what it does, not as the whole sentence its exposure describes it with.
+ * The verb of an operation, read off its own id in a person's sentence case (`threads.setProject` → `Set project`, an
+ * acronym stays one): a row on its object's actions page reads as what it does, not as the whole sentence its exposure
+ * describes it with (council r4: "Set Project" read as a title, not a verb).
  */
-const operationVerb = (operation: string): string => idWords(operation.split('.').slice(1).join('.') || operation)
+const sentence = (text: string): string =>
+  text
+    .split(' ')
+    .map((word, index) =>
+      word.length > 1 && word === word.toUpperCase() ? word : index === 0 ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word.toLowerCase(),
+    )
+    .join(' ')
+
+const operationVerb = (operation: string): string => sentence(idWords(operation.split('.').slice(1).join('.') || operation).replaceAll(': ', ' '))
 
 /** A form not filled in yet, on its first step. */
 const formFor = (operation: string): ToolForm => ({ operation, value: {}, drafts: {}, confirmed: false, error: '', step: 0 })
