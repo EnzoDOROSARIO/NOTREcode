@@ -11,6 +11,7 @@ import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingPush } from './landing-push.ts'
+import { PostMergeRules } from './post-merge.ts'
 import { makeRefusedNotes } from './refused.ts'
 import { makeLandingStatus } from './landing-status.ts'
 import { makeLandingVerdicts } from './landing-verdicts.ts'
@@ -665,6 +666,23 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     }
     yield* background(`bash ${quoted(config.launcher.value)} system-run`, 'main-system.log')
   }).pipe(Effect.ignore)
+  /**
+   * X1's post-merge backstop tick: after a push main-check records the full unit reds, and this job runs on main's
+   * known reds (`post_merge`, shadow by default) without putting anything on the landing path.
+   */
+  const lastPostMerge = yield* Ref.make(0)
+  const postMergeTick = Effect.gen(function* () {
+    if (Option.isNone(config.launcher)) {
+      if (config.postMerge.mode !== 'off')
+        yield* log('WARNING post-merge: LANDQ_LAUNCHER is unset: start the queue through landq.sh so the post-merge job can run')
+      return
+    }
+    const now = yield* seconds
+    const mode = config.postMerge.mode
+    if (!PostMergeRules.due({ last: yield* Ref.get(lastPostMerge), now, every: config.postMerge.every, mode })) return
+    yield* Ref.set(lastPostMerge, now)
+    yield* background(`bash ${quoted(config.launcher.value)} post-merge`, 'post-merge.log')
+  }).pipe(Effect.ignore)
   const tick = Effect.gen(function* () {
     yield* importReds
     if (Option.isSome(config.mainCheck)) {
@@ -675,6 +693,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }
     }
     yield* systemBaseline
+    yield* postMergeTick
   })
 
   const ports: ConsumerPorts = {

@@ -10,6 +10,7 @@
 #   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
 #   landq.sh landers                            probe each candidate and print whether it can land, and why not
 #   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)
+#   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)
 #
 # Everything the queue does lives in that TypeScript tool (the plugin README, "The landing queue CLI"); this file only
 # finds it. LANDQ_CONFIG names landq.conf (default: beside this script, written by tooling/land-queue/setup-lander.sh

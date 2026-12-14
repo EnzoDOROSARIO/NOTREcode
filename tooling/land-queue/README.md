@@ -163,27 +163,41 @@ flags, or from an explicit variable. A missing file or key is an error that name
    due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
    nothing starts it.
    `test/main-system-stub.sh` proves it, and `test/main-check-stub.sh` the loud warning a missing baseline prints.
+   `post_merge=` (default `shadow`, `off`/`shadow`/`revert`) is X1's scoped post-merge backstop
+   (`plugins/integration-queue/src/post-merge.ts` and the single moved-check plan `src/post-merge-plan.ts`). The consumer
+   tick starts `landq.sh post-merge` every `LANDQ_POST_MERGE_EVERY` (300 s). The job reuses main-check's complete unit
+   reds in `known-reds.txt`, subtracts `main-system/reds.txt`, and confirms a culprit on its parent and itself from
+   main-check's recorded runs before acting. In `shadow` it only logs what it would revert (one `post-merge (shadow):
+   would revert <culprit> on <tip> …` line in `land-queue.log` and `post-merge.log`) and appends the escape to
+   `<state>/post-merge.jsonl`; no revert is called. A dependent later commit blocks it, names the incident owner from
+   `main_check_leads` and says to hold dispatch for the check's inputs; `revert` reverts through a worktree, verifies
+   the moved checks, publishes conditionally and halts past `LANDQ_POST_MERGE_RED_MINUTES` (30 min/day). `report.ts`
+   reads the ledger into `postMerge.escaped`, `reverted`, `blocked` and `escapedPer100Landings`. The gate owns every
+   moved check too until one family is rolled over; global guards stay pre-merge because M1 cannot scope their red.
 
-| Variable                  | Meaning                                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `LANDQ_CONFIG`            | the queue config, default `landq.conf` beside `landq.sh`                                       |
-| `NOTRECODE_FLEET_DIR`     | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                                        |
-| `LANDQ_DIR`               | the queue's state; default `<fleet>/landq`                                                     |
-| `LANDQ_BATCH`             | lines per batch, default 8; 1 lands one line at a time                                         |
-| `LANDQ_BATCH_SECONDS`     | predicted gate seconds one batch may add up to, default 900                                    |
-| `LANDQ_LANDERS`           | overrides the host lines (tests); its hosts use the two variables below                        |
-| `LANDQ_LANDER_CONFIG`     | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER`                       |
-| `LANDQ_LAND_CMD`          | the land command for those hosts                                                               |
-| `LANDQ_LANDERS_NEVER`     | overrides `never`; unset, the queue config's own `never=` line decides                         |
-| `LANDQ_LANDER`            | one fixed lander (overrides the list; tests use a fake)                                        |
-| `LANDQ_NO_START`          | `1`: `enqueue` does not start a consumer (tests)                                               |
-| `LANDQ_STATE`             | overrides `state`, default `$LANDQ_DIR/state`                                                  |
-| `LANDQ_REPO`              | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
-| `LANDQ_ORIGIN_URL`        | overrides `origin`, used once to create that repo                                              |
-| `LANDQ_PROBE_TTL`         | seconds a cached probe result is trusted, default 600                                          |
-| `LANDQ_MAIN_SYSTEM_EVERY` | seconds a `main-system/reds.txt` baseline may age before the tick runs it again, default 21600 |
-| `LANDQ_MAIN_SYSTEM_LINES` | commits main may move past `main-system/last-sha` before the tick runs it again, default 20    |
-| `LANDQ_REQUIRE_PUSH`      | `1`: also prove `git push --dry-run` on a candidate (not needed under C)                       |
+| Variable                       | Meaning                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `LANDQ_CONFIG`                 | the queue config, default `landq.conf` beside `landq.sh`                                       |
+| `NOTRECODE_FLEET_DIR`          | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                                        |
+| `LANDQ_DIR`                    | the queue's state; default `<fleet>/landq`                                                     |
+| `LANDQ_BATCH`                  | lines per batch, default 8; 1 lands one line at a time                                         |
+| `LANDQ_BATCH_SECONDS`          | predicted gate seconds one batch may add up to, default 900                                    |
+| `LANDQ_LANDERS`                | overrides the host lines (tests); its hosts use the two variables below                        |
+| `LANDQ_LANDER_CONFIG`          | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER`                       |
+| `LANDQ_LAND_CMD`               | the land command for those hosts                                                               |
+| `LANDQ_LANDERS_NEVER`          | overrides `never`; unset, the queue config's own `never=` line decides                         |
+| `LANDQ_LANDER`                 | one fixed lander (overrides the list; tests use a fake)                                        |
+| `LANDQ_NO_START`               | `1`: `enqueue` does not start a consumer (tests)                                               |
+| `LANDQ_STATE`                  | overrides `state`, default `$LANDQ_DIR/state`                                                  |
+| `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
+| `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |
+| `LANDQ_PROBE_TTL`              | seconds a cached probe result is trusted, default 600                                          |
+| `LANDQ_MAIN_SYSTEM_EVERY`      | seconds a `main-system/reds.txt` baseline may age before the tick runs it again, default 21600 |
+| `LANDQ_MAIN_SYSTEM_LINES`      | commits main may move past `main-system/last-sha` before the tick runs it again, default 20    |
+| `LANDQ_POST_MERGE`             | X1 post-merge mode: `shadow` (default), `revert` or `off` (`post_merge=` in landq.conf)        |
+| `LANDQ_POST_MERGE_EVERY`       | seconds between consumer post-merge starts, default 300                                        |
+| `LANDQ_POST_MERGE_RED_MINUTES` | daily red-tree-minutes cap that halts a revert rollout, default 30                             |
+| `LANDQ_REQUIRE_PUSH`           | `1`: also prove `git push --dry-run` on a candidate (not needed under C)                       |
 
 `landq.sh` is a launcher for `plugins/integration-queue/src/landing-ledger-main.ts` (the plugin README, "The landing
 queue CLI"); landq.conf's `checkout=` key (`setup-lander.sh --queue --checkout <dir>`, or `LANDQ_CHECKOUT`) names the
@@ -311,6 +325,9 @@ node tooling/land-queue/report.ts --state <queue state dir> [--reds <dir>] [--si
 4. `known-reds.txt` and its `known-reds.txt.bak*` snapshots (optional, `--reds` when the queue mirrors them below its
    ledger) — `main <sha> <time>` then `red <test file> > …`, the only record of which reds main carried on which sha.
    `flakes.txt` beside them names a test that passed on the retry.
+5. `post-merge.jsonl` (optional) — the X1 backstop's incident ledger, one JSON row per escaped post-merge red with
+   `escaped`, `reverted` and `blocked` fields; the report counts them into `postMerge.escaped`, `reverted`, `blocked`
+   and `escapedPer100Landings` (reverts also add to `interventions.postMergeReverts`).
 
 A missing required file is an error naming the path and the flag that points elsewhere, never an empty result. `--since`
 and `--until` take `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`; the ledger, gates and snapshots write the queue host's wall clock

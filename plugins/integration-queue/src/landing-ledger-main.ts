@@ -8,6 +8,7 @@ import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
+import { makePostMergeJob, type PostMergeRevertInput } from './post-merge.ts'
 import { makeRefusedNotes, RefusedNote } from './refused.ts'
 
 /**
@@ -47,7 +48,8 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh landers                            probe each candidate and print whether it can land, and why not
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
-  landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)`
+  landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)
+  landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
 
 const usageHint = 'Run `landq.sh` with no arguments for the commands and the arguments each takes.'
 
@@ -178,6 +180,113 @@ const program = Effect.gen(function* () {
     const path = yield* Path.Path
     yield* Console.log(branches.map(name => `${name} (${RefusedNote.file({ path, directory: config.directory, branch: name })})`).join('\n'))
     return yield* new LedgerRefused({ hint: 'Read one with `landq.sh refused <branch>`; the note names the gate log and the repro.' })
+  }
+
+  if (command === 'post-merge') {
+    const path = yield* Path.Path
+    const spawnerContext = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>()
+    const local = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>) => Effect.provideContext(effect, spawnerContext)
+    const split = (text: string) =>
+      Array.filter(
+        text.split('\n').map(line => line.trim()),
+        line => line !== '',
+      )
+    const readText = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+    const logFile = path.join(config.fleet, 'land-queue.log')
+    const logLine = (line: string) => fs.writeFileString(logFile, `${line}\n`, { flag: 'a' }).pipe(Effect.andThen(Console.log(line)), Effect.ignore)
+    const git = (args: ReadonlyArray<string>) => capture('git', [`--git-dir=${config.repo}`, ...args])
+    const revert = (revertInput: PostMergeRevertInput) =>
+      Effect.gen(function* () {
+        const worktree = path.join(config.state, 'post-merge', 'revert-wt')
+        const cleanup = () =>
+          Effect.gen(function* () {
+            yield* capture('git', [`--git-dir=${config.repo}`, 'worktree', 'remove', '--force', worktree])
+            yield* fs.remove(worktree, { recursive: true }).pipe(Effect.ignore)
+            yield* capture('git', [`--git-dir=${config.repo}`, 'worktree', 'prune'])
+          })
+        yield* cleanup()
+        const added = yield* git(['worktree', 'add', '--detach', worktree, revertInput.tip])
+        if (!added.ok) return { ok: false as const, reason: `git worktree add failed: ${added.output}` }
+        const reverted = yield* capture('git', ['-C', worktree, 'revert', '--no-edit', revertInput.culprit])
+        if (!reverted.ok) {
+          yield* cleanup()
+          return { ok: false as const, reason: `git revert could not apply cleanly: ${reverted.output.slice(-200)}` }
+        }
+        const commit = yield* output('git', ['-C', worktree, 'rev-parse', 'HEAD'])
+        if (commit === '' || commit === revertInput.tip) {
+          yield* cleanup()
+          return { ok: false as const, reason: 'git revert produced no new commit' }
+        }
+        const installed = yield* capture('bash', [
+          '-c',
+          'cd -- "$1" && pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1',
+          'post-merge-install',
+          worktree,
+        ])
+        if (!installed.ok) {
+          yield* cleanup()
+          return { ok: false as const, reason: `pnpm install failed on the reverted tip: ${installed.output.slice(-200)}` }
+        }
+        if (Option.isSome(config.mainSystem)) {
+          const workers = yield* readText(config.mainSystem.value.workers)
+          yield* fs.makeDirectory(path.join(worktree, '.notrecode'), { recursive: true }).pipe(Effect.ignore)
+          yield* fs.writeFileString(path.join(worktree, '.notrecode', 'test-workers.json'), workers).pipe(Effect.ignore)
+        }
+        const tested = yield* capture('bash', [
+          '-c',
+          'cd -- "$1" && shift && node --run test:remote -- unit "$@"',
+          'post-merge-test',
+          worktree,
+          ...revertInput.checks,
+        ])
+        if (!tested.ok) {
+          yield* cleanup()
+          return { ok: false as const, reason: `moved checks failed on the reverted tip: ${tested.output.slice(-200)}` }
+        }
+        const published = yield* capture('bash', [
+          '-c',
+          'cd -- "$1" && node tooling/land-queue/publish.ts --expect "$2" --candidate "$3" --repo "$1"',
+          'post-merge-publish',
+          worktree,
+          revertInput.tip,
+          commit,
+        ])
+        yield* cleanup()
+        if (!published.ok) return { ok: false as const, reason: `conditional publish refused: ${published.output.slice(-200)}` }
+
+        return { ok: true as const, commit }
+      })
+    const job = yield* makePostMergeJob({
+      config,
+      readMain: local(
+        Effect.gen(function* () {
+          yield* git(['fetch', '-q', 'origin', 'main'])
+          return yield* output('git', [`--git-dir=${config.repo}`, 'rev-parse', 'FETCH_HEAD'])
+        }),
+      ),
+      commits: ({ from, to }) => local(Effect.map(git(['rev-list', '--reverse', `${from}..${to}`]), answer => split(answer.output))),
+      changedFiles: sha => local(Effect.map(git(['diff-tree', '--no-commit-id', '--name-only', '-r', sha]), answer => split(answer.output))),
+      commitTime: sha =>
+        local(
+          Effect.map(output('git', [`--git-dir=${config.repo}`, 'show', '-s', '--format=%ct', sha]), text => {
+            const parsed = Number(text)
+            return Number.isFinite(parsed) ? parsed : 0
+          }),
+        ),
+      probe: ({ sha, file }) =>
+        Effect.gen(function* () {
+          const redsFile = path.join(config.fleet, 'main-check', `reds-${sha}.txt`)
+          const exists = yield* fs.exists(redsFile).pipe(Effect.orElseSucceed(() => false))
+          if (!exists) return 'unknown' as const
+          const reds = split(yield* readText(redsFile))
+
+          return reds.some(id => id === file || id.startsWith(`${file} > `)) ? ('red' as const) : ('green' as const)
+        }),
+      revert: revertInput => local(revert(revertInput)),
+      log: logLine,
+    })
+    yield* job.run()
+    return
   }
 
   if (command === 'stats') {

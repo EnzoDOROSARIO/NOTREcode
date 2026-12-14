@@ -216,6 +216,39 @@ describe('rows and json', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('reports post-merge escapes and reverts from its ledger, counted even after a revert', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const state = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-report-postmerge-' })
+      yield* fs.writeFileString(path.join(state, 'ledger.tsv'), '1\t2026-12-14 07:00:00\tl-x\tpushed\tgate 1m00s\n')
+      yield* fs.writeFileString(path.join(state, 'gates.jsonl'), '')
+      yield* fs.writeFileString(path.join(state, 'queue-ops.log'), '')
+      yield* fs.writeFileString(
+        path.join(state, 'post-merge.jsonl'),
+        [
+          JSON.stringify({ v: 1, at: '2026-12-14 08:00:00', mode: 'shadow', escaped: true, reverted: false, blocked: null }),
+          JSON.stringify({ v: 1, at: '2026-12-14 08:10:00', mode: 'revert', escaped: true, reverted: true, blocked: null }),
+          JSON.stringify({ v: 1, at: '2026-12-14 08:20:00', mode: 'revert', escaped: true, reverted: false, blocked: 'dependent' }),
+        ].join('\n') + '\n',
+      )
+      const texts = yield* Reports.read({ state, ops: undefined, files: undefined, gates: undefined, reds: undefined })
+      const report = Reports.build({
+        state,
+        ops: path.join(state, 'queue-ops.log'),
+        files: null,
+        reds: state,
+        since: null,
+        until: null,
+        offset: '+00:00',
+        ...texts,
+      })
+      assert.deepStrictEqual(report.postMerge, { escaped: 3, reverted: 1, blocked: 1, escapedPer100Landings: 300 })
+      assert.strictEqual(report.interventions.postMergeReverts, 1)
+      assert.isFalse(report.unverified.some(line => line.startsWith('escaped regressions')))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('fails with the missing file’s path, never with an empty result', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path

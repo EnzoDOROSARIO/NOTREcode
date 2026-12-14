@@ -12,7 +12,7 @@
 #
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout> \
 #     [--delete-landed <file>] [--main-check <file> --main-check-wt <dir> --main-check-out <dir> [--main-check-reserve <regex>]
-#     [--main-check-leads "<session> ..."] [--main-check-notify <file>]] [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--queue-file <land-queue.txt>] \
+#     [--main-check-leads "<session> ..."] [--main-check-notify <file>]] [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>] [--queue-file <land-queue.txt>] \
 #     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
 set -uo pipefail
 mode=lander
@@ -57,7 +57,7 @@ mkdir -p "$(dirname "$out")"
   kv main_check_wt main-check-wt; kv main_check_out main-check-out; kv main_check_reserve main-check-reserve
   kv main_check_leads main-check-leads; kv main_check_notify main-check-notify; kv main_system_workers main-system-workers
   kv retake_main retake-main; kv stats_cmd stats-cmd; kv never never; kv origin origin; kv hold_on_red hold-on-red
-  kv queue queue-file
+  kv post_merge post-merge; kv queue queue-file
   for h in "${hosts[@]}"; do echo "host $h"; done
 } >"$out"
 echo "setup-lander: wrote $out ($(printf '%s\n' "${hosts[@]}" | wc -l | tr -d ' ') candidate(s))"

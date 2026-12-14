@@ -264,9 +264,28 @@ queue, or when it touches none of X's inputs. Any other line moves to the ledger
 first, when a later sha ran its red files green, and dispatches anyway after `LANDQ_HOLD_MAX` seconds (7200) with a note.
 A line whose files no lander can answer, or a red file the test map does not know, holds.
 
+## The post-merge backstop (X1)
+
+X1 moves only checks whose red M1 can scope by dependency: the single moved-check plan is
+`src/post-merge-plan.ts` (one family at a time; global tree guards never appear there and stay pre-merge). The job
+reuses main-check's complete unit reds (`<fleet>/known-reds.txt`), subtracts the system baseline
+(`<fleet>/main-system/reds.txt`), and reads M1's base-status inputs (`<state>/base-status/<sha>.json`) and
+`<state>/test-map/tree-guards.txt`. A red file whose inputs are unknown, or that is a tree guard, is skipped with its
+reason rather than moved.
+
+The consumer tick starts `landq.sh post-merge` (`src/post-merge.ts`, `src/post-merge-plan.ts`); the job is
+`post_merge=shadow` by default: it confirms the culprit on its parent (green) and itself (red) from main-check's
+recorded runs, logs `post-merge (shadow): would revert <culprit> on <tip> for <check>` to `<fleet>/land-queue.log`
+and `<fleet>/post-merge.log`, and records the escape in `<state>/post-merge.jsonl` without calling a revert. A later
+commit touching the culprit's files blocks the revert, names the rotating owner (`main_check_leads`, else
+`main-check`) and says to hold dispatch for the check's inputs; a revert is never forced. `post_merge=revert` calls
+the conditional revert (worktree revert, moved checks on the reverted tip, `publish.ts`) and halts when the daily
+red-tree-minutes cap (`LANDQ_POST_MERGE_RED_MINUTES`, default 30) is reached; `post_merge=off` disables the tick.
+`tooling/land-queue/report.ts` reads the ledger into `postMerge.escaped/reverted/blocked/escapedPer100Landings`.
+
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the system tests drive a
+`pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the post-merge suite (`test/post-merge.test.ts`) pins the scoped selection, bisection, shadow logging, the blocked-revert hold and the revert-mode ledger; the system tests drive a
 real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
 first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
 `notre integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`

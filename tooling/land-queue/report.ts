@@ -223,6 +223,8 @@ const QueueReport = Schema.Struct({
   /** Snapshot reds the window made no line pay for: open on main, but no refusal to attribute. */
   quietIncidents: Schema.Number,
   selectionRecall: Schema.Struct({ misses: Schema.Array(RecallReport), escaped: Schema.Array(Schema.String) }),
+  /** X1's post-merge ledger (`<state>/post-merge.jsonl`): escapes, reverts, blocked reverts and escapes per 100 pushes. */
+  postMerge: Schema.Struct({ escaped: Schema.Number, reverted: Schema.Number, blocked: Schema.Number, escapedPer100Landings: Schema.Number }),
   rows: Schema.Array(RefusalRowReport),
   /** Every metric this state cannot answer, named with why. */
   unverified: Schema.Array(Schema.String),
@@ -718,6 +720,31 @@ interface ReportInput {
   readonly flakesText: string
   /** The base-status records the hold decision reads: where they are and how many there are. */
   readonly baseStatus: { readonly directory: string; readonly records: number }
+  /** X1's post-merge incident ledger, read when the state holds one. */
+  readonly postMergeText?: string | undefined
+}
+
+/** One `post-merge.jsonl` row: only the escaped/reverted/blocked flags matter to the report. */
+const PostMergeRow = Schema.Struct({
+  escaped: Schema.optionalKey(Schema.Boolean),
+  reverted: Schema.optionalKey(Schema.Boolean),
+  blocked: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+const decodePostMergeRow = Schema.decodeUnknownOption(Schema.fromJsonString(PostMergeRow))
+const parsePostMerge = (text: string) => {
+  let escaped = 0
+  let reverted = 0
+  let blocked = 0
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed === '') continue
+    const parsed = decodePostMergeRow(trimmed)
+    if (Option.isNone(parsed)) continue
+    if (parsed.value.escaped === true) escaped += 1
+    if (parsed.value.reverted === true) reverted += 1
+    if (typeof parsed.value.blocked === 'string' && parsed.value.blocked !== '') blocked += 1
+  }
+  return { escaped, reverted, blocked }
 }
 
 const buildReport = (input: ReportInput): QueueReport => {
@@ -728,6 +755,7 @@ const buildReport = (input: ReportInput): QueueReport => {
   const ledger = parseLedger(input.ledger)
   const gateRecords = Gates.readRecords(input.gates)
   const events = parseOps(input.opsText, offset)
+  const postMergeCounts = parsePostMerge(input.postMergeText ?? '')
   /** The enqueue a changed-files table answers for: the old classifier read `QUEUED` rows and their commit ids. */
   const enqueues = events.filter(event => event.operation === 'QUEUED')
   const replaced = events.filter(event => event.operation === 'REPLACED').length
@@ -794,7 +822,10 @@ const buildReport = (input: ReportInput): QueueReport => {
   const requeues = submissions.flatMap(submission => submission.attempts.slice(1).map((attempt, index) => ({ attempt, previous: submission.attempts[index] })))
   const abandoned = submissions.filter(submission => submission.landed === null && !inFlight.has(submission.branch))
   const intakeRebases = events.filter(event => event.operation === 'REBASED').length
-  const postMergeReverts = events.filter(event => event.operation === 'REVERT').length + pushes.filter(push => /(?:^|-)revert(?:-|$)/u.test(push.branch)).length
+  const postMergeReverts =
+    events.filter(event => event.operation === 'REVERT').length +
+    pushes.filter(push => /(?:^|-)revert(?:-|$)/u.test(push.branch)).length +
+    postMergeCounts.reverted
   const interventions = { refusalsOnLandedLines: refusedOnLanded, intakeRebases, postMergeReverts, total: refusedOnLanded + intakeRebases + postMergeReverts }
 
   const rawPushes = pushes.filter(row => inWindow(row.atMs)).length
@@ -903,9 +934,9 @@ const buildReport = (input: ReportInput): QueueReport => {
     )
   if (intakeRebases === 0)
     unverified.push('intake rebases (S4b/D3): `queue-ops.log` carries no `REBASED` operation in this state, so that term of interventions is 0 recorded')
-  if (postMergeReverts === 0)
-    unverified.push('post-merge reverts: nothing marks a revert in the ledger; only a branch name naming one is counted, and this state has none')
-  unverified.push('escaped regressions per 100 landings: no post-merge red is recorded per landed line, so this metric is not computable from this state')
+  if (postMergeReverts === 0) unverified.push('post-merge reverts: no post-merge ledger revert or revert-named branch in this state')
+  if (postMergeCounts.escaped === 0) unverified.push('escaped regressions per 100 landings: no post-merge red is recorded in this state')
+
   unverified.push('gate p50/p95 and time-to-land: `landq.sh stats` reads them from `gates.jsonl`; this report does not duplicate that')
 
   const discrepancies: Array<string> = []
@@ -1001,6 +1032,7 @@ const buildReport = (input: ReportInput): QueueReport => {
     incidents: costing,
     quietIncidents,
     selectionRecall: { misses, escaped: costing.filter(incident => incident.culprit === null).map(incident => `${incident.red} (${incident.origin})`) },
+    postMerge: { ...postMergeCounts, escapedPer100Landings: ratio(postMergeCounts.escaped * 100, pushed.length) },
     rows,
     unverified,
     discrepancies,
@@ -1048,6 +1080,7 @@ const formatReport = (report: QueueReport) => {
   lines.push(`  refusals per landed line ${reports.refusalsPerLandedLine.toFixed(2)}`)
   lines.push(
     `  interventions per landed line ${reports.interventionsPerLandedLine.toFixed(2)} = (refusals ${String(report.interventions.refusalsOnLandedLines)} + intake rebases ${String(report.interventions.intakeRebases)} + post-merge reverts ${String(report.interventions.postMergeReverts)}) / ${String(reports.pushed)} landed lines, median repair ${clock(reports.medianRepairMilliseconds)}`,
+    `  post-merge: ${String(report.postMerge.escaped)} escaped, ${String(report.postMerge.reverted)} reverted, ${String(report.postMerge.blocked)} blocked, ${report.postMerge.escapedPer100Landings.toFixed(1)} escapes per 100 landings`,
   )
   lines.push(`  original submissions needing intervention ${String(reports.submissionsNeedingIntervention)} of ${String(reports.submissions)}`)
   lines.push('')
@@ -1210,8 +1243,14 @@ const readState = Effect.fn('report read state')(function* (options: StateOption
   const baseStatusDirectory = Option.getOrElse(found, () => candidates[0] ?? path.join(state, 'base-status'))
   const baseStatusRecords = yield* fs.readDirectory(baseStatusDirectory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
   const baseStatus = { directory: baseStatusDirectory, records: baseStatusRecords.filter(name => name.endsWith('.json')).length }
+  const postMergeCandidates = [path.join(state, 'post-merge.jsonl'), path.join(state, 'state', 'post-merge.jsonl')]
+  const postMergeFound = yield* Effect.findFirst(postMergeCandidates, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+  const postMergeText = yield* Option.match(postMergeFound, {
+    onNone: () => Effect.succeed(''),
+    onSome: file => optionalFile({ fs, file }),
+  })
 
-  return { ledger, gates, opsText, filesText, redTexts: snapshots, flakesText, baseStatus }
+  return { ledger, gates, opsText, filesText, redTexts: snapshots, flakesText, baseStatus, postMergeText }
 })
 
 const program = Effect.gen(function* () {
