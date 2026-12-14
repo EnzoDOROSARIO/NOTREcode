@@ -1,6 +1,6 @@
 ---
 readme: plugins/references/README.md
-recordings: apps/cli/artifacts/references-save.txt, apps/cli/artifacts/references-attach.txt, apps/cli/artifacts/references-list.txt
+recordings: plugins/references/artifacts/references-save.txt, plugins/references/artifacts/references-attach.txt, plugins/references/artifacts/references-list.txt
 ---
 
 Named outside directories and git clones attached to a thread as read-only reference material in its instructions. Off by default.
