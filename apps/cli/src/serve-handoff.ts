@@ -355,4 +355,14 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))
 })
 
-export const serveHandoff = { handoffTo, handOver, whenHandedOff, recoverUnclaimed, startBackgroundWhenTrusted, restartWith, drainGate, restartedLine } as const
+export const serveHandoff = {
+  handoffTo,
+  handOver,
+  driving,
+  whenHandedOff,
+  recoverUnclaimed,
+  startBackgroundWhenTrusted,
+  restartWith,
+  drainGate,
+  restartedLine,
+} as const

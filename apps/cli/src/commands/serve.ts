@@ -25,6 +25,7 @@ import { clockOf, loginLinkFor, loginLinkLine, type LoginLink } from '../login-l
 import { Output, type OutputShape } from '../output.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { served, type LiveServer, type ServedAddress } from '../served.ts'
+import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
 import { serviceUnit } from '../serve-unit.ts'
@@ -426,7 +427,7 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
   // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
   const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
   const ownerLoss = Array.isReadonlyArrayEmpty(losses) ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
-  const serving = Effect.gen(function* () {
+  const serving = Effect.fn('serve serving')(function* (exit: ServeExitArm) {
     // Before anything starts a process: no agent, tool or container this server starts can name the unit's main pid.
     yield* serviceUnit.keepNotifySocket
     // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
@@ -491,6 +492,8 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
           // record still in place on 2026-12-07), so the signal branch writes it, and the finalizer covers a clean end.
           const announced = yield* Ref.make(false)
           const announceStopped = Effect.gen(function* () {
+            // From here the process has to end: a drive that never ends when interrupted cannot keep it alive (2026-12-14).
+            yield* exit.arm(serveHandoff.driving(kernel))
             const host = yield* Host
             const already = yield* Ref.getAndSet(announced, true)
             if (already) return
@@ -568,8 +571,10 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
           : Ref.get(bound).pipe(Effect.flatMap(done => (done ? Effect.void : served.returnLock({ home: prepared.home, previous: previous.value })))),
       ),
     )
-  }).pipe(Effect.scoped)
+  }, Effect.scoped)
+  const stopping = yield* Output
+  const bounded = ServeExit.bounded({ grace: yield* ServeExit.grace, report: line => stopping.status(line), serving })
   // The race covers the whole scope, readiness included: a launcher that dies while its server still boots leaves no
   // listener, no claim and no record behind, and the losing side is interrupted through those same finalizers.
-  return yield* Option.match(ownerLoss, { onNone: () => serving, onSome: loss => Effect.raceFirst(serving, loss) })
+  return yield* Option.match(ownerLoss, { onNone: () => bounded, onSome: loss => Effect.raceFirst(bounded, loss) })
 })

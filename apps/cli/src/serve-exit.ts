@@ -1,0 +1,63 @@
+import { Host } from '@notrecode/host'
+import { Config, Duration, Effect, Fiber, Option, Ref } from 'effect'
+
+/** What a stopping server hands its exit guard: the runs it still holds, read only if the guard fires. */
+export interface ServeExitArm {
+  readonly arm: (held: Effect.Effect<ReadonlyArray<string>>) => Effect.Effect<void>
+}
+
+/**
+ * A stopping `notre serve` that never ends (2026-12-14: a handed-off server reached its drain cap, wrote "stopped" and
+ * lived on for 22 hours, renewing the lease of a run whose drive did not end when interrupted, so its thread showed
+ * "Working" and every message only queued; SIGTERM ran the same teardown and only SIGKILL ended it).
+ *
+ * Once the server stops (a stop signal, a finished drain, the drain cap, its owner gone) the guard is armed: past the
+ * grace it writes one line naming the runs still held, then sends this process SIGKILL; the next server resumes those
+ * runs from the journal. A teardown that ends disarms it, which interrupts its sleep and clears its timer, so a clean
+ * exit is never held up by it.
+ */
+export class ServeExit {
+  /** How long a stopping server may take to end: `NOTRECODE_SERVE_EXIT_GRACE_MS`, else 30 s. */
+  static readonly grace = Config.option(Config.Int('NOTRECODE_SERVE_EXIT_GRACE_MS')).pipe(
+    Effect.orElseSucceed(() => Option.none<number>()),
+    Effect.map(Option.match({ onNone: () => Duration.seconds(30), onSome: Duration.millis })),
+  )
+
+  static readonly bounded = <A, E, R>(options: {
+    readonly grace: Duration.Duration
+    readonly report: (line: string) => Effect.Effect<void>
+    readonly serving: (exit: ServeExitArm) => Effect.Effect<A, E, R>
+  }): Effect.Effect<A, E, R> =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      const armed = yield* Ref.make(Option.none<Fiber.Fiber<void>>())
+      const force = (held: Effect.Effect<ReadonlyArray<string>>) =>
+        Effect.gen(function* () {
+          yield* Effect.sleep(options.grace)
+          // The kernel may be half torn down: a read that does not answer at once is not worth another wait.
+          const runs = yield* held.pipe(Effect.timeoutOption('2 seconds'))
+          const named = Option.match(runs, {
+            onNone: () => 'the runs it still holds could not be read',
+            onSome: ids =>
+              ids.length === 0 ? 'it holds no run' : `it still holds ${String(ids.length)} run(s) that did not end when interrupted: ${ids.join(', ')}`,
+          })
+          yield* options.report(
+            `still running ${Duration.format(options.grace)} after it stopped (pid ${String(host.pid)}); ${named}; forcing the exit, the next \`notre serve\` resumes them from the journal`,
+          )
+          yield* host.signal({ pid: host.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+        }).pipe(Effect.withSpan('serve exit force'))
+      const exit: ServeExitArm = {
+        arm: held =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              if (Option.isSome(yield* Ref.get(armed))) return
+              // Detached: the guard has to outlive the very scope whose teardown it bounds.
+              yield* Ref.set(armed, Option.some(yield* Effect.forkDetach(force(held))))
+            }),
+          ),
+      }
+      const disarm = Effect.flatMap(Ref.get(armed), Option.match({ onNone: () => Effect.void, onSome: Fiber.interrupt }))
+
+      return yield* options.serving(exit).pipe(Effect.ensuring(disarm))
+    })
+}
