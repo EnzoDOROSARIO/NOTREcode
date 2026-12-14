@@ -419,6 +419,11 @@ const styles = {
   metaTail: css.class({ flex: 'none' }),
   label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
   match: css.class({ backgroundColor: 'transparent', color: 'accent-ink', fontWeight: 'semibold' }),
+  /** The verb that takes something away reads in the danger ink, its plate in the danger wash (council 2026-12-14). */
+  dangerLabel: css.class({ color: 'danger-ink' }),
+  dangerPlate: css.class({ backgroundColor: 'danger-subtle', borderColor: 'danger-subtle', color: 'danger-ink' }),
+  /** A hairline above the one row that cannot be undone, splitting it from the page's reversible verbs. */
+  divider: css.class({ flex: 'none', height: '1px', marginInline: 0.75, marginBlock: 0.5, backgroundColor: 'border' }),
   /** On the selected row's wash, the muted line and the noun take the next step of the text ramp (grey on grey). */
   mutedOnActive: css.class({ color: 'fg-muted' }),
   /**
@@ -1228,6 +1233,7 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('data-value', row.key)
         .attr('data-lines', row.description === '' ? '1' : '2')
         .attr('data-active', row.key === active ? 'true' : 'false')
+        .attr('data-danger', row.danger === true ? 'true' : undefined)
         .attr('aria-selected', row.key === active ? 'true' : 'false')
         .attr('aria-keyshortcuts', shortcut === undefined ? undefined : WebKeys.ariaKeys(bindingOf(shortcut), apple))
         .on('click', chose(row))
@@ -1238,12 +1244,12 @@ export const PaletteNoDeps = PaletteDef.make({
             .attr('data-mark', marked ? 'on' : 'off')
             .children(marked ? stateView(row.state ?? '') : ''),
           h.span
-            .class(classes(styles.plate, plateClass(row.tone)))
+            .class(classes(styles.plate, plateClass(row.tone), row.danger === true && styles.dangerPlate))
             .attr('data-tone', row.tone === '' ? 'neutral' : row.tone)
             .attr('aria-hidden', 'true')
             .children(h.span.class(classes(styles.plateGlyph, iconMasks[glyphNameOf(row.icon)])).attr('data-icon', glyphNameOf(row.icon))),
           h.span.class(styles.lines).children(
-            labelView(row.label),
+            row.danger === true ? h.span.class(classes(styles.label, styles.dangerLabel)).children(row.label) : labelView(row.label),
             // A phone's rows carry their kind only when it says something the glyph does not (Thread, Backlog): a
             // command's own "Command" line under its generic plate was noise at 40 px (council r3).
             ...(row.description === '' && (row.kind === '' || !h.props.sheet || row.kind === 'Command') ? [] : [metaView(row, row.key === active)]),
@@ -1347,17 +1353,26 @@ export const PaletteNoDeps = PaletteDef.make({
           // The first frame, before this open's scopes read answered: bars in the rows' shape, never a resting list that
           // is missing its Recent section (council r4), and no key can select one.
           ...(!model.answered && model.form === null ? [skeletons()] : []),
-          ...(model.answered || model.form !== null ? sections.flatMap(section => [
-            ...(section.heading === ''
-              ? []
-              : [
-                  h.p
-                    .class(styles.sectionHeading)
-                    .attr('id', section.rows[0]?.fallback === true ? 'palette-section-fallback' : `palette-section-${section.heading.toLowerCase()}`)
-                    .children(section.heading),
-                ]),
-            h.div.class(overlayStyles.group).children(...section.rows.map(rowView)),
-          ]) : []),
+          ...(model.answered || model.form !== null
+            ? sections.flatMap(section => [
+                ...(section.heading === ''
+                  ? []
+                  : [
+                      h.p
+                        .class(styles.sectionHeading)
+                        .attr('id', section.rows[0]?.fallback === true ? 'palette-section-fallback' : `palette-section-${section.heading.toLowerCase()}`)
+                        .children(section.heading),
+                    ]),
+                // The hairline before the verb that cannot be undone, on a row's actions page (council 2026-12-14).
+                h.div
+                  .class(overlayStyles.group)
+                  .children(
+                    ...section.rows.flatMap(row =>
+                      row.divided === true ? [h.div.key(`divider:${row.key}`).attr('data-divider', 'true').class(styles.divider), rowView(row)] : [rowView(row)],
+                    ),
+                  ),
+              ])
+            : []),
           ...(model.answered && !model.loading && rows.length === 0 && model.form === null
             ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())]
             : []),

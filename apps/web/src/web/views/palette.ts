@@ -168,6 +168,10 @@ export interface PaletteRow {
   readonly fills?: string
   /** The keys that run this row from anywhere in the list (a row's primary and secondary action), in the shell's grammar. */
   readonly keys?: ReadonlyArray<string>
+  /** A verb that takes something away: its label and plate wear the danger ink, on the actions page (council 2026-12-14). */
+  readonly danger?: boolean
+  /** A hairline above this row, splitting the page's reversible verbs from the one that takes something away. */
+  readonly divided?: boolean
   /**
    * A row the palette lists only because nothing matched (`PaletteFallback`, Raycast's `Use "…" with…`): the list draws its
    * own heading for it, even while a query is typed.

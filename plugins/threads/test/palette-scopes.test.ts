@@ -30,6 +30,11 @@ describe('the threads plugin’s palette scopes', () => {
     assert.deepStrictEqual(threadsPaletteScope.recent.detail, ['{project|name}', '{updatedAt|ago}'])
     assert.deepStrictEqual(threadsPaletteScope.search.detail, ['{thread.project|name}', '{thread.updatedAt|ago}'])
     assert.deepStrictEqual(threadsPaletteScope.state, ['{facts.state}'])
+    // The archived state travels with the row: its ⌘K page offers Unarchive rather than a second Archive (council r4).
+    assert.deepStrictEqual(
+      [threadsPaletteScope.search.archived, threadsPaletteScope.recent.archived, messagesPaletteScope.search.archived],
+      ['{thread.archivedAt}', '{archivedAt}', '{thread.archivedAt}'],
+    )
     assert.deepStrictEqual(
       [threadsPaletteScope.kind, threadsPaletteScope.tone, messagesPaletteScope.kind, messagesPaletteScope.icon],
       ['Thread', 'thread', 'Message', 'mail'],

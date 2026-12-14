@@ -401,6 +401,12 @@ const PaletteScopeRows = Schema.Struct({
   target: Schema.optionalKey(FieldPath),
   label: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   detail: Schema.optionalKey(MentionTemplates),
+  /**
+   * The field that says a row's object sits in its kind's archived state (a thread's `archivedAt`): when its template
+   * fills, the row's ⌘K page lists the actions that apply to an archived object and leaves out the ones that undo a state
+   * it is not in (council 2026-12-14: Archive and Unarchive were both offered on every thread).
+   */
+  archived: Schema.optionalKey(Schema.String),
 })
 
 /** A list of rows that need no query, under its own heading: what a scope shows before anything is typed. */

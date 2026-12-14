@@ -274,8 +274,18 @@ const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: st
     icon: scope.icon ?? '',
     tone: scope.tone ?? '',
     state: row.state,
-    // The row stands for an object when its scope names the kind (council 2026-12-14): ⌘K lists that kind's actions.
-    ...(scope.rowKind === undefined ? {} : { object: { kind: scope.rowKind, id: row.target, label: row.label } }),
+    // The row stands for an object when its scope names the kind (council 2026-12-14): ⌘K lists that kind's actions, and
+    // the archived state its scope declares narrows them to the ones that apply.
+    ...(scope.rowKind === undefined
+      ? {}
+      : {
+          object: {
+            kind: scope.rowKind,
+            id: row.target,
+            label: row.label,
+            ...(row.archived === undefined ? {} : { archived: row.archived }),
+          },
+        }),
   }))
 
 /** Everything's way to the operations a query names: a pick types `>` before the query, the commands tab. */
@@ -467,6 +477,12 @@ const actionGlyphs: Readonly<Record<string, string>> = {
  */
 const destructiveVerbs: ReadonlySet<string> = new Set(['archive', 'delete', 'purge', 'remove', 'destroy', 'discard', 'reset', 'drop'])
 
+/**
+ * The verbs that apply only in one archived state (`unarchive` restores an archived object, `archive` sets one aside): the
+ * actions page lists the one the object is in, as Linear offers Archive or Unarchive, never both (council 2026-12-14).
+ */
+const archivedVerbs: Readonly<Record<string, boolean>> = { archive: false, unarchive: true }
+
 /** The glyph an action's own verb names, or the command glyph the plate falls back to. */
 const actionGlyph = (operation: string): string => actionGlyphs[(operation.split('.').pop() ?? '').toLowerCase()] ?? ''
 
@@ -476,14 +492,22 @@ const actionGlyph = (operation: string): string => actionGlyphs[(operation.split
  */
 const objectRows = (input: { readonly kind: RowKind; readonly object: RowObject; readonly tools: ReadonlyArray<PaletteTool> }): ReadonlyArray<PaletteRow> => {
   const byOperation = new Map(input.tools.map(tool => [tool.operation, tool]))
-  const destructive = (operation: string) =>
-    byOperation.get(operation)?.destructive === true || destructiveVerbs.has((operation.split('.').pop() ?? '').toLowerCase())
-  const ordered = [...rowActions({ kind: input.kind, tools: input.tools })].sort(
-    (left, right) => Number(destructive(left.operation)) - Number(destructive(right.operation)),
-  )
-  return ordered.flatMap(action => {
+  const verbOfOperation = (operation: string) => (operation.split('.').pop() ?? '').toLowerCase()
+  const destructive = (operation: string) => byOperation.get(operation)?.destructive === true || destructiveVerbs.has(verbOfOperation(operation))
+  // Only what applies to this object: a row that sets aside what is already set aside, or restores what never was, is gone.
+  // A scope that does not say leaves the archive verb on, since an open object is the common case.
+  const applies = (operation: string) => {
+    const archived = archivedVerbs[verbOfOperation(operation)]
+    if (archived === undefined) return true
+    return (input.object.archived ?? false) === archived
+  }
+  const ordered = [...rowActions({ kind: input.kind, tools: input.tools })]
+    .filter(action => applies(action.operation))
+    .sort((left, right) => Number(destructive(left.operation)) - Number(destructive(right.operation)))
+  return ordered.flatMap((action, index) => {
     const tool = byOperation.get(action.operation)
     if (tool === undefined) return []
+    const danger = destructive(action.operation)
     return [
       {
         key: `object:${action.operation}`,
@@ -497,6 +521,8 @@ const objectRows = (input: { readonly kind: RowKind; readonly object: RowObject;
         kind: '',
         icon: actionGlyph(action.operation),
         tone: '',
+        // The verb that takes something away reads in the danger ink and sits under a hairline (council 2026-12-14).
+        ...(danger ? { danger: true, ...(index > 0 ? { divided: true } : {}) } : {}),
         // No positional ⌘↵ on the page: the keys belong to the shell's bindings, not to a row's position.
         keys: [],
       } satisfies PaletteRow,

@@ -695,6 +695,53 @@ describe("the palette's action bar and a row's actions page", () => {
     }),
   )
 
+  it.effect("a thread's actions page offers Archive or Unarchive by its state, the archived one last under a hairline", () =>
+    Effect.gen(function* () {
+      const remove = pageRegistry.registerRowKind(threadRowKind)
+      try {
+        yield* loadShellActions
+        yield* loadPaletteTools
+        const tools = [threadTool('threads.archive', 'Archive'), threadTool('threads.unarchive', 'Unarchive'), threadTool('threads.fork', 'Fork')]
+        // The scope's `archived` template filled: the row's object sits in the kind's archived state.
+        const rows = (archived: boolean) =>
+          PaletteMessage.ScopesFound({
+            query: '',
+            read: {
+              scopes: [identified],
+              rows: { [identified.id]: [{ target: 'th-1', label: 'Lead roadmap', detail: 'dev/notrecode · 1m', state: 'idle', archived }] },
+              error: '',
+              failures: {},
+            },
+          })
+        const open = (archived: boolean) =>
+          Effect.gen(function* () {
+            const s = yield* HtmlScene.make(PaletteNoDeps, props())
+            s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools })).resolve(FocusInput, PaletteMessage.Focused()).resolve(ReadScopes, rows(archived))
+            s.keydown(input, 'k', { meta: true }).resolve(ReadScopes, rows(archived))
+            return s
+          })
+        // An open thread offers Archive only, at the bottom of the page, in the danger ink, under a hairline.
+        const active = yield* open(false)
+        active
+          .expect(Locator.attr('data-value', 'object:threads.unarchive'))
+          .toBeAbsent()
+          .expect(Locator.attr('data-value', 'object:threads.archive'))
+          .toHaveAttribute('data-danger', 'true')
+          .expect(Locator.attr('data-divider', 'true'))
+          .toHaveCount(1)
+        // An archived thread offers the way back, never a second Archive.
+        const archived = yield* open(true)
+        archived
+          .expect(Locator.attr('data-value', 'object:threads.unarchive'))
+          .toExist()
+          .expect(Locator.attr('data-value', 'object:threads.archive'))
+          .toBeAbsent()
+      } finally {
+        remove()
+      }
+    }),
+  )
+
   it.effect('a scope whose read failed lists its own Retry, never a shorter list that reads as zero results', () =>
     Effect.gen(function* () {
       const s = yield* openedOn(
