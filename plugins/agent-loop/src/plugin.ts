@@ -36,7 +36,7 @@ type MutableRunStart = { -readonly [Key in keyof typeof runsStart.input.Type]: (
 import { AgentLoopSettings } from './settings-contracts.ts'
 import { agentContext } from './context-contracts.ts'
 import { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from './mode-contracts.ts'
-import { agentLoopExposures } from './exposures.ts'
+import { agentLoopExposures, catalogEntries as catalogRows } from './exposures.ts'
 import { PromptPrefix } from './prompt-prefix.ts'
 import {
   AgentEvent,
@@ -946,6 +946,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         ...[exposeTools({ name: 'agent-loop', entries: agentLoopExposures })].map(contribution =>
           contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
         ),
+        // The harness catalog's agent, agents and context rows moved here (composition wave 6c): `defaults: true` keeps
+        // `mcp.defaultExposures: false` dropping them.
+        whenLoaded(exposeTools({ name: 'agent-loop-catalog', defaults: true, entries: catalogRows })),
         contribute(agentEvents).impl({
           name: 'live',
           run: input =>

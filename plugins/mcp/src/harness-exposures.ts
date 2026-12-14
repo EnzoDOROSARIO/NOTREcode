@@ -683,70 +683,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [] },
     render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
   },
-  // Agents, models and accounts.
-  {
-    _tag: 'Tool',
-    operation: 'agents.list',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: ['{id}\t{model|default:(no model)}\t{approvalMode}\t{tools|count:available}/{tools|count} tools\t{description}{isDefault|yes:\t(default)}'],
-          empty: 'no agents configured; the default agent is always available.',
-        },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'agents.get',
-    cli: { capabilities: ['agent-loop'], path: ['agents', 'show'], aliases: [['agents', 'get']] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        '{id}\t{description}{isDefault|yes:\t(default)}',
-        'model     {model|default:(no model)}',
-        // An agent with no configured cap prints no step line (owner decision 2026-12-06: unset means no cap).
-        'approvals {approvalMode}[[ · max {maxSteps} steps]]',
-        'system    {systemPrompt}',
-        { each: 'tools', lines: ['tool      {operationId} ({toolName}){available|no: — not loaded}'] },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'agent.tools',
-    // Reading a tool set is two questions — what every call carries, and what a search can still find — so it answers
-    // as those two lists with their counts, not as the operation's JSON.
-    cli: { flags: { threadId: 'thread' } },
-    render: {
-      _tag: 'Text',
-      lines: [
-        'agent {agent}  ·  {mode|map:none=no tool catalog,eager=the whole catalog in every call,deferred=deferred catalog (tools.search)}',
-        'offers {offered.tools} tools (~{offered.estimatedTokens} tokens per call)',
-        '',
-        'ALWAYS LOADED ({alwaysLoaded|count})',
-        { each: 'alwaysLoaded', lines: ['  {toolName|pad:22}{operationId}'] },
-        { when: '{mode|map:none=1,*=}', lines: ['', 'no catalog: this agent only ever sees the tools above'] },
-        {
-          when: '{mode|map:deferred=1,*=}',
-          lines: [
-            '',
-            'DEFERRED (search with tools.search)',
-            '{catalog.size} more tools (~{catalog.estimatedTokens} tokens), found one search at a time',
-            { each: 'loaded', lines: ['  loaded  {toolName|pad:22}{operationId}'], empty: '  none found on this thread yet' },
-          ],
-        },
-        { when: '{mode|map:eager=1,*=}', lines: ['', 'CATALOG  {catalog.size} tools (~{catalog.estimatedTokens} tokens) in every call'] },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'agent.context' },
-  { _tag: 'Tool', operation: 'agents.ofThread', render: { _tag: 'Text', lines: ['{id}\t{name|default:(unnamed)}'] } },
-  { _tag: 'Tool', operation: 'agent.steer' },
-  { _tag: 'Tool', operation: 'agent.interrupt' },
-  { _tag: 'Tool', operation: 'context.compact' },
   {
     _tag: 'Tool',
     operation: 'approvals.getMode',
@@ -767,49 +703,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: ['{level} {id}  →  {mode|default:no explicit mode: it inherits again}', 'next: `notre config set approvals.mode <mode>` keeps it past this run'],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'models.list',
-    // Its text is written once, by the models plugin's Formatter: the model rows, then each signed-in subscription that
-    // answers a turn through its official CLI. The rows alone would say `no account` on a machine where Codex answers.
-    render: { _tag: 'Formatter', operation: 'models.list.render' },
-  },
-  { _tag: 'Tool', operation: 'models.recommend' },
-  // The providers models.list groups, with their model counts: the AI accounts panel's provider rows, and a read.
-  {
-    _tag: 'Tool',
-    operation: 'models.providers',
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'PROVIDER', value: '{label}' },
-        { label: 'MODELS', value: '{models}' },
-        { label: 'AVAILABLE', value: '{available|map:true=yes,*=no}' },
-      ],
-      empty: 'no model provider is built in; run `notre setup` to add an account',
-    },
-  },
-  // The context window and maximum output the model catalog knows: the agent loop sizes compaction with it.
-  { _tag: 'Tool', operation: 'models.limits' },
-  // Admin-only over a client token (`@admin`), and the local owner's `notre models catalog refresh` reads models.dev.
-  { _tag: 'Tool', operation: 'models.catalog.refresh' },
-  // What a route list tries right now and which accounts it skips (`notre models routes --routes '[…]'`, the Agents panel's
-  // "Likely next"): account state only, no tokens.
-  {
-    _tag: 'Tool',
-    operation: 'models.routes',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: 'attempts',
-          lines: ['try\t{model}\t[[{account}]]{account|missing:any account}\troute {route}[[\t{left}% left]]'],
-          empty: 'nothing to try: no route names a model an account here can pay for',
-        },
-        { each: 'skipped', lines: ['skip\t{model}\t{account}\troute {route}\t{reason}'] },
-      ],
     },
   },
   // One CLI home is one account: the ids that share one, previewed, then folded on --yes (the `apply` opt-in).,
@@ -1397,25 +1290,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'events.watch',
     reason: 'subscription: automations and MCP resource subscribers follow it; events.recent is the exposed read',
   },
-  { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },
-  {
-    _tag: 'Internal',
-    operation: 'agent.stopCheck',
-    reason: 'seam: the agent loop asks it before a turn stops; Stop hooks and policies answer it with a finalize',
-  },
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `notre processes logs --follow` streams it; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
   { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
-  { _tag: 'Internal', operation: 'models.invoke', reason: 'stream that spends money per call: people reach models through chat, agents through agent.run' },
   // Internal: seams and steps other operations drive.
   { _tag: 'Internal', operation: 'tools.exposed', reason: 'the raw exposure marks; tools.list resolves them against the registry and is the exposed read' },
-  {
-    _tag: 'Internal',
-    operation: 'agent.run',
-    reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
-  },
   {
     _tag: 'Internal',
     operation: 'agent.external.account',
@@ -1446,11 +1327,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'processes.statusLines',
     reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
-  },
-  {
-    _tag: 'Internal',
-    operation: 'models.readiness',
-    reason: 'status words: `notre status` reads them through ui.statusItems; models.recommend is the exposed read',
   },
   { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
   { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },

@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { ToolExposure } from '@notrecode/runtime-contracts/exposure'
+import { catalogEntries as agentLoopRows } from '../../agent-loop/src/exposures.ts'
 import { entries as backlogRows } from '../../backlog/src/exposures.ts'
+import { entries as modelsRows } from '../../models/src/exposures.ts'
 import { entries as inboxRows } from '../../inbox/src/exposures.ts'
 import { entries as memoryRows } from '../../memory/src/exposures.ts'
 import { harnessExposures } from '../src/harness-exposures.ts'
@@ -12,7 +14,7 @@ const text = (spec: RenderSpec, output: Schema.Json, input?: Schema.Json) =>
 
 /** Terminal columns a line takes: the wide (CJK) characters below are two columns each, everything else one. */
 /** Every row a plugin moved out of the mcp catalog (composition wave 6c), beside what is still there. */
-const catalog = [...harnessExposures, ...backlogRows, ...inboxRows, ...memoryRows]
+const catalog = [...harnessExposures, ...agentLoopRows, ...backlogRows, ...inboxRows, ...memoryRows, ...modelsRows]
 
 const columnsOf = (line: string) => [...line].reduce((sum, char) => sum + ((char.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1), 0)
 
