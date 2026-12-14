@@ -16,7 +16,7 @@ git init -q --bare "$T/push.git" && git -C "$T/push.git" remote add origin "$T/o
 mkdir -p "$T/fleet" "$T/bin"
 for c in ssh scp; do printf '#!/usr/bin/env bash\necho "%s $*" >>"%s/remote-calls"\nexit 1\n' "$c" "$T" >"$T/bin/$c"; chmod +x "$T/bin/$c"; done
 conf() { bash "$SETUPDIR/setup-lander.sh" --queue --config "$T/landq.conf" --fleet "$T/fleet" --state "$T/state" --repo "$1" \
-  --main-check "$MC" --host "lander1,ssh=lander-alias,config=/l/lander.conf" "${@:2}" >/dev/null; }
+  --checkout "$T/fleet" --main-check "$MC" --host "lander1,ssh=lander-alias,config=/l/lander.conf" "${@:2}" >/dev/null; }
 run() { (cd "$T/fleet" && PATH="$T/bin:$PATH" LANDQ_CONFIG=${1-$T/landq.conf} bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc"); }
 
 run ""
@@ -32,6 +32,33 @@ rm -f "$T/remote-calls"; run
 check "a complete landq.conf checks main's tip on the lander it names" 'grep -q "main-check $MAIN" "$T/out" && grep -q "^ssh .*lander-alias" "$T/remote-calls"'
 check "the run uses the worktree, out folder, reserve and lander.conf from the config" 'grep -q "W=/l/wt" "$T/remote-calls" && grep -q "O=/l/out" "$T/remote-calls" && grep -q "SHARD_RESERVE=m1" "$T/remote-calls" && grep -q "/l/lander.conf" "$T/remote-calls"'
 check "a run whose output never came back leaves the map alone and the lock released" '! grep -q "test-map\|LANDER_TEST_MAP" "$T/remote-calls" && [ ! -d "$T/fleet/main-check/.lock" ]'
+# An incomplete run names the step that ended it and retries once (2026-12-14: a bare `rc=128` refused l-landq-bg-spawn
+# twice on a red main had already fixed, because the record said only "INCOMPLETE (rc=128)").
+mkdir -p "$T/mcout" "$T/mcwt" "$T/bin2" "$T/fleet/main-check"
+cat >"$T/bin2/ssh" <<EOF
+#!/usr/bin/env bash
+echo "ssh \$*" >>"$T/remote-calls"
+case "\$*" in
+  *remote.rc*) printf 'rc=128 reason=git worktree add failed (does the clone have that commit?)\n' >"$T/fleet/main-check/remote.rc" ;;
+esac
+exit 0
+EOF
+cat >"$T/bin2/scp" <<EOF
+#!/usr/bin/env bash
+echo "scp \$*" >>"$T/remote-calls"
+printf 'no vitest summary here\n' >"$T/fleet/main-check/tests.log"
+printf 'shard 1 never finished\n' >"$T/fleet/main-check/shards.note"
+exit 0
+EOF
+chmod +x "$T/bin2/"*
+bash "$SETUPDIR/setup-lander.sh" --queue --config "$T/landq2.conf" --fleet "$T/fleet" --state "$T/state" --repo "$T/push.git" \
+  --checkout "$T/fleet" --main-check "$MC" --main-check-wt "$T/mcwt" --main-check-out "$T/mcout" --host "lander1,ssh=lander-alias,config=/l/lander.conf" >/dev/null
+rm -f "$T/remote-calls" "$T/out"
+(cd "$T/fleet" && PATH="$T/bin2:$PATH" LANDQ_CONFIG="$T/landq2.conf" bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc")
+check "an incomplete run retries once, says which step failed, and warns loudly" 'grep -q "WARNING main-check .*INCOMPLETE (rc=128 git worktree add failed" "$T/out" && grep -q "retrying once on lander-alias" "$T/out" && grep -q "INCOMPLETE after 2 attempts" "$T/out"'
+check "the retry runs the lander twice, so a transient failure gets its second chance" '[ "$(grep -c "^ssh " "$T/remote-calls")" = 2 ]'
+check "a run that never completed leaves the map alone" '! grep -q "LANDER_TEST_MAP" "$T/remote-calls"'
+
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

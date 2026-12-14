@@ -44,31 +44,62 @@ trap 'rmdir "$OUT/.lock"' EXIT
 on_lander() { ssh -o ServerAliveInterval=30 "$LANDER" ". $(printf %q "$LANDER_CONF") && export PATH=\$LANDER_PATH:\$PATH && $1"; }
 # run_unit <sha>: writes $OUT/remote.rc (`rc=N`: 0 green, 1 reds, 75 a shard never completed). The tree checks itself
 # with its own shard-unit.sh. 2026-12-07: a single host OOM-killed runs twice in a row (rc=137), hence the sharding.
+# Every step that can end the run names itself in remote.rc: a bare `rc=128` (2026-12-14: shards went RETRY then rc 1 and
+# the record said only "INCOMPLETE (rc=128)") leaves the next person guessing whether it was the fetch, the worktree, the
+# checkout, the install or the shard script.
 run_unit() {
-  on_lander "set -u; W=$(printf %q "$MWT"); O=$(printf %q "$MOUT")
-    git -C \"\$LANDER_CLONE\" fetch -q origin
-    [ -d \"\$W\" ] || git -C \"\$LANDER_CLONE\" worktree add -f -q --detach \"\$W\" $1
-    cd \"\$W\" && git checkout -q -f --detach $1 && git clean -fdq -e node_modules \
-      && pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
-      && LANDER_CONFIG=$(printf %q "$LANDER_CONF") SHARD_RESERVE=$(printf %q "$RESERVE") bash tooling/land-shard/shard-unit.sh \"\$W\" \"\$O\" --tag main-check --record >\"\$O.out\" 2>&1
-    echo rc=\$?" >"$OUT/remote.rc" 2>&1
+  on_lander "set -u; W=$(printf %q "$MWT"); O=$(printf %q "$MOUT"); F=$(printf %q "$1")
+    git -C \"\$LANDER_CLONE\" fetch -q origin || { echo 'rc=128 reason=git fetch failed in the lander clone (origin unreachable)' >\"$OUT/remote.rc\"; exit 0; }
+    [ -d \"\$W\" ] || git -C \"\$LANDER_CLONE\" worktree add -f -q --detach \"\$W\" \"\$F\" || { echo 'rc=128 reason=git worktree add failed (does the clone have that commit?)' >\"$OUT/remote.rc\"; exit 0; }
+    cd \"\$W\" || { echo 'rc=128 reason=the main-check worktree is gone' >\"$OUT/remote.rc\"; exit 0; }
+    git checkout -q -f --detach \"\$F\" || { echo 'rc=128 reason=git checkout failed in the main-check worktree' >\"$OUT/remote.rc\"; exit 0; }
+    git clean -fdq -e node_modules
+    pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >\"$OUT/remote.rc\"; exit 0; }
+    LANDER_CONFIG=$(printf %q "$LANDER_CONF") SHARD_RESERVE=$(printf %q "$RESERVE") bash tooling/land-shard/shard-unit.sh \"\$W\" \"\$O\" --tag main-check --record >\"\$O.out\" 2>&1
+    echo rc=\$? >\"$OUT/remote.rc\""
+}
+
+# why_remote: the reason run_unit wrote beside its exit code, or a hint when the run wrote none.
+why_remote() { sed -n 's/.*reason=\(.*\)/\1/p' "$OUT/remote.rc" 2>/dev/null | head -1; }
+# collect <sha>: one lander run's output, its shard summaries in $OUT/total. 0 when a summary came back, 1 when the run
+# was incomplete (no output, an rc=75 shard, or no vitest summary at all): the caller retries and then says why.
+collect() {
+  run_unit "$1"
+  scp -q "$LANDER:$MOUT/tests.log" "$LANDER:$MOUT/shards.note" "$OUT/" || { : >"$OUT/total"; return 1; }
+  mv "$OUT/tests.log" "$OUT/unit-$1.log"
+  # One summary per shard: every one must be there (shard-unit retries a dead shard once on another host). A run
+  # without vitest's summary writes nothing (2026-12-06: two killed runs each wrote `checked *` with 0 reds).
+  sed 's/\x1b\[[0-9;]*m//g' "$OUT/unit-$1.log" | grep -E '^ +Tests ' | sed -E 's/^ +Tests +//' | tr '\n' ';' >"$OUT/total"
+  [ -s "$OUT/total" ] || return 1
+  grep -q 'rc=75' "$OUT/remote.rc" && return 1
+  return 0
 }
 while [ -e "$OUT/.pending" ]; do
   rm -f "$OUT/.pending"
   sha=$(git --git-dir="$R" ls-remote origin refs/heads/main | cut -f1)
   [ -n "$sha" ] || { echo "main-check: ls-remote origin main failed in $R; test map NOT refreshed, the next push retries"; exit 1; }
   [ "$(cat "$OUT/last-sha" 2>/dev/null)" = "$sha" ] && continue
-  start=$(date +%s); echo "=== $(date '+%F %T') main-check $sha"
-  run_unit "$sha"
-  scp -q "$LANDER:$MOUT/tests.log" "$LANDER:$MOUT/shards.note" "$OUT/" || continue
-  mv "$OUT/tests.log" "$OUT/unit-$sha.log"
-  # One summary per shard: every one must be there (shard-unit retries a dead shard once on another host). A run
-  # without vitest's summary writes nothing (2026-12-06: two killed runs each wrote `checked *` with 0 reds).
-  total=$(sed 's/\x1b\[[0-9;]*m//g' "$OUT/unit-$sha.log" | grep -E '^ +Tests ' | sed -E 's/^ +Tests +//' | tr '\n' ';')
-  if grep -q 'rc=75' "$OUT/remote.rc" || [ -z "$total" ]; then
-    echo "main-check ${sha:0:12}: INCOMPLETE ($(grep -o 'rc=[0-9]*' "$OUT/remote.rc"); $(cat "$OUT/shards.note" 2>/dev/null)), known reds and test map kept; the next push checks again"
-    continue
-  fi
+  attempt=1
+  while :; do
+    start=$(date +%s); echo "=== $(date '+%F %T') main-check $sha (attempt $attempt)"
+    collect "$sha" && break
+    why=$(why_remote); rc=$(grep -o 'rc=[0-9]*' "$OUT/remote.rc" 2>/dev/null | head -1)
+    why=${why:-"the run left no reason of its own"}
+    # A shard's own note is the most precise reason when it wrote one (rc=75: a shard never completed).
+    note=$(cat "$OUT/shards.note" 2>/dev/null)
+    if [ "$attempt" -lt 2 ]; then
+      echo "WARNING main-check ${sha:0:12}: INCOMPLETE (${rc:-rc=?} ${why}${note:+; $note}); retrying once on $LANDER"
+      attempt=2
+      continue
+    fi
+    # Loud on purpose: the record stays stale and a fixed main red keeps refusing unrelated lines until someone reruns
+    # this by hand (2026-12-14: rc=128 with no reason refused l-landq-bg-spawn twice on a red that main had fixed).
+    echo "WARNING main-check ${sha:0:12}: INCOMPLETE after 2 attempts (${rc:-rc=?} ${why}${note:+; $note}); known reds and test map kept, so every gate reads a stale record until the next push or a manual rerun"
+    break
+  done
+  total=$(cat "$OUT/total" 2>/dev/null)
+  # No summary, no run to read: the incomplete case above said why and kept the record, so the next push starts over.
+  [ -n "$total" ] || continue
   # The map belongs to the run, not to its reds: installed before they are parsed. Traces from another map are removed.
   on_lander "O=$(printf %q "$MOUT"); T=\$LANDER_TEST_MAP; mkdir -p \"\$T\" && [ -s \"\$O/dependencies.json\" ] \
     && for f in dependencies.json results.json; do cp \"\$O/\$f\" \"\$T/\$f.new\" && mv \"\$T/\$f.new\" \"\$T/\$f\"; done \
