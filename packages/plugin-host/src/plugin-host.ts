@@ -9,6 +9,7 @@ import {
   Effect,
   FiberMap,
   FileSystem,
+  Latch,
   Option,
   Path,
   type PlatformError,
@@ -733,13 +734,25 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     return watchedFile(segments.at(-1) ?? '') || (followsImports && segments[0] === 'ui' && /\.(?:js|mjs|css|html)$/u.test(relative))
   }
 
-  /** One source's file events, reloading the host on each. Merged by `watch`, one stream per active source. */
+  /**
+   * One source's file events, reloading the host on each. Merged by `watch`, one stream per active source.
+   *
+   * An OS watcher only buffers events once it is installed, and the installation is not synchronous: a plugin file that
+   * lands while it arms fires no event, so the person who dropped it in had to save it a second time (the pairing test,
+   * 2026-12-14, and the reload tests' re-apply loop before it). The install is the signal (`onReady`), and one reload on
+   * it reads what is already there — a no-op once the generation it builds matches the one serving.
+   */
   const watchSource = (source: PluginSource) =>
-    fs.watch(source.directory, { recursive: followsImports }).pipe(
-      // Node's backend reports a path relative to the watched directory; another backend may report it absolute.
-      Stream.filter(event => watchedPath(path.isAbsolute(event.path) ? path.relative(source.directory, event.path) : event.path)),
-      Stream.debounce(options.debounce ?? '30 millis'),
-      Stream.mapEffect(() => reload),
+    Stream.unwrap(
+      Effect.map(Latch.make(false), armed => {
+        const events = fs.watch(source.directory, { recursive: followsImports, onReady: () => armed.openUnsafe() }).pipe(
+          // Node's backend reports a path relative to the watched directory; another backend may report it absolute.
+          Stream.filter(event => watchedPath(path.isAbsolute(event.path) ? path.relative(source.directory, event.path) : event.path)),
+          Stream.debounce(options.debounce ?? '30 millis'),
+          Stream.mapEffect(() => reload),
+        )
+        return Stream.merge(events, Stream.fromEffect(armed.await).pipe(Stream.mapEffect(() => reconcileArmed)))
+      }),
     )
 
   const sameSources = (left: ReadonlyArray<PluginSource>, right: ReadonlyArray<PluginSource>) =>
@@ -809,8 +822,11 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     } satisfies ReloadOutcome
   })
 
-  /** Runs under the reload lock, then reports the outcome and never fails. */
-  const settle = <E, R>(program: Effect.Effect<ReloadOutcome, E, R>) =>
+  /**
+   * Runs under the reload lock, then reports the outcome and never fails. `quietUnchanged` keeps an unchanged generation
+   * out of the report, for the watcher's arm-time read (`reconcileArmed`).
+   */
+  const settle = <E, R>(program: Effect.Effect<ReloadOutcome, E, R>, options?: { readonly quietUnchanged?: boolean }) =>
     program.pipe(
       Effect.catch(error =>
         Effect.map(kernel.generation, (info): ReloadOutcome => ({
@@ -819,12 +835,19 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           reason: `reload failed: ${messageOf(error)}; fix the cause and save again`,
         })),
       ),
-      Effect.flatMap(publish),
+      Effect.flatMap(outcome => (options?.quietUnchanged === true && outcome._tag === 'Unchanged' ? Effect.succeed(outcome) : publish(outcome))),
       Effect.withSpan('plugins reload'),
     )
 
   /** Loads the plugin files as they are on disk now. Never fails: a version that does not load is reported as Kept. */
   const reload = settle(lock.withPermit(reloadNow))
+
+  /**
+   * The watcher's read when it arms: `reload`, without an outcome when the generation it builds is the one serving.
+   * "No outcome" has to keep meaning "nothing loaded" (the trust tests read it that way after a revoke stops a source's
+   * watcher), while a file that landed before the watcher could buffer still reports what it loaded.
+   */
+  const reconcileArmed = settle(lock.withPermit(reloadNow), { quietUnchanged: true })
 
   /** Re-evaluates source trust and reloads, so a grant applies to this host without a restart. */
   const refreshSources = settle(lock.withPermit(reloadNow))

@@ -107,14 +107,21 @@ export const workspace = Effect.gen(function* () {
 })
 
 /**
- * fs.watch arms asynchronously and gives no ready signal, so an edit can land before it. Re-apply the edit until the
- * watcher reports an outcome: a bounded wait on a signal, not a sleep. A save can fire twice; the second pass reports Unchanged, so those are skipped.
+ * The next outcome that changed something, after `edit` landed. The subscription is made before the edit (the caller's
+ * `host.subscribe`), so an outcome published while the edit runs is buffered, not missed. One write is enough because
+ * the host reconciles a source the moment the OS arms its watcher (`plugin-host.ts`): this never re-applies the edit,
+ * since a retry would hide a lost event behind a second save. Every save can report `Unchanged` first (the arming
+ * reload, a save that changed nothing), so the ones that follow are skipped. The bound is the live clock (`it.live`).
  */
 export const untilOutcome = <E, R>(edit: Effect.Effect<void, E, R>, outcomes: PubSub.Subscription<ReloadOutcome>) =>
   edit.pipe(
-    Effect.andThen(Effect.timeoutOption(Effect.repeat(PubSub.take(outcomes), { until: outcome => outcome._tag !== 'Unchanged' }), '100 millis')),
-    Effect.flatMap(outcome => (Option.isSome(outcome) ? Effect.succeed(outcome.value) : Effect.fail('no outcome yet' as const))),
-    Effect.retry({ times: 20 }),
+    Effect.andThen(
+      Effect.suspend(function loop(): Effect.Effect<ReloadOutcome> {
+        return Effect.flatMap(PubSub.take(outcomes), outcome => (outcome._tag === 'Unchanged' ? loop() : Effect.succeed(outcome)))
+      }),
+    ),
+    Effect.timeoutOption('10 seconds'),
+    Effect.map(Option.getOrThrowWith(() => new Error('no reload outcome within 10 s of the edit: the watcher missed it'))),
   )
 
 /** Narrows an outcome for assertions, failing the test with the outcome it got instead. */
