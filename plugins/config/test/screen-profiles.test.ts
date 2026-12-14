@@ -1,11 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, type Scope, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Profiles screen (`profiles.tui` from `@notrecode/config`): the palette's way into the same read `notre profile list`

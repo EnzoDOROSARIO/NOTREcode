@@ -35,7 +35,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-processes.test.ts",
+          "file": "plugins/processes/test/screen-processes.test.ts",
           "test": "lists the processes by status, re-reads a log while it stays open, and starts, restarts or stops one"
         },
         {

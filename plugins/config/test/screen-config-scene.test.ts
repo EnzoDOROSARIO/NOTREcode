@@ -2,13 +2,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, Fiber } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { SceneIndex, type SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import declared from '../../../plugins/config/ui/scenes.ts'
-import { sceneConnection } from '../sandbox/connection.ts'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import declared from '../ui/scenes.ts'
+import {
+  SceneIndex,
+  type SceneIndexEntry,
+  SceneKernel,
+  sceneConnection,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  frameMatching,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The `/config` screen from its scenes (`plans/sandbox.md` §4.6, §5C): the real TUI, the real `config` {@link ScreenSpec},

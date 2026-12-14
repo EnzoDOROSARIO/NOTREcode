@@ -42,7 +42,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-checkpoints.test.ts",
+          "file": "plugins/checkpoints/test/screen-checkpoints.test.ts",
           "test": "lists the open thread’s checkpoints, shows what changed since one, and rewinds after a second press"
         },
         {
@@ -120,7 +120,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-checkpoints.test.ts",
+          "file": "plugins/checkpoints/test/screen-checkpoints.test.ts",
           "test": "lists the open thread’s checkpoints, shows what changed since one, and rewinds after a second press"
         },
         {

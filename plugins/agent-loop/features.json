@@ -329,7 +329,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/timeline-notices.test.ts",
+          "file": "plugins/agent-loop/test/timeline-notices.test.ts",
           "test": "is one quiet line naming what changed, never its <system-reminder> text"
         },
         {

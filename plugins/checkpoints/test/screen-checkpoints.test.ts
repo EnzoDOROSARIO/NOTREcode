@@ -11,13 +11,10 @@ import {
 } from '@notrecode/checkpoints/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Checkpoints screen (`plans/work/ui-parity.md` T1.1): one thread's rewind points from `checkpoints.list`, `d` for what

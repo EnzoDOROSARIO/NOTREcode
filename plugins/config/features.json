@@ -62,7 +62,7 @@
       "evidence": {
         "tui": {
           "scenes": ["config-populated"],
-          "screenshots": ["apps/tui/test/__screens__/config-scene-80x24.txt", "apps/tui/test/__screens__/config-scene-120x40.txt"],
+          "screenshots": ["plugins/config/test/__screens__/config-scene-80x24.txt", "plugins/config/test/__screens__/config-scene-120x40.txt"],
           "recordings": []
         }
       },
@@ -75,22 +75,22 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-config.test.ts",
+          "file": "plugins/config/test/screen-config.test.ts",
           "test": "lists what differs from the defaults, and narrows it with a typed filter"
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-config.test.ts",
+          "file": "plugins/config/test/screen-config.test.ts",
           "test": "unsets the highlighted key after a second press, and the file loses it"
         },
         {
           "kind": "scene",
-          "file": "apps/tui/test/screen-config-scene.test.ts",
+          "file": "plugins/config/test/screen-config-scene.test.ts",
           "test": "draws the populated scene at 80x24"
         },
         {
           "kind": "scene",
-          "file": "apps/tui/test/screen-config-scene.test.ts",
+          "file": "plugins/config/test/screen-config-scene.test.ts",
           "test": "draws the populated scene at 120x40"
         },
         {
@@ -209,7 +209,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/tui/test/screen-profiles.test.ts",
+          "file": "plugins/config/test/screen-profiles.test.ts",
           "test": "switches the profile from the palette while a thread is open, and the plugin it turns on loads live"
         },
         {

@@ -116,7 +116,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/tui/test/screen-memory.test.ts",
+          "file": "plugins/memory/test/screen-memory.test.ts",
           "test": "lists the notes by scope, narrows them with a filter, writes one and archives one after a second press"
         }
       ],

@@ -2,13 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { type Process, processOperations, processesList, processesLogs, processesRestart, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { callsUntil, frameMatching } from './screen-frames.ts'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, callsUntil, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Processes screen (`plans/work/ui-parity.md` T1.3): the long-running commands this installation started, grouped by

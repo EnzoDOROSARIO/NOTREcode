@@ -24,6 +24,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },

@@ -1,15 +1,22 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import type { Message } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { type Model, TuiModel } from '../src/app/model.ts'
-import { darkTheme } from '../src/app/theme.ts'
-import { Timeline, type TimelineRow } from '../src/app/timeline.ts'
-import { Text } from '../src/render/text.ts'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import {
+  type Model,
+  TuiModel,
+  darkTheme,
+  Timeline,
+  type TimelineRow,
+  Text,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  type Seen,
+  localConnection,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The two notice rows a thread carries besides its messages: the model change a call recorded, and the turn that failed.
