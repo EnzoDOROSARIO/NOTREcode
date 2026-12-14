@@ -1,5 +1,12 @@
 import { Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
-import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
+import {
+  ConfigStore,
+  ConfigStoreFailure,
+  type ConfigStoreShape,
+  type ConfigTarget,
+  type ConfigUnwatched,
+  type JsonObject,
+} from '@notrecode/runtime-contracts/services'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
@@ -63,6 +70,8 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
   const path = yield* Path.Path
   // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
   const written = yield* PubSub.unbounded<ConfigTarget>()
+  /** The directories whose watcher could not install, with why: read at `armed`, reported by the runtime. */
+  const unwatched = yield* Ref.make<ReadonlyArray<ConfigUnwatched>>([])
   const dataDir = options.dataDir ?? path.join(options.home, 'data')
   const profileDirectory = (project: string | null) => (project === null ? path.join(options.home, 'profiles') : path.join(project, '.notrecode', 'profiles'))
   const location = (target: ConfigTarget) => {
@@ -116,7 +125,10 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
                 // that leaves a directory which exists costs the live edits the user expects.
                 error.reason._tag === 'NotFound'
                   ? Effect.void
-                  : Effect.logWarning(`stopped watching ${watching} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`),
+                  : Ref.update(unwatched, current => [
+                      ...current,
+                      { directory: watching, reason: error.message, recovery: 'edits apply at the next `notre config set` or restart' },
+                    ]),
               ),
             ),
           ),
@@ -141,7 +153,11 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
         ),
       ).pipe(Stream.flatMap(entries => Stream.fromIterable(entries)))
       const changes = exists
-        ? targetsIn(directory)
+        ? // The same window the branch below closes: a watcher only buffers once armed, and `onReady` fires after a save
+          // can already have landed (`live-config.test.ts` on m1, 2026-12-14: written 1 ms after `armed`, never seen).
+          // Publishing what is on disk when it arms costs one listing; a save that lands between the listing and the
+          // buffering is still seen by the events beside it.
+          Stream.merge(alreadyThere, targetsIn(directory))
         : events(parent).pipe(
             // The parent reports that an entry named after the directory appeared, and nothing about the files
             // inside it: that one event is the signal to watch the directory itself from here on.
@@ -207,6 +223,7 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
       }).pipe(Effect.mapError(failure(location(target), 'write'))),
     changes: Stream.mergeAll([Stream.fromPubSub(written), ...watched.map(watch => watch.changes)], { concurrency: 'unbounded' }),
     armed: Effect.forEach(watched, watch => watch.ready, { discard: true }),
+    unwatched: Ref.get(unwatched),
     listProfiles: where =>
       Effect.gen(function* () {
         const directory = profileDirectory(where.project)
@@ -244,6 +261,7 @@ const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (i
       ),
     changes: Stream.fromPubSub(written),
     armed: Effect.void,
+    unwatched: Effect.succeed([]),
     listProfiles: where =>
       Effect.map(Ref.get(documents), map =>
         [...map.keys()]

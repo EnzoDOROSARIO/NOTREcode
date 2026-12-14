@@ -56,6 +56,13 @@ export class ConfigStoreFailure extends Schema.TaggedError<ConfigStoreFailure>()
  * writes through it, so a SQLite table, a Durable Object's storage or a remote KV replaces the files with no runtime
  * change. Documents are raw JSON objects: the reader validates them, so a store never needs to know a Schema.
  */
+/** One directory whose watcher could not be installed: what was watched, why it failed, and what still applies a change. */
+export interface ConfigUnwatched {
+  readonly directory: string
+  readonly reason: string
+  readonly recovery: string
+}
+
 export interface ConfigStoreShape {
   readonly read: (target: ConfigTarget) => Effect.Effect<Option.Option<JsonObject>, ConfigStoreFailure>
   readonly write: (target: ConfigTarget, document: JsonObject) => Effect.Effect<void, ConfigStoreFailure>
@@ -73,6 +80,12 @@ export interface ConfigStoreShape {
    * boot cannot land in a window where nothing watches: a missed edit applies at the next restart.
    */
   readonly armed: Effect.Effect<void>
+  /**
+   * The directories this store could not watch, with the reason and the way out. `armed` still completes — boot must not
+   * hang on a watcher — so this is what keeps a failed watch from looking like a silent one: the runtime reads it after
+   * `armed` and reports each entry as a health problem (the `live-config.test.ts` flake on m1, 2026-12-14).
+   */
+  readonly unwatched: Effect.Effect<ReadonlyArray<ConfigUnwatched>>
   /** The profile names stored in the home (`project: null`) or in a project, sorted. */
   readonly listProfiles: (where: { readonly project: string | null }) => Effect.Effect<ReadonlyArray<string>, ConfigStoreFailure>
   /** Deletes one document; a missing one is not an error. */

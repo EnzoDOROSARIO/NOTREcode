@@ -858,6 +858,23 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             // Reading `changes` is what installs the store's watchers: boot ends only once they buffer their events, so
             // a config saved right after boot (the edit a person is most likely to make) cannot be missed.
             yield* store.armed
+            // `armed` also completes when a watcher failed (boot must not hang), so what could not be watched is reported
+            // here: a live-reload that silently stopped is a health problem with a way out, never a quiet store.
+            yield* Effect.forEach(
+              yield* store.unwatched,
+              entry =>
+                Effect.gen(function* () {
+                  const problem = `config edits under ${entry.directory} are not watched: ${entry.reason}`
+                  yield* Effect.logWarning(`${problem}. ${entry.recovery}`)
+                  yield* reportHealth({
+                    source: 'config-store',
+                    problem,
+                    hint: `Fix what the watcher reports, then restart notrecode. Until then, ${entry.recovery}.`,
+                    error: entry.reason,
+                  })
+                }),
+              { discard: true },
+            )
           })
         // `notre serve --hot`: a built-in's source saved in this checkout reloads here, through the same strict apply.
         if (options.hot === true && profile !== 'worker') {
