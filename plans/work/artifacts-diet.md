@@ -12,8 +12,8 @@ entries (181 folders, 1 125 files) and 220.0 MiB of PNG.
 
 1. A committed capture proves **one** feature, at the path that feature's `plugins/<plugin>/features.json` names
    (`proof.kind: screenshot`, `evidence.web.screenshots`, `evidence.cli.recordings`), or at the path the derivation
-   owns: `apps/web/artifacts/scene-*` (scene index), `apps/web/artifacts/generated/*` (proofs index),
-   `apps/web/artifacts/capture-stamps/*`. No second copy of the same screen.
+   owns: `plugins/participants/artifacts/scene-participants-phone-390-dark.png` (scene index), `plugins/agent-mail/artifacts/agents-send-tasks-session.txt` (proofs index),
+   `plugins/agent-mail/artifacts/agents-send-tasks-session.txt`. No second copy of the same screen.
 2. A round, date or dogfood folder is history: git keeps it, the working tree does not.
 3. The model is `~/dev/dshfiles` `docs/plugin-screenshots.md`: one capture per UI feature, named after the feature id,
    embedded by the plugin README, refreshed only after a significant UI change, budget 400 KB (its gate fails at 1 MB).

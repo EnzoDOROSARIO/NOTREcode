@@ -11,7 +11,7 @@ Deny policies: a call that matches a rule is refused, whatever the approval mode
 | `policies.save`   | mutation              | `notre policies save <name> --tool <glob> [--match <regex>] [--reason …] [--enabled]` | Adds or replaces a saved rule. **Only a person**: an agent call fails `PolicyChangeDenied`. A pattern that does not compile is refused. |
 | `policies.remove` | mutation, destructive | `notre policies remove <name> --confirm`                                              | Deletes a saved rule (person only).                                                                                                     |
 
-Each is an agent tool, an MCP tool, a `notre` command and a palette action from one `exposeTools` declaration. Recorded output: [apps/cli/artifacts/policies-*.txt](../../apps/cli/artifacts/) (`dsh-ports-enable`, `policies-save`, `policies-list`, `policies-check`).
+Each is an agent tool, an MCP tool, a `notre` command and a palette action from one `exposeTools` declaration. Recorded output: [plugins/policies/artifacts/policies-check.txt](../../apps/cli/artifacts/) (`dsh-ports-enable`, `policies-save`, `policies-list`, `policies-check`).
 
 ## Rules
 

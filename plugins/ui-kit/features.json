@@ -53,7 +53,7 @@
       "evidence": {
         "web": {
           "scenes": ["ui-kit-populated-button", "ui-kit-phone"],
-          "screenshots": ["apps/web/artifacts/scene-ui-kit-populated-button-1280-dark.png", "apps/web/artifacts/scene-ui-kit-phone-390-dark.png"],
+          "screenshots": ["plugins/ui-kit/artifacts/scene-ui-kit-populated-button-1280-dark.png", "plugins/ui-kit/artifacts/scene-ui-kit-phone-390-dark.png"],
           "recordings": []
         }
       },
@@ -85,13 +85,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-ui-kit-populated-button-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-ui-kit-phone-390-dark.png"
+          "desktop": "plugins/ui-kit/artifacts/scene-ui-kit-populated-button-1280-dark.png",
+          "phone": "plugins/ui-kit/artifacts/scene-ui-kit-phone-390-dark.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-ui-kit-populated-colors-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-ui-kit-phone-390-dark.png"
+          "desktop": "plugins/ui-kit/artifacts/scene-ui-kit-populated-colors-1280-dark.png",
+          "phone": "plugins/ui-kit/artifacts/scene-ui-kit-phone-390-dark.png"
         }
       ]
     }

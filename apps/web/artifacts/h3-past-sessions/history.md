@@ -68,7 +68,7 @@ written here: the assigned host runs no browser and no scratch instance, and the
 left out rather than copied from the pre-fix captures. What to capture, on a host that can:
 
 - `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/islands.system.test.ts --project system` refreshes the
-  section's existing evidence (`apps/web/artifacts/past-sessions-0*.png`, both viewports) from the scripted archive.
+  section's existing evidence (`plugins/sessions/artifacts/past-sessions-02-hits-desktop.png`, both viewports) from the scripted archive.
 - The phone pass asserts the 44 px targets already (`pastSessionsActions` in that test: the search, the row, Import,
   Load more); the detail block and its two buttons are the parts this change touches, so check them at 390 × 844 in
   both schemes.
