@@ -909,6 +909,7 @@
     "plans preview-orders": "the fixture cannot answer version, title, landing, base, orders",
     "plugins anatomy": "the fixture cannot answer id",
     "plugins asset": "the fixture cannot answer id, file",
+    "plugins catalog check-source": "the fixture cannot answer url",
     "plugins conformance": "the fixture cannot answer plugin",
     "plugins history": "the fixture cannot answer the plugins.history operation (not registered in this boot)",
     "plugins impact": "the fixture cannot answer id",
