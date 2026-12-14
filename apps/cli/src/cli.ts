@@ -1210,7 +1210,14 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
 ): Effect.fn.Return<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> {
   const [word = ''] = words
   const named = yield* pluginStateOf(word)
-  if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `notre ${word}`, state: named }
+  if (named === 'disabled' || named === 'builtin-off') {
+    // A plugin word below which the plugin declares the whole line names that line (`notre codemode run` is codemode's
+    // `codemode.run`), unless a hand-written group owns the words: `notre drop list` is the drop group's, and its own
+    // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
+    const handWrittenBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+    const owner = words.length > 1 && !handWrittenBelow ? yield* offOwnerOf(words) : undefined
+    return { id: word, command: `notre ${owner?.plugin === word ? words.join(' ') : word}`, state: named }
+  }
   const owner = yield* offOwnerOf(words)
 
   return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
