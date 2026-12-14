@@ -145,8 +145,9 @@ const paneRecipes: ReadonlyArray<string> = [
 /** Measured on the tree this guard landed against, per recipe: only the ported recipes are scanned. */
 const paneStyleBaseline = {
   // The header's run dot still uses an animation shorthand with a literal duration. The remaining viewport
-  // conditions belong to the header and composer; the conversation padding and rail follow the pane.
-  'src/web/shell/thread/thread-panel-part.ts': row(1, 9),
+  // conditions belong to the header and the composer; the title's phone shape, the conversation padding and the rail
+  // follow the pane, and the switcher room the dock counts.
+  'src/web/shell/thread/thread-panel-part.ts': row(1, 8),
   '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }

@@ -59,6 +59,9 @@ type ThreadHeaderAsk = typeof ThreadHeaderAsk.Type
 export const ThreadPanelOut = Schema.Union([
   Schema.TaggedStruct('Created', { threadId: Schema.String, title: Schema.String }),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) }),
+  // A phone edits a thread's title in its own bar (the strip's tab is not drawn there, `base.css`): the shell renames it
+  // through `page.thread.rename`, the command a tab's field runs.
+  Schema.TaggedStruct('RenameThread', { threadId: Schema.String, title: Schema.String }),
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
@@ -120,6 +123,12 @@ export const ThreadPanelModel = Schema.Struct({
   headerFit: Schema.NullOr(Schema.Number),
   /** The context column is on screen beside the conversation (`@notrecode/threads/header-measures`); assumed until the first measure. */
   contextShown: Schema.Boolean,
+  /**
+   * The title as the bar is editing it, or `null`: a phone's bar names the thread itself and the strip's tab (where a wide
+   * page edits it) is not drawn there, so the field takes the title's place. `opened` is what the bar showed when the
+   * field opened, so an unchanged title renames nothing.
+   */
+  titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, opened: Schema.String })),
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -161,6 +170,14 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   HeaderFitted: { pinned: Schema.NullOr(Schema.Number) },
   /** The context column came on screen or left it (`ContextShown`): the header and the dock show what it no longer does. */
   ContextMeasured: { shown: Schema.Boolean },
+  /** A phone's bar title was pressed: it becomes the field that renames the thread, from the title it shows. */
+  BeganTitle: { title: Schema.String },
+  /** The title field's text, as it is typed. */
+  TypedTitle: { value: Schema.String },
+  /** Enter, or leaving the field: the thread takes the new title. */
+  CommittedTitle: {},
+  /** Escape: the title stays as it was. */
+  CancelledTitle: {},
 })
 
 /**
@@ -369,6 +386,7 @@ const init = (): ThreadPanelStep => {
       columnWidth: readColumnWidth(),
       headerFit: null,
       contextShown: true,
+      titleDraft: null,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -473,6 +491,23 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       model: model.contextShown === message.shown ? model : { ...model, contextShown: message.shown },
       commands: [],
     }),
+    // The bar edits a thread's title where a phone reads it (`base.css` hides the strip's tab there): the draft lives in
+    // this panel, and committing it asks the shell to run `page.thread.rename`, the command a tab's own field runs.
+    BeganTitle: (message): ThreadPanelStep =>
+      model.threadView.threadId === ''
+        ? { model, commands: [] }
+        : { model: { ...model, titleDraft: { value: message.title, opened: message.title } }, commands: [] },
+    TypedTitle: (message): ThreadPanelStep =>
+      model.titleDraft === null ? { model, commands: [] } : { model: { ...model, titleDraft: { ...model.titleDraft, value: message.value } }, commands: [] },
+    CommittedTitle: (): ThreadPanelStep => {
+      const draft = model.titleDraft
+      if (draft === null) return { model, commands: [] }
+      const title = draft.value.trim()
+      const settled = { ...model, titleDraft: null }
+      if (title === '' || title === draft.opened) return { model: settled, commands: [] }
+      return { model: { ...settled, outbox: { _tag: 'RenameThread', threadId: model.threadView.threadId, title } }, commands: [] }
+    },
+    CancelledTitle: (): ThreadPanelStep => (model.titleDraft === null ? { model, commands: [] } : { model: { ...model, titleDraft: null }, commands: [] }),
     DroppedFiles: (message): ThreadPanelStep => {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -529,6 +564,7 @@ export const showThread = (
     reading: null,
     queue: 0,
     dropping: false,
+    titleDraft: null,
     columnWidth: readColumnWidth(),
   }
 }
@@ -722,12 +758,14 @@ const styles = {
     wide: { justifyContent: 'flex-end' },
     // A phone draws the drawer, the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
     // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
-    // The pinned chips share what the title leaves (`title`'s 96 px floor) and drop whole from the end when it runs out,
-    // the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many fit and the rest move
-    // into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
+    // The pinned chips share what the title leaves (`title`'s 160 px floor on a thread) and drop whole from the end when it
+    // runs out, the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many
+    // fit and the rest move into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
     // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
     // The dock's phone switcher folds to this bar's end ([tab icon] [×] [More panels], `plugins/docklayout`): its room.
-    phoneLayout: { $raw: { paddingRight: '136px' } },
+    // A thread's bar names the thread itself, so that switcher keeps More panels alone there and the title takes the
+    // strip's room; the layout counts the room once (`--wb-panel-bar-room`), for this bar to keep.
+    phoneLayout: { $raw: { paddingRight: 'var(--wb-panel-bar-room, 8px)' } },
     phone: {
       minHeight: '52px',
       paddingInline: 1,
@@ -765,8 +803,36 @@ const styles = {
     // On a wide screen the tab names the thread: the heading stays for screen readers only.
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
     // A phone's line is the drawer button, this title and the ⋯ (each a 44 px target): the title takes the rest and
-    // truncates at its end (DESIGN.md rule 7, `test/thread-header.system.test.ts`), never under 96 px: a few words.
-    phone: { flex: '1 0 96px' },
+    // truncates at its end (DESIGN.md rule 7, `test/thread-header.system.test.ts`), never under 160 px on a thread: a whole
+    // title. The pinned chips that do not fit beside that floor fold into the ⋯ (`FitHeader`), the priority+ bar of GitHub's
+    // and Linear's phone headers. It is also the way into its own field there, so it fills the 52 px row. A new-thread page
+    // has no title to read: its bar keeps the strip's room and the older floor (the layout's phone, never the window's:
+    // a pane is not the viewport).
+    phoneLayout: {
+      flex: '1 0 96px',
+      alignSelf: 'stretch',
+      display: 'flex',
+      alignItems: 'center',
+      cursor: 'text',
+    },
+    // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
+    '[data-phone] [data-thread-panel]:not([data-thread-panel=""]) &': { flex: '1 0 160px' },
+  }),
+  /** The title while the bar edits it (a phone, `titleDraft`): the row's own field, its text selected. */
+  titleField: css.class({
+    boxSizing: 'border-box',
+    height: '36px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'base',
+    fontWeight: 'semibold',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
   // The start group: its auto margin sends what follows to the row's end on a wide header, and gives way to a phone
   // title that grows (a growing item takes the free width before an auto margin does).
@@ -1137,6 +1203,13 @@ interface ThreadPanelInputs<M, RS = never> {
   ) => View.Content<M, RS | KernelClient>
   /** The layout's panel id: every child's facts travel on this tab's own channels. */
   readonly panel: string
+  /**
+   * The bar edits a thread's title on a phone, where the strip's tab (a wide page's field) is not drawn: this page's bar
+   * shows the title the thread has, and pressing it turns it into the field.
+   */
+  readonly phone: boolean
+  /** What the bar names: the thread's listed title (`threads.watch`), so a rename reaches it; `''` on a new thread. */
+  readonly title: string
   readonly wrap: (message: ThreadPanelMessage) => M
 }
 
@@ -1199,6 +1272,18 @@ const replayDock = <M>(
   )
 }
 
+/** Puts the caret in the bar's title field, its text selected, as soon as the bar has drawn it (the mount runs on the
+ *  element's own insertion, after the render): `tab-menu.ts`'s field does the same from its mount. */
+const FocusTitleField = Mount.make('FocusThreadTitle', { args: {} }, (node: Element) =>
+  Effect.sync(() => {
+    if (node instanceof HTMLInputElement) {
+      node.focus()
+      node.select()
+    }
+    return Component.noop
+  }),
+)
+
 const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const { threadView, runControl } = model
   const answerWait = RunControlPart.waitsOnAnswer(runControl)
@@ -1220,11 +1305,33 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
         'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
         'core:launchers': () => inputs.launchers(),
         'core:trail': () => inputs.trail(),
-        'core:title': () =>
-          h.h1
-            .attr('id', scopedId('thread-title'))
-            .class(classes(styles.title, truncate))
-            .children(threadView.threadId === '' ? '' : threadView.title),
+        'core:title': () => {
+          if (model.titleDraft !== null)
+            return h.input
+              .attr('type', 'text')
+              .attr('id', scopedId('thread-title'))
+              .attr('aria-label', 'Edit title')
+              .attr('value', model.titleDraft.value)
+              .class(classes(styles.title, styles.titleField))
+              .onMount(FocusTitleField({}))
+              .on('input', ({ value }) => inputs.wrap(ThreadPanelMessage.TypedTitle({ value })))
+              .on(
+                'keydown',
+                ({ key }) => {
+                  if (key === 'Enter') return inputs.wrap(ThreadPanelMessage.CommittedTitle())
+                  if (key === 'Escape') return inputs.wrap(ThreadPanelMessage.CancelledTitle())
+                  return undefined
+                },
+                { preventDefault: true },
+              )
+              .on('blur', () => inputs.wrap(ThreadPanelMessage.CommittedTitle()))
+          const heading = h.h1.attr('id', scopedId('thread-title')).class(classes(styles.title, truncate)).children(inputs.title)
+          // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
+          // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
+          return inputs.phone && threadView.threadId !== ''
+            ? heading.on('click', () => inputs.wrap(ThreadPanelMessage.BeganTitle({ title: inputs.title })))
+            : heading
+        },
         'core:actions': () => inputs.headerSlot(),
         'core:run-state': () =>
           h.span

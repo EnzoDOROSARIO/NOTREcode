@@ -112,6 +112,9 @@ const Host = Html.component({ name: 'SlowImageHost', model: ThreadPanelModel, me
       region: (name, core) =>
         h.div.attr('data-ui-region', name).children(Object.entries(core).map(([id, draw]) => h.div.key(id).attr('data-ui-item', id).children(draw()))),
       panel,
+      // The shell hands the bar the listed title and whether this page is a phone's; this test draws neither door.
+      phone: false,
+      title: model.threadView.title,
       wrap: message => HostMessage.Panel({ message }),
     }),
 })

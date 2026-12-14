@@ -293,8 +293,16 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The iPhone home-screen app clears the status bar, which no token spells.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
-  // A phone's thread header keeps the room the dock's folded switcher sits in (three 44 px targets and a gap), no step of the scale.
-  { file: 'src/web/shell/thread/thread-panel-part.ts', recipe: 'styles.header.phoneLayout', property: 'paddingRight', value: '136px', count: 1 },
+  // A phone's thread bar keeps the room the dock's folded switcher sits in (its tab's icon and ×, or More panels alone
+  // on a bar that names the thread): the layout that draws the switcher counts it once, so the bar asks it for the room
+  // rather than spelling a number the switcher owns.
+  {
+    file: 'src/web/shell/thread/thread-panel-part.ts',
+    recipe: 'styles.header.phoneLayout',
+    property: 'paddingRight',
+    value: 'var(--wb-panel-bar-room, 8px)',
+    count: 1,
+  },
   // The open drawer's foot (the phone's status bar) clears the home indicator, as the composer does.
   {
     file: 'src/web/shell/chrome.ts',

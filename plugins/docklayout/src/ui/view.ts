@@ -1119,9 +1119,15 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly phoneLead?: (panel: Panel | undefined) => LayoutChild<M, RV> | null
   /**
    * On a phone, whether the shown panel draws its own top bar (a thread's header): the switcher then folds to that bar's
-   * end as the shown tab's icon, its × and More panels, instead of a row of its own over it. The panel keeps the room.
+   * end as the shown tab's icon, its x and More panels, instead of a row of its own over it. The panel keeps the room.
    */
   readonly phoneFolds?: (panel: Panel | undefined) => boolean
+  /**
+   * On a phone, whether a folded switcher still draws its tab strip on that bar. A bar that names the panel itself (a
+   * thread's title) needs no tab named a second time: the bar keeps More panels alone, which leaves its title the width
+   * of the strip (`--wb-panel-bar-room`). Default yes: the tabs keep their strip.
+   */
+  readonly phoneStrip?: (panel: Panel | undefined) => boolean
   /** Drawn in the main area when it holds no panel (the shell's "New thread"); default a short line. */
   readonly emptyMain?: () => LayoutChild<M, RV>
   /** Drawn at the foot of a dock's rail (the shell's Settings button and connection dot on the left). */
@@ -2721,136 +2727,147 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const current = Layouts.activePanel(model.layout) ?? panels[0]
       const lead = inputs.phoneLead?.(current) ?? null
       const folded = inputs.phoneFolds?.(current) === true
+      // A folded switcher on a bar that names its panel keeps More panels alone: no strip, and the title takes its room.
+      const strip = inputs.phoneStrip?.(current) ?? true
+      const switcher = !(panels.length < 2 && lead === null)
+      // The room a folded switcher takes from the bar it sits on: its tab and x (84), its 4 px gap and More panels (44),
+      // its 4 px inset, and the row's 4 px gap; 52 px when only More panels stays. A bar no switcher folds onto keeps none.
+      const barRoom = !switcher || !folded ? '8px' : strip ? '136px' : '52px'
       const titleRow = current === undefined ? undefined : titleActionsOf(current, actionBudget.phone)
       const shownAt = Math.max(
         0,
         panels.findIndex(panel => panel.id === current?.id),
       )
-      return h.section
-        .class(styles.root)
-        .attr('data-wb-root', '')
-        .attr('data-phone', '')
-        .attr('data-wb-saved', String(model.saved >= model.revision))
-        .attr('aria-label', 'Panels')
-        .children(
-          h.div.class(folded ? styles.phoneFolded : styles.phone).children(
-            // One panel needs no switcher (the row would only push the panel's own header down), unless the shell has
-            // a lead control for it: a panel without the shell's own chrome (Usage) still gets the way back.
-            !(panels.length < 2 && lead === null) &&
-              h.div
-                .class(folded ? styles.switcherFolded : styles.switcher)
-                .attr('data-wb-switcher', '')
-                .attr('data-wb-folded', folded ? '' : undefined)
-                .children(
-                  !folded && lead !== null && h.div.class(styles.switchLead).attr('data-wb-phone-lead', '').children(lead),
-                  h.nav
-                    .attr('role', 'tablist')
-                    .class(folded ? styles.switchListFolded : styles.switchList)
-                    .attr('aria-label', 'Open panels')
-                    .children(
-                      // The strip holds whole tabs only: one that does not fit wraps out of view (More panels lists it),
-                      // never a sliver at either edge (owner round 13, R13-N item 3). It is drawn from the shown panel
-                      // round (`data-before` sends the earlier ones after it), so the tab right of it is the one
-                      // ArrowRight shows; the document keeps the layout's order, so no node moves under the focus.
-                      panels.map(panel => {
-                        const title = titleOf(panel)
-                        const shown = current?.id === panel.id
-                        const position = panelIds.indexOf(panel.id)
-                        // A field the host draws for the shown tab (its title being edited) takes the button's place: a
-                        // field inside a button would lose its keys to the button's.
-                        const label = shown ? inputs.tabLabel?.(panel) : undefined
-                        return h.div
-                          .key(panel.id)
-                          .class(styles.switchItem)
-                          .attr('data-selected', String(shown))
-                          .attr('data-before', String(position < shownAt))
-                          .children(
-                            label ??
-                              h.button
-                                .attr('type', 'button')
-                                .attr('role', 'tab')
-                                .attr('id', switchId(panel))
-                                .class(styles.switch)
-                                .attr('data-wb-switch', panel.id)
-                                .attr('aria-selected', String(shown))
-                                .attr('aria-label', shown ? undefined : title)
-                                // iOS's and Android's tab switchers: a long press (the page's, `row-press.ts`), a right
-                                // click or the menu keys open the tab's own menu against this item — Rename, Pin, Close.
-                                .attr('aria-haspopup', 'menu')
-                                .attr('aria-expanded', String(tabMenuOpen(panel)))
-                                // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
-                                .attr('tabindex', shown ? '0' : '-1')
-                                .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
-                                .on('contextmenu', () => switchMenu(panel), { preventDefault: true })
-                                .on(
-                                  'keydown',
-                                  key => {
-                                    if ((key.shift && key.key === 'F10') || key.key === 'ContextMenu') return switchMenu(panel)
-                                    if (key.ctrl || key.alt || key.meta) return undefined
-                                    const neighbour = tabNeighbour(key.key, panelIds, position)
-                                    if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
-                                    return undefined
-                                  },
-                                  { preventDefault: true },
-                                )
-                                .children(
-                                  iconOf(panel),
-                                  h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(shownTitle(panel)),
-                                  badgeOf(panel, 'tab'),
-                                ),
-                            // Only the shown tab closes from the strip; the others close from More panels or once shown.
-                            shown &&
-                              h.button
-                                .attr('type', 'button')
-                                .class(styles.iconButton)
-                                .attr('data-wb-switch-close', panel.id)
-                                .attr('aria-label', `Close ${title}`)
-                                .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
-                                .children(glyph('close')),
-                          )
-                      }),
-                    ),
-                  !(folded || Layouts.docksOf(model.layout).left.group === null || inputs.newTab === false) &&
-                    h.div.class(styles.switchMore).children(railAddButton('left')),
-                  !(panels.length < 2) &&
-                    h.div
-                      .class(styles.switchMore)
-                      .attr('data-wb-phone-more', '')
-                      .children(
-                        h.button
-                          .attr('type', 'button')
-                          .class(styles.iconButton)
-                          .attr('aria-label', `More panels (${panels.length})`)
-                          .attr('aria-haspopup', 'menu')
-                          .attr('aria-expanded', String(model.menu === phoneTabList))
-                          .attr('data-wb-panels-more', '')
-                          .on('click', wrap(LayoutMessage.ToggledMenu({ menu: phoneTabList })))
-                          .children(glyph('tabs')),
-                        model.menu === phoneTabList &&
-                          h.div
-                            .attr('role', 'menu')
-                            .class(styles.menu)
-                            .onMount(PlaceMenu())
-                            .attr('aria-label', 'More panels')
-                            .children(tabItems(panels, current?.id ?? '')),
-                      ),
-                ),
-            current === undefined
-              ? h.div
-                  .class(styles.empty)
-                  .attr('data-wb-empty', '')
-                  .children(inputs.emptyMain?.() ?? 'No panels open.')
-              : h.div
-                  .attr('role', 'tabpanel')
-                  .class(styles.phoneBody)
-                  .attr('data-wb-body', current.id)
-                  .attr('aria-label', titleOf(current))
-                  .attr('data-wb-title-room', titleRow?.room)
-                  .children(titleRow?.view ?? null, keyedBody(current)),
-          ),
-          notice(),
-          closePrompt(),
-        )
+      return (
+        h.section
+          .class(styles.root)
+          .attr('data-wb-root', '')
+          .attr('data-phone', '')
+          .attr('data-wb-saved', String(model.saved >= model.revision))
+          .attr('aria-label', 'Panels')
+          // The room the switcher takes from a panel's own bar (`thread-panel-part.ts` reads it): one place counts it.
+          .style({ '--wb-panel-bar-room': barRoom })
+          .children(
+            h.div.class(folded ? styles.phoneFolded : styles.phone).children(
+              // One panel needs no switcher (the row would only push the panel's own header down), unless the shell has
+              // a lead control for it: a panel without the shell's own chrome (Usage) still gets the way back.
+              switcher &&
+                h.div
+                  .class(folded ? styles.switcherFolded : styles.switcher)
+                  .attr('data-wb-switcher', '')
+                  .attr('data-wb-folded', folded ? '' : undefined)
+                  .children(
+                    !folded && lead !== null && h.div.class(styles.switchLead).attr('data-wb-phone-lead', '').children(lead),
+                    (!folded || strip) &&
+                      h.nav
+                        .attr('role', 'tablist')
+                        .class(folded ? styles.switchListFolded : styles.switchList)
+                        .attr('aria-label', 'Open panels')
+                        .children(
+                          // The strip holds whole tabs only: one that does not fit wraps out of view (More panels lists it),
+                          // never a sliver at either edge (owner round 13, R13-N item 3). It is drawn from the shown panel
+                          // round (`data-before` sends the earlier ones after it), so the tab right of it is the one
+                          // ArrowRight shows; the document keeps the layout's order, so no node moves under the focus.
+                          panels.map(panel => {
+                            const title = titleOf(panel)
+                            const shown = current?.id === panel.id
+                            const position = panelIds.indexOf(panel.id)
+                            // A field the host draws for the shown tab (its title being edited) takes the button's place: a
+                            // field inside a button would lose its keys to the button's.
+                            const label = shown ? inputs.tabLabel?.(panel) : undefined
+                            return h.div
+                              .key(panel.id)
+                              .class(styles.switchItem)
+                              .attr('data-selected', String(shown))
+                              .attr('data-before', String(position < shownAt))
+                              .children(
+                                label ??
+                                  h.button
+                                    .attr('type', 'button')
+                                    .attr('role', 'tab')
+                                    .attr('id', switchId(panel))
+                                    .class(styles.switch)
+                                    .attr('data-wb-switch', panel.id)
+                                    .attr('aria-selected', String(shown))
+                                    .attr('aria-label', shown ? undefined : title)
+                                    // iOS's and Android's tab switchers: a long press (the page's, `row-press.ts`), a right
+                                    // click or the menu keys open the tab's own menu against this item — Rename, Pin, Close.
+                                    .attr('aria-haspopup', 'menu')
+                                    .attr('aria-expanded', String(tabMenuOpen(panel)))
+                                    // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
+                                    .attr('tabindex', shown ? '0' : '-1')
+                                    .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+                                    .on('contextmenu', () => switchMenu(panel), { preventDefault: true })
+                                    .on(
+                                      'keydown',
+                                      key => {
+                                        if ((key.shift && key.key === 'F10') || key.key === 'ContextMenu') return switchMenu(panel)
+                                        if (key.ctrl || key.alt || key.meta) return undefined
+                                        const neighbour = tabNeighbour(key.key, panelIds, position)
+                                        if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
+                                        return undefined
+                                      },
+                                      { preventDefault: true },
+                                    )
+                                    .children(
+                                      iconOf(panel),
+                                      h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(shownTitle(panel)),
+                                      badgeOf(panel, 'tab'),
+                                    ),
+                                // Only the shown tab closes from the strip; the others close from More panels or once shown.
+                                shown &&
+                                  h.button
+                                    .attr('type', 'button')
+                                    .class(styles.iconButton)
+                                    .attr('data-wb-switch-close', panel.id)
+                                    .attr('aria-label', `Close ${title}`)
+                                    .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+                                    .children(glyph('close')),
+                              )
+                          }),
+                        ),
+                    !(folded || Layouts.docksOf(model.layout).left.group === null || inputs.newTab === false) &&
+                      h.div.class(styles.switchMore).children(railAddButton('left')),
+                    !(panels.length < 2) &&
+                      h.div
+                        .class(styles.switchMore)
+                        .attr('data-wb-phone-more', '')
+                        .children(
+                          h.button
+                            .attr('type', 'button')
+                            .class(styles.iconButton)
+                            .attr('aria-label', `More panels (${panels.length})`)
+                            .attr('aria-haspopup', 'menu')
+                            .attr('aria-expanded', String(model.menu === phoneTabList))
+                            .attr('data-wb-panels-more', '')
+                            .on('click', wrap(LayoutMessage.ToggledMenu({ menu: phoneTabList })))
+                            .children(glyph('tabs')),
+                          model.menu === phoneTabList &&
+                            h.div
+                              .attr('role', 'menu')
+                              .class(styles.menu)
+                              .onMount(PlaceMenu())
+                              .attr('aria-label', 'More panels')
+                              .children(tabItems(panels, current?.id ?? '')),
+                        ),
+                  ),
+              current === undefined
+                ? h.div
+                    .class(styles.empty)
+                    .attr('data-wb-empty', '')
+                    .children(inputs.emptyMain?.() ?? 'No panels open.')
+                : h.div
+                    .attr('role', 'tabpanel')
+                    .class(styles.phoneBody)
+                    .attr('data-wb-body', current.id)
+                    .attr('aria-label', titleOf(current))
+                    .attr('data-wb-title-room', titleRow?.room)
+                    .children(titleRow?.view ?? null, keyedBody(current)),
+            ),
+            notice(),
+            closePrompt(),
+          )
+      )
     }
 
     /** Zen mode: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */

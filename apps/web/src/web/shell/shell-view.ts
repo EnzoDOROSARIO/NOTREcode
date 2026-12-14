@@ -290,6 +290,9 @@ export const makeShellView = (options: ShellViewOptions) => {
     const setup = EmptyActions.setupPrompt(gate)
     return {
       panel,
+      phone: model.panels.phone,
+      // The bar names the thread the list shows (`threads.watch`), so a rename (the bar's field, the ⋯'s Edit title) reaches it.
+      title: threadId === '' ? '' : (model.threadTitles.find(thread => thread.threadId === threadId)?.title ?? threadView.title),
       wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
       // DSH's top bar ends with the right panel's toggle; a phone has no right panel beside the thread.
       trail: (): Content =>
@@ -832,6 +835,9 @@ export const makeShellView = (options: ShellViewOptions) => {
                 railBelowAdd: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
                 // A thread's header is the phone's one bar: the switcher folds to its end (the thread's header keeps the room).
                 phoneFolds: panel => panel?.kind === shellKinds.thread,
+                // That bar names the thread itself, so the folded switcher keeps More panels alone there (the tab's rows are
+                // the thread ⋯'s). The new-thread page has no title to name it: its bar keeps the strip, and its own field.
+                phoneStrip: panel => panel === undefined || TabMenu.threadIdOf(model, panel) === '',
                 // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
                 phoneLead: panel =>
                   panel?.kind === shellKinds.thread

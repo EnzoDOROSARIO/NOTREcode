@@ -54,7 +54,8 @@ describe('phone tabs', () => {
           // Close Usage from its switcher item: its item goes away (the docks' Threads and Traces panels stay listed).
           yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Usage' }).locator('xpath=..').locator('[data-wb-switch-close]').click())
           yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Usage' }).waitFor({ state: 'detached' }))
-          // The panel shown before (New thread) comes back: a thread's own header is the bar, the switcher folded to ⋯ and ×.
+          // The panel shown before (New thread) comes back: this page's bar is the drawer, the title and the ⋯, and the
+          // switcher keeps its strip (a thread's own bar has no strip: `phone-tab-menu.system.test.ts`).
           yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'New thread' }).waitFor({ state: 'attached' }))
           yield* Effect.promise(() => page.locator('#message-draft').waitFor())
           yield* paths.shoot(page, 'phone-tabs-03-closed.png')
@@ -76,8 +77,8 @@ describe('phone tabs', () => {
             await page.setViewportSize(phone)
             await page.locator('[data-wb-root][data-phone]').waitFor()
           })
-          // Traces is shown, then closed: the panel shown before it comes back (the main area's New thread). A thread's
-          // header is the phone's one bar, so its switcher is More panels and the shown tab's ×.
+          // Traces is shown, then closed: the panel shown before it comes back (the main area's New thread). A panel that
+          // is not a thread keeps the switcher's strip: More panels, the shown tab and its ×.
           yield* Effect.promise(async () => {
             await page.locator('[data-wb-panels-more]').click()
             await page.locator('[data-wb-tab-list-item]', { hasText: 'Traces' }).click()

@@ -39,7 +39,7 @@ import { Regions } from './regions.ts'
 import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
-import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
+import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './thread/thread-view-part.ts'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 
@@ -433,6 +433,8 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
 const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): ShellModel => {
   return Match.valueTags(out, {
     OpenPanel: (): ShellModel => model,
+    // A thread's title edited in its own bar: `GotThreadsMessage` runs `page.thread.rename` for it.
+    RenameThread: (): ShellModel => model,
     Created: (out): ShellModel => {
       // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
       const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
@@ -1096,7 +1098,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         // A dock row asked for another panel (the thread's processes, its subagents): only the shell knows the layout.
         const opening =
           next.model.outbox?._tag === 'OpenPanel' ? [OpenedIslandPanel.make({ kind: next.model.outbox.kind, params: next.model.outbox.params })] : []
-        return step(asked, [...lifted(next.commands, toThreads(message.key)), ...opening])
+        // A title edited in the bar renames the thread through the command a tab's field runs (`page.thread.rename`).
+        const out = next.model.outbox
+        const renamed =
+          out?._tag === 'RenameThread' ? runCommand(asked, { id: pageCommandId('thread.rename'), input: { threadId: out.threadId, title: out.title } }) : null
+        return step(renamed?.model ?? asked, [...lifted(next.commands, toThreads(message.key)), ...opening, ...(renamed?.commands ?? [])])
       },
       // An archived thread's tab closes (QA #13): it is read-only now. A batch archives several in one go: each joins the
       // list, so none overwrites another before the tabs close.
@@ -1195,6 +1201,19 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       BeganTabTitle: (message): ShellStep => {
         const panel = model.panels.layout.panels[message.panel]
         if (panel === undefined) return step(model)
+        // A phone's thread bar names the thread itself (the strip's tab is not drawn there, `base.css`): the field is drawn
+        // in the bar, so the panel holds the draft and its commit runs the same `page.thread.rename` command.
+        const item = model.threads[panel.id]
+        if (model.panels.phone && panel.kind === shellKinds.thread && item !== undefined)
+          return step({
+            ...model,
+            threads: {
+              ...model.threads,
+              // The draft starts from what the bar shows: the thread's listed title.
+              [panel.id]: ThreadPanelPart.update(item, ThreadPanelMessage.BeganTitle({ title: ShellRead.panelTitle(model, panel) ?? shownTitle(model, panel) }))
+                .model,
+            },
+          })
         return step({ ...model, tabTitle: { panel: panel.id, value: shownTitle(model, panel) } })
       },
       TypedTabTitle: (message): ShellStep =>
