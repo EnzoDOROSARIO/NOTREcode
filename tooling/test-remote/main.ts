@@ -33,6 +33,9 @@ const remoteTreeFile = '.notrecode/test-remote-files'
 
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
 
+/** How long a worker may keep a shard queued before its own kill: long enough that only a stuck host reaches it. */
+const shardQueueAllowanceMs = 60 * 60_000
+
 /** One enrolled worker: its SSH connection stays open for the whole run, carrying the reverse tunnel its worker dials. */
 interface Connection {
   readonly worker: RemoteWorker
@@ -117,15 +120,19 @@ const runShard = Effect.fn('remote tests shard')(function* (input: {
     const out = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), input.stdio.stdout({ endOnDone: false })) })
     const err = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), input.stdio.stderr({ endOnDone: false })) })
     const started = performance.now()
+    const wallMs = shardTimeoutMs({ project: input.job[0] ?? '', overrideSeconds: input.shardTimeoutSeconds })
     const outcome = yield* runOnWorker({
       kernel: input.kernel,
+      wallMs,
       command: {
         workerId: connection.worker.workerId,
         workspace: input.root,
         binary: 'bash',
         args: ['tooling/test-remote/worker.sh', ...input.job.slice(0, 1), ...shardArgs(input.assignment.shard), ...input.job.slice(1)],
         env: { NOTRECODE_ENROLLMENT_TOKEN: null, NOTRECODE_TEST_REMOTE_SLOTS: String(connection.worker.slots) },
-        timeoutMs: shardTimeoutMs({ project: input.job[0] ?? '', overrideSeconds: input.shardTimeoutSeconds }),
+        // The worker's own kill is a backstop, not the wall: the shard wall is enforced here, from the frame that says
+        // the shard started. A run that waits for a slot on a busy host is not the shard's time.
+        timeoutMs: wallMs + shardQueueAllowanceMs,
       },
       stdout: out.write,
       stderr: err.write,

@@ -159,7 +159,9 @@ flags, or from an explicit variable. A missing file or key is an error that name
    and notify log; main-check carries the file into each rebuild. An incomplete run changes nothing.
    With `main_system_workers=` in `landq.conf` (the opt-in), the consumer's tick also starts `landq.sh system-run` when
    that baseline is missing, older than `LANDQ_MAIN_SYSTEM_EVERY` (6 h), or main moved `LANDQ_MAIN_SYSTEM_LINES` (20)
-   commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`. Unset, nothing starts it.
+   commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still
+   due after an INCOMPLETE attempt is retried after `LANDQ_MAIN_SYSTEM_RETRY` (1 h), not after the whole window. Unset,
+   nothing starts it.
    `test/main-system-stub.sh` proves it, and `test/main-check-stub.sh` the loud warning a missing baseline prints.
 
 | Variable                  | Meaning                                                                                        |

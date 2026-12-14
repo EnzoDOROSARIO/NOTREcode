@@ -34,3 +34,50 @@ it.live(
   // A real loopback worker plus a real child process.
   15_000,
 )
+
+it.live(
+  'a shard is killed only after its wall runs out following the worker’s started frame',
+  () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 1 })
+        // Says it started after 150 ms, then keeps running: the 200 ms wall starts at that frame, not at the queue.
+        const script = 'setTimeout(() => process.stderr.write("[remote] started\\n"), 150); setTimeout(() => process.exit(0), 2_000)'
+        const result = yield* runOnWorker({
+          kernel: cluster.kernel,
+          wallMs: 200,
+          command: { workerId: 'worker-1', binary: process.execPath, args: ['-e', script] },
+          stdout: () => Effect.void,
+          stderr: () => Effect.void,
+        })
+        assert.isTrue(result.timedOut, 'a shard past its wall after starting is a timeout, not a queued run that never began')
+        assert.equal(result.exitCode, 1)
+      }),
+    ),
+  // A real loopback worker plus a real child process and its two timers.
+  15_000,
+)
+
+it.live(
+  'waiting for a slot is not the shard’s time: a late started frame still gets its whole wall',
+  () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 1 })
+        // Queued for 300 ms (a slot wait), then started, then 500 ms of work inside a 1.5 s wall: it must finish, with
+        // margins a loaded host cannot eat (a 220 ms margin was flaky on the worker under load).
+        const script = 'setTimeout(() => process.stderr.write("[remote] started\\n"), 300); setTimeout(() => process.exit(0), 800)'
+        const result = yield* runOnWorker({
+          kernel: cluster.kernel,
+          wallMs: 1_500,
+          command: { workerId: 'worker-1', binary: process.execPath, args: ['-e', script] },
+          stdout: () => Effect.void,
+          stderr: () => Effect.void,
+        })
+        assert.isFalse(result.timedOut, `the wall must start at the started frame, not at the queue (${String(result.timedOut)})`)
+        assert.equal(result.exitCode, 0)
+      }),
+    ),
+  // A real loopback worker plus a real child process and its two timers.
+  15_000,
+)

@@ -1,7 +1,7 @@
 import { type FleetExecInput, fleetExec } from '../../plugins/fleet/src/index.ts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Schema, Stream } from 'effect'
-import type { ShardTranscript } from './shards.ts'
+import { Deferred, Duration, Effect, Schema, Stream } from 'effect'
+import { shardStartedMarker, type ShardTranscript } from './shards.ts'
 
 export class RemoteTestFailure extends Schema.TaggedError<RemoteTestFailure>()('RemoteTestFailure', {
   message: Schema.String,
@@ -25,10 +25,18 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
   readonly command: FleetExecInput
   readonly stdout: (text: string) => Effect.Effect<void, E, R>
   readonly stderr: (text: string) => Effect.Effect<void, E, R>
+  /**
+   * How long the shard may run once `worker.sh` says it started. The clock starts at that line, not when the run was
+   * queued: a shard that waits behind another run on its host must not spend its wall waiting (2026-12-14). Unset means
+   * no wall here; the `worker.sh` side then answers only to the command's own timeout.
+   */
+  readonly wallMs?: number | undefined
 }) {
   let stdout = ''
   let stderr = ''
-  const exit = yield* input.kernel.stream(fleetExec, input.command).pipe(
+  // `worker.sh` writes the marker once it holds its slot lock: the wall starts there, never at the queue.
+  const started = yield* Deferred.make<void>()
+  const frames = input.kernel.stream(fleetExec, input.command).pipe(
     Stream.tap(event => {
       if (event._tag === 'Stdout') {
         stdout = (stdout + event.text).slice(-transcriptTail)
@@ -36,18 +44,50 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
       }
       if (event._tag === 'Stderr') {
         stderr = (stderr + event.text).slice(-transcriptTail)
+        if (event.text.includes(shardStartedMarker)) return Deferred.succeed(started, undefined).pipe(Effect.andThen(input.stderr(event.text)), Effect.asVoid)
         return input.stderr(event.text)
       }
       return Effect.void
     }),
-    Stream.filter(event => event._tag === 'Exited'),
-    Stream.runHead,
   )
+  const ahead =
+    input.wallMs === undefined
+      ? undefined
+      : Effect.gen(function* () {
+          yield* Deferred.await(started)
+          yield* Effect.sleep(Duration.millis(input.wallMs ?? 0))
+
+          return 'timedOut' as const
+        })
+  const exit = yield* ahead === undefined
+    ? frames.pipe(
+        Stream.filter(event => event._tag === 'Exited'),
+        Stream.runHead,
+      )
+    : Effect.race(
+        frames.pipe(
+          Stream.filter(event => event._tag === 'Exited'),
+          Stream.runHead,
+        ),
+        ahead,
+      )
+  const transcript: ShardTranscript = { stdout: tailLines(stdout), stderr: tailLines(stderr) }
+  if (exit === 'timedOut')
+    return {
+      exitCode: 1,
+      worker: input.command.workerId,
+      timedOut: true,
+      transcript,
+      summary: [
+        ...transcript.stderr,
+        ...transcript.stdout,
+        `the shard ran past its ${String(Math.round((input.wallMs ?? 0) / 1000))}s wall after it started`,
+      ].slice(-5),
+    }
   if (exit._tag === 'None')
     return yield* new RemoteTestFailure({ message: 'worker ended the stream without an exit status', hint: 'Retry; if it repeats, check the worker stream.' })
 
   const status = exit.value
-  const transcript: ShardTranscript = { stdout: tailLines(stdout), stderr: tailLines(stderr) }
   return {
     exitCode: status.exitCode ?? (status.timedOut ? 124 : 1),
     worker: status.ranOn,

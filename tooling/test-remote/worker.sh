@@ -85,6 +85,9 @@ elif [[ $project = preflight ]]; then
 else
   run=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@")
 fi
+# The shard starts here, not when the coordinator queued it: the wall clock the coordinator enforces starts at this line
+# (2026-12-14: a shard waited 31 minutes for a slot and spent its whole wall waiting).
+printf '%s\n' '[remote] started' >&2
 # Hold this machine awake while the shard runs. The tool that does it is argv, not a shell string, so worker.ts builds the
 # prefix and this shell reads its words NUL-separated and runs them in front of vitest. Nothing watches a pid and nothing
 # sets a timer: the hold lasts exactly as long as the shard, and the cancel that kills the shard's process group takes the

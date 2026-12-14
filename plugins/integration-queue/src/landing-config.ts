@@ -37,6 +37,12 @@ export interface QueueConfig {
     readonly every: number
     /** Commits main may move past the baseline's sha before the tick asks for another run (`LANDQ_MAIN_SYSTEM_LINES`). */
     readonly moved: number
+    /**
+     * How long a baseline that is still due waits before the next attempt (`LANDQ_MAIN_SYSTEM_RETRY`, 1 h): a run that
+     * ends INCOMPLETE leaves the baseline exactly as it was, and the full window would otherwise leave it missing for
+     * six hours.
+     */
+    readonly retry: number
   }>
   /** This launcher's own path (`LANDQ_LAUNCHER`, exported by landq.sh): what the system tick starts `system-run` through. */
   readonly launcher: Option.Option<string>
@@ -148,6 +154,7 @@ export const configEnvironmentNames = [
   'LANDQ_MAIN_FETCH_EVERY',
   'LANDQ_MAIN_SYSTEM_EVERY',
   'LANDQ_MAIN_SYSTEM_LINES',
+  'LANDQ_MAIN_SYSTEM_RETRY',
   'LANDQ_MAX_BATCH_FULL',
   'LANDQ_MAX_FULL',
   'LANDQ_MAX_SELECTED',
@@ -323,6 +330,7 @@ export class QueueConfigRules {
         workers,
         every: positive('LANDQ_MAIN_SYSTEM_EVERY', 21_600),
         moved: positive('LANDQ_MAIN_SYSTEM_LINES', 20),
+        retry: positive('LANDQ_MAIN_SYSTEM_RETRY', 3_600),
       })),
       launcher: Option.filter(env('LANDQ_LAUNCHER'), found => found !== ''),
       retakeMain: value('LANDQ_RETAKE_MAIN', 'retake_main'),

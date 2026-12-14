@@ -84,6 +84,15 @@ export class MainSystemRules {
 
     return Option.match(input.moved, { onNone: () => false, onSome: moved => moved >= input.lines })
   }
+
+  /**
+   * How long a baseline that is STILL due waits before another attempt: `retry` (1 h), never more than the full window.
+   * A run the tick started that ends INCOMPLETE changes nothing on disk, so only this shorter wall gets a second try that
+   * day; once the baseline is written the next run is `every` (6 h) away as before.
+   */
+  static retryWall(every: number, retry: number) {
+    return Math.min(every, retry)
+  }
 }
 
 /** The drift check's answer: each candidate's reason when it runs an older land-git.sh, and whether none matched. */
@@ -624,7 +633,6 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     if (Option.isNone(config.mainSystem)) return
     const settings = config.mainSystem.value
     const now = yield* seconds
-    if (now - (yield* Ref.get(lastMainSystem)) < settings.every) return
     const reds = yield* fs.stat(path.join(config.fleet, 'main-system', 'reds.txt')).pipe(Effect.option)
     const stamp = yield* Clock.currentTimeMillis
     const ageSeconds = Option.match(reds, {
@@ -645,6 +653,9 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const moved = yield* movedPast
     const due = MainSystemRules.due({ baseline: Option.isSome(reds), ageSeconds, moved, every: settings.every, lines: settings.moved })
     if (!due) return
+    // A due baseline waits `retry` (1 h), not the whole window: an INCOMPLETE run leaves it due, and six hours of no
+    // retry is how a missing baseline stayed missing (2026-12-14).
+    if (now - (yield* Ref.get(lastMainSystem)) < MainSystemRules.retryWall(settings.every, settings.retry)) return
     yield* Ref.set(lastMainSystem, now)
     if (Option.isNone(config.launcher)) {
       yield* log(

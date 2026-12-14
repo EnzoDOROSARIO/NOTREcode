@@ -13,11 +13,20 @@ export interface ShardAssignment {
 }
 
 /**
- * One shard per worker. Vitest derives the chunks from the file list its own filters produced, so the split needs no
- * inventory of this repository and stays correct when a run is narrowed with file filters.
+ * One shard per worker SLOT, not per worker: a host that advertises `--slots 2` runs two shards at once (`worker.sh`
+ * holds one of its slot locks per run), so half a host's capacity does not sit idle. Vitest derives each chunk from the
+ * file list its own filters produced, so the split needs no inventory of this repository and stays correct when a run is
+ * narrowed with file filters. Measured 2026-12-14: two workers, one shard each, still ran after 91 minutes on half the
+ * system project; the same work over four shards fits the wall.
  */
-export const planShards = (workers: ReadonlyArray<Pick<RemoteWorker, 'workerId'>>): ReadonlyArray<ShardAssignment> =>
-  workers.map((worker, index) => ({ workerId: worker.workerId, shard: { index: index + 1, total: workers.length } }))
+export const planShards = (workers: ReadonlyArray<Pick<RemoteWorker, 'workerId' | 'slots'>>): ReadonlyArray<ShardAssignment> => {
+  const total = workers.reduce((count, worker) => count + Math.max(1, worker.slots), 0)
+  let index = 0
+
+  return workers.flatMap(worker =>
+    Array.from({ length: Math.max(1, worker.slots) }, () => ({ workerId: worker.workerId, shard: { index: (index += 1), total } })),
+  )
+}
 
 /**
  * `--shard` is what makes several workers hold disjoint files; `--passWithNoTests` keeps a shard green when the file
@@ -48,6 +57,9 @@ export const shardTimeoutSeconds = (raw: string | undefined): number | undefined
   const seconds = Number(raw ?? '')
   return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined
 }
+
+/** The line `worker.sh` writes once it holds a slot lock and is about to run the shard, not when the run is queued. */
+export const shardStartedMarker = '[remote] started'
 
 export interface ShardTranscript {
   readonly stdout: ReadonlyArray<string>

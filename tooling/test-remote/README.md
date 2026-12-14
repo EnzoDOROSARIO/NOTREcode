@@ -37,6 +37,12 @@ stderr and still runs the shard: the report carries the line, and only the VCS-r
 
 ## A shard's wall clock
 
+A run plans one shard per worker **slot**, not per worker (`planShards`, from the slots a worker advertises), so a host
+that takes two runs at once does not leave half of itself idle behind one shard. Each shard's wall starts at the
+`[remote] started` line `worker.sh` writes once it holds its slot lock, never when the run was queued: a shard that spent
+31 minutes waiting behind another on its host used to spend its whole wall waiting. The worker's own kill is only a
+backstop an hour past that wall.
+
 `unit` and `typecheck` shards are killed after 30 minutes; `system` and `acceptance` get 90 minutes, because they drive
 real browsers, served processes and CLIs (2026-12-14: both `system` shards of the baseline run were killed at 30, then the
 outer 60-minute `timeout` in `main-system.sh` killed the 60-minute retry one second before its shards' own wall, with both

@@ -76,11 +76,22 @@ describe('fleet launcher config', () => {
   it('opts the consumer into the nightly system baseline from main_system_workers, with its launcher', () => {
     assert.isTrue(Option.isNone(configOf(conf).mainSystem))
     const config = configOf(`${conf}\nmain_system_workers=/srv/fleet/test-workers.json`, { LANDQ_LAUNCHER: '/x/landq.sh' })
-    assert.deepStrictEqual(Option.getOrNull(config.mainSystem), { workers: '/srv/fleet/test-workers.json', every: 21_600, moved: 20 })
+    assert.deepStrictEqual(Option.getOrNull(config.mainSystem), { workers: '/srv/fleet/test-workers.json', every: 21_600, moved: 20, retry: 3_600 })
     assert.deepStrictEqual(Option.getOrNull(config.launcher), '/x/landq.sh')
     assert.isTrue(Option.isNone(configOf(conf, { LANDQ_LAUNCHER: '/x/landq.sh' }).mainSystem))
     const tuned = configOf(`${conf}\nmain_system_workers=/w.json`, { LANDQ_MAIN_SYSTEM_EVERY: '3600', LANDQ_MAIN_SYSTEM_LINES: '3' })
-    assert.deepStrictEqual(Option.getOrNull(tuned.mainSystem), { workers: '/w.json', every: 3600, moved: 3 })
+    assert.deepStrictEqual(Option.getOrNull(tuned.mainSystem), { workers: '/w.json', every: 3600, moved: 3, retry: 3_600 })
+  })
+
+  it('retries a baseline that is still due after an hour, not after the whole six-hour window', () => {
+    const wall = (every: number, retry: number) => MainSystemRules.retryWall(every, retry)
+    assert.deepStrictEqual([wall(21_600, 3_600), wall(1_800, 3_600), wall(3_600, 3_600)], [3_600, 1_800, 3_600])
+    assert.deepStrictEqual(Option.getOrNull(configOf(`${conf}\nmain_system_workers=/w.json`, { LANDQ_MAIN_SYSTEM_RETRY: '900' }).mainSystem), {
+      workers: '/w.json',
+      every: 21_600,
+      moved: 20,
+      retry: 900,
+    })
   })
 
   it('starts the system baseline when it is missing, older than its window, or main moved past it', () => {
