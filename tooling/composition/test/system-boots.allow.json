@@ -59,7 +59,6 @@
     "apps/web/test/deliverables-panel.system.test.ts": 1,
     "apps/web/test/discover-filters.system.test.ts": 1,
     "apps/web/test/discover-index.system.test.ts": 2,
-    "apps/web/test/discover-seed.system.test.ts": 1,
     "apps/web/test/discover.system.test.ts": 1,
     "apps/web/test/dock-fit.system.test.ts": 1,
     "apps/web/test/dock-r33.system.test.ts": 1,

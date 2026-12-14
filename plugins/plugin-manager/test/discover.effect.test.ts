@@ -175,6 +175,52 @@ describe('Discover marketplace', () => {
     }),
   )
 
+  it.effect('the seeded release is an Install card that names its registry and installs from its path and hash', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      const seed = {
+        name: 'seed',
+        url: 'https://raw.githubusercontent.com/astahmer/NOTREcode/main/plugins/plugin-manager/registry/notrecode.catalog.json',
+        state: 'fresh' as const,
+        fetchedAt: 1,
+        releases: 1,
+        new: 0,
+        shadowed: [],
+        detail: null,
+      }
+      const other = { ...seed, name: 'community', url: 'https://community.test/notrecode.catalog.json' }
+      const scratchpad = entry('scratchpad', {
+        name: 'Scratchpad',
+        kind: 'index',
+        status: 'available',
+        install: 'github:astahmer/NOTREcode#33dd4953c8db3424e10cb76dd7a18f4e22810486',
+        path: 'docs/guide/hello-panel',
+        integrity: 'sha256-1f1da625223c46a4fc35d104c32380047cdb7bcd7c0ab1a05a4b98d915dfc014',
+        signature: 'unsigned',
+        listedBy: 'seed',
+      })
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, scratchpad], sources: [seed, other] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.inside(card('scratchpad'), Locator.attr('data-plugin-catalog', 'seed')))
+        .toHaveText('seed')
+        .click(HtmlLocator.role('button', { name: 'Install Scratchpad' }))
+        .expectHas(InstallFromIndex)
+        .resolve(InstallFromIndex, DiscoverMessage.Toggled({ id: 'scratchpad', result: changed('scratchpad'), enable: true, adds: [], undo: false }))
+        .resolve(
+          LoadCatalog,
+          DiscoverMessage.CatalogLoaded({
+            entries: [...catalog, { ...scratchpad, kind: 'installed', status: 'enabled', install: null }],
+            sources: [seed, other],
+          }),
+        )
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .expect(card('scratchpad'))
+        .toExist()
+        .resolve(ExpireToast, DiscoverMessage.ToastExpired({ id: 1 }))
+    }),
+  )
+
   it.effect('the Registry facet narrows the grid to the plugins one catalog lists, and Group by registry says who lists what', () =>
     Effect.gen(function* () {
       const grouped = yield* HtmlScene.make(DiscoverNoDeps, {}).pipe(
