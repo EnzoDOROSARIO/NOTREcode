@@ -3,6 +3,7 @@ export {
   click,
   composerValue,
   fill,
+  foldContextColumn,
   listOption,
   openMenu,
   openSettings,

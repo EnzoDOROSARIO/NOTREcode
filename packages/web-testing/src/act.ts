@@ -26,6 +26,19 @@ export const pointAtServer = Effect.fn('page server point')(function* (page: Pag
   if (served !== wsUrl) return yield* Effect.die(new Error(`the page talks to ${String(served)}, not this notre serve at ${wsUrl}`))
 })
 
+/**
+ * Folds the context column on this device, then reloads so the shell reads it: the state lives in this browser
+ * (`notrecode.context-column`, `plugins/docklayout`'s device store), so a page whose first paint raced a card's read
+ * would otherwise put the header's items either side of the column depending on the host's load. A test of the header's
+ * own bar draws it the way a device with the column folded does, instead of reading whatever a restore left.
+ */
+export const foldContextColumn = Effect.fn('page context column fold')(function* (page: Page) {
+  yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.setItem('notrecode.context-column', JSON.stringify({ open: false, folded: [] }))))
+  yield* Effect.promise(() => page.reload({ waitUntil: 'domcontentloaded' }))
+  // The shell marks a page whose plugins answered and whose layout is saved: the state this reload restored is read.
+  yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
+})
+
 /** Fills a field once it is drawn; a field that never comes fails naming it, with the page's state. */
 export const fill = (page: Page, selector: string, value: string) =>
   waitStep({ page, step: `fill ${selector}`, locator: page.locator(selector) }).pipe(Effect.andThen(Effect.promise(() => page.fill(selector, value))))
