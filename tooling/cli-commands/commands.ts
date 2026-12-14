@@ -82,7 +82,10 @@ const violationsOf = (input: { readonly files: ReadonlyArray<string>; readonly c
   // A row whose file is gone is the other half of the loop: the list may only shrink by deleting the row the move emptied.
   const gone = [...declared.keys()]
     .filter(file => !found.has(file))
-    .map(file => ({ file: `${commandsDirectory}/${file}`, problem: 'its row names a file this directory no longer holds: delete the row, so the list keeps saying what the bootstrap keeps' }))
+    .map(file => ({
+      file: `${commandsDirectory}/${file}`,
+      problem: 'its row names a file this directory no longer holds: delete the row, so the list keeps saying what the bootstrap keeps',
+    }))
 
   return [...violations, ...gone]
 }
