@@ -43,7 +43,7 @@ export const planCard = {
   id: 'plan',
   title: 'Plan',
   icon: 'plan',
-  rank: 400,
+  rank: 150,
   query: { operation: 'todos.get', input: { threadId: '{threadId}' } },
   has: { field: 'current' },
   summary: ['{label}'],

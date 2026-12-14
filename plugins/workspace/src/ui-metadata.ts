@@ -172,7 +172,7 @@ export const changesCard = {
   id: 'changes',
   title: 'Changes',
   icon: 'branch',
-  rank: 200,
+  rank: 700,
   query: { operation: 'workspaces.changes', input: { thread: '{threadId}' } },
   has: { field: 'workspace' },
   needs: { field: 'conflicted', reason: ['A revision has conflicts: resolve them before landing'] },

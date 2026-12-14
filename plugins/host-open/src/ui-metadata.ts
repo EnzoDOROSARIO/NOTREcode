@@ -109,7 +109,7 @@ export const whereCard = {
   id: 'where',
   title: 'Where',
   icon: 'folder',
-  rank: 100,
+  rank: 900,
   query: { operation: 'host.where', input: { thread: '{threadId}' } },
   has: { field: 'folder' },
   summary: ['{machine} · {name}', '{name}'],
