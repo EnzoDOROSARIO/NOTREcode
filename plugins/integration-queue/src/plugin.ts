@@ -44,6 +44,7 @@ import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
 import { landingContributions } from './landing.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
+import { Flakes } from './flake-signature.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
 import { queueUi } from './ui-metadata.ts'
@@ -1364,7 +1365,18 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       Effect.gen(function* () {
                         const result = yield* runChecks(kernel, last.thread, tree, trustedKeys)
                         if (!FlakeAdvice.due({ advice: flakeAdvice, size: batch.length, flaky: result.flaky })) return result
-                        const advice = yield* FlakeAdvice.ask(kernel, { checks: result.flaky, size: batch.length, firstLine: result.firstLine })
+                        const advice = yield* FlakeAdvice.ask(kernel, {
+                          checks: result.flaky,
+                          size: batch.length,
+                          firstLine: result.firstLine,
+                          // The rerun passed the id; the signature names what failed, so a judge's answer is scoped to it.
+                          signature: Flakes.signatureOf({
+                            test: result.flaky[0] ?? '',
+                            message: result.firstLine,
+                            frames: undefined,
+                            platform: process.platform,
+                          }).id,
+                        })
 
                         return Option.isSome(advice) ? { ...result, advice: advice.value } : result
                       }),

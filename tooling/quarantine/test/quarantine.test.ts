@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
 import { committedProblems } from '../main.ts'
-import { ageInDays, maxAgeDays, problems, type QuarantineProblem } from '../rules.ts'
+import { ageInDays, maxAgeDays, maxQuarantineDays, problems, type QuarantineProblem } from '../rules.ts'
 import type { QuarantineEntry } from '../entries.ts'
 
 const now = new Date('2026-11-28T12:00:00.000Z')
@@ -50,6 +50,37 @@ describe('quarantine entries', () => {
   it('rejects a duplicate entry and a subject that is not a test file', () => {
     assert.deepStrictEqual(named(problems({ entries: [entry(), entry()], now })), ['apps/example/test/flaky.test.ts > the one that flakes'])
     assert.strictEqual(problems({ entries: [entry({ file: 'apps/example/src/flaky.ts' })], now }).length, 1)
+  })
+
+  it('accepts an entry that carries the fields a waiver reads', () => {
+    const found = problems({
+      entries: [entry({ signature: '4f2a9c1b', platform: 'darwin', ceiling: 0.05, expires: '2026-12-05' })],
+      now,
+    })
+    assert.deepStrictEqual(found, [])
+  })
+
+  it('rejects an expiry past the seven-day quarantine', () => {
+    const found = problems({ entries: [entry({ expires: '2026-12-10' })], now })
+    assert.match(found.map(problem => problem.problem).join(' '), new RegExp(`past the ${maxQuarantineDays}-day quarantine`, 'u'))
+  })
+
+  it('rejects an expired entry, an expiry before its start and an unusable expiry', () => {
+    const expired = problems({ entries: [entry({ since: '2026-11-20', expires: '2026-11-25' })], now })
+    assert.match(expired.map(problem => problem.problem).join(' '), /expired 3 days ago/u)
+    const backwards = problems({ entries: [entry({ expires: '2026-11-27' })], now })
+    assert.match(backwards.map(problem => problem.problem).join(' '), /expires before it starts/u)
+    const unusable = problems({ entries: [entry({ expires: '2026-02-31' })], now })
+    assert.match(unusable.map(problem => problem.problem).join(' '), /unusable expiry/u)
+  })
+
+  it('rejects a platform, a ceiling or a signature a waiver could not read', () => {
+    const platform = problems({ entries: [entry({ platform: 'win32' })], now })
+    assert.match(platform.map(problem => problem.problem).join(' '), /names platform/u)
+    const ceiling = problems({ entries: [entry({ ceiling: 0.5 })], now })
+    assert.match(ceiling.map(problem => problem.problem).join(' '), /ceiling of 0.5/u)
+    const empty = problems({ entries: [entry({ signature: ' ' })], now })
+    assert.match(empty.map(problem => problem.problem).join(' '), /empty signature/u)
   })
 
   // The committed list is what CI acts on: this is the gate that forces a fix, or a removal, within the budget.

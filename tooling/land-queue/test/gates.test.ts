@@ -27,6 +27,7 @@ const record = (at: string, gateSeconds: number, mode: GateRecord['mode'] = 'ful
   shardSeconds: null,
   cacheHits: 0,
   flaky: 0,
+  waived: [],
   newReds: 0,
   rerunOn: null,
   failGate: null,
@@ -36,6 +37,19 @@ const record = (at: string, gateSeconds: number, mode: GateRecord['mode'] = 'ful
 })
 
 describe('parseVerdict', () => {
+  it('keeps each waived failure with its exact signature, and reads an older line as no waiver (F1)', () => {
+    const concise =
+      'VERDICT agent-imp-l-f1 PUSHED (git batch of 1) dc5689444 gate 2m10s (install 0 typecheck 39 lint 41 fmt 2 regen 46 map 13 features 3 tests 130 system 20 s; cache hits 2; unit selected 437); tests: FLAKY 1 waived=1a2b3c4d|apps/tui/test/pairing.test.ts > the terminal pairing > shows its lease;; waived=9e8f7a6b|apps/web/test/palette-query-rows.effect.test.ts > query-driven palette rows > the resting palette reads no row query'
+    const parsed = Option.getOrThrow(Gates.parseVerdict({ line: concise, at: '2026-12-14 04:00:00', source: 'lander' }))
+    assert.deepStrictEqual(
+      parsed.waived.map(waiver => waiver.signature),
+      ['1a2b3c4d', '9e8f7a6b'],
+    )
+    assert.include(parsed.waived[0]?.test ?? '', 'the terminal pairing > shows its lease', 'the test id stays one token')
+    const older = Option.getOrThrow(Gates.parseVerdict({ line: fullPushed, at: '2026-12-07 10:15:14', source: 'backfill' }))
+    assert.deepStrictEqual(older.waived, [], 'a line written before F1 carries no waiver')
+  })
+
   it('reads a pushed whole-project gate: task seconds, the refusal and its path, each shard and the flake', () => {
     const parsed = Option.getOrThrow(Gates.parseVerdict({ line: fullPushed, at: '2026-12-07 10:15:14', source: 'backfill' }))
     assert.deepStrictEqual(

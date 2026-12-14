@@ -17,6 +17,23 @@ CI runs in a non-gating job.
 Adding an entry needs a person, a reason and a plan row. `load-candidate.ts` is the one part that is allowed to say
 _whether_ the evidence in front of you is enough; it never edits the list.
 
+## The fields a waiver reads (F1)
+
+A quarantine entry is what lets a _known_ failure stop refusing a correct line, so the fields a waiver reads are checked
+here as well (`rules.ts`), and the decision that reads them is `plugins/integration-queue/src/flake-signature.ts`:
+
+| Field       | What it says, and the rule                                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `signature` | the exact failure: `FlakeSignature.id` (test id, normalized first assertion, repo frames, platform). An entry without one waives nothing. |
+| `platform`  | `any`, `darwin` or `linux`: a `darwin` entry does not cover a `linux` failure.                                                            |
+| `ceiling`   | the failure rate that still counts as a flake: a number in (0, 0.25]. Above it the test is broken, not flaky.                             |
+| `expires`   | the last day the entry may waive, at most **7 days** after `since` (`maxQuarantineDays`), and never in the past.                          |
+
+An entry that lacks any of them (the entries written before 2026-12-14 lack all four) keeps its fix tracked by the
+14-day age rule above, and waives nothing: a pass on a rerun never exonerates an intermittent regression on its own, so a
+waiver needs a baseline signature, an owner, an expiry, a platform and a declared rate. Renewing an entry means a fresh
+`since` and a new owner — never an edited date alone.
+
 ## `load-candidate.ts` — when load evidence warrants a proposal
 
 ```sh

@@ -225,6 +225,13 @@ A refusal names every red step at once (`gate=<first red step> reds=<step>,<step
 
 The scoped re-gate (land-10x R5, `LAND_REGATE=1`, off by default; owner 2026-12-13: a refused line must never pay for a full re-gate): a refused batch of one leaves a record beside the gate folder (`<gates>-regate/<branch>.json`: the refused tip, the steps that were red, ended early or untested, the failing test files). The next gate of that branch on the same host asks `plugins/integration-queue/src/landing-regate-main.ts plan` for the fix (the refused tip merged onto today's main, against the tree staged now) and runs the red steps plus the steps whose declared inputs the fix touches; the rest are reused and count green. A green lint the fix touched runs oxlint on the changed files, knip, and `plans:check` when a plan moved; a green fmt checks the changed files; the unit selection reads the fix instead of the whole stack, plus the files that failed. A requeue that only rebased reruns the red steps alone; a fix through the toolchain (`package.json`, the lockfile, a tsconfig) and anything the planner cannot read get a full gate. The verdict says `regate <mode>: ran … reused …`. `test/regate-stub.sh` proves the gate side, `plugins/integration-queue/test/fleet-regate.test.ts` the planner.
 
+A gate records the failed tests it _accepted_ apart from the ones that passed (F1): `plugins/integration-queue/src/flake-decision-main.ts`
+decides each failed test (the same configuration rerun passed it, a quarantine entry covers its exact signature, the base
+reproduces it, or it is this line's own red), the shell appends one `waived=<signature>|<test id>` token per acceptance,
+separated by `;;`, and `parseWaived` keeps them in the record's `waived` array. An older line has none, which decodes as
+no waiver. A waiver is a known doubt, not a pass: the escaped-regression metric counts the line if that signature later
+causes a revert.
+
 A refusal also carries what a helper needs to fix it without an ssh roundtrip (after land's `repro`): the verdict ends with
 `repro=<sha> <command>`, the staged commit and one command that installs then reruns exactly the red step (the failing test
 files, or `node --run lint` and its siblings for a static gate), and the record keeps it as `repro{sha,run}` beside

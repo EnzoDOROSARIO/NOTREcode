@@ -213,6 +213,29 @@ stats [args]                       landq.conf's stats_cmd with the arguments app
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 
+### The flake decision (F1)
+
+`node plugins/integration-queue/src/flake-decision-main.ts decide --first <run.json> --quarantine <quarantine.json>
+[--retry <run.json>] [--base <run.json>] [--failures N --runs N] [--now YYYY-MM-DD]` answers what a failed test shard
+means, from the runs' own output (`src/flake-signature.ts`): the failed test ids, their first assertion and their frames.
+
+```text
+waived-rerun <signature> <test>       the same configuration rerun passed it: intermittent, recorded, the line is not refused
+waived-quarantine <signature> <test>  a quarantine entry covers that signature (owner, expiry, platform, ceiling, base evidence)
+already-red-on-base <test>            the base without the patch reproduces it: the main-red path decides
+refused <test>: <reason>              this line's own real red, or a new signature no earlier waiver covers
+verdict=waived|refused                the gate's answer for the shard
+```
+
+Exit 0 when nothing refuses, 1 when a test refuses, 64 for a call it cannot read. The retry command itself stays in the
+gate shell (the lead wires it): a different configuration can mask a failure, so the rerun repeats the failed command,
+environment, seed and order, and a red lint, typecheck, fmt, regen, map or generated diff is never rerun at all.
+
+A signature is the test id plus the first assertion normalized (durations, counts, ids, timestamps and line numbers
+folded away) plus the repo-relative frames plus the platform, hashed with `ContentHash.short`. A changed assertion, a
+changed frame or another platform is a new signature, and no earlier waiver covers it. A batch member leaves the batch
+only after three successive failures and never when a rerun passed it.
+
 ### Base status and the hold on a red main
 
 Each consumer turn turns main-check's known reds (`<fleet>/known-reds.txt`) and the last gate's
