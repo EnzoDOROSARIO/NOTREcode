@@ -100,4 +100,13 @@ describe('a message with pictures sent while a turn runs', () => {
       assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: '', files: [] })
     }
   })
+
+  // dshfiles: Cmd/Ctrl+Enter on an empty draft over a running turn steers every queued message into it.
+  it('Cmd+Enter on an empty draft steers the whole queue into the running turn', () => {
+    const empty: ThreadViewModel = { ...running(), draft: '', pending: [] }
+    const step = send(empty, ThreadViewMessage.SubmittedNow())
+    assert.strictEqual(step.commands[0]?.name, 'SteerQueued')
+    assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1' })
+    assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
+  })
 })

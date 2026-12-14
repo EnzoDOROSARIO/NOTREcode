@@ -1,4 +1,4 @@
-import { agentQueueMove, agentQueueRemove, agentQueueSend } from '@notrecode/agent-loop/queue'
+import { agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '@notrecode/agent-loop/queue'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { Effect, Match } from 'effect'
@@ -86,3 +86,16 @@ export const runQueueChange = (
   })
   return run.pipe(Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })))
 }
+
+/**
+ * Every still-queued message steered into the running turn, top first (dshfiles' Cmd+Enter on an empty draft): they join
+ * the turn's next step instead of each opening a turn of its own.
+ */
+export const steerQueued = (client: KernelClient['Service'], threadId: string): Effect.Effect<void, unknown> =>
+  Effect.flatMap(client.invoke(agentQueueList, { threadId }), listed =>
+    Effect.forEach(
+      listed.messages.filter(queued => queued.state === 'queued'),
+      queued => client.invoke(agentQueueSend, { threadId, id: queued.id }),
+      { discard: true },
+    ),
+  )

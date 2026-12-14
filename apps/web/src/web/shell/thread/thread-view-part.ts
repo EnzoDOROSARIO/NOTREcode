@@ -1267,6 +1267,30 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
   )
 }
 
+/**
+ * Every queued message steered into the running turn, top first, as dshfiles' Cmd+Enter on an empty draft does: they
+ * join the turn's next step instead of each opening a turn of its own. A row already taken by the queue ends the walk.
+ */
+class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
+  args: { threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId }) =>
+        Effect.gen(function* () {
+          // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with the page.
+          const { steerQueued } = yield* Effect.promise(() => import('./queue-change-run.ts'))
+          yield* steerQueued(client, threadId)
+
+          return ThreadViewMessage.QueuedMessage()
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not steer the queue: ${describeError(error)}` }))))
+    }),
+  )
+}
+
 /** Tells the server the reader saw the thread up to `seq`, only while the page is in view: a hidden tab reads nothing. */
 class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
   args: { threadId: Schema.String, seq: Schema.Number },
@@ -1320,6 +1344,7 @@ const layer = Layer.mergeAll(
   CheckFolder.layer,
   SteerTurn.layer,
   QueueTurn.layer,
+  SteerQueued.layer,
   SeeThread.layer,
   InterruptTurn.layer,
   RevealImage.layer,
@@ -1332,6 +1357,7 @@ type ThreadViewServices =
   | ResolveNames
   | LoadEarlier
   | LoadThumb
+  | SteerQueued
   | RestoreCopied
   | RefreshImage
   | LoadFull
@@ -1595,6 +1621,8 @@ const annotationsAlone = (model: ThreadViewModel) => model.busy && model.draft.t
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.busy && (model.pending.length > 0 || annotationsAlone(model))) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
+  // An empty draft over a running turn steers the whole queue into it (dshfiles' Cmd+Enter).
+  if (text === '' && model.busy && model.sending === null && model.threadId !== '') return { model, commands: [SteerQueued.make({ threadId: model.threadId })] }
   if (model.sending !== null || text === '' || !model.busy || model.runId === '') return only(model)
   return (
     guarded(model, 'now') ?? {
