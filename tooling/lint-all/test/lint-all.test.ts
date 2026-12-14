@@ -67,8 +67,9 @@ it('an all-green run says so', () => {
   expect(LintAll.summaryLine([{ name: 'ratchet', code: 0, millis: 1, stdout: '', stderr: '' }])).toBe('lint: all 1 steps green')
 })
 
-it('runs the steps the old chain ran, in its order', () => {
-  expect(LintAll.steps.map(step => step.name)).toEqual(['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'plans'])
+it('runs the steps the old chain ran, in its order, then the tree rule the gate used to run as a test', () => {
+  // `commands` lists apps/cli's own command files: a whole-tree rule, so it runs here instead of as a vitest file.
+  expect(LintAll.steps.map(step => step.name)).toEqual(['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'plans', 'commands'])
 })
 
 it('`node --run lint` is this runner, not an `&&` chain', async () => {

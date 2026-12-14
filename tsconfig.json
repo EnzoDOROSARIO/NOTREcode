@@ -27,6 +27,7 @@
     "tooling/workspace-cycles",
     "tooling/oxlint-report",
     "tooling/agents-md",
+    "tooling/cli-commands",
     "tooling/agent-workspace",
     "tooling/burst",
     "tooling/codemods",

@@ -9,4 +9,6 @@ export const preflightSteps: ReadonlyArray<{ readonly name: string; readonly com
   { name: 'regen', command: ['node', '--run', 'regen', '--', '--check'] },
   { name: 'map', command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'] },
   { name: 'features', command: ['node', '--run', 'features:check'] },
+  { name: 'agents', command: ['node', 'tooling/agents-md/main.ts'] },
+  { name: 'guards', command: ['node', 'tooling/composition/guards.ts'] },
 ]

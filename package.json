@@ -10,6 +10,8 @@
   "type": "module",
   "scripts": {
     "check": "node tooling/check-changed/main.ts",
+    "agents:check": "node tooling/agents-md/main.ts",
+    "commands:check": "node tooling/cli-commands/main.ts",
     "burst:plan": "node tooling/burst/main.ts plan",
     "burst:precheck": "node tooling/burst/main.ts precheck",
     "burst:tally": "node tooling/burst/main.ts tally",
