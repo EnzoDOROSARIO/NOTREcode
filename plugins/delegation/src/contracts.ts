@@ -231,6 +231,33 @@ export const delegationThreadSubagents = defineOperation({
   error: DelegationError,
 })
 
+/** One background command as the context column's Background jobs card lists it (`BackgroundJobs.of`). */
+const ThreadBackgroundJob = Schema.Struct({
+  callId: Schema.String,
+  name: Schema.String,
+  command: Schema.String,
+  mark: Schema.Literals(['running', 'passed', 'failed']),
+  startedAt: Schema.Number,
+  since: Schema.NullOr(Schema.Number),
+  result: Schema.String,
+})
+
+export const delegationThreadBackgroundJobs = defineOperation({
+  id: 'delegation.threadBackgroundJobs',
+  kind: 'query',
+  description:
+    "One thread's background commands for its context column: each `Bash` call its agent ran in the background and each `Monitor`, running first, with its live time while it runs and how it ended for ten minutes after. Read from the thread's messages; starts nothing. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the column shows.' }) }),
+  output: Schema.Struct({
+    rows: Schema.Array(ThreadBackgroundJob),
+    count: Schema.Int,
+    running: Schema.Int,
+    /** `2 running`, or `''` when none runs, so the card's summary says it only then. */
+    runningText: Schema.String,
+  }),
+  error: DelegationError,
+})
+
 export const delegationReport = defineOperation({
   id: 'delegation.report',
   kind: 'mutation',
@@ -281,6 +308,7 @@ export const operations = [
   delegationTurnChildren,
   delegationRunning,
   delegationThreadSubagents,
+  delegationThreadBackgroundJobs,
   delegationReport,
   delegationSettled,
 ]

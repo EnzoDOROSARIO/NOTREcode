@@ -15,6 +15,7 @@ import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, th
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { settledSteps } from './settled.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
@@ -31,6 +32,7 @@ import {
   type DelegationResults,
   delegationRunning,
   delegationThreadSubagents,
+  delegationThreadBackgroundJobs,
   delegationSettled,
   delegationTurnChildren,
   operations,
@@ -42,6 +44,7 @@ import {
   rowSubagentsItem,
   subagentRowsItem,
   subagentsCard,
+  backgroundJobsCard,
   subagentsPanel,
   subagentWorkingItem,
   turnSubagentsItem,
@@ -175,7 +178,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem]
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, ...items]
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, backgroundJobsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
@@ -953,6 +956,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
             }),
         }),
+        contribute(delegationThreadBackgroundJobs).impl({
+          name: 'threads',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              // The newest page is enough: a command older than it either ended long ago or its thread moved on.
+              const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 300 })
+              const now = yield* Clock.currentTimeMillis
+
+              const rows = BackgroundJobs.of(page.messages.toReversed(), now)
+              const runningCount = rows.filter(row => row.mark === 'running').length
+              return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
+            }).pipe(Effect.mapError(failure("reading the thread's background commands"))),
+        }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),
         DecisionCallers.declare({
           plugin: 'delegation',
@@ -1013,6 +1030,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               { _tag: 'Tool', operation: delegationTurnChildren.id },
               { _tag: 'Tool', operation: delegationRunning.id },
               { _tag: 'Tool', operation: delegationThreadSubagents.id },
+              { _tag: 'Tool', operation: delegationThreadBackgroundJobs.id },
             ],
           }),
         ].map(whenLoaded),

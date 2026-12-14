@@ -134,3 +134,27 @@ export const subagentsCard = {
     },
   },
 } satisfies UiContribution
+
+/**
+ * The context column's Background jobs card (owner 2026-12-14: "you said a background job started but I can't see it
+ * anywhere"): the thread's commands its agent runs in the background (`Bash` with `run_in_background`, `Monitor`), each
+ * with its live time while it runs and how it ended for a while after. After the subagents, as their sibling.
+ */
+export const backgroundJobsCard = {
+  _tag: 'ContextCard',
+  plugin: 'delegation',
+  id: 'background-jobs',
+  title: 'Background jobs',
+  icon: 'terminal',
+  rank: 260,
+  query: { operation: 'delegation.threadBackgroundJobs', input: { threadId: '{threadId}' } },
+  has: { field: 'rows' },
+  summary: ['{runningText} · {count|plural:job|jobs}', '{count|plural:job|jobs}'],
+  rows: {
+    list: 'rows',
+    label: ['{name}'],
+    detail: ['{command} · {result}', '{result}', '{command}'],
+    state: 'mark',
+    since: 'since',
+  },
+} satisfies UiContribution
