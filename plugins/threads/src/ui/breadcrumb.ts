@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -6,7 +6,8 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
-import { Effect, Schema } from 'effect'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { threadsModel, threadsTree, type ThreadTree } from '../contracts.ts'
 import { threadsFacts } from '../facts-contracts.ts'
 import { ThreadGlyph } from './thread-glyph.ts'
@@ -36,6 +37,9 @@ const Node = Schema.Struct({
   state: NodeState,
   /** The fleet worker its last turn ran on (`threads.facts` `host`); `''` when it ran here. */
   host: Schema.String,
+  /** When its latest work began and ended (`threads.facts`): a row's duration; null when none is on record or it runs. */
+  startedAt: Schema.NullOr(Schema.Number),
+  endedAt: Schema.NullOr(Schema.Number),
 })
 type Node = typeof Node.Type
 
@@ -45,6 +49,8 @@ export const Message = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Picked: { value: Schema.String },
   Opened: { threadId: Schema.String, title: Schema.String, seq: Schema.optionalKey(Schema.Number) },
+  /** Once a second while the list is open on a running sub-thread: its duration moves. */
+  Ticked: { now: Schema.Number },
 })
 
 const nodesOf = (tree: ThreadTree): ReadonlyArray<Node> =>
@@ -57,6 +63,8 @@ const nodesOf = (tree: ThreadTree): ReadonlyArray<Node> =>
     model: null,
     state: 'idle' as const,
     host: '',
+    startedAt: null,
+    endedAt: null,
   }))
 
 /** At most this many threads are read per open: the bar's family, never a whole tree. */
@@ -83,6 +91,25 @@ export const Lineage = {
     const models = new Set(drawn.flatMap(node => (node.model === null ? [] : [`${node.model.provider}/${node.model.model}`])))
     return { current, ancestors, crumbs, folded: ancestors.length - crumbs.length, siblings, children, modelsDiffer: models.size > 1 }
   },
+  /**
+   * The sub-threads a list shows (DSH's subagent switcher, Linear's sub-issues filtered to the active ones): the running
+   * ones (working or waiting on a person) and the current thread, unless the reader asked for every one; `hidden` is how
+   * many the filter leaves out.
+   */
+  filtered: (input: { readonly nodes: ReadonlyArray<Node>; readonly current: string; readonly showAll: boolean }) => {
+    const shown = input.showAll ? input.nodes : input.nodes.filter(node => node.id === input.current || Lineage.running(node))
+    return { shown, hidden: input.nodes.length - shown.length }
+  },
+  running: (node: Node) => node.state === 'working' || node.state === 'waiting',
+  /** The glyph a row wears: its state, or done once its work ended; nothing while nobody knows (never Idle). */
+  status: (node: Node): Node['state'] | 'done' => (node.state === 'idle' && node.endedAt !== null ? 'done' : node.state),
+  /** How long it has worked (to `now` while it runs) or worked (to its end); `''` when no start is on record. */
+  duration: (node: Node, now: number): string => {
+    if (node.startedAt === null) return ''
+    const to = node.endedAt ?? (Lineage.running(node) ? now : null)
+    if (to === null) return ''
+    return to - node.startedAt < 1_000 ? '<1s' : TextKit.elapsed({ since: node.startedAt, now: to })
+  },
 }
 
 /** `threads.tree`, then the state, host and model of the threads the bar and its list draw. */
@@ -107,8 +134,8 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
                   ),
                 ].slice(0, familyReads)
                 const facts = client.invoke(threadsFacts, { threads: ids }).pipe(
-                  Effect.map(read => new Map(read.facts.map(each => [each.thread, { state: each.state, host: each.host }]))),
-                  Effect.orElseSucceed(() => new Map<string, { readonly state: Node['state']; readonly host: string }>()),
+                  Effect.map(read => new Map(read.facts.map(each => [each.thread, each]))),
+                  Effect.orElseSucceed(() => new Map<string, Pick<Node, 'state' | 'host' | 'startedAt' | 'endedAt'>>()),
                 )
                 const models = Effect.forEach(
                   ids,
@@ -128,6 +155,8 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
                         model: modelOf.get(node.id) ?? null,
                         state: factsOf.get(node.id)?.state ?? 'idle',
                         host: factsOf.get(node.id)?.host ?? '',
+                        startedAt: factsOf.get(node.id)?.startedAt ?? null,
+                        endedAt: factsOf.get(node.id)?.endedAt ?? null,
                       })),
                     }),
                   ),
@@ -176,9 +205,13 @@ const styles = {
   // The model a thread runs on (dshfiles' `RouteModel`): the maker's mark and the short name, muted, never a control.
   model: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontWeight: 'normal', fontSize: 'xs' }),
   dot: css.class({ flex: 'none', color: 'fg-subtle' }),
-  // A list row: a fixed column for the check, the glyph, the title, then the model at the end.
-  row: css.class({ display: 'grid', gridTemplateColumns: '12px 14px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 1, minWidth: 0 }),
-  rootRow: css.class({ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 1, minWidth: 0 }),
+  // A list row: a fixed column for the check, the glyph, the title, then the model and the duration at the end.
+  row: css.class({ display: 'grid', gridTemplateColumns: '12px 14px minmax(0, 1fr) auto auto', alignItems: 'center', columnGap: 1, minWidth: 0 }),
+  rootRow: css.class({ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto auto', alignItems: 'center', columnGap: 1, minWidth: 0 }),
+  // DSH's switcher row: how long it worked, muted, in figures that keep their width while they tick.
+  duration: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  // The list's last row: Show all with how many the filter hides, quieter than a thread.
+  toggle: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   check: css.class({ color: 'fg', fontSize: 'xs' }),
   rowTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   up: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-muted' }),
@@ -201,6 +234,10 @@ const Model = Schema.Struct({
   nodes: Schema.Array(Node),
   loaded: Schema.Boolean,
   open: Schema.Boolean,
+  /** The list shows every sub-thread, not only the running ones: this panel's own choice, kept per instance. */
+  showAll: Schema.Boolean,
+  /** The page's last tick while the list is open: the running rows' durations are measured from it. */
+  now: Schema.Number,
 })
 
 const Def = Html.component({ name: 'ThreadBreadcrumb', model: Model, message: Message, events: IslandEvents })
@@ -216,14 +253,23 @@ const open = (threadId: string, title: string, seq?: number) => [
 
 const classes = (...names: ReadonlyArray<string>) => names.join(' ')
 
+/** The menu value of the list's Show all row: no thread id has this shape. */
+const showAllValue = '#show-all'
+
 export const ThreadBreadcrumbNoDeps = Def.make({
-  init: $ => $.set({ thread: '', nodes: [], loaded: false, open: false }).run(Load.make()),
+  init: $ => $.set({ thread: '', nodes: [], loaded: false, open: false, showAll: false, now: 0 }).run(Load.make()),
+  subscriptions: $ =>
+    $.model.open && $.model.nodes.some(Lineage.running)
+      ? [Subscription.make('clock', Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })))))]
+      : [],
   update: {
     Loaded: ($, { thread, nodes }) => $.evolve({ thread, nodes, loaded: true }),
     Failed: $ => $.evolve({ loaded: true, nodes: [] }),
     // Each open reads the family again: a sub-thread started since the last look is listed, with its state.
     Toggled: ($, { open: wanted }) => (wanted ? $.evolve({ open: true }).run(Load.make()) : $.evolve({ open: false })),
+    Ticked: ($, { now }) => $.evolve({ now }),
     Picked: ($, { value }) => {
+      if (value === showAllValue) return $.evolve({ showAll: !$.model.showAll })
       const closed = $.evolve({ open: false })
       const picked = $.model.nodes.find(node => node.id === value)
       // The thread already shown, or a value the list no longer holds, closes the list and opens nothing.
@@ -275,9 +321,14 @@ export const ThreadBreadcrumbNoDeps = Def.make({
     }
     // An idle thread draws no ring (an empty ring read as a radio button): only work, a wait or a failure is marked.
     const glyph = (node: Node) => {
-      if (node.state === 'idle') return h.span.attr('aria-hidden', 'true')
-      const [mark, words] = ThreadGlyph.marks[node.state]
-      return h.span.class(ThreadGlyph.style).attr('data-state', node.state).attr('data-mark', mark).children(words)
+      const status = Lineage.status(node)
+      if (status === 'idle') return h.span.attr('aria-hidden', 'true')
+      const [mark, words] = ThreadGlyph.marks[status]
+      return h.span.class(ThreadGlyph.style).attr('data-state', status).attr('data-mark', mark).children(words)
+    }
+    const durationOf = (node: Node) => {
+      const words = Lineage.duration(node, model.now)
+      return words === '' ? [] : [h.span.class(styles.duration).attr('data-breadcrumb-duration', words).children(words)]
     }
     const row = (node: Node) => [
       h.span.class(isRoot ? styles.rootRow : styles.row).children(
@@ -292,6 +343,7 @@ export const ThreadBreadcrumbNoDeps = Def.make({
         glyph(node),
         h.span.class(styles.rowTitle).children(node.title),
         ...modelOf(node),
+        ...durationOf(node),
       ),
     ]
     const crumb = (node: Node) =>
@@ -311,10 +363,16 @@ export const ThreadBreadcrumbNoDeps = Def.make({
         .children(h.span.class(styles.crumbText).children(node.title))
     const separator = () => h.span.class(styles.separator, styles.phoneHidden).attr('aria-hidden', 'true').children('/')
     const countWords = `${String(lineage.children.length)} sub-thread${lineage.children.length === 1 ? '' : 's'}`
+    const listedShown = Lineage.filtered({ nodes: listed, current: model.thread, showAll: model.showAll })
+    const childrenShown = Lineage.filtered({ nodes: isRoot ? [] : lineage.children, current: model.thread, showAll: model.showAll })
+    const hidden = listedShown.hidden + childrenShown.hidden
+    const toggleWords = model.showAll ? 'Show running only' : `Show all · ${String(hidden)} more`
+    const toggles = model.showAll || hidden > 0
     const items = [
       ...(parent === undefined ? [] : [{ value: parent.id, label: parent.title }]),
-      ...listed.map(node => ({ value: node.id, label: node.title })),
-      ...(isRoot ? [] : lineage.children.map(node => ({ value: node.id, label: node.title }))),
+      ...listedShown.shown.map(node => ({ value: node.id, label: node.title })),
+      ...childrenShown.shown.map(node => ({ value: node.id, label: node.title })),
+      ...(toggles ? [{ value: showAllValue, label: toggleWords }] : []),
     ]
     return h.nav
       .attr('aria-label', 'Thread lineage')
@@ -412,7 +470,7 @@ export const ThreadBreadcrumbNoDeps = Def.make({
                         h.div.class(headerChip.separator),
                         h.div.class(headerChip.head).children(h.span.class(headerChip.title).children('Sub-threads')),
                       ]),
-                  ...listed.map(node =>
+                  ...listedShown.shown.map(node =>
                     menu
                       .item({ element: h.div, value: node.id })
                       .class(headerChip.entry)
@@ -420,12 +478,12 @@ export const ThreadBreadcrumbNoDeps = Def.make({
                       .attr('aria-current', node.id === model.thread ? 'page' : undefined)
                       .children(...row(node)),
                   ),
-                  ...(isRoot || lineage.children.length === 0
+                  ...(childrenShown.shown.length === 0
                     ? []
                     : [
                         h.div.class(headerChip.separator),
                         h.div.class(headerChip.head).children(h.span.class(headerChip.title).children('Its sub-threads')),
-                        ...lineage.children.map(node =>
+                        ...childrenShown.shown.map(node =>
                           menu
                             .item({ element: h.div, value: node.id })
                             .class(headerChip.entry)
@@ -433,6 +491,15 @@ export const ThreadBreadcrumbNoDeps = Def.make({
                             .children(...row(node)),
                         ),
                       ]),
+                  ...(toggles
+                    ? [
+                        menu
+                          .item({ element: h.div, value: showAllValue, closeOnClick: false })
+                          .class(headerChip.entry)
+                          .attr('data-breadcrumb-show-all', model.showAll ? 'all' : String(hidden))
+                          .children(h.span.class(styles.toggle).children(toggleWords)),
+                      ]
+                    : []),
                 ),
               ),
             ),
