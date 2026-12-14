@@ -801,7 +801,8 @@ const styles = {
             alignItems: 'flex-start',
           },
         },
-        '[data-turn="agent"]:has(+ [data-turn="user"]) > &': {
+        // A turn another one starts (its trigger row) reads like a person's: the answer's quiet row hangs there too.
+        '[data-turn="agent"]:has(+ :is([data-turn="user"], [data-part="trigger"])) > &': {
           '&:not([data-last="true"]):not(:has([data-meta-pinned])):not(:has([aria-expanded="true"]))': {
             position: 'relative',
             top: '6px',
@@ -999,9 +1000,12 @@ const styles = {
     '& > [data-part="thought-icon"]': { color: 'fg-subtle' },
   }),
   thoughtLine: css.class({ minWidth: 0, color: 'fg-subtle' }),
-  /** A turn's trigger opens the turn after another one: the air above it is what splits the two. */
+  /**
+   * A turn's trigger opens the turn after another one: the air above it is what splits the two, the 28 px a person's
+   * message gets (the timeline's 12 px gap plus this), not more (owner 2026-12-14: too much white space).
+   */
   trigger: css.class({
-    marginTop: 3,
+    marginTop: 2,
     // dshfiles' ⌄ closed and ⌃ open, after the time.
     '& [data-part="fold-chevron"]': {
       flex: 'none',
