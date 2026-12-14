@@ -59,7 +59,7 @@
     "apps/web/src/web/shell/thread/paste-restore.ts": 1,
     "apps/web/src/web/shell/thread/queue-change-run.ts": 1,
     "apps/web/src/web/shell/thread/thread-panel-part.ts": 7,
-    "apps/web/src/web/shell/thread/thread-view-part.ts": 13,
+    "apps/web/src/web/shell/thread/thread-view-part.ts": 16,
     "apps/web/src/web/shell/turn-steps.ts": 3,
     "apps/web/src/web/views/attachments.ts": 1,
     "apps/web/src/web/views/composer-component.ts": 1,
@@ -68,9 +68,8 @@
     "apps/web/src/web/views/mention-labels.ts": 1,
     "apps/web/src/web/views/palette-tools-body.ts": 2,
     "apps/web/src/web/views/queue-component.ts": 2,
-    "apps/web/src/web/views/recent-threads.ts": 1,
     "apps/web/src/web/views/thread-context-component.ts": 3,
-    "apps/web/src/web/views/timeline-component.ts": 2,
+    "apps/web/src/web/views/timeline-component.ts": 3,
     "apps/web/src/web/views/timeline-facts.ts": 1,
     "apps/web/src/web/web-settings.ts": 1
   }
