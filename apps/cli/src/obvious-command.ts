@@ -4,17 +4,25 @@
  * refusal is instant and testable without a kernel.
  */
 
+/**
+ * One keystroke's distance between two words: a substitution, an insertion, a deletion, or a swapped pair (`thraeds` for
+ * `threads`), which a person types as one motion and reads as one edit. Counting a swap as two made the surest typos the
+ * ones the refusal could not use: a root word two substitutions away waited for the installation's command table, and the
+ * boot that read it (~2 s, the manifest rebuild) was the whole wait for the answer `unknown command`.
+ */
 const distance = (left: string, right: string): number => {
-  const previous = Array.from({ length: right.length + 1 }, (_, index) => index)
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index)
+  let twoBack: ReadonlyArray<number> = []
   for (let row = 1; row <= left.length; row += 1) {
-    let diagonal = previous[0] ?? 0
-    previous[0] = row
+    const current = [row]
     for (let column = 1; column <= right.length; column += 1) {
-      const above = previous[column] ?? 0
-      const substitution = diagonal + (left[row - 1] === right[column - 1] ? 0 : 1)
-      previous[column] = Math.min(above + 1, (previous[column - 1] ?? 0) + 1, substitution)
-      diagonal = above
+      const substitution = (previous[column - 1] ?? 0) + (left[row - 1] === right[column - 1] ? 0 : 1)
+      const least = Math.min((previous[column] ?? 0) + 1, (current[column - 1] ?? 0) + 1, substitution)
+      const swapped = row > 1 && column > 1 && left[row - 1] === right[column - 2] && left[row - 2] === right[column - 1]
+      current[column] = swapped ? Math.min(least, (twoBack[column - 2] ?? 0) + 1) : least
     }
+    twoBack = previous
+    previous = current
   }
   return previous[right.length] ?? 0
 }
@@ -35,9 +43,9 @@ const childrenOf = (paths: ReadonlyArray<ReadonlyArray<string>>, prefix: Readonl
  * What the word probably meant: a unique prefix first (`serv` → `serve`), then the words within edit distance 2 when
  * one is strictly closest. More than one equally close word means no single guess; the caller falls back to help.
  *
- * `certain` marks the guesses worth refusing on their own: a prefix somebody typed on purpose, or one edit away from a
- * real word. Two edits is a coincidence as often as a typo (`hello` → `help` is two), and a command a plugin adds may
- * be exactly that word, so the caller waits for the table that knows.
+ * `certain` marks the guesses worth refusing on their own: a prefix somebody typed on purpose, or one keystroke away from
+ * a real word (a swapped pair counts as one). Two keystrokes is a coincidence as often as a typo (`hello` → `help` is
+ * two), and a command a plugin adds may be exactly that word, so the caller waits for the table that knows.
  */
 const closestWord = (word: string, candidates: ReadonlyArray<string>): { readonly suggestion: string; readonly certain: boolean } | undefined => {
   const lower = word.toLowerCase()

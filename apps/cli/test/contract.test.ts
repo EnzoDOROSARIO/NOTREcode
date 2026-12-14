@@ -4,7 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { pluginsForget, pluginsHistory, pluginsRevert } from '@notrecode/plugin-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { CommandSpec } from 'effect/cli'
-import { Effect, Option, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { commandGroups, commandTable, visibleCommands } from '../src/command-table.ts'
 import { replacedOperations } from '../src/replaced-operations.ts'
@@ -163,6 +163,26 @@ describe.concurrent('json contract and exit codes', () => {
         assert.strictEqual(decodeEnvelope(missing.stderr).error.code, 'missing_required')
       }),
     // Two `main` runs (~0.3 s idle); under the full suite's six workers they reached 2.1 s.
+    10_000,
+  )
+
+  live(
+    'a mistyped command is refused from the tables alone, without booting the runtime',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['thraeds', '--json'] })
+        assert.strictEqual(unknown.exitCode, 2)
+        const envelope = decodeEnvelope(unknown.stderr)
+        assert.strictEqual(envelope.error.code, 'unknown_command')
+        assert.include(envelope.error.hint, 'threads')
+        // A boot builds the command manifest into the installation home; a refusal made of the tables alone writes nothing.
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const cached = yield* fs.readDirectory(path.join(dirs.home, 'cache', 'cli-commands')).pipe(Effect.orElseSucceed(() => []))
+        assert.deepStrictEqual(cached, [], 'a typo boots no runtime, so it caches no command manifest')
+      }),
+    // One `main` run, and no boot at all once the refusal comes from the tables: a boot was the whole 2 s of this wait.
     10_000,
   )
 

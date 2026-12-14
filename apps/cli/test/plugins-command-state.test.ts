@@ -287,7 +287,9 @@ describe('a built-in plugin that is off', () => {
         const typo = yield* notre(dirs, ['thraeds'])
         assert.isFalse(typo.success, typo.output)
         assert.strictEqual(typo.exitCode, 2)
-        assert.include(typo.failure?.hint ?? '', 'Did you mean threads?')
+        // The typo guard refuses a swapped pair from the tables alone, so the hint is its own wording (`notre threads`),
+        // the same one `notre seerve` gets; no runtime boots to answer a word one keystroke from a command.
+        assert.include(typo.failure?.hint ?? '', 'Did you mean notre threads?')
         const grouped = yield* notre(dirs, ['runs', 'inspect', 'x'])
         assert.isFalse(grouped.success, grouped.output)
         assert.include(
