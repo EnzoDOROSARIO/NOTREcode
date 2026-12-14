@@ -49,6 +49,15 @@ describe('the bootstrap command rule', () => {
       }),
     )
 
+    it('a row whose file is gone is a violation too, so a move deletes its row', () => {
+      const violations = CliCommands.judge({ files: ['guide.ts'], core: { 'guide.ts': 'keep: the guide is help text', 'logs.ts': 'keep: reads the log slot' } })
+      assert.deepStrictEqual(
+        violations.map(entry => entry.file),
+        [`${commandsDirectory}/logs.ts`],
+        'the list may only shrink by deleting the row of the file that moved',
+      )
+    })
+
     it('a row that does not say what the bootstrap keeps is a violation of its own', () => {
       const violations = CliCommands.judge({ files: ['guide.ts'], core: { 'guide.ts': 'moves to a plugin later' } })
       assert.deepStrictEqual(

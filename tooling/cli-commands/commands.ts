@@ -66,7 +66,8 @@ const violationsOf = (input: { readonly files: ReadonlyArray<string>; readonly c
   // An empty list is a broken read, not a clean tree: the directory moved or the filter stopped matching.
   if (input.files.length === 0)
     return [{ file: commandsDirectory, problem: 'the directory holds no .ts file: read the rule again, or point it at where the commands live now' }]
-  return input.files.flatMap(file => {
+  const found = new Set(input.files)
+  const violations = input.files.flatMap(file => {
     const reason = declared.get(file)
     if (reason === undefined) return [{ file: `${commandsDirectory}/${file}`, problem: `a new hand-written command belongs in its plugin: ${moveToPlugin}` }]
     if (reason.startsWith('keep:')) return []
@@ -78,6 +79,12 @@ const violationsOf = (input: { readonly files: ReadonlyArray<string>; readonly c
       },
     ]
   })
+  // A row whose file is gone is the other half of the loop: the list may only shrink by deleting the row the move emptied.
+  const gone = [...declared.keys()]
+    .filter(file => !found.has(file))
+    .map(file => ({ file: `${commandsDirectory}/${file}`, problem: 'its row names a file this directory no longer holds: delete the row, so the list keeps saying what the bootstrap keeps' }))
+
+  return [...violations, ...gone]
 }
 
 /** The list this rule reads, and its own verdict: what a caller prints or asserts on. */
