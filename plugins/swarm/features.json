@@ -31,14 +31,14 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/swarm.txt"
+          "recording": "plugins/swarm/artifacts/swarm.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/swarm.txt"]
+          "recordings": ["plugins/swarm/artifacts/swarm.txt"]
         }
       }
     },
@@ -51,19 +51,19 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/cli/test/swarm-channels.system.test.ts",
+          "file": "plugins/swarm/test/swarm-channels.system.test.ts",
           "test": "enabling swarm alone puts its four operations on the CLI, MCP and the palette (tools.list)"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/swarm-commands.txt"
+          "recording": "plugins/swarm/artifacts/swarm-commands.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/swarm-commands.txt"]
+          "recordings": ["plugins/swarm/artifacts/swarm-commands.txt"]
         }
       }
     }

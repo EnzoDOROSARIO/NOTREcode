@@ -8118,6 +8118,9 @@ importers:
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:../../backlog
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
