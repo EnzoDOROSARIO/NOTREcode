@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { Reports } from '../report.ts'
 
 /**
@@ -184,6 +184,36 @@ describe('rows and json', () => {
       const decoded = Schema.decodeUnknownSync(Schema.fromJsonString(Reports.schema))(JSON.stringify(result))
       assert.deepStrictEqual(decoded, result)
     }),
+  )
+
+  it.effect('finds the base-status records where the live queue keeps them, and names them when holds are 0 recorded', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const state = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-report-basestatus-' })
+      yield* fs.writeFileString(path.join(state, 'ledger.tsv'), '1\t2026-12-14 07:00:00\tl-x\tpushed\tgate 1m00s\n')
+      yield* fs.writeFileString(path.join(state, 'gates.jsonl'), '')
+      yield* fs.writeFileString(path.join(state, 'queue-ops.log'), '')
+      // The live layout: `--state` is the queue directory, and its state= directory holds base-status.
+      yield* fs.makeDirectory(path.join(state, 'state', 'base-status'), { recursive: true })
+      for (const sha of ['4d1e3e763a3a', 'ff961238d577']) yield* fs.writeFileString(path.join(state, 'state', 'base-status', `${sha}.json`), '{}')
+      const texts = yield* Reports.read({ state, ops: undefined, files: undefined, gates: undefined, reds: undefined })
+      assert.strictEqual(texts.baseStatus.records, 2)
+      assert.include(texts.baseStatus.directory, path.join('state', 'base-status'))
+      const report = Reports.build({
+        state,
+        ops: path.join(state, 'queue-ops.log'),
+        files: null,
+        reds: state,
+        since: null,
+        until: null,
+        offset: '+00:00',
+        ...texts,
+      })
+      const holds = report.unverified.find(line => line.startsWith('holds:')) ?? ''
+      assert.include(holds, '2 base-status record(s)')
+      assert.include(holds, 'state/base-status')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.effect('fails with the missing file’s path, never with an empty result', () =>

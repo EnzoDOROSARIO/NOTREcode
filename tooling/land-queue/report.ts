@@ -716,6 +716,8 @@ interface ReportInput {
   readonly filesText: string
   readonly redTexts: ReadonlyArray<{ readonly file: string; readonly text: string }>
   readonly flakesText: string
+  /** The base-status records the hold decision reads: where they are and how many there are. */
+  readonly baseStatus: { readonly directory: string; readonly records: number }
 }
 
 const buildReport = (input: ReportInput): QueueReport => {
@@ -889,8 +891,16 @@ const buildReport = (input: ReportInput): QueueReport => {
     unverified.push(
       `red snapshots: ${String(snapshots.length)} file(s), ${wallClockText(Math.min(...snapshots.map(snapshot => snapshot.atMs ?? 0)))} to ${wallClockText(Math.max(...snapshots.map(snapshot => snapshot.atMs ?? 0)))}: a red outside them has no per-sha record of the commit that first carried it`,
     )
+  // `hold_on_red` in `shadow` never writes a ledger row: the decision lives in the base-status records and in
+  // `land-queue.log`'s `hold (shadow)` lines. Naming the directory the report looked in is what keeps "0 recorded"
+  // apart from "0 observed" (2026-12-14: the live state keeps base-status under `<state>/state/base-status`, and the
+  // fixed message said only that the directory it tried had none).
   if (held.length === 0)
-    unverified.push('holds: this queue writes no `held` state and the state directory has no `base-status/`, so a hold is 0 recorded, not 0 observed')
+    unverified.push(
+      input.baseStatus.records === 0
+        ? `holds: this queue writes no \`held\` state and no base-status record exists under ${input.baseStatus.directory}, so a hold is 0 recorded, not 0 observed`
+        : `holds: ${String(input.baseStatus.records)} base-status record(s) under ${input.baseStatus.directory}; this queue writes no \`held\` state (a \`hold_on_red\` queue logs \`hold (shadow)\` to land-queue.log), so a hold is 0 recorded, not 0 observed`,
+    )
   if (intakeRebases === 0)
     unverified.push('intake rebases (S4b/D3): `queue-ops.log` carries no `REBASED` operation in this state, so that term of interventions is 0 recorded')
   if (postMergeReverts === 0)
@@ -1139,6 +1149,8 @@ interface StateOptions {
   readonly gates: string | undefined
   /** Where `known-reds*` and `flakes.txt` live when the queue mirrors them beside its ledger. */
   readonly reds: string | undefined
+  /** `--base-status <dir>`: where the base-status records live, defaulting to the two layouts below. */
+  readonly baseStatus?: string | undefined
 }
 
 /** One required file, or an error naming the path and the flag that points elsewhere. */
@@ -1190,8 +1202,16 @@ const readState = Effect.fn('report read state')(function* (options: StateOption
   const reds = options.reds === undefined ? state : path.resolve(options.reds)
   const snapshots = yield* readRedSnapshots({ fs, directory: reds })
   const flakesText = yield* optionalFile({ fs, file: path.join(reds, 'flakes.txt') })
+  // `--state` is the queue directory; its state directory (`state=`) holds base-status. Both layouts are tried, in that
+  // order, so `--state <queue>` and `--state <queue>/state` name the same records.
+  const candidates =
+    options.baseStatus === undefined ? [path.join(state, 'base-status'), path.join(state, 'state', 'base-status')] : [path.resolve(options.baseStatus)]
+  const found = yield* Effect.findFirst(candidates, directory => fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))
+  const baseStatusDirectory = Option.getOrElse(found, () => candidates[0] ?? path.join(state, 'base-status'))
+  const baseStatusRecords = yield* fs.readDirectory(baseStatusDirectory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const baseStatus = { directory: baseStatusDirectory, records: baseStatusRecords.filter(name => name.endsWith('.json')).length }
 
-  return { ledger, gates, opsText, filesText, redTexts: snapshots, flakesText }
+  return { ledger, gates, opsText, filesText, redTexts: snapshots, flakesText, baseStatus }
 })
 
 const program = Effect.gen(function* () {
@@ -1201,9 +1221,16 @@ const program = Effect.gen(function* () {
   if (state === undefined)
     return yield* new UsageError({
       message: 'report: --state <dir> is required',
-      hint: 'node tooling/land-queue/report.ts --state <queue state dir> [--reds <dir>] [--since <time>] [--until <time>] [--files <tsv>] [--json|--rows]',
+      hint: 'node tooling/land-queue/report.ts --state <queue state dir> [--reds <dir>] [--base-status <dir>] [--since <time>] [--until <time>] [--files <tsv>] [--json|--rows]',
     })
-  const texts = yield* readState({ state, ops: flag(args, 'ops'), files: flag(args, 'files'), gates: flag(args, 'gates'), reds: flag(args, 'reds') })
+  const texts = yield* readState({
+    state,
+    ops: flag(args, 'ops'),
+    files: flag(args, 'files'),
+    gates: flag(args, 'gates'),
+    reds: flag(args, 'reds'),
+    baseStatus: flag(args, 'base-status'),
+  })
   const report = buildReport({
     state: path.resolve(state),
     ops: flag(args, 'ops') ?? path.join(path.resolve(state), 'queue-ops.log'),
