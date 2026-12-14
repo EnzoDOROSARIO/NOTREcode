@@ -46,4 +46,5 @@ export class ReplayUnsettled extends Schema.TaggedError<ReplayUnsettled>()('Repl
  */
 export class ReplayDefect extends Schema.TaggedError<ReplayDefect>()('ReplayDefect', {
   message: Schema.String,
+  hint: Schema.String,
 }) {}

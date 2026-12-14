@@ -281,7 +281,10 @@ const play = Effect.fn('replay play')(function* (input: {
       const at = deliveriesOf(call)[already + consumed - 1]
       if (at === undefined)
         return Effect.die(
-          new ReplayDefect({ message: `a stream answered no recorded delivery for ${call}: this fold and the archive disagree on what it read` }),
+          new ReplayDefect({
+            message: `a stream answered no recorded delivery for ${call}: this fold and the archive disagree on what it read`,
+            hint: 'Run `notre replay record` again: an archive whose stream deliveries do not line up cannot be replayed as it was.',
+          }),
         )
       parked.set(at, [...(parked.get(at) ?? []), ...arrived])
       return Effect.succeed(at)
@@ -493,7 +496,12 @@ export const tuiReplay = Effect.fn('tui replay')(function* (options: TuiReplayOp
   const lines = yield* Codec.decodeArchive(options.archive)
   const manifest = Archive.manifestOf(lines)
   if (manifest === undefined)
-    return yield* Effect.die(new ReplayDefect({ message: 'the codec accepted an archive with no manifest: export the session again' }))
+    return yield* Effect.die(
+      new ReplayDefect({
+        message: 'the codec accepted an archive with no manifest: export the session again',
+        hint: 'Run `notre replay record` again: an archive without a manifest has nothing to replay.',
+      }),
+    )
 
   const records = Archive.recordsOf(lines)
   const participant = options.participant ?? replayViewer
