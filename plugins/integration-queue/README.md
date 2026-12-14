@@ -208,8 +208,15 @@ unlock                             remove a consumer lock whose owner is gone; e
 run                                the consumer: the lease and the loop (the launcher passes --pid, node's own); it
                                    drains, then idles (LANDQ_STOP_WHEN_EMPTY=1 ends it once the queue is empty)
 landers                            each candidate probed now: can-land, stale (older land-git.sh), skipped, never-lands
+refused [<branch>]                 the branches with a refusal note, or one branch's note (its verdict, gate-log
+                                   directory and repro); exit 1 while any is unresolved
 stats [args]                       landq.conf's stats_cmd with the arguments appended
 ```
+
+A refusal leaves `landq/refused/<branch>.txt` (F7, 2026-12-14): the verdict line, the gate's own log directory under
+`<state>/gate-logs/<ts>-<branch>/`, and the repro from `gates.jsonl`. Enqueuing the branch again or pushing it removes
+the file, so the directory only ever names lines that are stuck right now. About 15 lines sat refused for hours before
+it existed, because `landed.log`'s `rc=0` read as "landed" and no verdict file was there to contradict it.
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 

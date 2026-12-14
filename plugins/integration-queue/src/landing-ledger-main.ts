@@ -6,6 +6,7 @@ import { makeLandingConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
+import { makeRefusedNotes, RefusedNote } from './refused.ts'
 
 /**
  * `node plugins/integration-queue/src/landing-ledger-main.ts --conf <landq.conf> <command>` — the landing queue,
@@ -42,6 +43,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
   landq.sh landers                            probe each candidate and print whether it can land, and why not
+  landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)`
 
@@ -201,6 +203,28 @@ const program = Effect.gen(function* () {
     yield* Console.log(row(result.row))
     return
   }
+  if (command === 'refused') {
+    const notes = yield* makeRefusedNotes({ directory: config.directory, state: config.state })
+    const branch = rest[0]
+    if (branch !== undefined) {
+      const note = yield* notes.of(branch)
+      if (Option.isNone(note)) {
+        yield* Console.log(`landq: no refusal note for ${branch}`)
+        return
+      }
+      yield* Console.log(note.value.replace(/\n$/u, ''))
+      return yield* new LedgerRefused({ hint: 'Fix the refusal and enqueue the branch again; that clears the note.' })
+    }
+    const branches = yield* notes.list
+    if (Array.isReadonlyArrayEmpty(branches)) {
+      yield* Console.log('landq: no refused branch has a note')
+      return
+    }
+    const path = yield* Path.Path
+    yield* Console.log(branches.map(name => `${name} (${RefusedNote.file({ path, directory: config.directory, branch: name })})`).join('\n'))
+    return yield* new LedgerRefused({ hint: 'Read one with `landq.sh refused <branch>`; the note names the gate log and the repro.' })
+  }
+
   if (command === 'stats') {
     if (Option.isNone(config.statsCommand)) {
       yield* Console.log(`landq: no stats_cmd in ${config.conf} (setup-lander.sh --queue --stats-cmd <command>); the mirror is ${config.directory}/gates.jsonl`)

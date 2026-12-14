@@ -11,6 +11,7 @@ import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingPush } from './landing-push.ts'
+import { makeRefusedNotes } from './refused.ts'
 import { makeLandingStatus } from './landing-status.ts'
 import { makeLandingVerdicts } from './landing-verdicts.ts'
 
@@ -226,6 +227,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
 
   /** The base-status records (refusal-drop C1) beside the mirror, and the hold that reads them behind `hold_on_red`. */
   const baseStatus = yield* makeBaseStatusStore({ directory: config.state })
+  /** F7: a refused line leaves `landq/refused/<branch>.txt`; a pushed or requeued one clears it (the ledger clears too). */
+  const refusedNotes = yield* makeRefusedNotes({ directory: config.directory, state: config.state })
   const hold = yield* makeBaseHold({
     mode: config.hold.mode === 'on' ? 'on' : 'shadow',
     log,
@@ -453,6 +456,19 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       yield* syncFrom(lander)
     })
 
+  /** F7: the batch's own verdict is what leaves a note: a refusal writes one, a push or requeue clears it. */
+  const refreshNotes = (lines: ReadonlyArray<{ readonly seq: number; readonly branch: string }>) =>
+    Effect.gen(function* () {
+      const latest = LedgerFormat.latest(yield* ledger.rows)
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one file per line, in batch order
+      for (const line of lines) {
+        const row = Array.findLast(latest, candidate => candidate.seq === line.seq && candidate.branch === line.branch)
+        const refused = Option.filter(row, candidate => candidate.state === 'refused')
+        if (Option.isSome(refused)) yield* refusedNotes.write({ branch: line.branch, verdict: refused.value.detail, at: refused.value.at })
+        else yield* refusedNotes.clear(line.branch)
+      }
+    }).pipe(Effect.ignore)
+
   /** `lane_land`: the batch on its lander, its verdicts recorded, then the post-record steps on the gate's output. */
   const lane: ConsumerPorts['lane'] = (number, lander, mode, lines) =>
     local(
@@ -499,9 +515,11 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           deleteLanded: Option.map(config.deleteLanded, script => ({ script, repo: config.repo, log: path.join(config.fleet, 'delete-landed.log') })),
         })
         const trailer = yield* landing.land(mode, lines)
-        if (Option.isNone(trailer)) return
-        yield* afterRecord(lander, yield* read(trailer.value))
-        yield* fs.remove(trailer.value, { force: true }).pipe(Effect.ignore)
+        if (Option.isSome(trailer)) {
+          yield* afterRecord(lander, yield* read(trailer.value))
+          yield* fs.remove(trailer.value, { force: true }).pipe(Effect.ignore)
+        }
+        yield* refreshNotes(lines)
       }).pipe(Effect.catchCause(cause => log(`WARNING landq: lane ${String(number)} on ${lander} stopped: ${String(cause)}`))),
     )
 

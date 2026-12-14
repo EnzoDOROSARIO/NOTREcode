@@ -1,6 +1,7 @@
 import { Array, Clock, Effect, FileSystem, Option, Order, Path, type PlatformError } from 'effect'
 import { type LandingStatus, LandingQueueBusy } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { RefusedNote } from './refused.ts'
 
 /**
  * The fleet landing ledger (`<state>/ledger.tsv`) written from TypeScript, byte-compatible with `landq.sh`: one event per
@@ -113,11 +114,15 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
   const text = fs.readFileString(file)
   const rows = Effect.map(text, LedgerFormat.rows)
   const latest = Effect.map(rows, LedgerFormat.latest)
+  /** F7: one file per refused branch, `landq/refused/<branch>.txt`; a refusal writes it, a push or requeue clears it. */
+  const clearRefused = (branch: string) => fs.remove(RefusedNote.file({ path, directory: input.directory, branch })).pipe(Effect.ignore)
 
   const append = Effect.fn('landing ledger append')(function* (seq: number, branch: string, state: LandingStatus, detail: string) {
     const at = LedgerFormat.time(yield* Clock.currentTimeMillis)
     const row: LedgerRow = { seq, at, branch, state, detail }
     yield* fs.writeFileString(file, LedgerFormat.line(row), { flag: 'a' })
+    // A branch that is queued again or pushed has no sticky refusal to read (F7): its note goes with the state.
+    if (state === 'queued' || state === 'pushed') yield* clearRefused(branch)
 
     return row
   })
