@@ -5,6 +5,7 @@ import { Host } from '@notrecode/host'
 import { type AliasTable, type CommandAlias, commandAliases, type AliasConfig } from './command-aliases.ts'
 import { type CommandEntry, commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
+import { contributedIndex } from './contributed.gen.ts'
 import { type ContributedParsers, contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
@@ -1200,6 +1201,28 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
   }).pipe(Effect.orElseSucceed(() => undefined))
 
 /**
+ * The refusal a plugin's own declaration gives for a typed line while it is off, with this installation's home filled in.
+ * A declaration that names none leaves the guard's generic line (`off-plugin.ts`), so a plugin keeps its own words only
+ * where it wrote them.
+ */
+const whenOffOf = (id: string, words: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spelled = contributedIndex.filter(
+      entry =>
+        entry.plugin === id && entry.whenOff !== undefined && entry.path.length <= words.length && entry.path.every((word, index) => word === words[index]),
+    )
+    const longest = spelled.toSorted((left, right) => right.path.length - left.path.length)[0]
+    if (longest?.whenOff === undefined) return undefined
+    const { locate } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    const where = yield* locate
+
+    return {
+      message: longest.whenOff.message.replaceAll('{home}', where.home),
+      hint: longest.whenOff.hint.replaceAll('{home}', where.home),
+    }
+  }).pipe(Effect.orElseSucceed(() => undefined))
+
+/**
  * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that
  * plugin (`notre watchtower`); otherwise it is the built-in whose declaration spells the line — `notre traces` is the tracing
  * plugin's group, `notre codemode run` codemode's `codemode.run`. Every answer comes from
@@ -1216,11 +1239,26 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
     // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
     const handWrittenBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     const owner = words.length > 1 && !handWrittenBelow ? yield* offOwnerOf(words) : undefined
-    return { id: word, command: `notre ${owner?.plugin === word ? words.join(' ') : word}`, state: named }
+    const whenOff = yield* whenOffOf(word, words)
+
+    return {
+      id: word,
+      command: `notre ${owner?.plugin === word ? words.join(' ') : word}`,
+      state: named,
+      ...(whenOff === undefined ? {} : { whenOff }),
+    }
   }
   const owner = yield* offOwnerOf(words)
+  if (owner === undefined) return undefined
+  const whenOff = yield* whenOffOf(owner.plugin, words)
 
-  return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
+  return {
+    id: owner.plugin,
+    command: `notre ${words.join(' ')}`,
+    state: owner.state,
+    declared: true,
+    ...(whenOff === undefined ? {} : { whenOff }),
+  }
 })
 
 /**
@@ -1249,18 +1287,20 @@ const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (option
   if (owner === undefined) {
     // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
     const state = yield* pluginStateOf(word)
-    return yield* Effect.fail(
-      state === 'disabled' || state === 'builtin-off'
-        ? offPluginFailure({ id: word, command: `notre ${word}`, state })
-        : cliErrors.failure(
-            `notre ${word} is not a command: nothing in this build serves the ${word} group`,
-            `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
-            'unknown_command',
-          ),
-    )
+    if (state !== 'disabled' && state !== 'builtin-off')
+      return yield* Effect.fail(
+        cliErrors.failure(
+          `notre ${word} is not a command: nothing in this build serves the ${word} group`,
+          `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
+          'unknown_command',
+        ),
+      )
+    const whenOff = yield* whenOffOf(word, words ?? [word])
+    return yield* Effect.fail(offPluginFailure({ id: word, command: `notre ${word}`, state, ...(whenOff === undefined ? {} : { whenOff }) }))
   }
   // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
-  return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state }))
+  const whenOff = yield* whenOffOf(owner.plugin, words ?? [word])
+  return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state, ...(whenOff === undefined ? {} : { whenOff }) }))
 })
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */

@@ -177,6 +177,17 @@ export const PluginCliCommand = Schema.Struct({
    * entry points come from its manifest and never from a list inside the CLI.
    */
   featured: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The refusal this command gives while its plugin is off, in the plugin's own words: the pre-boot guard prints it
+   * instead of its generic "is not a command", so a person reads the one command that turns the plugin on and whatever
+   * else this command needs. `{home}` is this installation's home, which only the guard can resolve before a boot.
+   */
+  whenOff: Schema.optionalKey(
+    Schema.Struct({
+      message: Schema.NonEmptyString,
+      hint: Schema.NonEmptyString,
+    }),
+  ),
 })
 export type PluginCliCommand = typeof PluginCliCommand.Type
 

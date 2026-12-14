@@ -30,7 +30,13 @@ $ notre config export
     }
   ],
   "plugins": {
-    "builtin": [],
+    "builtin": [
+      {
+        "id": "federation",
+        "enabled": true,
+        "enabledByDefault": false
+      }
+    ],
     "directories": [],
     "installed": []
   },

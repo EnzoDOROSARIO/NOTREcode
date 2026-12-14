@@ -39,7 +39,20 @@ const offPlugin = Effect.fn('cli plugin off check')(function* (entry: Declaratio
   const state = yield* pluginState(entry.plugin)
 
   if (state !== 'disabled' && state !== 'builtin-off') return undefined
-  return { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
+  const off = { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
+  if (entry.whenOff === undefined) return off
+  // A command that declares its own refusal while off answers with the plugin's words, not the guard's generic line.
+  const { locate } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+  const where = yield* Effect.option(locate)
+  if (Option.isNone(where)) return off
+
+  return {
+    ...off,
+    whenOff: {
+      message: entry.whenOff.message.replaceAll('{home}', where.value.home),
+      hint: entry.whenOff.hint.replaceAll('{home}', where.value.home),
+    },
+  } satisfies OffPlugin
 })
 
 const invoke = Effect.fn('cli invoke')(function* (options: {
