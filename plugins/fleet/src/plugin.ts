@@ -43,6 +43,7 @@ import {
   testsRun,
 } from './contracts.ts'
 import { defaultCostModel, defaultDrainTimeoutMs } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { fleetChip, fleetHostsPanel } from './ui-metadata.ts'
 import {
   type Admission,
@@ -932,6 +933,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       })
 
       return [
+        whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
         contribute(fleetEnroll).impl({
           name: 'coordinator',
           strength: 'default',

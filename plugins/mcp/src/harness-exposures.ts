@@ -711,11 +711,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     complete: { id: { list: 'backlog.list', rows: 'items' } },
     render: { _tag: 'Text', lines: [backlogItemLine] },
   })),
-  { _tag: 'Tool', operation: 'fleet.workers' },
-  { _tag: 'Tool', operation: 'fleet.enroll' },
-  { _tag: 'Tool', operation: 'fleet.run' },
-  { _tag: 'Tool', operation: 'tests.plan' },
-  { _tag: 'Tool', operation: 'tests.run' },
   // Review reads besides the decisions the reviews plugin marks.
   {
     _tag: 'Tool',
