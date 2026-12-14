@@ -1,0 +1,6 @@
+{
+  "path": "README.md",
+  "exitCode": 0,
+  "rule": "markdown",
+  "source": "9 CONFLICTS rows name a README; this is the append case of seq 1097/1122, where the route was UNHANDLED before this change."
+}

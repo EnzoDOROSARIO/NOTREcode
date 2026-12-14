@@ -21,6 +21,13 @@ check packages/sdk/src/generated/operations.ts main-regen
 check apps/cli/src/exposed/builtin-operations.gen.ts main-regen
 check plans/31-deferred.md merge
 check plans/work/README.md merge
+# Every Markdown goes through the resolver now, READMEs and VISION.md included (they were UNHANDLED, and 9 + 8 ledger
+# rows name one); a snapshot is a capture like a picture.
+check VISION.md merge
+check README.md merge
+check plugins/integration-queue/README.md merge
+check apps/web/artifacts/scene-x-1280-dark.snap capture
+check docs/reference/commands.md merge
 check .agents/skills/verify-notrecode/references/feature-map.md main-regen
 check apps/web/test/copy-guard.test.ts unhandled
 check plugins/a/src/main.ts unhandled

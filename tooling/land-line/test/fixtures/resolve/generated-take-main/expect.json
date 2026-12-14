@@ -1,0 +1,6 @@
+{
+  "path": "docs/reference/commands.md",
+  "exitCode": 3,
+  "rule": "generated",
+  "source": "docs/reference/commands.md is one of the 24 paths tooling/regen/generated.ts owns; ledger seq 1097/1108 refused on VISION.md and READMEs beside it."
+}

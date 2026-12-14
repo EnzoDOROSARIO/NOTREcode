@@ -1,0 +1,7 @@
+{
+  "path": "VISION.md",
+  "exitCode": 0,
+  "rule": "markdown",
+  "reasonIncludes": "renumbered 11 \u2192 13",
+  "source": "ledger seq 146 (l-r75-asks, VISION.md, 2026-12-08 20:36): both sides allocated 11 to a new line; section 8 cut to four lines."
+}

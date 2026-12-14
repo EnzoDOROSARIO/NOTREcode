@@ -1,0 +1,6 @@
+{
+  "path": "plans/31-deferred.md",
+  "exitCode": 1,
+  "keys": ["row:Older item"],
+  "source": "no live row has a Markdown deletion on main; this is the delete-versus-edit shape of seq 935 (l-no-user-paths-b, 2026-12-13 06:19, main dropped the picture the line retook) on the deferred table."
+}

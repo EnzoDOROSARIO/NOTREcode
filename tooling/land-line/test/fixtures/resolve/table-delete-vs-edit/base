@@ -1,0 +1,7 @@
+# Deferred
+
+| Item | Status | Why | Source | Date |
+| ---- | ------ | --- | ------ | ---- |
+| Jira as a backend | DEFERRED | Jira's API is a server | `plugins/jira` | 2026-12-03 |
+| Replay eval | DEFERRED | no eval yet | `plugins/replay` | 2026-12-03 |
+| Older item | DEFERRED | nothing depends on it | `plugins/old` | 2026-12-03 |
