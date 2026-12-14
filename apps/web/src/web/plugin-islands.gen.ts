@@ -162,6 +162,7 @@ export const pluginIslands = {
   '@notrecode/web-auth/ui/sign-out-timer': () => import('@notrecode/web-auth/ui/sign-out-timer'),
   '@notrecode/webmcp/ui/settings': () => import('@notrecode/webmcp/ui/settings'),
   '@notrecode/whiteboard/ui/boards': () => import('@notrecode/whiteboard/ui/boards'),
+  '@notrecode/workspace/ui/missing-workspace': () => import('@notrecode/workspace/ui/missing-workspace'),
   '@notrecode/workspace/ui/pull-request': () => import('@notrecode/workspace/ui/pull-request'),
   '@notrecode/workspace/ui/revision-chip': () => import('@notrecode/workspace/ui/revision-chip'),
   '@notrecode/workspace/ui/thread-pr-chip': () => import('@notrecode/workspace/ui/thread-pr-chip'),

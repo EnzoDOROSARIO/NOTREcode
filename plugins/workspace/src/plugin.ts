@@ -25,6 +25,7 @@ import { startContributions } from './start.ts'
 import {
   changesCard,
   landCommand,
+  missingWorkspaceNotice,
   pullRequestPanel,
   revisionChip,
   threadPrChip,
@@ -40,8 +41,20 @@ import {
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   if (input.slot === undefined)
-    return [...input.entries, pullRequestPanel, vcsHistoryPanel, workspacesPanel, workspaceChip, turnLand, revisionChip, landCommand, changesCard, threadPrChip]
-  return [...input.entries, ...[workspaceChip, turnLand, revisionChip, threadPrChip].filter(item => item.slot === input.slot)]
+    return [
+      ...input.entries,
+      pullRequestPanel,
+      vcsHistoryPanel,
+      workspacesPanel,
+      workspaceChip,
+      turnLand,
+      revisionChip,
+      landCommand,
+      changesCard,
+      threadPrChip,
+      missingWorkspaceNotice,
+    ]
+  return [...input.entries, ...[workspaceChip, turnLand, revisionChip, threadPrChip, missingWorkspaceNotice].filter(item => item.slot === input.slot)]
 }
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'

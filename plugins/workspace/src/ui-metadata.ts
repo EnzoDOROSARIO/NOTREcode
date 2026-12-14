@@ -48,6 +48,21 @@ export const threadPrChip = {
   source: { _tag: 'Island', module: '@notrecode/workspace/ui/thread-pr-chip' },
 } satisfies UiContribution
 
+/**
+ * One notice at the top of a thread whose own workspace folder is gone, with the two fixes (recreate it, or work in the
+ * project folder), instead of each panel's raw error.
+ */
+export const missingWorkspaceNotice = {
+  _tag: 'SlotItem',
+  plugin: 'workspace',
+  slot: 'thread.body',
+  id: 'workspace.missing',
+  title: 'Missing workspace',
+  before: ['core:timeline'],
+  requires: ['workspaces.status', 'workspaces.remove', 'workspaces.create'],
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/missing-workspace' },
+} satisfies UiContribution
+
 export const workspaceChip = {
   _tag: 'SlotItem',
   plugin: 'workspace',

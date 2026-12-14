@@ -1631,6 +1631,15 @@ export const workspaceContributions = ({
               yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
             } else {
               yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project })
+              // jj adds a workspace as a git worktree of its store: one whose folder is already gone stays registered there,
+              // and the next `jj workspace add` at that path fails ("a missing but already registered worktree").
+              if (!exists)
+                yield* jj.text(['git', 'root'], { cwd: repo.project }).pipe(
+                  Effect.flatMap(gitDir => git.text(['--git-dir', gitDir.trim(), 'worktree', 'prune'], { cwd: repo.project })),
+                  Effect.catch(error =>
+                    Effect.logWarning('a gone workspace stayed registered as a git worktree', { path: workspace.path, error: error.message }),
+                  ),
+                )
             }
           }
           if (exists) yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(workspace.path)))
