@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect } from 'effect'
+import { Clock, Effect, Schedule } from 'effect'
 import type { Page } from '@playwright/test'
 import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
 
@@ -12,6 +12,22 @@ import { fill, notreCli, openSession, platform, press, seeText, type Viewport } 
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+
+/** The chip menu writes the whole `web.statusChips` value asynchronously behind its draw; wait for the saved value. */
+const chipsSaved = (home: string, needle: string) =>
+  Effect.gen(function* () {
+    let prefs = ''
+    yield* Effect.repeat(
+      Effect.gen(function* () {
+        prefs = yield* notreCli(home, ['config', 'get', 'web.statusChips', '--json'])
+
+        return prefs.replace(/\s+/gu, '').includes(needle)
+      }),
+      { schedule: Schedule.spaced('250 millis'), until: found => found, times: 40 },
+    )
+
+    return prefs
+  })
 /** DSH's account cards open at 340 px wide (`usage-overview.tsx`, `DEFAULT_WIDTH`). */
 const dshCardsWidth = 340
 /** DSH's status bar: 20 px items, 2 px padding and its top rule. */
@@ -262,7 +278,7 @@ describe('web: the account chips in the status bar', () => {
           yield* pick('show-hidden')
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           // The preferences are the installation's setting, so a reload (or another page) draws the same bar.
-          const prefs = yield* notreCli(home, ['config', 'get', 'web.statusChips', '--json'])
+          const prefs = yield* chipsSaved(home, '"shortNames":false')
           assert.include(prefs.replace(/\s+/gu, ''), '"shortNames":false')
           yield* Effect.promise(() => page.reload())
           assert.deepStrictEqual(
@@ -279,6 +295,9 @@ describe('web: the account chips in the status bar', () => {
           // A phone: the chips are 44 px targets, a tap opens the cards inside the 390 px screen.
           const small = yield* open(phone)
           yield* Effect.promise(() => small.goto(page.url()))
+          // A phone's status bar lives in the open drawer's foot (the shell shows it only in the drawer or with the WebMCP chip).
+          yield* Effect.promise(() => small.locator('#open-sidebar').first().click({ timeout: 15_000 }))
+          yield* Effect.promise(() => small.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
           yield* seeText(small, '[data-account-chip="claude-mine"] [data-part="account-words"]', '28%')
           const target = yield* Effect.promise(() =>
             small.locator('[data-account-chip="claude-mine"]').evaluate(element => element.getBoundingClientRect().height),
