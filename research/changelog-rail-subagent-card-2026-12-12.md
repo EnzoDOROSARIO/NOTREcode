@@ -26,10 +26,10 @@ the parent" from the failed helper's brief, progress and error.
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | GitHub Desktop, History                    | `ref-desktop-commit.png` (not kept) from docs.github.com/en/desktop/making-changes-in-a-branch/viewing-the-branch-history-in-github-desktop          | one line per change, its time; details beside it (we open them in place instead) |
 | GitHub Actions, failed step                | `ref-actions-failed-step.png` (not kept) from docs.github.com/en/enterprise-server@3.19/actions/how-tos/monitor-workflows/use-workflow-run-logs | the failure opened first and readable                                            |
-| The thread's own turn rail (DSH's minimap) | `apps/web/src/web/views/turn-rail-component.ts`                                                                                                                                                                               | one mark per unit, its length its weight, a press jumps, the current one marked  |
+| The thread's own turn rail (DSH's minimap) | `plugins/threads/src/ui/turn-rail-component.ts`                                                                                                                                                                                 | one mark per unit, its length its weight, a press jumps, the current one marked  |
 
-The turn rail itself could not be reused: it lives in `apps/web`, which a plugin may not import; the day rail repeats its
-shape in the workstream plugin.
+The turn rail itself could not be reused: it lived in `apps/web` that day, which a plugin may not import (it moved into
+`plugins/threads/src/ui` on 2026-12-14); the day rail repeats its shape in the workstream plugin.
 
 ## 3. What was built
 
