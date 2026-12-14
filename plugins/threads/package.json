@@ -110,6 +110,9 @@
   },
   "notrecode": {
     "id": "threads",
+    "extends": [
+      "./projects"
+    ],
     "cli": [
       {
         "path": [

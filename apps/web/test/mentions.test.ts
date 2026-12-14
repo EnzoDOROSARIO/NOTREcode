@@ -3,6 +3,7 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { MentionSource } from '@notrecode/runtime-contracts/ui'
 import { MentionCompletion } from '@notrecode/threads/web/mention-composer'
 import { MentionRows } from '@notrecode/threads/web/mention-rows'
+import { projectsMentionSource, threadsMentionSource } from '@notrecode/threads/ui-metadata'
 
 /**
  * VISION 4.14: the thread composer's `@` offers the workspace's files, the other threads and the agents a delegation can
@@ -321,6 +322,43 @@ describe('the mentions the composer offers', () => {
     assert.strictEqual(MentionRows.insert({ draft: '@', kind: 'agent', token: 'agent', target: 'reviewer' }), '@agent:reviewer ')
     // A space inside a target travels escaped, so the token still ends where the mention does.
     assert.strictEqual(MentionRows.insert({ draft: '@', kind: 'file', token: 'file', target: 'my notes.md' }), '@file:my%20notes.md ')
+  })
+})
+
+describe('the threads and projects a composer mentions', () => {
+  const threads = [
+    { id: 't1', title: 'here', project: null, updatedAt: now },
+    { id: 't2', title: 'the other one', project: '/home/mine/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
+  ]
+  const projects = [{ path: '/home/mine/dev/notrecode', name: 'notrecode', addedAt: null, lastUsedAt: now, threads: 3, position: null }]
+  const declared = [
+    { source: threadsMentionSource, rows: threads },
+    { source: projectsMentionSource, rows: projects },
+  ]
+
+  it("a new thread's @ offers the threads and the projects, by name", () => {
+    const rows = MentionRows.rank({ threadId: '', now, query: '', sources: declared })
+    assert.deepStrictEqual(
+      rows.map(row => `${row.kind}:${row.target}`),
+      ['thread:t1', 'thread:t2', 'project:/home/mine/dev/notrecode'],
+    )
+    const project = rows.find(row => row.kind === 'project')
+    assert.deepStrictEqual([project?.label, project?.group], ['notrecode', 'Projects'])
+    assert.strictEqual(
+      MentionRows.insert({ draft: 'compare with @not', kind: 'project', token: 'project', target: '/home/mine/dev/notrecode' }),
+      'compare with @project:/home/mine/dev/notrecode ',
+    )
+  })
+
+  it('a thread never offers itself, and @p: narrows to the projects', () => {
+    assert.notInclude(
+      MentionRows.rank({ threadId: 't1', now, query: '', sources: declared }).map(row => row.target),
+      't1',
+    )
+    assert.deepStrictEqual(
+      MentionRows.rank({ threadId: 't1', now, query: 'p:notre', sources: declared }).map(row => row.kind),
+      ['project'],
+    )
   })
 })
 

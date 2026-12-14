@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { projectsAdd } from '@notrecode/threads/projects'
 import { Effect, FileSystem } from 'effect'
 import { agentContext, agentsList } from '../src/index.ts'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
@@ -98,6 +99,32 @@ describe('the agent loop resolves what a composer mentions', () => {
             assert.include(text, 'export const answer = 42')
             assert.include(text, thread.title)
             assert.include(text, 'agent.delegate')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Booting a whole runtime profile takes about two seconds on a loaded machine.
+    20_000,
+  )
+
+  it.live(
+    "puts a mentioned project's name, folder and thread count into the message, and says when no project has that folder",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'scripted/default' }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const project = yield* kernel.invoke(projectsAdd, { path: dirs.workspace })
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'mentions a project' })
+            const named = Mentions.token({ kind: 'project', target: project.path })
+            const unknown = Mentions.token({ kind: 'project', target: `${project.path}-gone` })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `compare ${named} with ${unknown}` }] })
+            const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
+            const last = context.messages.at(-1)
+            const text = last !== undefined && last.role === 'user' ? last.content : ''
+            assert.include(text, `${named} "${project.name}" — the project folder ${project.path}`)
+            assert.include(text, `${unknown} — no project with this folder; list them with projects.list.`)
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

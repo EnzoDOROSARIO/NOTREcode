@@ -209,3 +209,55 @@ export const searchMessagesFallback = {
   command: 'page.palette.open',
   input: { query: 'm:{query}' },
 } satisfies UiContribution
+
+/** The composer's `@t:`: the threads by title, with their project and age, a new thread's composer included. */
+export const threadsMentionSource = {
+  _tag: 'MentionSource',
+  plugin: 'threads',
+  id: 'threads.threads',
+  kind: 'thread',
+  alias: 't',
+  title: 'Threads and files',
+  icon: 'chat',
+  rank: 20,
+  operation: 'threads.list',
+  input: { limit: 100 },
+  list: 'threads',
+  target: 'id',
+  label: ['{title}'],
+  detail: ['{project|tail}', '{updatedAt|ago}'],
+  chip: {
+    read: { operation: 'threads.get', input: { thread: '{target}' } },
+    label: ['{title}'],
+    card: ['{project|tail}', 'Updated {updatedAt|ago}'],
+    open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
+  },
+} satisfies UiContribution
+
+/**
+ * The composer's `@p:`: the known projects by name, with their folder (`projects.list`). The agent loop reads a
+ * `@project:<folder>` token as that project's name, folder and open threads.
+ */
+export const projectsMentionSource = {
+  _tag: 'MentionSource',
+  plugin: 'threads',
+  id: 'threads.projects',
+  kind: 'project',
+  alias: 'p',
+  title: 'Projects',
+  icon: 'folder',
+  rank: 35,
+  bare: 3,
+  operation: 'projects.list',
+  input: {},
+  list: 'projects',
+  target: 'path',
+  label: ['{name}'],
+  detail: ['{path|tail}'],
+  search: ['{name} {path}'],
+  chip: {
+    read: { operation: 'projects.list', input: {}, list: 'projects', match: 'path' },
+    label: ['{name}'],
+    card: ['{path}'],
+  },
+} satisfies UiContribution

@@ -214,7 +214,8 @@ const listRows = (input: {
     const target = textOf(fieldOf(row, source.target ?? ''))
     if (target === '') return []
     if (source.skip?.some(rule => fieldOf(row, rule.field) === rule.equals) === true) return []
-    if (source.needsThread === true && target === input.threadId) return []
+    // A thread is never offered to itself.
+    if (input.threadId !== '' && target === input.threadId) return []
     const label = filled(source.label, row, input.now)[0] ?? target
     const search = filled(source.search, row, input.now).join(' ')
     return [

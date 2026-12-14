@@ -2,6 +2,7 @@ import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@notrecode/threads/contracts'
+import { projectsList } from '@notrecode/threads/projects'
 import { type FsFailure, fsRead, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Predicate } from 'effect'
 import { agentsList } from './contracts.ts'
@@ -76,6 +77,18 @@ const agentBlock = Effect.fn('agent block')(function* (target: string) {
   return `${token} "${agent.description}"${model} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".`
 })
 
+/** A project mention: its name, its folder and how many open threads run there. */
+const projectBlock = Effect.fn('project block')(function* (target: string) {
+  const kernel = yield* Kernel
+  const token = Mentions.token({ kind: 'project', target })
+  if (!(yield* registered(projectsList.id))) return `${token} — this installation lists no projects; the folder is the reference.`
+  const projects = yield* kernel.invoke(projectsList, {})
+
+  const project = projects.projects.find(candidate => candidate.path === target)
+  if (project === undefined) return `${token} — no project with this folder; list them with projects.list.`
+  return `${token} "${project.name}" — the project folder ${project.path}, ${TextKit.plural({ count: project.threads, one: 'open thread' })}.`
+})
+
 /**
  * Every failure a mention reader can raise: the file tools' own, the thread's, the agent list's, and the kernel's.
  * Naming them keeps the resolution's error honest instead of erasing it to `unknown`.
@@ -83,13 +96,26 @@ const agentBlock = Effect.fn('agent block')(function* (target: string) {
 type MentionFailure = FsFailure | ThreadNotFound | ThreadsStorageFailure | WireError | InvokeError
 
 /** The kinds the loop resolves; a skill or a backlog item is its own plugin's, through `agent.context.inject`. */
-type LoopMention = Mention & { readonly kind: 'file' | 'thread' | 'agent' }
-const isLoopMention = (mention: Mention): mention is LoopMention => mention.kind === 'file' || mention.kind === 'thread' || mention.kind === 'agent'
+type LoopMention = Mention & { readonly kind: 'file' | 'thread' | 'agent' | 'project' }
+const isLoopMention = (mention: Mention): mention is LoopMention =>
+  mention.kind === 'file' || mention.kind === 'thread' || mention.kind === 'agent' || mention.kind === 'project'
+
+const readerOf = (mention: LoopMention) => {
+  switch (mention.kind) {
+    case 'file':
+      return fileBlock(mention.target)
+    case 'thread':
+      return threadBlock(mention.target)
+    case 'agent':
+      return agentBlock(mention.target)
+    case 'project':
+      return projectBlock(mention.target)
+  }
+}
 
 /** A block, or one line saying why it could not be resolved: a mention never fails the turn that holds it. */
 const blockOf = (mention: LoopMention): Effect.Effect<string, never, Kernel> => {
-  const block: Effect.Effect<string, MentionFailure, Kernel> =
-    mention.kind === 'file' ? fileBlock(mention.target) : mention.kind === 'thread' ? threadBlock(mention.target) : agentBlock(mention.target)
+  const block: Effect.Effect<string, MentionFailure, Kernel> = readerOf(mention)
   return block.pipe(Effect.catch(error => Effect.succeed(`${Mentions.token(mention)} — could not be resolved. ${failureText(error)}`)))
 }
 
@@ -102,7 +128,7 @@ const blocksOf = Effect.fn('blocks of')(function* (input: { readonly kept: Reado
 
   const note =
     input.ignored === 0 ? [] : [`${TextKit.plural({ count: input.ignored, one: 'more mention' })} ignored: ${mentionLimits.tokens} at most per message.`]
-  return [`Referenced mentions (@file, @thread, @agent in this message):`, ...blocks, ...note].join('\n\n')
+  return [`Referenced mentions (@file, @thread, @agent, @project in this message):`, ...blocks, ...note].join('\n\n')
 })
 
 /**

@@ -1,6 +1,6 @@
 /**
  * The `@` mention grammar a composer shares with the agent loop: the token it inserts (`@<kind>:<target>`) and how a
- * text is read back. The kinds are open: the loop resolves `file`, `thread` and `agent`, and a plugin that contributes a
+ * text is read back. The kinds are open: the loop resolves `file`, `thread`, `agent` and `project`, and a plugin that contributes a
  * `MentionSource` (`@notrecode/runtime-contracts/ui`) resolves its own (`skill`, `backlog`) through `agent.context.inject`.
  * No imports: the web and the terminal composer both load this module without dragging the loop's runtime into their
  * chunk.

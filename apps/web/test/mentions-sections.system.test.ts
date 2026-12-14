@@ -49,7 +49,8 @@ describe('web: the @ list in DSH sections', () => {
           assert.deepStrictEqual(yield* heads(page), [
             'Skills',
             'Threads and files',
-            'Narrow it: @t: threads, @f: files, @agent: agents, @skill: skills, @b: backlog items',
+            'Narrow it: @t: threads, @f: files, @p: projects, @agent: agents, @skill: skills, @b: backlog items',
+            'Projects',
             'Agents',
             'Backlog',
           ])

@@ -3,12 +3,14 @@ import {
   draftThreadFallback,
   messagesPaletteScope,
   phoneLandingThreads,
+  projectsMentionSource,
   searchMessagesFallback,
   threadBreadcrumb,
   threadHoldsCommand,
   threadHoldsPanel,
   threadListPanel,
   threadRowKind,
+  threadsMentionSource,
   threadsPaletteScope,
 } from './ui-metadata.ts'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
@@ -249,30 +251,8 @@ export const makePortableThreadsPlugin = (
             // A query nothing matched: draft it in a new thread, or search the messages for it.
             draftThreadFallback,
             searchMessagesFallback,
-            // The composer's `@t:` lists the other threads by title, with their project and age.
-            {
-              _tag: 'MentionSource',
-              plugin: 'threads',
-              id: 'threads.threads',
-              kind: 'thread',
-              alias: 't',
-              title: 'Threads and files',
-              icon: 'chat',
-              rank: 20,
-              operation: 'threads.list',
-              input: { limit: 100 },
-              list: 'threads',
-              target: 'id',
-              label: ['{title}'],
-              detail: ['{project|tail}', '{updatedAt|ago}'],
-              needsThread: true,
-              chip: {
-                read: { operation: 'threads.get', input: { thread: '{target}' } },
-                label: ['{title}'],
-                card: ['{project|tail}', 'Updated {updatedAt|ago}'],
-                open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
-              },
-            },
+            threadsMentionSource,
+            projectsMentionSource,
             {
               _tag: 'ComposerCommand',
               plugin: 'threads',

@@ -1092,7 +1092,7 @@ export const UiContribution = Schema.Union([
     handle: Schema.optionalKey(MentionTemplates),
     /** The words a typed query is ranked against (default: the label). */
     search: Schema.optionalKey(MentionTemplates),
-    /** `true`: offered only in a thread that exists, and never the focused thread itself as a target. */
+    /** `true`: offered only in a thread that exists (a file needs its workspace). No source offers the focused thread itself. */
     needsThread: Schema.optionalKey(Schema.Boolean),
     /** Rows where any `field` holds its `equals` are left out (an agent turned off, or one this machine cannot run). */
     skip: Schema.optionalKey(Schema.Array(Schema.Struct({ field: FieldPath, equals: Schema.Json }))),

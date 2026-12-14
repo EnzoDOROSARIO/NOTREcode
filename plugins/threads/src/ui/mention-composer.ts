@@ -187,7 +187,7 @@ const styles = {
 }
 
 /** DSH's line under the `@` list's shared head: the prefixes that narrow it to one kind. */
-const narrowHint = 'Narrow it: @t: threads, @f: files, @agent: agents, @skill: skills, @b: backlog items'
+const narrowHint = 'Narrow it: @t: threads, @f: files, @p: projects, @agent: agents, @skill: skills, @b: backlog items'
 
 const paragraph = (text: string, className: string) => {
   const node = document.createElement('p')
