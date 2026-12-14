@@ -885,8 +885,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                       .class(styles.noteText)
                       .children(
                         self === undefined
-                          ? `Only this machine can reach ${loopback}: run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`
-                          : `Only this machine can reach ${loopback}.`,
+                          ? `Other machines can't reach this server: it listens on ${loopback} only. Run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`
+                          : `Other machines can't reach this server: it listens on ${loopback} only. ${self.address} is ${self.name}'s address on your tailnet (from Tailscale): listening there lets every machine on the tailnet join.`,
                       ),
                     ...(self === undefined
                       ? []
@@ -898,7 +898,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                             .attr('aria-busy', model.renewing ? 'true' : 'false')
                             .on('click', HostsMessage.ListenAsked({ address: self.address }))
                             .class(buttonClasses.secondary)
-                            .children(`Listen on ${self.address} and retry`),
+                            .attr('data-tip', `This server also listens on ${self.address}, then the join command uses it`)
+                            .children(`Listen on tailnet ${self.address}`),
                         ]),
                   ),
               ]),

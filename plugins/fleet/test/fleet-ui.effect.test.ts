@@ -241,7 +241,7 @@ describe('fleet: the Fleet panel', () => {
         .click(Locator.attr('data-fleet-add'))
         .resolve(Enroll, HostsMessage.JoinShown({ command: 'notre worker join ws://127.0.0.1:7341 --token 0f', expiresAt: at + 60_000, now: at }))
         .expect(Locator.attr('data-fleet-join-loopback'))
-        .toHaveText(/Only this machine can reach 127\.0\.0\.1.*notre config set fleet\.listen/u)
+        .toHaveText(/can't reach this server: it listens on 127\.0\.0\.1 only.*notre config set fleet\.listen/u)
         .click(Locator.text('Done'))
         .resolve(Tick, HostsMessage.Ticked({ now: at + 1_000 }))
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
@@ -258,7 +258,8 @@ describe('fleet: the Fleet panel', () => {
         .click(Locator.attr('data-fleet-add'))
         .resolve(Enroll, HostsMessage.JoinShown({ command: 'notre worker join ws://127.0.0.1:7341 --token 0f', expiresAt: at + 60_000, now: at }))
         .expect(Locator.attr('data-fleet-join-loopback'))
-        .toHaveText(/^Only this machine can reach 127\.0\.0\.1\.Listen on 100\.64\.0\.1 and retry$/u)
+        // Owner 2026-12-14: say that the button makes this server listen on its tailnet address, and where that comes from.
+        .toHaveText(/listens on 127\.0\.0\.1 only\. 100\.64\.0\.1 is box-a's address on your tailnet \(from Tailscale\).*Listen on tailnet 100\.64\.0\.1$/u)
         .click(Locator.attr('data-fleet-join-listen', '100.64.0.1'))
         .expectHas(ListenAndEnroll.make({ address: '100.64.0.1' }))
         .resolve(ListenAndEnroll, HostsMessage.JoinShown({ command: join, expiresAt: at + 600_000, now: at }))
