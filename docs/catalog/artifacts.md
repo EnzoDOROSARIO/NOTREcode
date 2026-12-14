@@ -1,7 +1,7 @@
 ---
 readme: plugins/artifacts/README.md
-screenshots: apps/web/artifacts/desktop-attachments-01-composer.png, apps/web/artifacts/desktop-attachments-02-timeline.png, apps/web/artifacts/phone-attachments-02-timeline.png
-recordings: apps/cli/artifacts/artifacts-list.txt, apps/cli/artifacts/chat-attach.txt
+screenshots: apps/web/artifacts/desktop-attachments-01-composer.png, plugins/artifacts/artifacts/desktop-attachments-02-timeline.png, plugins/artifacts/artifacts/phone-attachments-02-timeline.png
+recordings: plugins/artifacts/artifacts/artifacts-list.txt, apps/cli/artifacts/chat-attach.txt
 ---
 
 Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention; images reach vision models.

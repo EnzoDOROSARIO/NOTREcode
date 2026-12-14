@@ -41,12 +41,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/artifacts-list.txt"
+          "recording": "plugins/artifacts/artifacts/artifacts-list.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-attachments-02-timeline.png",
-          "phone": "apps/web/artifacts/phone-attachments-02-timeline.png"
+          "desktop": "plugins/artifacts/artifacts/desktop-attachments-02-timeline.png",
+          "phone": "plugins/artifacts/artifacts/phone-attachments-02-timeline.png"
         }
       ]
     },
@@ -80,8 +80,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-attachments-02-timeline.png",
-          "phone": "apps/web/artifacts/phone-attachments-02-timeline.png"
+          "desktop": "plugins/artifacts/artifacts/desktop-attachments-02-timeline.png",
+          "phone": "plugins/artifacts/artifacts/phone-attachments-02-timeline.png"
         }
       ]
     },
