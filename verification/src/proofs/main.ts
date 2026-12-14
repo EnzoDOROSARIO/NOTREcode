@@ -259,7 +259,20 @@ const captureOne = (options: {
           await page.keyboard.press(`${modKey}+k`)
           await page.locator('#palette-input').waitFor({ state: 'visible', timeout: 20_000 })
           await page.locator('#palette-input').fill(options.target.title)
-          const row = page.locator(`#palette-list [data-value="${opened}"]`).first()
+          const keyed = page.locator(`#palette-list [data-value="${opened}"]`).first()
+          const listed = await keyed
+            .waitFor({ state: 'visible', timeout: 5_000 })
+            .then(() => true)
+            .catch(() => false)
+          // A plugin's own page command can claim a kind's row (`page.threads.holds` lists "Archive holds"), and then the
+          // shell's generic `panel.open` lists nothing for it: the row that names the panel is the one that opens it, so
+          // the title this capture already typed is the fallback (exact, so a longer label never stands in for it).
+          const row = listed
+            ? keyed
+            : page
+                .locator('#palette-list [role="option"]')
+                .filter({ hasText: new RegExp(`^${options.target.title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u') })
+                .first()
           await row.waitFor({ state: 'visible', timeout: 20_000 })
           await row.click()
           await page.locator('#palette-input').waitFor({ state: 'detached', timeout: 10_000 })
