@@ -11,5 +11,5 @@ Compute provider `local` for [@notrecode/compute](../compute/README.md): each ma
    machine, for tests and single-process setups.
 
 Config: `fleet.compute.local` (on whenever `fleet.compute.enabled`). Honours `cpu` (slots), `labels`, `idleTtlMs`.
-Tested by `plugins/compute/test/compute.test.ts` (in-process) and `plugins/compute/test/adapters.system.test.ts`
+Tested by `plugins/compute/test/compute.test.ts` (in-process) and `plugins/compute-local/test/adapter.system.test.ts`
 (real process: joins with the token from its environment, gone after release).

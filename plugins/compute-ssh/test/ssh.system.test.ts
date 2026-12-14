@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { sshComputePlugin } from '@notrecode/compute-ssh'
+import { sshComputePlugin } from '../src/index.ts'
 import { fleetRun, fleetWorkers } from '@notrecode/fleet'
 import { Config, Effect, Schedule } from 'effect'
-import { computeGet, computeRelease } from '../src/contracts.ts'
-import { Shell } from '../src/shell.ts'
-import { boot, platformLayer, scratch } from './harness.ts'
+import { computeGet, computeRelease } from '@notrecode/compute/contracts'
+import { Shell } from '@notrecode/compute/shell'
+import { boot, platformLayer, scratch } from '@notrecode/compute/testing'
 import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**

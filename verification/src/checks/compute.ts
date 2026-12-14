@@ -5,7 +5,7 @@ import { Commands } from '../command.ts'
 
 /**
  * `plans/17-verification-debt.md` CP1: the docker compute adapter against a real daemon (Docker or OrbStack). The unit
- * and system tests drive a fake docker CLI; this runs `plugins/compute/test/docker.system.test.ts` for real: a
+ * and system tests drive a fake docker CLI; this runs `plugins/compute-docker/test/docker.system.test.ts` for real: a
  * container worker joins through host.docker.internal, runs a command, and is removed on release.
  */
 export const dockerReal: Check = {
@@ -18,7 +18,7 @@ export const dockerReal: Check = {
     Effect.gen(function* () {
       const result = yield* Commands.run({
         command: 'pnpm',
-        args: ['exec', 'vitest', 'run', 'plugins/compute/test/docker.system.test.ts', '--project', 'system'],
+        args: ['exec', 'vitest', 'run', 'plugins/compute-docker/test/docker.system.test.ts', '--project', 'system'],
         cwd: context.repoRoot,
         env: { NOTRECODE_VERIFY_DOCKER: '1' },
         timeoutMs: 300_000,
@@ -55,7 +55,7 @@ const bundleWorker = Effect.fn('bundle worker')(function* (repoRoot: string, out
  * host needs Node 22+ (found on PATH or under fnm) and must reach this machine back on the address it sees in
  * `$SSH_CLIENT`. The check bundles the worker into a root only this attempt uses (`~/.notrecode-verify/attempt-<id>`,
  * removed on the way out even when an assertion fails, never the shared `worker.mjs`), then runs
- * `plugins/compute/test/ssh.system.test.ts`: `fleet.run` demand → on-demand provisioning on the host → the run reaches
+ * `plugins/compute-ssh/test/ssh.system.test.ts`: `fleet.run` demand → on-demand provisioning on the host → the run reaches
  * the cloned workspace → the idle release → the host itself reports the machine directory gone. That absence is part of
  * the success marker: without it the run leaves a machine behind and CP2 stays unproved.
  */
@@ -116,7 +116,7 @@ export const sshReal: Check = {
 
         const result = yield* Commands.run({
           command: 'pnpm',
-          args: ['exec', 'vitest', 'run', 'plugins/compute/test/ssh.system.test.ts', '--project', 'system'],
+          args: ['exec', 'vitest', 'run', 'plugins/compute-ssh/test/ssh.system.test.ts', '--project', 'system'],
           cwd: context.repoRoot,
           env: {
             NOTRECODE_VERIFY_SSH: '1',

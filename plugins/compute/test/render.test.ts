@@ -17,7 +17,7 @@ const printed = <Output, Input>(operation: string, output: Output, input: Input)
 /**
  * Recorded CLI output (golden rule 9) for the `notre compute` commands: the same render specs the hand-written commands,
  * the TUI and the web palette use, over a real provision → run → release session. Written to
- * `apps/cli/artifacts/compute-session.txt` only with `NOTRECODE_SCREENSHOTS=1`.
+ * `plugins/compute/artifacts/compute-session.txt` only with `NOTRECODE_SCREENSHOTS=1`.
  */
 const record = (text: string) =>
   Effect.gen(function* () {
@@ -25,7 +25,7 @@ const record = (text: string) =>
     if (enabled !== '1') return
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', 'compute-session.txt'), text)
+    yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', 'artifacts', 'compute-session.txt'), text)
   })
 
 describe('compute renderings', () => {

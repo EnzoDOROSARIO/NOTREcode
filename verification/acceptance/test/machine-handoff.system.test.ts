@@ -7,7 +7,7 @@ import { type LongRunning, run, spawnLongRunning, succeeded } from './support/pr
  * HH14: a planned move carries a thread and everything it holds — a dirty workspace, a parked approval, a restartable
  * server, both durable cursors — from one machine to another, and back, without a push, a patch or a new thread.
  *
- * Opt-in, on the pattern `plugins/compute/test/ssh.system.test.ts` set: `pnpm test:acceptance` never reaches a second
+ * Opt-in, on the pattern `plugins/compute-ssh/test/ssh.system.test.ts` set: `pnpm test:acceptance` never reaches a second
  * machine, so this file returns before it touches one. `NOTRECODE_HANDOFF_TARGET` (user@host, key in the ssh agent) makes
  * it drive the whole journey; `NOTRECODE_HANDOFF_EVIDENCE` names where it writes both directions' evidence.
  *

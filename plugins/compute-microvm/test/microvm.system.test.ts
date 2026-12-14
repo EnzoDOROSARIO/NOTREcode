@@ -8,10 +8,10 @@ import { healthList, healthPlugin, healthReport } from '@notrecode/observability
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Cause, Config, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Shell } from '../src/shell.ts'
-import { computeFork, computeGet, computeList, computeProvision, computeRelease } from '../src/contracts.ts'
-import { computeRender } from '../src/index.ts'
-import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from './harness.ts'
+import { Shell } from '@notrecode/compute/shell'
+import { computeFork, computeGet, computeList, computeProvision, computeRelease } from '@notrecode/compute/contracts'
+import { computeRender } from '@notrecode/compute'
+import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from '@notrecode/compute/testing'
 
 /** The parts of the Firecracker config file the test reads. */
 const VmConfig = Schema.Struct({
@@ -322,7 +322,7 @@ const record = (name: string, text: string) =>
     if (enabled !== '1') return
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', name), text)
+    yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', 'artifacts', name), text)
   })
 
 describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-microvm on a fake host' : `compute-microvm on a fake host (${guestSkip})`, () => {

@@ -96,7 +96,7 @@ a local shell.
 ```
 
 `local` is on whenever compute is; the others need their own `enabled`. CLI: `notre compute providers | provision |
-list | show | release` against `notre serve` ([recorded session](../../apps/cli/artifacts/compute-session.txt)).
+list | show | release` against `notre serve` ([recorded session](../../plugins/compute/artifacts/compute-session.txt)).
 
 ## Design decisions
 
@@ -134,7 +134,7 @@ list | show | release` against `notre serve` ([recorded session](../../apps/cli/
    `test/ssh.system.test.ts`: a real host over ssh; runs only from `--only compute/ssh-real` (ledger CP2, passed on
    a Raspberry Pi 2026-11-25).
 5. `test/render.test.ts`: every render spec over a real session; `NOTRECODE_SCREENSHOTS=1` rewrites
-   `apps/cli/artifacts/compute-session.txt`.
+   `plugins/compute/artifacts/compute-session.txt`.
 6. Adapter packages: `compute-ssh/test/ssh.test.ts` (script quoting), `compute-docker/test/docker.test.ts` (run
    arguments, URL rewrite).
 

@@ -2,11 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { checkout } from '@notrecode/cli-plugin/testing/checkout'
 
-const main = new URL('../src/main.ts', import.meta.url)
-
-/** The recorded session the five commands print: rewritten by `plugins/compute/test/render.test.ts` with `NOTRECODE_SCREENSHOTS=1`. */
-const artifact = new URL('../artifacts/compute-session.txt', import.meta.url)
+/**
+ * The recorded session the five commands print: rewritten by `plugins/compute/test/render.test.ts` with
+ * `NOTRECODE_SCREENSHOTS=1`.
+ */
 
 /** One `$ command` block of the session: the command line, then the lines its process printed. */
 const block = (command: string, printed: string) => `$ ${command}\n${printed}`
@@ -14,7 +15,7 @@ const block = (command: string, printed: string) => `$ ${command}\n${printed}`
 /**
  * plans/17 CP4: the five `notre compute` commands against a running `notre serve` — a real server process, one HTTP/WebSocket
  * call per command, instead of the operations' render specs in-process. Each command's output must equal the block
- * `apps/cli/artifacts/compute-session.txt` records, status lines (stderr, marked `!`) included.
+ * `plugins/compute/artifacts/compute-session.txt` records, status lines (stderr, marked `!`) included.
  */
 describe('notre compute over notre serve', () => {
   it.live(
@@ -24,7 +25,7 @@ describe('notre compute over notre serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const entry = yield* path.fromFileUrl(main)
+        const entry = (yield* checkout).cliMain
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cp4-' })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
@@ -110,7 +111,7 @@ describe('notre compute over notre serve', () => {
         assert.include(workers, 'gpu-1')
         assert.match(workers, /^! 1 worker · 2 slots · \d+ cpus · \d+ cached blobs · `notre tests run` plans against these$/mu)
 
-        const recorded = yield* fs.readFileString(yield* path.fromFileUrl(artifact))
+        const recorded = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'artifacts', 'compute-session.txt'))
         assert.strictEqual(`${printed.map(([command, output]) => block(command, output)).join('\n\n')}\n`, recorded)
 
         // A stopped worker stays in the record and says so: `--state released` names it, `--state ready` names none. The

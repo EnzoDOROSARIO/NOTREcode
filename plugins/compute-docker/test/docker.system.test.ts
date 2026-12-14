@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { dockerComputePlugin } from '@notrecode/compute-docker'
+import { dockerComputePlugin } from '../src/index.ts'
 import { fleetRun, fleetWorkers } from '@notrecode/fleet'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Deferred, Duration, Effect, Path, Random } from 'effect'
-import { computeGet, computeRelease } from '../src/contracts.ts'
-import { Shell } from '../src/shell.ts'
-import { boot, platformLayer, scratch } from './harness.ts'
+import { computeGet, computeRelease } from '@notrecode/compute/contracts'
+import { Shell } from '@notrecode/compute/shell'
+import { boot, platformLayer, scratch } from '@notrecode/compute/testing'
 import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**

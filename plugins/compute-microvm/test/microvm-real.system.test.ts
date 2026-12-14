@@ -3,7 +3,7 @@ import { microvmComputePlugin, type MicrovmHost, microvmExposures, microvmProbe 
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Path } from 'effect'
-import { platformLayer } from './harness.ts'
+import { platformLayer } from '@notrecode/compute/testing'
 
 /**
  * The user's own hosts, probed read-only by the microvm provider over ssh: `uname`, `test` and `command -v` (plus
@@ -52,7 +52,7 @@ describe('microvm provider on real hosts', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         yield* fs.writeFileString(
-          path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', 'compute-microvm-probe-real.txt'),
+          path.resolve(import.meta.dirname, '..', 'artifacts', 'compute-microvm-probe-real.txt'),
           `$ notre compute microvm probe\n${lines.join('\n')}\n`,
         )
       }).pipe(Effect.scoped, Effect.provide(platformLayer)),

@@ -6,7 +6,7 @@ import { MicrovmScripts } from '../src/index.ts'
 
 /**
  * The MMDS document a Firecracker machine's guest init reads, as the microVM system test's fake host
- * (`plugins/compute/test/microvm.system.test.ts`) parses it: `IFS= read -r doc < mmds.json` takes the first line, and
+ * (`plugins/compute-microvm/test/microvm.system.test.ts`) parses it: `IFS= read -r doc < mmds.json` takes the first line, and
  * `field()` cuts a value out as `${doc#*"<key>":"}` followed by `${value%%"*}` — so every value the fake reads must be
  * a quoted string on one line, `slots` included. A document the reader cannot cut gives the guest an empty or wrong
  * argument instead of a failure, and the only symptom is `worker vm-1 did not join`, thirty seconds later.

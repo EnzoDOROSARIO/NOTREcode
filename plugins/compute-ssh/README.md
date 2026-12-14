@@ -13,6 +13,6 @@ Compute provider `ssh` for [@notrecode/compute](../compute/README.md): a machine
 
 Config: `fleet.compute.ssh` (`enabled`, `sshPath`, `hosts[]`, `connectTimeoutSeconds`, `tools`; schema in
 `src/options.ts`). Tests: `test/ssh.test.ts` (quoting of hostile paths and labels) and
-`plugins/compute/test/adapters.system.test.ts` (a fake ssh script runs the remote script locally; the token never
+`plugins/compute-ssh/test/adapter.system.test.ts` (a fake ssh script runs the remote script locally; the token never
 appears in any argv). Real host: the periodic check `pnpm run verify:periodic --only compute/ssh-real` (plans/17 CP2)
 bundles the worker, copies it over scp and provisions on `NOTRECODE_VERIFY_SSH_TARGET`; passed 2026-11-25 on a Raspberry Pi 4.

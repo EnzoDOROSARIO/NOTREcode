@@ -16,10 +16,13 @@
         },
         {
           "kind": "system",
-          "file": "plugins/compute/test/adapters.system.test.ts",
+          "file": "plugins/compute-local/test/adapter.system.test.ts",
           "test": "compute-local: the worker is its own OS process, joins with the token from its environment, and is gone after release"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/compute-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/compute-local/artifacts/compute-session.txt"
+        }
       ]
     }
   ]

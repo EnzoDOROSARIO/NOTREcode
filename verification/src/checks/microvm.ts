@@ -14,7 +14,7 @@ const hostsOf = (env: Readonly<Record<string, string | undefined>>) => {
 
 /**
  * `plans/17-verification-debt.md` CP5: compute-microvm against the user's own hosts, read-only. Runs
- * `plugins/compute/test/microvm-real.system.test.ts`, which probes each host over ssh (BatchMode, ConnectTimeout 5)
+ * `plugins/compute-microvm/test/microvm-real.system.test.ts`, which probes each host over ssh (BatchMode, ConnectTimeout 5)
  * and reports KVM, the binaries, and the engine and isolation `compute.provision --provider microvm` would choose. It never
  * installs or starts anything (the lifecycle is `compute/microvm-lifecycle`).
  */
@@ -33,7 +33,7 @@ export const microvmReal: Check = {
       if (hosts === '') return Checks.skipped('no host: set NOTRECODE_VERIFY_MICROVM_HOSTS to name=user@host[,…]')
       const result = yield* Commands.run({
         command: 'pnpm',
-        args: ['exec', 'vitest', 'run', 'plugins/compute/test/microvm-real.system.test.ts', '--project', 'system'],
+        args: ['exec', 'vitest', 'run', 'plugins/compute-microvm/test/microvm-real.system.test.ts', '--project', 'system'],
         cwd: context.repoRoot,
         env: { NOTRECODE_VERIFY_MICROVM: '1', NOTRECODE_VERIFY_MICROVM_HOSTS: hosts },
         timeoutMs: 180_000,

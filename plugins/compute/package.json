@@ -13,6 +13,7 @@
     "./shell": "./src/shell.ts",
     "./ssh": "./src/ssh.ts",
     "./exposures": "./src/exposures.ts",
+    "./testing": "./test/harness.ts",
     "./cli/compute": "./src/cli/compute.ts",
     "./tui/compute": "./src/tui/compute.ts"
   },

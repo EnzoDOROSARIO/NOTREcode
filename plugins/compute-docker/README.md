@@ -11,5 +11,5 @@ on the local daemon (Docker, OrbStack), running the fleet worker.
    default image. Destroy is `docker rm --force`.
 
 Config: `fleet.compute.docker` (schema in `src/options.ts`). Tests: `test/docker.test.ts` (arguments, URL rewrite),
-`plugins/compute/test/adapters.system.test.ts` (fake docker CLI), and the periodic real-daemon check
+`plugins/compute-docker/test/adapter.system.test.ts` (fake docker CLI), and the periodic real-daemon check
 `pnpm run verify:periodic --only compute/docker-real` (ledger CP1; passed 2026-11-25, `verification/results/`).
