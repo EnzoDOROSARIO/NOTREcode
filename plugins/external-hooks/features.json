@@ -19,7 +19,7 @@
           "file": "plugins/external-hooks/test/external-hooks.test.ts",
           "test": "a composition wires a command hook to one operation with the external-hooks/command block"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/hooks-list-pending.txt" }
+        { "kind": "cli", "recording": "plugins/external-hooks/artifacts/hooks-list-pending.txt" }
       ]
     },
     {
@@ -39,7 +39,7 @@
           "file": "plugins/external-hooks/test/external-hooks.test.ts",
           "test": "JSON decisions: updatedInput rewrites the call (the hook runs once), ask needs an approval"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/hooks-blocked.txt" }
+        { "kind": "cli", "recording": "plugins/external-hooks/artifacts/hooks-blocked.txt" }
       ]
     },
     {
@@ -51,7 +51,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/hooks-approve.txt"]
+          "recordings": ["plugins/external-hooks/artifacts/hooks-approve.txt"]
         }
       },
       "operations": ["hooks.approve", "hooks.revoke", "hooks.history", "hooks.list"],
@@ -61,7 +61,7 @@
           "file": "plugins/external-hooks/test/external-hooks.test.ts",
           "test": "project hooks (.claude/settings.json) need trust and a person’s approval before they run"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/hooks-approve.txt" }
+        { "kind": "cli", "recording": "plugins/external-hooks/artifacts/hooks-approve.txt" }
       ]
     }
   ]
