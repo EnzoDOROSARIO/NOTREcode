@@ -10,6 +10,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import {
   ArchiveSelected,
   ExpireToast,
@@ -908,6 +909,33 @@ describe("a row's menu lists the plugins' entries", () => {
       s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'plugin:share/row' })).emitted(
         IslandEvents.RunCommand({ command: 'share.thread', input: { threadId: 'a' } }),
       )
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe("a thread's sub-threads in the list", () => {
+  // Owner 2026-12-14: under a working thread each running subagent read twice, a line of its subagent list and a nested
+  // thread row. The list's line stays (the owner's pick); a sub-thread nests only once it settled, so each reads once.
+  it.effect("lists a running sub-thread once, on its parent's subagent list, and nests the settled ones", () =>
+    Effect.gen(function* () {
+      const before = pageRegistry.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
+      pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
+      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['lead,sub-a,sub-b', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('sub-a', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('sub-b', false), parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('aria-label', 'Show 1 subagent threads of lead')).toExist()
+      s.click(Locator.attr('data-row-children', 'lead'))
+      s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 })

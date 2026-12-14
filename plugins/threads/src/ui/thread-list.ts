@@ -24,6 +24,7 @@ import { shellChannel, ShellSnapshot, threadOrderChannel } from '@notrecode/web-
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -1989,6 +1990,12 @@ const makeThreadList = (compact: boolean) =>
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
       const childrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+      /**
+       * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
+       * (`thread.row.children`), so it is nested only once it settled (owner 2026-12-14: each running subagent read twice).
+       */
+      const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
+      const nestedOf = (threadId: string) => childrenOf(threadId).filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
 
       /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
       const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
@@ -2615,7 +2622,7 @@ const makeThreadList = (compact: boolean) =>
                             .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
                         ]),
                     // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
-                    ...(childrenOf(thread.id).length === 0
+                    ...(nestedOf(thread.id).length === 0
                       ? []
                       : [
                           h.button
@@ -2626,7 +2633,7 @@ const makeThreadList = (compact: boolean) =>
                             .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
                             .attr(
                               'aria-label',
-                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childrenOf(thread.id).length} subagent threads of ${thread.title}`,
+                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${nestedOf(thread.id).length} subagent threads of ${thread.title}`,
                             )
                             .attr('data-tip', 'Subagents')
                             .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
@@ -2698,7 +2705,7 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** The subagents drawn under a row while it is opened. */
-      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? childrenOf(thread.id) : [])
+      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id) : [])
 
       /** A row, then (opened) the subagents it delegated to, one step in. */
       const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, true))]
