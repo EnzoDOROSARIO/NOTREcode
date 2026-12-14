@@ -23,8 +23,15 @@ export const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Jso
 export const countOf = (answer: Schema.Json, field: string | undefined): number => {
   const value = (field === undefined ? [] : field.split('.')).reduce<Schema.Json | undefined>(fieldOf, answer)
   if (Array.isArray(value)) return value.length
-  return typeof value === 'number' && Math.round(value) > 0 ? Math.round(value) : 0
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
 }
+
+/**
+ * Whether a `field` names something a status item draws: a list with rows, or a number that rounds to one (a window share
+ * of 0.4% is nothing to act on, and the label draws numbers whole). A count and a percentage both pass this gate, which
+ * is why it is not `countOf`: that one answers how many, and a share of 1.1% is not one.
+ */
+const showsField = (value: Schema.Json | undefined): boolean => (Array.isArray(value) ? value.length > 0 : typeof value === 'number' && Math.round(value) > 0)
 
 /**
  * A status-bar item with no code of its own (golden rule 16): the web status bar, the TUI status line and `notre status`
@@ -67,16 +74,17 @@ export type StatusItem = typeof StatusItem.Type
 const labelTextOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(Math.round(value)) : '')
 
 /**
- * The text an item draws from its query's answer: `null` while its `field` counts zero, else the first `label` whose
- * `{count}` and `{path}` templates all fill (`null` when none does).
+ * The text an item draws from its query's answer: `null` while its `field` names nothing to draw, else the first `label`
+ * whose `{count}` and `{path}` templates all fill (`null` when none does).
  */
 const text = (options: {
   readonly item: { readonly query: StatusItem['query']; readonly label: ReadonlyArray<string> }
   readonly answer: Schema.Json
 }): string | null => {
   const field = options.item.query.field
+  const named = field === undefined ? undefined : field.split('.').reduce<Schema.Json | undefined>(fieldOf, options.answer)
+  if (field !== undefined && !showsField(named)) return null
   const count = countOf(options.answer, field)
-  if (field !== undefined && count === 0) return null
   for (const template of options.item.label) {
     let empty = false
     const filled = template.replace(/\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}/gu, (_, path: string) => {
