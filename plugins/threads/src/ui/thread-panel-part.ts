@@ -617,7 +617,7 @@ const columnBase = {
 } as const
 
 /** The folder chip's seat once folded into ⋯: laid out at the card's start, unseen, the picker's anchor. */
-const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden', pointerEvents: 'none' } as const
+const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
 
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
