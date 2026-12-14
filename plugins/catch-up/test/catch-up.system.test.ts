@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The catch-up plugin (on by default): a thread with turns that ran while no page showed it opens on the "Since
@@ -46,10 +46,13 @@ describe('web: catch-up', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open, openAt, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, openAt, pageErrors, paths } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') {
             const fs = yield* FileSystem.FileSystem
-            yield* fs.makeDirectory(path.join(paths.artifacts, 'poc-2026-12-05', 'catch-up'), { recursive: true })
+            yield* fs.makeDirectory(paths.artifacts, { recursive: true })
           }
           const first = yield* open(desktop)
           yield* fill(first, '#message-draft', 'First question')
@@ -78,12 +81,12 @@ describe('web: catch-up', () => {
           assert.isTrue(landed.found, 'the line is drawn')
           assert.isFalse(landed.atBottom, 'the pane did not open at its end')
           assert.isTrue(landed.offset >= 0 && landed.offset < 120, `the line sits at the top of the pane (${String(landed.offset)} px)`)
-          yield* paths.shoot(back, 'poc-2026-12-05/catch-up/desktop-landed.png')
+          yield* paths.shoot(back, 'desktop-landed.png')
 
           yield* Effect.promise(() => back.locator('[data-catch-up="latest"]').click())
           yield* Effect.promise(() => back.waitForFunction(() => (document.querySelector<HTMLElement>('[id^="thread-scroll"]')?.scrollTop ?? -1) > -40))
           yield* seeAttached(back, '[data-catch-up="new"]')
-          yield* paths.shoot(back, 'poc-2026-12-05/catch-up/desktop-latest.png')
+          yield* paths.shoot(back, 'desktop-latest.png')
           yield* Effect.promise(() => back.locator('body').click({ position: { x: 5, y: 400 } }))
           yield* Effect.promise(() => back.keyboard.press('j'))
           yield* Effect.promise(() =>
@@ -104,7 +107,7 @@ describe('web: catch-up', () => {
           yield* seeText(onPhone, '[data-catch-up="recap"]', '3 turns')
           const phoneLanded = yield* placeOf(onPhone)
           assert.isFalse(phoneLanded.atBottom, 'the phone opens on the line too')
-          yield* paths.shoot(onPhone, 'poc-2026-12-05/catch-up/phone-landed.png')
+          yield* paths.shoot(onPhone, 'phone-landed.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, three page opens and seven scripted turns.

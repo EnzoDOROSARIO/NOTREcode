@@ -41,12 +41,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/goals-session.txt"
+          "recording": "plugins/goals/artifacts/goals-session.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/goal-banner/desktop-01-paused.png",
-          "phone": "apps/web/artifacts/goal-banner/phone-01-paused.png"
+          "desktop": "plugins/goals/artifacts/desktop-01-paused.png",
+          "phone": "plugins/goals/artifacts/phone-01-paused.png"
         }
       ]
     },
@@ -80,13 +80,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/goals.system.test.ts",
+          "file": "plugins/goals/test/goals.system.test.ts",
           "test": "the stack’s goal row shows the goal’s rounds and phase, edits its objective, reads a cut objective whole, asks before stopping it, and resumes it"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/goal-banner/desktop-02-hover.png",
-          "phone": "apps/web/artifacts/goal-banner/phone-02-tapped.png"
+          "desktop": "plugins/goals/artifacts/desktop-02-hover.png",
+          "phone": "plugins/goals/artifacts/phone-02-tapped.png"
         }
       ]
     },
@@ -145,7 +145,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/goals-session.txt"
+          "recording": "plugins/goals/artifacts/goals-session.txt"
         }
       ]
     },
@@ -184,8 +184,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/goal-banner/desktop-04-complete.png",
-          "phone": "apps/web/artifacts/goal-banner/phone-04-complete.png"
+          "desktop": "plugins/goals/artifacts/desktop-04-complete.png",
+          "phone": "plugins/goals/artifacts/phone-04-complete.png"
         }
       ]
     },

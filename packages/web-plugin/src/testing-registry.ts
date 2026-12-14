@@ -119,6 +119,7 @@ interface WebBoot {
   readonly settingsTab: (page: Page, name: string) => WebEffect<void>
   readonly pickOption: (page: Page, id: string, value: string) => WebEffect<void>
   readonly fill: (page: Page, selector: string, value: string) => WebEffect<void>
+  readonly press: (page: Page, selector: string, key: string) => WebEffect<void>
   readonly pressKey: (page: Page, key: string) => WebEffect<void>
   readonly click: (page: Page, role: 'button' | 'tab', name: string) => WebEffect<void>
   readonly text: (page: Page, selector: string) => WebEffect<string>

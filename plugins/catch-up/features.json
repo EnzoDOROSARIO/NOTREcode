@@ -26,18 +26,18 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/catch-up.system.test.ts",
+          "file": "plugins/catch-up/test/catch-up.system.test.ts",
           "test": "opens a thread with three unseen turns on the \"Since you left\" line, with the recap row, Jump to latest and J"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/catch-up-cases.system.test.ts",
+          "file": "plugins/catch-up/test/catch-up-cases.system.test.ts",
           "test": "nothing new, a reply read live, replies missed while hidden, 50 turns away and a phone with a long answer"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/poc-2026-12-05/catch-up/desktop-landed.png",
-          "phone": "apps/web/artifacts/poc-2026-12-05/catch-up/phone-landed.png"
+          "desktop": "plugins/catch-up/artifacts/desktop-landed.png",
+          "phone": "plugins/catch-up/artifacts/phone-landed.png"
         }
       ]
     }

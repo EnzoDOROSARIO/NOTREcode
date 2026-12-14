@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The catch-up row and the "Since you left" line in the cases a reader meets: a thread with nothing new opens at its end
@@ -59,10 +59,13 @@ describe('web: catch-up in real-world cases', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open, openAt, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, openAt, pageErrors, paths } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') {
             const fs = yield* FileSystem.FileSystem
-            yield* fs.makeDirectory(path.join(paths.artifacts, 'poc-2026-12-05', 'catch-up'), { recursive: true })
+            yield* fs.makeDirectory(paths.artifacts, { recursive: true })
           }
           const first = yield* open(desktop)
           yield* fill(first, '#message-draft', 'First question')
@@ -146,7 +149,7 @@ describe('web: catch-up in real-world cases', () => {
           assert.isAbove(far.rows, 2 * awayCount, 'every row after the line is drawn')
           assert.isFalse(far.atBottom)
           yield* seeText(back, '[data-message-id]', 'Arrived while hidden.')
-          yield* paths.shoot(back, 'poc-2026-12-05/catch-up/desktop-far-back.png')
+          yield* paths.shoot(back, 'desktop-far-back.png')
           yield* Effect.promise(() => back.close())
 
           // One more turn away, then the phone: the row quotes the long first line only and never overflows the pane.
@@ -166,7 +169,7 @@ describe('web: catch-up in real-world cases', () => {
           assert.isAtMost(row.overflow, 0, 'the row does not scroll sideways')
           assert.isAtMost(row.right, phone.width, 'the row fits the phone')
           assert.isBelow(row.height, 100, 'two lines at most')
-          yield* paths.shoot(onPhone, 'poc-2026-12-05/catch-up/phone-long-answer.png')
+          yield* paths.shoot(onPhone, 'phone-long-answer.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, four page opens and 54 scripted turns.

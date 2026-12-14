@@ -35,8 +35,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/agents/editor-desktop.png",
-          "phone": "apps/web/artifacts/agents/editor-phone.png"
+          "desktop": "plugins/agents/artifacts/editor-desktop.png",
+          "phone": "plugins/agents/artifacts/editor-phone.png"
         },
         {
           "kind": "scene",
@@ -84,13 +84,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/agents-panel.system.test.ts",
+          "file": "plugins/agents/test/agents-panel.system.test.ts",
           "test": "creates an agent with a brief and a model, starts a thread that runs it, and the @agent: list offers it"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/agents/threads-desktop.png",
-          "phone": "apps/web/artifacts/agents/list-phone.png"
+          "desktop": "plugins/agents/artifacts/threads-desktop.png",
+          "phone": "plugins/agents/artifacts/list-phone.png"
         }
       ]
     },
@@ -114,7 +114,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/agents-templates.txt"
+          "recording": "plugins/agents/artifacts/agents-templates.txt"
         }
       ]
     }

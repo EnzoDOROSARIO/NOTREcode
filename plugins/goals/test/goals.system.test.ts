@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { Effect, FileSystem, Path } from 'effect'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -37,11 +37,14 @@ describe('web: the goal row', () => {
       'the stack’s goal row shows the goal’s rounds and phase, edits its objective, reads a cut objective whole, asks before stopping it, and resumes it',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
-          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(`${paths.artifacts}/goal-banner`, { recursive: true })))
+          const path = yield* Path.Path
+          const { paths, open, pageErrors } = yield* openSession(script, {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(paths.artifacts, { recursive: true })))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            const shoot = (name: string) => paths.shoot(page, `goal-banner/${viewport.name}-${name}.png`)
+            const shoot = (name: string) => paths.shoot(page, `${viewport.name}-${name}.png`)
 
             yield* fill(page, '#message-draft', `Keep working on the release notes (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
