@@ -7,6 +7,9 @@
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
 // FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
+// FAKE_WARM_SUBAGENT_GATE=<file> a message containing SUBAGENT launches a background subagent (`Agent` call, then its
+//                         `task_started`) before its result; the subagent prints a line of its own once this file exists,
+//                         while no turn of the CLI runs, and keeps running
 // FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -68,6 +71,12 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  const subagent = text.includes('SUBAGENT')
+  if (subagent) {
+    const input = { description: 'helper', prompt: 'look around', run_in_background: true }
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-sub', name: 'Agent', input }] } })
+    write({ type: 'system', subtype: 'task_started', task_id: 'task-sub', tool_use_id: 'toolu-sub', task_type: 'local_agent', is_backgrounded: true })
+  }
   const tasks = text.includes('BACKGROUND2') ? ['task-1', 'task-2'] : text.includes('BACKGROUND') ? ['task-1'] : []
   for (const task of tasks) {
     write({ type: 'system', subtype: 'task_started', task_id: task, tool_use_id: `toolu-${task}`, description: 'background task' })
@@ -89,10 +98,20 @@ const next = async () => {
   lifecycle(line.uuid, 'completed')
   running = null
   for (const task of tasks) void reportLater(task)
+  if (subagent) void subagentSaysLater()
   void next()
 }
 
 const backgroundTasks = new Set()
+const subagentSaysLater = async () => {
+  await gated(process.env.FAKE_WARM_SUBAGENT_GATE)
+  write({
+    type: 'assistant',
+    session_id: session,
+    parent_tool_use_id: 'toolu-sub',
+    message: { content: [{ type: 'text', text: 'subagent says hi between turns' }] },
+  })
+}
 const reportLater = async task => {
   const gate = process.env.FAKE_WARM_TASK_GATE
   await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)

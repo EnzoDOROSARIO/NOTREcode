@@ -463,8 +463,20 @@ export const runExternalProcess = <E>(
       const sawResult = yield* Ref.make(false)
       /** Done once the CLI can no longer read its stdin: it exited, or its keeper's connection closed. */
       const cliGone = yield* Deferred.make<void>()
-      const handleLine = (line: string, replay = false, key?: string) =>
+      /**
+       * `backfill`: a warm session's line no turn read (printed between two of its turns): only what its subagents did is
+       * applied, posted to their own threads as the turn reading it would have; the rest belonged to a turn already over.
+       */
+      const handleLine = (line: string, replay = false, key?: string, backfill = false) =>
         Effect.gen(function* () {
+          if (backfill) {
+            const subagents = Option.match(request.protocol.parseLine(line), {
+              onNone: () => [],
+              onSome: events => events.filter(event => event._tag === 'Subagent'),
+            })
+            if (subagents.length > 0) yield* request.onEvents(subagents, key)
+            return
+          }
           if (prompt !== undefined && ask !== undefined) {
             const asked = prompt.request(line)
             if (Option.isSome(asked)) {
@@ -600,14 +612,14 @@ export const runExternalProcess = <E>(
        */
       /** One keeper line, from a live keeper or its spool: notifications, then each of its CLI lines under its key. */
       const scanner = makeOscScanner()
-      const keptLine = (line: { readonly seq: number; readonly text: string; readonly replay: boolean }) =>
+      const keptLine = (line: { readonly seq: number; readonly text: string; readonly replay: boolean }, backfill = false) =>
         Effect.gen(function* () {
           const scanned = scanner.push(`${line.text}\n`)
           const notify = request.onNotifications
-          if (!line.replay && scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
+          if (!line.replay && !backfill && scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
           const parts = scanned.text.split('\n').slice(0, -1)
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-          for (const [index, part] of parts.entries()) yield* handleLine(part, line.replay, `${String(line.seq)}.${String(index)}`)
+          for (const [index, part] of parts.entries()) yield* handleLine(part, line.replay, `${String(line.seq)}.${String(index)}`, backfill)
         })
       /**
        * A keeper that is gone left its spool: apply what no server acknowledged (each line once, by its key) and settle on
@@ -720,6 +732,18 @@ export const runExternalProcess = <E>(
               cleanup: [...keeper.cleanup],
               account: keeper.account,
             }))
+          // A turn on a session already running reads it from the last line a turn of this server read: what the session's
+          // subagents printed in between reaches their threads (incident 2026-12-14, sub-thread 1ce3d28e).
+          const unread =
+            session !== undefined && reused && wake === undefined && resume === undefined && readThrough === null
+              ? ClaudeSessions.lastRead({ keeperId, token: record.token })
+              : undefined
+          /** The last line printed before this turn: a line up to it is one no turn read. */
+          let printedBefore = 0
+          const readLine = (seq: number) => {
+            lastSeq = seq
+            if (session !== undefined) ClaudeSessions.read({ keeperId, token: record.token, seq })
+          }
           KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
@@ -745,12 +769,13 @@ export const runExternalProcess = <E>(
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
-            after: wake?.after ?? resume?.after ?? (reused ? readThrough : 0),
+            after: wake?.after ?? resume?.after ?? (reused ? (readThrough ?? unread ?? null) : 0),
             until: tracker?.observe,
             onConnected: controls =>
               Effect.gen(function* () {
                 yield* Ref.set(kill, controls.kill)
                 yield* Effect.forkScoped(Effect.andThen(controls.ended, Deferred.succeed(cliGone, undefined)))
+                printedBefore = controls.printed
                 if (lines !== null && reused && wake === undefined && resume === undefined) {
                   // A warm CLI's turn starts after the lines it printed so far: recorded before its messages go out.
                   if (session?.onStart !== undefined) yield* session.onStart({ keeperId, after: controls.printed, uuids: turnUuids })
@@ -779,8 +804,8 @@ export const runExternalProcess = <E>(
                 ? keptLine
                 : line =>
                     Effect.suspend(() => {
-                      lastSeq = line.seq
-                      return keptLine({ ...line, replay: false })
+                      readLine(line.seq)
+                      return keptLine({ ...line, replay: false }, unread !== undefined && line.seq <= printedBefore)
                     }),
           }).pipe(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),

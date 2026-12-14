@@ -115,6 +115,12 @@ export interface WarmTurn {
 const turns = new Map<string, WarmTurn>()
 
 /**
+ * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
+ * keeper started again for the same session numbers its lines from 1, so another keeper's line says nothing.
+ */
+const lastReads = new Map<string, { readonly token: string; readonly seq: number }>()
+
+/**
  * The default cap on idle warm sessions for a machine with `totalBytes` of memory: one per 2 GB, at least 1 and at most
  * 16. A warm claude holds about 250 MB (245–270 MB RSS on a Linux CI host, plans/work/claude-runtime.md §5); the earlier quarter
  * of memory at 250 MB each let a 24 GB Mac keep 16 of them, about 4 GB, and it swapped (qs-2026-12-11b).
@@ -127,6 +133,17 @@ export const ClaudeSessions = {
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
   unfollow: (runId: string) => void turns.delete(runId),
+  /** Notes that a turn read line `seq` of the session. */
+  read: (input: { readonly keeperId: string; readonly token: string; readonly seq: number }) => {
+    const known = lastReads.get(input.keeperId)
+    if (known?.token === input.token && known.seq >= input.seq) return
+    lastReads.set(input.keeperId, { token: input.token, seq: input.seq })
+  },
+  /** The last line a turn read from the session's current keeper; undefined when none did in this process. */
+  lastRead: (input: { readonly keeperId: string; readonly token: string }) => {
+    const known = lastReads.get(input.keeperId)
+    return known?.token === input.token ? known.seq : undefined
+  },
   keeperIdOf,
   idleCapFor,
   makeRoom,

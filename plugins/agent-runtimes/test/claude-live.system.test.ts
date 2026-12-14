@@ -227,6 +227,48 @@ describe('warm Claude Code sessions', () => {
   )
 })
 
+describe('a background subagent between two turns of a warm Claude Code session', () => {
+  // Incident 2026-12-14 (sub-thread 1ce3d28e, seq 28 to 29): a background subagent worked on while no parent turn read
+  // the session, and nothing it printed then reached its own thread; the next turn read only from its own first line.
+  live('what it printed while no turn read the session reaches its own thread once, with the next turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const gate = path.join(path.dirname(dirs.home), 'subagent-gate')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_SUBAGENT_GATE: gate })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'background subagent' })
+          const first = yield* turn(thread.id, 'SUBAGENT start a helper')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          yield* fs.writeFileString(gate, '')
+          // The subagent's line is in the session's spool: printed after the first turn settled, before the second.
+          const [name] = (yield* sessionsOf(dirs.home)).filter(each => !each.endsWith('.wake.json'))
+          yield* KeeperClient.readSpool({ home: dirs.home, runId: (name ?? '').slice(0, -'.json'.length) }).pipe(
+            Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('between turns')))),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: printed => printed }),
+            Effect.timeout('15 seconds'),
+          )
+          const second = yield* turn(thread.id, 'second message')
+          assert.strictEqual(second.state, 'completed', second.reason ?? '')
+          const links = (yield* messagesOf(thread.id))
+            .flatMap(message => message.parts)
+            .flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.subagent-thread' ? [part.data] : []))
+          const own = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))(links[0])
+
+          return { links: links.length, own: Option.isSome(own) ? textOf(yield* messagesOf(own.value.threadId)) : '' }
+        }),
+      )
+      assert.strictEqual(outcome.links, 1, 'the subagent got one thread of its own')
+      assert.strictEqual(outcome.own.split('subagent says hi between turns').length - 1, 1, 'its line between the turns reached its thread once')
+    }),
+  )
+})
+
 describe('pictures on a warm Claude Code turn', () => {
   // Incident 2026-12-14 (thread dbe0ea6f, seq 260 and 261): two messages with a picture each went out in one turn, and
   // only the last stdin line carried pictures, so the CLI read 260's "@Image1" as bare text.
