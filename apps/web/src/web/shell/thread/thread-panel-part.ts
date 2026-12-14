@@ -20,25 +20,25 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from './composer-bar.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
-import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
+import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 import { type FleetLink, FleetLinks } from '@notrecode/web-app/fleet-link'
-import { ThreadAccess } from './thread-rights.ts'
+import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
 import { PageUrl } from '../../url-state.ts'
-import { TurnScope, turnUrl } from './turn-scope.ts'
+import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Queue = Component.lazy('Queue', () => import('../../views/queue-component.ts').then(module => module.Queue))
-const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/composer-more-component.ts').then(module => module.ComposerMore))
+const ComposerMore = Component.lazy('ComposerMore', () => import('@notrecode/threads/web/composer-more-component').then(module => module.ComposerMore))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
-const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
+const StartBar = Component.lazy('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
 const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace/clone-dialog').then(module => module.CloneDialog))
 const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('@notrecode/web-app/add-machine').then(module => module.AddMachineDialog))
-const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
+const TurnRail = Component.lazy('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
 const Scrubber = Component.lazy('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 

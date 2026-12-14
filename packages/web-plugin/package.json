@@ -99,6 +99,7 @@
     "./page/gallery": "./src/gallery/route.ts",
     "./agent-glyphs": "./src/agent-glyphs.ts",
     "./run-control": "./src/run-control.ts",
+    "./thread-launchers": "./src/thread-launchers.ts",
     "./format": "./src/format.ts"
   },
   "dependencies": {

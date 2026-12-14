@@ -31,6 +31,12 @@ const fixOf = (need: string): SettingsFix | null => {
   return found === undefined ? null : { section: `plugin:${found.id}`, title: found.title }
 }
 
+/**
+ * The fix for `need` as the page's sections stand now, for a view drawn before the stream's first answer (the thread
+ * panel's error line moves into its plugin and draws the button on the first paint).
+ */
+export const settingsFixNow = (need: string): SettingsFix | null => fixOf(need)
+
 const sameFix = (left: SettingsFix | null, right: SettingsFix | null) => left?.section === right?.section && left?.title === right?.title
 
 /**

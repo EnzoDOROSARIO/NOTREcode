@@ -14,7 +14,7 @@ import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { type RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
 import { StatusItems } from './status-items.ts'
-import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
+import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 
 /**
  * The shell's regions as slots (golden rule 1, VISION 1.30 and 10.56): every place the shell draws for itself is a

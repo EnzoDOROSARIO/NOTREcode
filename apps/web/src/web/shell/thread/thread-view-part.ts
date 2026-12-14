@@ -40,7 +40,7 @@ import { Intent } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { FleetCatalog, FleetLink, FleetLinks } from '@notrecode/web-app/fleet-link'
 import { ThreadRow } from '@notrecode/threads/thread-row'
-import { ThreadAccess, ThreadRights } from './thread-rights.ts'
+import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
@@ -84,12 +84,12 @@ const routeSetting = 'agent-loop.modelRoute'
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
 const ComposerTray = Component.lazy('ComposerTray', () => import('@notrecode/threads/web/composer-tray-component').then(module => module.ComposerTray))
-const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
+const ImageGallery = Component.lazy('ImageGallery', () => import('@notrecode/threads/web/image-gallery-component').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('@notrecode/threads/web/timeline-component').then(module => module.Timeline))
-const SettingsFix = Component.lazy('SettingsFix', () => import('../../views/settings-fix-component.ts').then(module => module.SettingsFix))
-const SteerGuard = Component.lazy('SteerGuard', () => import('../../views/steer-guard-component.ts').then(module => module.SteerGuard))
+const SettingsFix = Component.lazy('SettingsFix', () => import('@notrecode/threads/web/settings-fix-component').then(module => module.SettingsFix))
+const SteerGuard = Component.lazy('SteerGuard', () => import('@notrecode/threads/web/steer-guard-component').then(module => module.SteerGuard))
 
-const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-menu-component.ts').then(module => module.ImageMenu))
+const ImageMenu = Component.lazy('ImageMenu', () => import('@notrecode/threads/web/image-menu-component').then(module => module.ImageMenu))
 
 /**
  * The thread view as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the thread's messages, the
@@ -99,7 +99,7 @@ const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-me
  */
 
 /** A thread started in its own workspace or on another machine (`thread-start.ts`): its own chunk, on first use. */
-const startChunk = loadChunk(() => import('./thread-start.ts'))
+const startChunk = loadChunk(() => import('@notrecode/threads/web/thread-start'))
 /** Settings' contract is a chunk of its own (bundle-budget.test.ts): an open thread's route read fetches it. */
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 

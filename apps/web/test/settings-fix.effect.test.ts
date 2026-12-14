@@ -3,8 +3,8 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Stream } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { OpenFix, SettingsFix } from '../src/web/views/settings-fix-component.ts'
-import { SettingsFix as Fixes } from '../src/web/views/settings-fix.ts'
+import { OpenFix, SettingsFix } from '@notrecode/threads/web/settings-fix-component'
+import { SettingsFix as Fixes } from '@notrecode/threads/web/settings-fix'
 
 /**
  * Dogfood 2026-12-05 web #3: the button beside an error whose tag a plugin's Settings section declares it fixes

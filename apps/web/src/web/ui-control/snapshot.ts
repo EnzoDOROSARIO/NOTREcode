@@ -1,6 +1,6 @@
 import type { ListProvider } from '@notrecode/runtime-contracts/ui'
 import type { UiListItem, UiOverlay, UiSnapshot } from '@notrecode/ui-control'
-import { TurnScope } from '../shell/thread/turn-scope.ts'
+import { TurnScope } from '@notrecode/threads/web/turn-scope'
 
 /**
  * The web surface as `UiSnapshot` data (golden rule 12): what a driver may address, read from the shell's model and

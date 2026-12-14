@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import type { KernelClient } from '../../kernel-client.ts'
+import type { KernelClient } from '@notrecode/web-plugin/client'
 
 /**
  * A new thread that does not simply run in its folder here (`thread-view-part.ts` `CreateThread`): its own workspace,

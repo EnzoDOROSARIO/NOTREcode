@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
-import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
+import { ThreadRegions } from '@notrecode/threads/web/thread-regions'
 import { openSession, platform, pressKey, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**

@@ -1,11 +1,12 @@
-import type { Panel } from '@notrecode/docklayout/tree'
-
 /**
  * The thread header's panel icons (owner 2026-12-07, VS Code's editor title actions): every view a plugin declares with
  * `threadLauncher` (`PanelKind`), as one icon at the header's end, opening that view on the header's thread through
  * `page.panel.open`, so a key, the palette and an agent open it the same way. `open` marks the views already open for
- * this thread (a rail tab that follows the focused thread counts for that thread), as VS Code marks a toggled view.
+ * this thread (a rail tab that follows the focused thread counts for that thread), as VS Code marks a toggled view. The
+ * thread panel moves into `plugins/threads` (`4f-panel`), so the list lives here, where both the shell and the panel read
+ * it without a plugin package reaching `@notrecode/docklayout`.
  */
+import type { Schema } from 'effect'
 
 interface LauncherKind {
   readonly id: string
@@ -15,7 +16,11 @@ interface LauncherKind {
   readonly threadLauncher?: boolean | undefined
 }
 
-type OpenPanel = Pick<Panel, 'kind' | 'params'>
+/** One open panel, as the list reads it: the layout's `Panel` narrowed to what the list tells apart. */
+interface OpenPanel {
+  readonly kind: string
+  readonly params: Readonly<Record<string, Schema.Json>>
+}
 
 /** Views that follow the focused thread (the VCS graph's rail tab): which kinds do, and which of their panels does. */
 export class FollowsFocus {
@@ -28,7 +33,7 @@ export class FollowsFocus {
     kind.threadLauncher === true && kind.params?.includes('threadId') !== true
 
   /** A panel of such a kind that names no thread of its own: it shows whichever thread is focused. */
-  static readonly panel = (panel: Pick<Panel, 'params'>): boolean => {
+  static readonly panel = (panel: Pick<OpenPanel, 'params'>): boolean => {
     const threadId = panel.params['threadId']
     return typeof threadId !== 'string' || threadId === ''
   }

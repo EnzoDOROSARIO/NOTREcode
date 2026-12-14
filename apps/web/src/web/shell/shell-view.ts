@@ -39,14 +39,14 @@ import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds
 import { HistoryMenu } from './history-menu.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
-import { threadLaunchers } from './thread/thread-launchers.ts'
+import { threadLaunchers } from '@notrecode/web-plugin/thread-launchers'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
-import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions } from './thread/thread-regions.ts'
-import { ThreadAccess } from './thread/thread-rights.ts'
+import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions } from '@notrecode/threads/web/thread-regions'
+import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
 import { ThreadViewPart } from './thread/thread-view-part.ts'
 
 /** The thread header's panel icons: a quiet group before the ⋯; a phone's header folds them (the palette opens each). */

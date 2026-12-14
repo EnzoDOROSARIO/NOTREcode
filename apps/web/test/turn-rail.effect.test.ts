@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { PlaceCard, TurnRail, WatchTurns } from '../src/web/views/turn-rail-component.ts'
+import { PlaceCard, TurnRail, WatchTurns } from '@notrecode/threads/web/turn-rail-component'
 
 /** DSH's minimap (owner round 3, r3-img14): the cards, the filter and the arrows, without a browser. */
 

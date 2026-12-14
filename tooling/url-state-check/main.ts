@@ -51,7 +51,7 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     "the id picker's query is a popover over a pending setting value; it is cleared when the picker opens or a pick closes it",
   ],
   [
-    'apps/web/src/web/views/start-bar-component.ts',
+    'plugins/threads/src/ui/start-bar-component.ts',
     "the start bar's query filters its own where-to-start popover; it is cleared when the popover opens or closes",
   ],
   ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],

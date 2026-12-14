@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { LoadHosts, LoadOptions, Remember, StartBarEvents, StartBarMessage, StartBarNoDeps } from '../src/web/views/start-bar-component.ts'
+import { LoadHosts, LoadOptions, Remember, StartBarEvents, StartBarMessage, StartBarNoDeps } from '@notrecode/threads/web/start-bar-component'
 
 /**
  * The new-thread start bar as data (`views/start-bar-component.ts`): it reads what the folder can start from on the

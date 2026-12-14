@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
 import { StatusItems } from '../src/web/shell/status-items.ts'
-import { composerPopoverSlot, ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
+import { composerPopoverSlot, ThreadRegions } from '@notrecode/threads/web/thread-regions'
 import { openSession, platform, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**

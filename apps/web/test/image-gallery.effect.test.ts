@@ -3,8 +3,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { ImageGallery } from '../src/web/views/image-gallery-component.ts'
-import { ZoomImage } from '../src/web/views/image-zoom.ts'
+import { ImageGallery } from '@notrecode/threads/web/image-gallery-component'
+import { ZoomImage } from '@notrecode/threads/web/image-zoom'
 
 /**
  * DSH's gallery strip (owner round 5, r5-img3): under the open image, one thumbnail per image the thread holds — sent or
