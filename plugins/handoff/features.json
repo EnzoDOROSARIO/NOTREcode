@@ -16,12 +16,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+          "recording": "plugins/handoff/artifacts/threads-tree-handoff.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-branches-03-handoff.png",
-          "phone": "apps/web/artifacts/phone-branches-03-handoff.png"
+          "desktop": "plugins/handoff/artifacts/desktop-branches-03-handoff.png",
+          "phone": "plugins/handoff/artifacts/phone-branches-03-handoff.png"
         }
       ]
     },
@@ -58,11 +58,11 @@
           "file": "plugins/handoff/test/handoff.test.ts",
           "test": "modelSummary adds a model-written section; refusals name the way out"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/repl-tree-handoff.txt" },
+        { "kind": "cli", "recording": "plugins/handoff/artifacts/repl-tree-handoff.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-branches-03-handoff.png",
-          "phone": "apps/web/artifacts/phone-branches-03-handoff.png"
+          "desktop": "plugins/handoff/artifacts/desktop-branches-03-handoff.png",
+          "phone": "plugins/handoff/artifacts/phone-branches-03-handoff.png"
         }
       ]
     },
