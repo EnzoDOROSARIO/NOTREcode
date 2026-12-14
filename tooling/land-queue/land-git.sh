@@ -16,10 +16,13 @@ set -uo pipefail
 # the queue passes it on every run. Nothing is derived from a home directory; a missing file or key is a host failure
 # that names the fix, never a guess. LAND_W / LAND_G still override the worktree and gate folder (gate replay, stubs).
 LANDER_KEYS="LANDER_CLONE LANDER_WT LANDER_MAIN_WT LANDER_GATES LANDER_GATE_LOGS LANDER_TEST_MAP LANDER_KNOWN_REDS LANDER_FLAKES LANDER_GATES_FILE LANDER_SHARD_HOSTS"
-config_error() { # config_error <why> <branch>...: one HOST_FAILED verdict per line, so the queue requeues them elsewhere
+host_failure() { # host_failure <why> <branch>...: one HOST_FAILED verdict per line, so the queue requeues them elsewhere
   local why=$1; shift
   echo "land-git: $why" >&2
-  for b in "$@"; do echo "VERDICT agent-imp-$b HOST_FAILED missing-config: $why"; done
+  for b in "$@"; do echo "VERDICT agent-imp-$b HOST_FAILED $why"; done
+}
+config_error() { # config_error <why> <branch>...: a host that cannot run the gate at all, named with the fix
+  host_failure "missing-config: $1" "${@:2}"
 }
 CONFIG_WHY=""
 if [ -z "${LANDER_CONFIG:-}" ]; then CONFIG_WHY="LANDER_CONFIG is not set: write this host's lander.conf with tooling/land-queue/setup-lander.sh and pass LANDER_CONFIG=<path>"
@@ -77,6 +80,24 @@ SYSTEM_ALWAYS="apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smok
 # `main <sha> <time>`, then `checked <file>` (run on that main; `checked *`: the whole unit project ran on it) and
 # `red <file> > <test>`. land-remote.sh copies it to the Mac as notrecode-threads/known-reds.txt.
 KR=$LANDER_KNOWN_REDS; MW=$LANDER_MAIN_WT
+# The lander's worktrees are registered in its clone. A directory left behind by a pruned registration, or moved there by
+# hand, exists but answers every git command `fatal: not a git repository` (no .git) or `fatal: gitfile does not point to a
+# valid repository` (a dangling one). Trusting `[ -d ]` skipped the add and the step then ran nothing: 2026-12-14, $MW was
+# such a directory, the main rerun wrote no main-rerun.log, and two reds that main had already fixed were reported new on
+# two different lines. So a worktree the clone cannot answer for is removed and added again, and the clone itself is never
+# replaced.
+worktree_usable() { git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1; }
+ensure_worktree() { # ensure_worktree <dir> <ref> [<what>] → 0 when the directory is a usable checkout of that ref
+  local dir=$1 ref=$2 what=${3:-worktree}
+  if [ "$dir" = "$R" ]; then echo "land-git: refusing to replace the lander clone $dir as $what" >&2; return 1; fi
+  if [ -d "$dir" ] && ! worktree_usable "$dir"; then
+    echo "land-git: $what $dir is not a usable git checkout (its .git names a worktree $R no longer has): removing it and adding it back" >&2
+    rm -rf -- "$dir" || return 1
+    git -C "$R" worktree prune
+  fi
+  [ -d "$dir" ] || git -C "$R" worktree add -f -q --detach "$dir" "$ref"
+  worktree_usable "$dir"
+}
 # Only `<file>.test.ts[ > <test>]` counts as an id (2026-12-06, previous version: land-git.sh.bak-oom): a verdict's
 # "first new" named a stray log line (`[22:11:06.350] ERROR (#1): …`) when vitest died without a FAIL line.
 failing_ids() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u; }
@@ -571,7 +592,7 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
     unchecked=$(sed -n 's/^unknown //p' "$answered" | tr '\n' ' ')
   fi
   if [ -n "${unchecked// /}" ]; then
-    [ -d "$MW" ] || git -C "$R" worktree add -f -q --detach "$MW" origin/main
+    ensure_worktree "$MW" origin/main 'main rerun worktree' || { echo "; the main rerun worktree $MW is not a usable git checkout: its reds stay unchecked, the next refusal retries" ; return 0; }
     ( cd "$MW" && git checkout -q -f --detach "$main" && git clean -fdq -e node_modules \
       && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
       && timeout 1800 pnpm exec vitest run --maxWorkers=2 $unchecked >"$G/main-rerun.log" 2>&1 )
@@ -735,7 +756,7 @@ drop_stale_package_dirs() { # run in $W after the checkout; prints STALE_PKGDIR 
 
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
-  [ -d "$W" ] || git worktree add -f -q "$W" origin/main
+  ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
   cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && git clean -fdq -e node_modules
   drop_stale_package_dirs
   # Gitignored generated output survives `git clean` and leaked one line's build into the next line's gates (2026-12-06):
