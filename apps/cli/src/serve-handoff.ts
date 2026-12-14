@@ -4,7 +4,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, type RuntimeShape } from '@notrecode/runtime'
+import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
 import { RecoveryReport, runsStart } from '@notrecode/runs/contracts'
 import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
@@ -250,6 +250,8 @@ const whenHandedOff = (options: {
       yield* options.out.status(
         restartedLine({ at: yield* Clock.currentTimeMillis, from: options.version, to: Option.getOrUndefined(successorVersion), pid: next }),
       )
+      // A restart that serves forgets the one that failed before it.
+      yield* RestartFailures.clear(home).pipe(Effect.ignore)
       yield* options.out.status(
         `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(runs.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
       )
@@ -316,10 +318,22 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const host = yield* Host
   const scope = yield* Effect.scope
-  /** Once `pid` is gone, waits until this server serves again (it never let go, or rolled back); one it handed to for good never does. */
-  const watchSuccessor = Effect.fn('serve successor watch')(function* (pid: number) {
-    yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
+  /**
+   * Once `pid` is gone, waits until this server serves again (it never let go, or rolled back), then records why the
+   * successor stopped from what it printed since `offset`, so the Update panel says the restart failed and why (owner
+   * 2026-12-14: it kept saying "restart the server to run it"). One it handed to for good never comes back here.
+   */
+  const watchSuccessor = Effect.fn('serve successor watch')(function* (started: { readonly pid: number; readonly log: string; readonly offset: number }) {
+    yield* host.isAlive(started.pid).pipe(Effect.repeat({ schedule: drainPoll, while: alive => alive }))
     yield* Ref.get(options.draining).pipe(Effect.repeat({ schedule: drainPoll, until: handedOff => !handedOff }))
+    const said = RestartFailures.describe({
+      output: yield* RestartFailures.outputSince(started.log, started.offset),
+      log: started.log,
+      retry: 'press Retry restart in the Update panel, or run `notre serve --restart`',
+    })
+    yield* RestartFailures.write(options.home, { at: yield* Clock.currentTimeMillis, nextPid: started.pid, target: null, ...said, log: started.log }).pipe(
+      Effect.ignore,
+    )
     yield* PubSub.publish(options.servingAgain, undefined)
   })
   const unit = yield* serviceUnit.current
@@ -332,8 +346,10 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
         hint: 'Run `notre serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
       })
     const url = yield* Deferred.await(options.address)
+    const path = yield* Path.Path
+    const offset = yield* RestartFailures.logSize(path.join(options.home, 'logs', 'serve.log'))
     const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })
-    yield* Effect.forkIn(watchSuccessor(started.nextPid), scope)
+    yield* Effect.forkIn(watchSuccessor({ pid: started.nextPid, log: started.log, offset }), scope)
 
     return started
   }).pipe(Effect.provideContext(services), Effect.provideService(Host, host))

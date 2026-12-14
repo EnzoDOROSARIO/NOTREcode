@@ -6,7 +6,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contractManifest, ContractManifestSchema } from '@notrecode/language-host/manifest'
-import { Effect, FileSystem, Path, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
 import { configResolve } from './config-resolve.ts'
@@ -16,7 +16,8 @@ import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
-import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure } from '@notrecode/runtime-contracts/serve-restart'
+import { RestartFailures } from './restart-failure.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 
@@ -151,6 +152,7 @@ export const runtimePlugin = (
       configResolve,
       serverOwnerToken,
       serveRestart,
+      serveRestartFailure,
       pluginsList,
       pluginsEnable,
       pluginsDisable,
@@ -283,6 +285,15 @@ export const runtimePlugin = (
         }),
         contribute(trustRevoke).impl({ name: 'store', run: input => Effect.flatMap(projectOf(input.project), next => trust.revoke({ project: next })) }),
         contribute(serveRestart).impl({ name: 'runtime', run: () => restart }),
+        contribute(serveRestartFailure).impl({
+          name: 'runtime',
+          run: () =>
+            RestartFailures.read(runtimeConfig.home).pipe(
+              Effect.map(Option.getOrNull),
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+            ),
+        }),
         contribute(serverOwnerToken).impl({
           name: 'runtime',
           run: () =>

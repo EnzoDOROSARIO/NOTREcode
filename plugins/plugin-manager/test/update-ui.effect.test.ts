@@ -455,6 +455,43 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  // Owner 2026-12-14: Update then restart left the old build serving (the new one refused the config), and the panel kept
+  // saying "restart the server to run it" with no sign anything failed.
+  it.effect('panel: a restart whose next server stopped says so with its reason and hint, and Retry restarts again', () =>
+    Effect.gen(function* () {
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ checkout: { ...checkout, head: '1fc0f793' } }), now }))
+        .subscription(
+          'restart-failure',
+          UpdateMessage.LoadedRestartFailure({
+            failure: {
+              at: now - 60_000,
+              nextPid: 50757,
+              target: null,
+              error: '/home/.notrecode/config.json: Expected no excess property — at ["fleet"].',
+              hint: 'Fix or remove the reported keys. Then run `notre serve --restart` (full output: /home/.notrecode/logs/serve.log).',
+              log: '/home/.notrecode/logs/serve.log',
+            },
+          }),
+        )
+        .expect(Locator.attr('id', 'update-restart-failed'))
+        .toHaveText(/Restart to 1fc0f793 failed: \/home\/\.notrecode\/config\.json: Expected no excess property — at \["fleet"\]\./)
+        .expect(Locator.attr('id', 'update-restart-failed'))
+        .toHaveText(/Fix or remove the reported keys\./)
+        // Retry replaces the plain Restart server beside the note.
+        .expect(Locator.attr('data-update-action', 'restart-running'))
+        .toBeAbsent()
+        .click(HtmlLocator.role('button', { name: 'Retry restart' }))
+        .expectExact(RestartServer.make())
+        .resolve(
+          RestartServer,
+          UpdateMessage.Restarted({ restarted: { previousPid: 30047, nextPid: 50801, url: 'http://127.0.0.1:7340', log: '/home/.notrecode/logs/serve.log' } }),
+        )
+        .expect(Locator.attr('id', 'update-restart-failed'))
+        .toBeAbsent()
+    }),
+  )
+
   /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
   it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
     Effect.gen(function* () {

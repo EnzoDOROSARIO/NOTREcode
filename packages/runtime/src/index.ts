@@ -110,5 +110,6 @@ export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', o
 export { TriggersRuntime } from './triggers-builtin.ts'
 export { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 export { OwnerTokens, ownerAuthorityOf, type OwnerAuthority, type OwnerToken } from './owner-token.ts'
+export { RestartFailures } from './restart-failure.ts'
 export { LocalSignIn } from './local-sign-in.ts'
 export { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'

@@ -8,6 +8,7 @@ import {
   ConfigStores,
   LocalSignIn,
   OwnerTokens,
+  RestartFailures,
   notreCommandFor,
   ownerAuthorityOf,
   Runtime,
@@ -491,6 +492,8 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
           yield* served.record({ home: runtime.config.home, url: running.url, hot: options.hot === true, version: servedVersion })
+          // A server that serves answers any restart that failed before it.
+          yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
           yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
           titleProcess(serveTitle(running.url))
