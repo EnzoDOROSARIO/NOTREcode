@@ -210,7 +210,7 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 21. `textDiff('abc', 'aXc')` is `{ index: 1, remove: 1, insert: 'X' }`, the delta both the editor and a server-side write
     send.
 
-The CLI channel has recorded evidence next to it: [drafts-session.txt](../../apps/cli/artifacts/drafts-session.txt) is one
+The CLI channel has recorded evidence next to it: [drafts-session.txt](../../plugins/drafts/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
 `notre drafts update`, then shows a second process's `notre drafts watch` printing that snapshot and the delta line, then
 compacts and removes it. That is the two-OS-processes case the tests cover with two connections in one process.

@@ -30,7 +30,6 @@
     "plugins/delegation": 25,
     "plugins/diagrams": 4,
     "plugins/disk": 4,
-    "plugins/drafts": 7,
     "plugins/drop": 3,
     "plugins/dsh-compat": 8,
     "plugins/evals": 4,
