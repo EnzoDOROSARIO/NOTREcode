@@ -699,9 +699,10 @@ export const claudeCodeProtocol: ExternalProtocol = {
     { tool: 'Grep', label: 'Grep', summary: ['{input.pattern} in {input.path}', '{input.pattern}'], activity: cliActivity.searched },
     { tool: 'WebFetch', label: 'Fetch', summary: ['{input.url}'] },
     { tool: 'WebSearch', label: 'Search the web', summary: ['{input.query}'], activity: cliActivity.searched },
-    { tool: 'Agent', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], result: ['{output.status}'], activity: cliActivity.coordinated },
-    { tool: 'Task', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], activity: cliActivity.coordinated },
-    { tool: 'SendMessage', label: 'Send message', icon: 'users', activity: cliActivity.coordinated },
+    // dshfiles' subagent rows: a launch reads as its task, the delegation plugin's meta says its model and how it ended.
+    { tool: 'Agent', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], title: 'summary', outcome: 'meta', activity: cliActivity.coordinated },
+    { tool: 'Task', label: 'Subagent', icon: 'bot', summary: ['{input.description}'], title: 'summary', outcome: 'meta', activity: cliActivity.coordinated },
+    { tool: 'SendMessage', label: 'Send message', icon: 'users', outcome: 'meta', activity: cliActivity.coordinated },
     { tool: 'TodoWrite', label: 'Plan' },
   ],
   // A headless claude whose stdin closed stops its background agents and commands 10 min after its last result and exits

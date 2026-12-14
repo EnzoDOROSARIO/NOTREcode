@@ -46,6 +46,7 @@ export const pluginIslands = {
   '@notrecode/config/ui/portable': () => import('@notrecode/config/ui/portable'),
   '@notrecode/config/ui/profiles': () => import('@notrecode/config/ui/profiles'),
   '@notrecode/decide/ui/decisions': () => import('@notrecode/decide/ui/decisions'),
+  '@notrecode/delegation/ui/call-subagent': () => import('@notrecode/delegation/ui/call-subagent'),
   '@notrecode/delegation/ui/children': () => import('@notrecode/delegation/ui/children'),
   '@notrecode/delegation/ui/results-notice': () => import('@notrecode/delegation/ui/results-notice'),
   '@notrecode/delegation/ui/row-subagents': () => import('@notrecode/delegation/ui/row-subagents'),

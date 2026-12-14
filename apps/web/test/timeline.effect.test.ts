@@ -371,6 +371,48 @@ describe('a tool row drawn by the plugin that owns the tool', () => {
   )
 })
 
+/** dshfiles' subagent rows (owner 2026-12-14): a launch reads as its task, and its own meta says how it ended. */
+describe('a tool whose view titles its row and leaves its outcome to its own meta', () => {
+  const subagent = (callId: string, status: 'done' | 'failed'): Extract<Item, { _tag: 'Tool' }> => ({
+    _tag: 'Tool',
+    key: `tool:r1:1:${callId}`,
+    callId,
+    tool: 'Agent',
+    input: { description: 'Watch system baseline on 4 shards', prompt: 'Watch it' },
+    result: { output: { status: status === 'failed' ? 'failed' : 'completed' }, isError: status === 'failed' },
+    status,
+    at: 0,
+  })
+
+  it.effect('reads its summary as its title, without its label, and without a Failed word of its own', () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerToolView({
+        _tag: 'ToolView',
+        plugin: 'agent-runtimes-claude-code',
+        id: 'agent-runtimes-claude-code.view.Agent',
+        tool: 'Agent',
+        label: 'Subagent',
+        icon: 'bot',
+        summary: ['{input.description}'],
+        title: 'summary',
+        outcome: 'meta',
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-titled', { items: [subagent('w', 'failed')] })
+      s.expect(Locator.attr('data-part', 'tool-title')).toHaveText('Watch system baseline on 4 shards')
+      s.expect(Locator.attr('data-part', 'tool-status')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'tool-head')).toHaveAttribute('data-status', 'failed')
+      s.expect(Locator.attr('data-part', 'tool-head')).toHaveText('FailedSubagentWatch system baseline on 4 shards')
+      const lines = yield* opened('t-titled-lines', {
+        scope: 'p3',
+        items: [{ _tag: 'Calls', key: 'calls:tool:r1:1:w', open: true, calls: [subagent('w', 'failed'), subagent('v', 'done')], thoughts: [] }],
+      })
+      lines.expect(Locator.attr('data-call-line', 'w')).toHaveText('Watch system baseline on 4 shards')
+      lines.expect(Locator.attr('data-call-line', 'w')).toHaveAttribute('data-status', 'failed')
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('a group of tool calls (owner round 11, r11-img3)', () => {
   const call = (callId: string, tool: string, input: Record<string, string>, status: 'done' | 'failed' = 'done'): Extract<Item, { _tag: 'Tool' }> => ({
     _tag: 'Tool',

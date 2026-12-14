@@ -211,6 +211,34 @@
       ]
     },
     {
+      "id": "subagent-call-rows",
+      "title": "Read a Claude Code turn's subagent calls as dshfiles' rows",
+      "summary": "A Claude Code Agent call reads as its subagent's task, with the model it runs on (the provider's mark and the model) and where it stands: a live time while it runs, \"Done · 1h 19m\" once finished, \"Turn failed\" in the error color with the cross; a press opens the subagent's own thread. A SendMessage call reads \"Send message\", the subagent it went to by name (never the CLI's raw agent id) and whether it arrived (\"Message queued\", \"Message delivered\"). A group of such calls says \"coordinated subagents\". delegation.callSubagents is the read, shared by a thread's rows.",
+      "surfaces": ["web"],
+      "operations": ["delegation.callSubagents"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/call-subagents.test.ts",
+          "test": "a message names its recipient by the subagent it went to, and says whether it arrived"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/call-subagent.effect.test.ts",
+          "test": "a finished launch reads its model and \"Done · 1h 19m\", and a press opens its own thread"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/delegation/test/subagent-tool-rows.system.test.ts",
+          "test": "a launch reads its task, model and state, a message its recipient and delivery, and a press opens the subagent’s thread"
+        },
+        {
+          "kind": "debt",
+          "id": "SCR1"
+        }
+      ]
+    },
+    {
       "id": "report-notice",
       "title": "See a subagents' report as one quiet line",
       "summary": "The message delegation.report posts to the coordinator draws from its delegation.results part as one quiet line, with no row per child: how many reported back, how many failed (a stopped child counts as failed) and when. A report of a turn's subagents is a link to that turn's list, which already counts them; a child that handed its task back keeps its own line with Open thread. The timeline draws the part through the timeline.part:delegation.results slot and knows nothing of delegation.",

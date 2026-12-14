@@ -127,6 +127,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "An opened tool row's body, instead of its JSON.",
   },
   { name: 'timeline.tool.meta', params: ['threadId', 'callId', 'tool', 'at', 'status'], what: "A tool row's end, beside its status." },
+  {
+    name: 'timeline.tool.meta:<tool>',
+    params: ['threadId', 'callId', 'tool', 'at', 'status', 'place'],
+    what: "That tool's rows' meta, beside its title, in place of `timeline.tool.meta`; `place` is `line` inside a group's line.",
+  },
   { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
   {
     name: 'timeline.message.meta',
@@ -979,6 +984,16 @@ export const UiContribution = Schema.Union([
     icon: Schema.optionalKey(Schema.String),
     summary: Schema.optionalKey(Schema.Array(Schema.String)),
     result: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * `summary`: the call's summary is the row's title and its label is left out (dshfiles' subagent row reads its task,
+     * "Refusal slice X1", not "Subagent · Refusal slice X1"); the label still names it to a screen reader.
+     */
+    title: Schema.optionalKey(Schema.Literal('summary')),
+    /**
+     * `meta`: how the call ended is said by the tool's own meta (`timeline.tool.meta:<tool>`, a subagent's "Done · 1h 19m"
+     * or "Turn failed"), so the row drops its own Failed and Stopped words; its glyph still shows the state.
+     */
+    outcome: Schema.optionalKey(Schema.Literal('meta')),
     /**
      * How a run of consecutive calls names this tool's share (DSH's process groups): `Ran` 2 `commands`, `read` 1
      * `file`. Tools with the same three words count together; a tool without one counts as a tool called. `counted:

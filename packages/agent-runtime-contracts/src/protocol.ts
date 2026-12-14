@@ -210,6 +210,8 @@ export interface ExternalToolView {
   readonly icon?: string
   readonly summary?: ReadonlyArray<string>
   readonly result?: ReadonlyArray<string>
+  readonly title?: 'summary'
+  readonly outcome?: 'meta'
   readonly activity?: { readonly verb: string; readonly one: string; readonly many: string; readonly counted?: false }
 }
 

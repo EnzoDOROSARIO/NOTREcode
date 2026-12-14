@@ -84,6 +84,23 @@ export const rowSubagentsItem = {
 } satisfies UiContribution
 
 /**
+ * The rest of a subagent call's timeline row, as dshfiles reads it (owner 2026-12-14): a launch's model and "Done · 1h
+ * 19m", a message's recipient and "Message delivered" (`delegation.callSubagents`). Claude Code's launch tools and the
+ * one it writes to a running subagent with.
+ */
+export const callSubagentItems = ['Agent', 'Task', 'SendMessage'].map(
+  tool =>
+    ({
+      _tag: 'SlotItem',
+      plugin: 'delegation',
+      slot: `timeline.tool.meta:${tool}`,
+      id: `delegation.call.${tool}`,
+      title: 'Subagent call',
+      source: { _tag: 'Island', module: '@notrecode/delegation/ui/call-subagent' },
+    }) satisfies UiContribution,
+)
+
+/**
  * The moment the subagents reported back (DSH's "Subagent run completed 22:04", owner round 11, r11-img4): the message
  * `delegation.report` posts to the coordinator, drawn from its `delegation.results` part in place of its text as one
  * line; each child's state and outcome are the delegating turn's subagent list.

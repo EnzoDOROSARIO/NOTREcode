@@ -3,6 +3,7 @@ import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
+import type { ToolView } from '@notrecode/runtime-contracts/ui'
 import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
@@ -528,7 +529,11 @@ const styles = {
     '&[data-status="running"] > [data-part="tool-icon"]': { color: 'accent', animation: 'pulse 1.6s ease-in-out infinite' },
     '&[data-status="failed"] > [data-part="tool-icon"]': { color: 'danger-ink' },
     '&[data-status="approval"] > [data-part="tool-icon"]': { color: 'warning-ink' },
+    // A tool's own meta reads on from its title (dshfiles' "Send message · land-10x-i · Message delivered").
+    '&[data-own-meta]': { flex: '0 1 auto' },
   }),
+  /** A tool's own meta (`timeline.tool.meta:<tool>`), right after its title rather than at the row's end. */
+  toolOwnMeta: css.class({ display: 'flex', alignItems: 'center', flex: '0 1 auto', minWidth: 0 }),
   /** The word a state that needs the person says, leading the row: the dot alone carries no meaning at a glance. */
   toolStatus: css.class({
     flex: 'none',
@@ -1162,6 +1167,17 @@ const openedPanel = (event: IslandEvents) => {
 const callsLabel = (calls: ReadonlyArray<ToolRow>): string =>
   ToolViews.groupLabel({ tools: calls.map(call => call.tool), viewOf: tool => pageRegistry.of().toolView(tool) })
 
+/** How a tool's row reads from its view (`ToolView`), the same in its own row and in a group's line. */
+class TimelineTools {
+  static readonly icon = (view: ToolView | undefined) => (view?.icon !== undefined && isMask(view.icon) ? iconMasks[view.icon] : iconMasks.wrench)
+
+  /** The tool's own meta when a plugin fills it (`timeline.tool.meta:<tool>`), else every row's. */
+  static readonly metaSlot = (tool: string) => (pageRegistry.of().hasItems(`timeline.tool.meta:${tool}`) ? `timeline.tool.meta:${tool}` : 'timeline.tool.meta')
+
+  /** A state the person must notice says so in words, unless the tool's own meta says how it ended (`outcome: meta`). */
+  static readonly saysState = (view: ToolView | undefined, status: ToolRow['status']) => labelled[status] && (status === 'approval' || view?.outcome !== 'meta')
+}
+
 /** A DOM id from a row key and a counter: keys hold `:`, which a selector would have to escape. */
 const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')
 
@@ -1540,6 +1556,8 @@ export const Timeline = TimelineDef.make({
       const bodyId = id(`tool-${row.callId}`)
       const label = view === undefined ? Format.toolLabel(row.tool) : view.label
       const summary = view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)
+      const titled = view?.title === 'summary' && summary !== ''
+      const metaSlot = TimelineTools.metaSlot(row.tool)
       // DSH's ToolRow, one line: the tool's glyph (tinted by its state), its kind, a dot, what it did; the duration sits
       // after it in the plugins' meta. The state is a word only where the person must act or read a failure.
       // One home per fact (owner round 44): while a call waits, the approval card under it names it ("Write lee-1.txt"),
@@ -1550,32 +1568,36 @@ export const Timeline = TimelineDef.make({
         .class(styles.toolHead)
         .attr('data-part', 'tool-head')
         .attr('data-status', row.status)
+        .attr('data-own-meta', metaSlot === 'timeline.tool.meta' ? undefined : '')
         .attr('data-tip', statusWords[row.status])
         .attr('aria-expanded', open ? 'true' : 'false')
         .attr('aria-controls', bodyId)
         .attr('aria-label', waiting ? `${statusWords[row.status]}: ${label} ${summary}`.trim() : undefined)
         .on('click', TimelineMessage.ToggledTool({ callId: row.callId }))
         .children(
+          // A failure trades the tool's glyph for the cross, as its line in a group does (DSH's ToolCallTree).
           h.span
-            .class(view?.icon !== undefined && isMask(view.icon) ? iconMasks[view.icon] : iconMasks.wrench)
+            .class(row.status === 'failed' ? glyphs.circleX : TimelineTools.icon(view))
             .attr('data-part', 'tool-icon')
             .attr('aria-hidden', 'true'),
-          ...(labelled[row.status]
+          ...(TimelineTools.saysState(view, row.status)
             ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
             : [h.span.class(srOnly).children(statusWords[row.status])]),
           ...(waiting
             ? []
-            : [
-                h.span.class(styles.toolName).children(label),
-                ...(summary === ''
-                  ? []
-                  : [h.span.class(styles.processSep).attr('aria-hidden', 'true'), h.span.class(classes(styles.toolArgs, truncate)).children(summary)]),
-                ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
-              ]),
+            : titled
+              ? [h.span.class(srOnly).children(label), h.span.class(classes(styles.toolName, truncate)).attr('data-part', 'tool-title').children(summary)]
+              : [
+                  h.span.class(styles.toolName).children(label),
+                  ...(summary === ''
+                    ? []
+                    : [h.span.class(styles.processSep).attr('aria-hidden', 'true'), h.span.class(classes(styles.toolArgs, truncate)).children(summary)]),
+                  ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
+                ]),
         )
-      // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
+      // Plugin details beside the row's head (`timeline.tool.meta`, or the tool's own), outside its button.
       const meta = slotItems(h, {
-        slot: 'timeline.tool.meta',
+        slot: metaSlot,
         params: { threadId: facts.threadId, callId: row.callId, tool: row.tool, at: String(row.at), status: row.status },
         key: `meta:${row.key}`,
         onEmit: openedPanel,
@@ -1620,7 +1642,7 @@ export const Timeline = TimelineDef.make({
               : h.div.class(styles.toolHeadRow).children(
                   head,
                   h.span
-                    .class(styles.toolMeta)
+                    .class(metaSlot === 'timeline.tool.meta' ? styles.toolMeta : styles.toolOwnMeta)
                     .attr('data-part', 'tool-meta')
                     .children(...meta),
                 ),
@@ -1668,9 +1690,11 @@ export const Timeline = TimelineDef.make({
         const view = pageRegistry.of().toolView(call.tool)
         const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
+        const titled = view?.title === 'summary' && summary !== ''
+        const metaSlot = TimelineTools.metaSlot(call.tool)
         const meta = slotItems(h, {
-          slot: 'timeline.tool.meta',
-          params: { threadId: facts.threadId, callId: call.callId, at: String(call.at), status: call.status },
+          slot: metaSlot,
+          params: { threadId: facts.threadId, callId: call.callId, tool: call.tool, at: String(call.at), status: call.status, place: 'line' },
           key: `meta:${call.key}`,
         })
         return h.li.key(call.key).children(
@@ -1685,22 +1709,26 @@ export const Timeline = TimelineDef.make({
             .children(
               // The tool's own glyph, as its row draws it (DSH's ToolCallTree); a failure trades it for the cross.
               h.span
-                .class(call.status === 'failed' ? glyphs.circleX : view?.icon !== undefined && isMask(view.icon) ? iconMasks[view.icon] : iconMasks.wrench)
+                .class(call.status === 'failed' ? glyphs.circleX : TimelineTools.icon(view))
                 .attr('data-part', 'call-icon')
                 .attr('aria-hidden', 'true'),
-              h.span.class(styles.callKind).attr('data-part', 'call-kind').children(label),
-              ...(summary === ''
-                ? []
+              ...(titled
+                ? [h.span.class(classes(styles.callKind, truncate)).attr('data-part', 'call-kind').children(summary)]
                 : [
-                    h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                    h.span.class(classes(styles.callText, truncate)).attr('data-part', 'call-text').children(summary),
+                    h.span.class(styles.callKind).attr('data-part', 'call-kind').children(label),
+                    ...(summary === ''
+                      ? []
+                      : [
+                          h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                          h.span.class(classes(styles.callText, truncate)).attr('data-part', 'call-text').children(summary),
+                        ]),
                   ]),
-              ...(call.status === 'failed' ? [h.span.class(styles.callFailed).children('Failed')] : []),
+              ...(call.status === 'failed' && view?.outcome !== 'meta' ? [h.span.class(styles.callFailed).children('Failed')] : []),
               ...(meta.length === 0
                 ? []
                 : [
                     h.span
-                      .class(styles.toolMeta)
+                      .class(metaSlot === 'timeline.tool.meta' ? styles.toolMeta : styles.toolOwnMeta)
                       .attr('data-part', 'tool-meta')
                       .children(...meta),
                   ]),
