@@ -357,7 +357,11 @@ const styles = {
     color: 'fg-subtle',
   }),
   input: css.class({
+    // A long query keeps its own column: the chip at the field's right never slides over the text, so the input may
+    // shrink to nothing (council 2026-12-14: the typed text ran under the scope chip).
     flex: 1,
+    minWidth: 0,
+    width: 0,
     height: '48px',
     padding: 0,
     border: 0,

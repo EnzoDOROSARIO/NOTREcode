@@ -465,14 +465,16 @@ describe('the palette lists and runs', () => {
     }),
   )
 
-  it.effect('a pasted text does not wrap the no-match heading: the quoted query is clamped', () =>
+  it.effect('a pasted text does not wrap the no-match heading: the quoted query keeps both its ends', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.resolve(FocusInput, PaletteMessage.Focused())
-      const pasted = 'x'.repeat(60)
+      // The council r4 verdict: the middle goes, so the words at both ends still say what was pasted (the create row
+      // clamps the same way, one helper for both).
+      const pasted = `start-${'x'.repeat(48)}-finish`
       s.type(input, pasted)
       s.resolve(ReadScopes, nothing(pasted))
-      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText(`Use "${'x'.repeat(39)}…" with…`)
+      s.expect(Locator.attr('id', 'palette-section-fallback')).toHaveText(`Use "${pasted.slice(0, 18)}…${pasted.slice(-18)}" with…`)
     }),
   )
 

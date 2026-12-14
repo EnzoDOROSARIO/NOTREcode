@@ -339,7 +339,7 @@ const createRows = (input: {
   ]
 }
 
-/** A typed text in a create label: past 40 characters the middle goes, so the words after it ("to backlog") stay. */
+/** A typed text in a create label or in the no-match heading: past 40 characters the middle goes, so both ends read. */
 const clampedQuery = (query: string) => (query.length <= 40 ? query : `${query.slice(0, 18)}…${query.slice(-18)}`)
 
 /** The quick add's columns, one row each (`New backlog item`): the title typed is in the field above them. */
@@ -511,9 +511,10 @@ export interface ScopedRows {
 
 const noScopes: ScopedRows = { scopes: [], rows: {} }
 
-/** The heading one no-match block carries, under which every `PaletteFallback` row sits (Raycast's `Use "…" with…`). */
-/** The heading one dead query carries: past 40 characters a pasted text would wrap the list off the panel. */
-const fallbackHeading = (query: string) => `Use "${query.length <= 40 ? query : `${query.slice(0, 39)}…`}" with…`
+/** The heading one dead query carries, under which every `PaletteFallback` row sits (Raycast's `Use "…" with…`). */
+/** The heading one dead query carries: past 40 characters a pasted text would wrap the list off the panel, so its middle
+ * goes and both of its ends stay readable (council 2026-12-14). */
+const fallbackHeading = (query: string) => `Use "${clampedQuery(query)}" with…`
 
 /** A fallback row's line: the first of its templates that fills with the query. */
 const fallbackLabel = (fallback: PaletteFallback, query: string): string =>
