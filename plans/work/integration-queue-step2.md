@@ -125,10 +125,10 @@ which settles `OPEN` 4 above.
 
 | Script (lines) | Target | Flag | Slice |
 | --- | --- | --- | --- |
-| `landq.sh` intake: enqueue, cancel, wait | `src/landing-ledger.ts`, `src/landing-ledger-main.ts` | `LANDQ_TS=1` + `LANDQ_TS_ROOT` | S3a, built |
-| `landq.sh` consumer lock read, status, unlock | `src/landing-status.ts`, `landing-ledger-main.ts status`/`unlock` | `LANDQ_TS=1` | S3b |
-| `landq-guard.sh` (guarded requeue, land-10x R2) | `src/landing-guard.ts`: fingerprint, infra cap, canary, excuse | `LANDQ_TS=1` | S3c |
-| `landq.sh` push, probe, drift, lanes, run | S4, S5, S8, S9 below | `LANDQ_TS_RUN=1` | S4–S9 |
+| `landq.sh` intake: enqueue, cancel, wait | `src/landing-ledger.ts`, `src/landing-ledger-main.ts` | landed, flag deleted | S3a |
+| `landq.sh` consumer lock read, status, unlock | `src/landing-status.ts`, `landing-ledger-main.ts status`/`unlock` | landed, flag deleted | S3b |
+| `landq-guard.sh` (guarded requeue, land-10x R2) | `src/landing-guard.ts`: fingerprint, infra cap, canary, excuse | landed, flag deleted | S3c |
+| `landq.sh` push, probe, drift, lanes, run | S4, S5, S8, S9 below | landed, flag deleted | S4–S9 |
 | `land-git.sh` (1 065, on the lander) | `tooling/land-queue/lander/*.ts`: stage, derived repair, `tooling/preflight`, selected checks, fail fast, verdict, bisect | `LAND_GIT_TS=1` in the deployed wrapper | L1–L4 |
 | `land-line.sh` + `classify.sh`, `resolve.sh`, `set-budgets.sh` (201) | `tooling/land-line/main.ts` (S7 staging) | `LAND_LINE_TS=1` in `land.sh` | S7 |
 | lead `qadd.ts` + `qadd.sh` | `landing.enqueue` (S7 intake) | `QADD_TS=1` | S7 |
@@ -138,8 +138,7 @@ which settles `OPEN` 4 above.
 
 ## Implementation steps
 
-Resume here: the thin launcher is built (`tooling/land-queue/landq.sh` finds landq.conf and its `checkout=`, then runs `src/landing-ledger-main.ts --conf`; `src/landing-config.ts` and `src/landing-host-steps.ts` bind every consumer port; `landq-guard.sh`, the bash bodies, `__hook` and every `LANDQ_TS*` flag are gone). It is queued only after RUN has run clean on the live flags; deploy it in the same step that advances the main checkout (the old `--dir` CLI is gone). Next: the S9 pump. S1, S3a, S3b, S3c, S4, S5, S6a, S6b, S8a, S8b, S9b and the launcher are built; LANDQ_TS is on in the live
-queue (2026-12-13), and the shell paths it replaced are deleted once it has run a day. Owner rule for every later slice:
+Resume here: the landing queue is TypeScript and live — `tooling/land-queue/landq.sh` is a launcher that finds landq.conf and its `checkout=`, then runs `src/landing-ledger-main.ts --conf`, and `src/landing-config.ts`/`src/landing-host-steps.ts` bind every port. The shell it replaced, with its flags and its hook entry, is gone; the launcher is the queue host's only entry. Next: the S9 pump, then the lander, staging and intake rails below. Owner rule for every later slice:
 swap behind a flag, prove it, then delete the shell it replaced in one change (no flag, no fallback, no dead code). Paths below are relative to `plugins/integration-queue/` unless qualified. Each row owns only
 its named files and test; write the named failing case first. Internal adapters have no standalone public path or
 activation. S9 alone registers the operations, binds the adapters and owns generated metadata. Use real scratch
@@ -148,18 +147,18 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 | Slice | Depends on | Status |
 | --- | --- | --- |
 | S1 | Independent adapter | Built (`src/landing-mirror.ts`) |
-| S3a | Ledger intake behind `LANDQ_TS=1` | Built (`src/landing-ledger.ts`, `test/fleet-ledger.test.ts`) |
-| S3b | Status and unlock behind `LANDQ_TS=1` | Built (`src/landing-status.ts`, `test/fleet-status.test.ts`) |
-| S3c | Guarded requeue behind `LANDQ_TS_GUARD=1` | Built (`src/landing-guard.ts`, `test/fleet-guard.test.ts`) |
+| S3a | Ledger intake | Built (`src/landing-ledger.ts`, `test/fleet-ledger.test.ts`) |
+| S3b | Status and unlock | Built (`src/landing-status.ts`, `test/fleet-status.test.ts`) |
+| S3c | Guarded requeue | Built (`src/landing-guard.ts`, `test/fleet-guard.test.ts`) |
 | R5, R5b | Scoped re-gate (`LAND_REGATE=1`) and its lander affinity (`LANDQ_REGATE_AFFINITY=1`) | Built (`src/landing-regate.ts`, `test/fleet-regate.test.ts`, `tooling/land-queue/test/regate-stub.sh`) |
-| S4 | Publication behind `LANDQ_TS_PUSH=1` | Built (`src/landing-push.ts`, `test/fleet-push.test.ts`) |
-| S5 | Lander probe behind `LANDQ_TS_PROBE=1` (drift stays `deploy-lander.ts`, the mirror is S1) | Built (`src/landing-hosts.ts`, `test/fleet-hosts.test.ts`) |
-| S8a | Batch composition behind `LANDQ_TS_LANES=1` (`local` is no candidate) | Built (`src/landing-lanes.ts`, `test/fleet-lanes.test.ts`) |
-| S8b | Lander choice behind `LANDQ_TS_CHOOSE=1` (the `local` last resort is deleted, not ported) | Built (`src/landing-choose.ts`, `test/fleet-choose.test.ts`) |
-| S6a | Verdict recording behind `LANDQ_TS_VERDICTS=1` (`record_verdicts`, `host_failed`, `timed_out`) | Built (`src/landing-verdicts.ts`, `test/fleet-verdicts.test.ts`) |
-| S6b | One batch on one lane behind `LANDQ_TS_LANE=1` (`lane_land`: gate, FULL upgrade, deadline, host failure, push, re-gate) | Built (`src/landing-lane.ts`, `test/fleet-lane.test.ts`) |
-| S9b | The consumer behind `LANDQ_TS_RUN=1` (`run`: lease, heartbeat, take-over requeue, reaping, first lane, second-lane admission, stop rule); each host step runs its shell function through `landq.sh __hook` until the bodies go | Built (`src/landing-consumer.ts`, `test/fleet-consumer.test.ts`) |
-| Launcher | Every flag above has run clean live | Built, not queued (`tooling/land-queue/landq.sh`, `src/landing-config.ts`, `src/landing-host-steps.ts`, `test/fleet-launcher.test.ts`; `test/landq-stub.sh` and `test/landq-guard-stub.sh` retired into the fleet tests) |
+| S4 | Publication | Built (`src/landing-push.ts`, `test/fleet-push.test.ts`) |
+| S5 | Lander probe (drift stays `deploy-lander.ts`, the mirror is S1) | Built (`src/landing-hosts.ts`, `test/fleet-hosts.test.ts`) |
+| S8a | Batch composition | Built (`src/landing-lanes.ts`, `test/fleet-lanes.test.ts`) |
+| S8b | Lander choice (the `local` last resort is deleted, not ported) | Built (`src/landing-choose.ts`, `test/fleet-choose.test.ts`) |
+| S6a | Verdict recording (`record_verdicts`, `host_failed`, `timed_out`) | Built (`src/landing-verdicts.ts`, `test/fleet-verdicts.test.ts`) |
+| S6b | One batch on one lane (`lane_land`: gate, FULL upgrade, deadline, host failure, push, re-gate) | Built (`src/landing-lane.ts`, `test/fleet-lane.test.ts`) |
+| S9b | The consumer (`run`: lease, heartbeat, take-over requeue, reaping, first lane, second-lane admission, stop rule) | Built (`src/landing-consumer.ts`, `test/fleet-consumer.test.ts`) |
+| Launcher | Every slice above runs clean live | Built, queued (`tooling/land-queue/landq.sh`, `src/landing-config.ts`, `src/landing-host-steps.ts`, `test/fleet-launcher.test.ts`; `test/landq-stub.sh` and `test/landq-guard-stub.sh` retired into the fleet tests) |
 | S2 | Independent adapter | Planned |
 | S5–S8 | Contracts below; no registration | Planned |
 | S9 | S1–S8, deploy/drift parity from lead-tools S5 | Planned |

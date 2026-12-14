@@ -4,8 +4,7 @@ import { Array, Option } from 'effect'
  * The landing queue's settings (integration-queue-step2, the thin launcher): `landq.conf` as `setup-lander.sh --queue`
  * writes it (`key=<printf %q value>` lines and ordered `host <name>[,ssh=…][,config=…][,cmd=…]` lines), then the
  * `LANDQ_*` variables that override a key or a limit for one run. Every location comes from the file or a variable;
- * nothing is derived from a home directory. The `local` last resort (a `when=unreachable` host line) is no candidate:
- * it has no lander.conf and can never land (owner, 2026-12-13).
+ * nothing is derived from a home directory.
  */
 
 export interface QueueHost {
@@ -139,7 +138,7 @@ const unquote = (word: string) => {
   return out
 }
 
-/** `host <name>[,ssh=…][,config=…][,when=…][,cmd=…]`: `cmd=` is last and may hold commas and spaces. */
+/** `host <name>[,ssh=…][,config=…][,cmd=…]`: `cmd=` is last and may hold commas and spaces. */
 const hostLine = (spec: string) => {
   const name = spec.split(',')[0] ?? ''
   let rest = spec.slice(name.length + 1)
@@ -156,7 +155,7 @@ const hostLine = (spec: string) => {
     }),
   )
 
-  return { name, ssh: pairs.get('ssh') ?? name, config: pairs.get('config') ?? '', command, lastResort: pairs.get('when') === 'unreachable' }
+  return { name, ssh: pairs.get('ssh') ?? name, config: pairs.get('config') ?? '', command }
 }
 
 const words = (text: string) => text.split(/\s+/u).filter(word => word !== '')
@@ -200,11 +199,11 @@ export class QueueConfigRules {
     const landCommand = Option.getOrElse(env('LANDQ_LAND_CMD'), () => '')
     const hosts = new Map<string, QueueHost>()
     for (const line of lines) {
-      if (line.lastResort || line.name === 'local' || line.name === '') continue
+      if (line.name === '') continue
       hosts.set(line.name, { name: line.name, ssh: line.ssh, config: line.config || landerConfig, command: line.command || landCommand })
     }
     const named = Option.orElse(value('LANDQ_LANDERS'), () => value('LANDQ_LANDER'))
-    const landers = Option.match(named, { onNone: () => [...hosts.keys()], onSome: words }).filter(host => host !== 'local')
+    const landers = Option.match(named, { onNone: () => [...hosts.keys()], onSome: words })
     for (const host of landers) if (!hosts.has(host)) hosts.set(host, { name: host, ssh: host, config: landerConfig, command: landCommand })
     if (Array.isReadonlyArrayEmpty(landers)) {
       return { message: `landq: no lander candidates: add --host lines to ${conf} with tooling/land-queue/setup-lander.sh --queue` }

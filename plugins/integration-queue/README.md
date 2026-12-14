@@ -195,7 +195,7 @@ checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
 `node plugins/integration-queue/src/landing-ledger-main.ts --conf <landq.conf> <command>`. The tool reads landq.conf
 (`src/landing-config.ts`: the keys and host lines `setup-lander.sh --queue` writes, then each `LANDQ_*` override) and
 binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
-hooks, mirror). A `when=unreachable` host line (the old `local` last resort) is no candidate.
+hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
 
 ```text
 enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`; then starts

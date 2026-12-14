@@ -25,7 +25,6 @@ const conf = [
   'host m1,config=/m1/lander.conf,cmd=bash /m1/bin/land-git.sh',
   'host wsl-box,ssh=wsl,config=/w/lander.conf,cmd=bash /w/land-git.sh',
   'host cachy,ssh=cachy-alias,config=/c/lander.conf,cmd=bash /c/bin/land-git.sh --x a,b',
-  'host local,config=/q/lander.conf,when=unreachable,cmd=bash /q/land-git.sh',
 ].join('\n')
 
 const decode = (text: string, env: Record<string, string> = {}) =>
@@ -41,7 +40,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('fleet launcher config', () => {
-  it('reads the printf %q values, keeps the host order and never offers the local last resort', () => {
+  it('reads the printf %q values and keeps the host order', () => {
     const config = configOf(conf)
     assert.deepStrictEqual(config.landers, ['m1', 'wsl-box', 'cachy'])
     assert.deepStrictEqual(config.never, ['wsl-box', 'emi'])
@@ -54,13 +53,13 @@ describe('fleet launcher config', () => {
       command: 'bash /c/bin/land-git.sh --x a,b',
     })
     assert.deepStrictEqual(config.hosts.get('m1')?.ssh, 'm1')
-    assert.isFalse(config.hosts.has('local'))
+    assert.deepStrictEqual(config.directory, '/srv/fleet/landq')
     assert.deepStrictEqual([config.directory, config.state, config.repo], ['/srv/fleet/landq', '/srv/fleet/landq/state', '/srv/fleet/landq/git'])
   })
 
   it('lets a LANDQ_* variable override a key, the candidates and a limit for one run', () => {
-    const config = configOf(conf, { LANDQ_LANDERS: 'cachy local', LANDQ_DIR: '/tmp/q', LANDQ_LANE_TRY: '0', LANDQ_MAX_FULL: '3600', LANDQ_GUARD: '0' })
-    assert.deepStrictEqual(config.landers, ['cachy'])
+    const config = configOf(conf, { LANDQ_LANDERS: 'cachy wsl-box', LANDQ_DIR: '/tmp/q', LANDQ_LANE_TRY: '0', LANDQ_MAX_FULL: '3600', LANDQ_GUARD: '0' })
+    assert.deepStrictEqual(config.landers, ['cachy', 'wsl-box'])
     assert.deepStrictEqual([config.directory, config.repo], ['/tmp/q', '/srv/fleet/landq/git'])
     assert.deepStrictEqual([config.limits.laneTry, config.limits.maxFull, config.limits.maxSelected], [0, 3600, 900])
     assert.isFalse(config.guard.on)
@@ -83,8 +82,14 @@ describe('fleet launcher config', () => {
   it('names the setup step when the fleet folder or every candidate is missing', () => {
     const noFleet = decode('host m1,config=/c,cmd=bash /l.sh')
     assert.isTrue(QueueConfigRules.problem(noFleet) && noFleet.message.includes('setup-lander.sh --queue'))
-    const noHost = decode('fleet=/srv/fleet\nhost local,when=unreachable,cmd=bash /l.sh')
+    const noHost = decode('fleet=/srv/fleet')
     assert.isTrue(QueueConfigRules.problem(noHost) && noHost.message.includes('no lander candidates'))
+  })
+
+  it('treats a hand-written when= pair as an ignored pair rather than a last resort', () => {
+    const config = configOf(`${conf}\nhost spare,config=/s/lander.conf,when=unreachable,cmd=bash /s/land-git.sh`)
+    assert.deepStrictEqual(config.hosts.get('spare'), { name: 'spare', ssh: 'spare', config: '/s/lander.conf', command: 'bash /s/land-git.sh' })
+    assert.deepStrictEqual(config.landers, ['m1', 'wsl-box', 'cachy', 'spare'])
   })
 })
 

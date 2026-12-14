@@ -9,9 +9,8 @@ import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
  * lane on main's land-git.sh, on another idle lander, for a batch whose files miss the running batch's. It ends when no
  * lane runs and nothing is queued, or when no lander could take the first lane's batch.
  *
- * Everything host-facing is a port, so the loop itself is the shell's scheduling and nothing else. The CLI binds each
- * port to the shell function of the same name (`landq.sh __hook`), which the S3–S8 TypeScript slices already replace
- * behind their flags; once every slice is live the ports bind those modules directly and the shell bodies go.
+ * Everything host-facing is a port, so the loop itself is the scheduling and nothing else: the CLI binds each port to
+ * the module that implements it (`landing-host-steps.ts`), and no shell function stands behind them.
  */
 
 type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>

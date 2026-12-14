@@ -115,10 +115,6 @@ flags, or from an explicit variable. A missing file or key is an error that name
    every lander's known reds so a gate counts them as already red on main, and names new ones to the main-check leads
    and notify log; main-check carries the file into each rebuild. An incomplete run changes nothing.
    `test/main-system-stub.sh` proves it.
-3. **The queue host as last resort.** A `host local,config=…,when=unreachable,cmd=…` line lands on this host only when
-   every earlier candidate is unreachable or down (one that answers but cannot land leaves the batch queued). Its
-   lander.conf sets `--no-shard 1 --max-workers 4`: the unit run stays here on four workers, its shard hosts file lists
-   only `local` (reruns stay here), and the queue fetches the verified commit from its clone like from any lander.
 
 | Variable              | Meaning                                                                  |
 | --------------------- | ------------------------------------------------------------------------ |

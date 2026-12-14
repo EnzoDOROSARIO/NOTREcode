@@ -13,7 +13,7 @@
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout> \
 #     [--delete-landed <file>] [--main-check <file> --main-check-wt <dir> --main-check-out <dir> [--main-check-reserve <regex>]
 #     [--main-check-leads "<session> ..."] [--main-check-notify <file>]] [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] \
-#     --host <name>[,ssh=<alias>][,config=<lander.conf>][,when=unreachable][,cmd=<command>] ...   (one per candidate, in order)
+#     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
 set -uo pipefail
 mode=lander
 out=""; declare -A v=(); hosts=()
