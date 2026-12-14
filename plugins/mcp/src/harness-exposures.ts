@@ -427,36 +427,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no recorded calls for this thread yet; send it a message first.',
     },
   },
-  // What each working subagent of a thread does now (`notre delegation activity`): the rows the composer stack draws.
-  {
-    _tag: 'Tool',
-    operation: 'delegation.activity',
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'SUBAGENT', value: '{title|brief:40}' },
-        { label: 'MODEL', value: '{model}' },
-        { label: 'TOOLS', value: '{toolCalls}' },
-        { label: 'LATEST', value: '{lastMessage|brief:60}' },
-      ],
-      empty: 'no subagent of this thread is working',
-    },
-  },
-  // The subagents one turn started (`notre delegation turnChildren`): the rows under that turn in the web thread.
-  {
-    _tag: 'Tool',
-    operation: 'delegation.turnChildren',
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'STATE', value: '{state}' },
-        { label: 'SOURCE', value: '{source}' },
-        { label: 'TASK', value: '{task|brief:50}' },
-        { label: 'RESULT', value: '{result|brief:60}' },
-      ],
-      empty: 'this turn started no subagent',
-    },
-  },
   {
     _tag: 'Tool',
     operation: 'decisions.recent',
@@ -838,7 +808,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'agent.external.sessions.wake' },
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
-  { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },

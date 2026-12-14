@@ -1,5 +1,6 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi, type ToolView, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
@@ -930,6 +931,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         )
 
       return [
+        whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
         contribute(delegationThreadSubagents).impl({
