@@ -1,5 +1,5 @@
 ┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
-│/┌─ bestof.discard ─────────────────────────────────────────────────────────┐ │
+│/┌─ bestof.discard ─────────────────────────────────────────────────────────┐o│
 │ │ kept candidate 1 · 0 workspaces removed, 1 refused                       │ │
 │ │ ✗ candidate 2 · shared workspace: this attempt has no workspace of its   │ │
 │●│ own to remove                                                            │ │

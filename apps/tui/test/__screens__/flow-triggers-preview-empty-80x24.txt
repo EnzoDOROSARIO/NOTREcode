@@ -6,9 +6,9 @@
 │ ┌─ Triggers · enabled · 1 ─────────────────────────────────────────────────┐ │
 │ │ › No trigger yet notre triggers create names one; a thread schedules a … │ │
 │ │                                                                          │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │  ! there is no trigger here yet: `notre triggers create <name>` names o… │ │
+│ │  ! there is no trigger here yet: `notre triggers create <name>` names    │ │
+│ │ one                                                                      │ │
+│ │ [⏎] History  [e] Enable twice  [d] Disable twice  [f] Fire twice  [p] P… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

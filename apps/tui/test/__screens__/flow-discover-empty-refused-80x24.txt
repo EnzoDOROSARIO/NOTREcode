@@ -5,10 +5,10 @@
 │                      ││                                                      │
 │ ┌─ Discover · 1 ───────────────────────────────────────────────────────────┐ │
 │ │ / filter                                                                 │ │
-│ │ › ○ nothing published nothing is published by this installation yet: al… │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │  ! nothing is published by this installation yet: allow a kind with `no… │ │
+│ │  ! nothing is published by this installation yet: allow a kind with: al… │ │
+│ │ `notre config set discovery.publish '["agent"]'`, then publish one with  │ │
+│ │ `notre tool discovery.publish kind=agent name=… ref=…`                   │ │
+│ │ [r] Revoke this publication twice  [/] filter  [esc] close               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

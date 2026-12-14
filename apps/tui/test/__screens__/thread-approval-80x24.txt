@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default  ✉ 3 !1            a approve · r reject · esc later
+ local  ⏸ approval  default  ✉ 3  !1           a approve · r reject · esc later

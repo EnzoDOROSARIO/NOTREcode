@@ -27,4 +27,4 @@
 │                      │┌─ steer · enter next step · meta+enter now ───────────────────────────────┐
 │                      ││ and run the suite three times                                            │
 └──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
- local  ▶ step 3  default  ✉ 3 !1  enter next step · ctrl+t inbox · meta+enter now · ctrl+j newline
+ local  ▶ step 3  default  ✉ 3  !1    enter next step · meta+enter now · ctrl+j newline · tab focus

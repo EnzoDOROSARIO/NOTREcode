@@ -4,11 +4,11 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Federation · granted to you · 3 ────────────────────────────────────────┐ │
-│ │   ● agent reviewer · …aAAAaaAA  2025-11-25 · invoke, observe             │ │
-│ │   ✗ thread thread-9 · …aAAAaaAA 2025-11-25 · messages.send, messages.li… │ │
 │ │ › ✓ thread/thread-1             2025-11-25 · messages.send, messages.li… │ │
-│ │                                                                          │ │
-│ │  ! only its owner can revoke it: this installation holds notre://z6Mkpe… │ │
+│ │  ! only its owner can revoke it: this installation holds                 │ │
+│ │ notre://z6MkpeerAAAaaAAAaaAAAaaAAAaaAAAaaAAAaaAA/thread/thread-1, it     │ │
+│ │ does not own it                                                          │ │
+│ │ [r] Revoke twice  [esc] close                                            │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

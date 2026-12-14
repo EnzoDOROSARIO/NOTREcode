@@ -5,10 +5,10 @@
 │                      ││                                                      │
 │ ┌─ Best of · 1 ────────────────────────────────────────────────────────────┐ │
 │ │ › ○ no fan-out yet no fan-out on this thread yet: `notre best-of start … │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │                                                                          │ │
-│ │  ! nothing to act on yet: no fan-out on this thread yet: `notre best-of… │ │
+│ │  ! nothing to act on yet: no fan-out on this thread yet: `notre best-of  │ │
+│ │ start --task "…" --count 2` runs one task in as many workspaces as you   │ │
+│ │ ask, and it lands here                                                   │ │
+│ │ [⏎] Open  [c] Compare  [K] Keep twice  [x] Cancel twice  [esc] close     │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

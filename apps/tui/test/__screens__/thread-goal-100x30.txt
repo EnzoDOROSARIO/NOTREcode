@@ -27,4 +27,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────┐
 │                      ││                                                                          │
 └──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  ✉ 3 !1     enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
+ local  ● idle  default  goal 4/20 paused          enter send · ctrl+j newline · tab focus · ? keys

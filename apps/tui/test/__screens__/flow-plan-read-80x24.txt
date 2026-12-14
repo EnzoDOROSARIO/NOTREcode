@@ -2,7 +2,7 @@
 │/┌─ todos.get ──────────────────────────────────────────────────────────────┐ │
 │●│ Step 2 of 3 · 1 of 3 done · 2 writes                                     │ │
 │ │ 1. ✓ read the streaming parser · done in 0s                              │ │
-│ │ 2. ◐ fix the line buffering · running 0s                                 │ │
+│ │ 2. ◐ fix the line buffering · running 1s                                 │ │
 │ │ 3. ○ run the parser tests · not started                                  │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

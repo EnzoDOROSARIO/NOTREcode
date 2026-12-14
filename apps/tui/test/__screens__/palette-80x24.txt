@@ -8,17 +8,17 @@
 │ │   Edit draft in $EDITOR   ctrl+g                                         │ │
 │ │   Toggle sidebar          ctrl+b                                         │ │
 │ │   Show archived           v                                              │ │
-│ │   Open inbox              ctrl+t                                         │ │
 │ │   Approve pending call    a                                              │ │
 │ │   Reject pending call     r                                              │ │
 │ │   Interrupt run           ctrl+c                                         │ │
 │ │   Keys                    f1                                             │ │
 │ │   Quit                    ctrl+q                                         │ │
-│ │   Open Plugins            /plugins · plugins.list                        │ │
 │ │   Open Activity           /activity · activity.list                      │ │
+│ │   Open Mail               /mail · agents.read                            │ │
+│ │   Open Plan               /plan · todos.get                              │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default  ✉ 3 !1  budget 42%           esc close · enter run
+ local  ⏸ approval  default  ✉ 3  !1  budget 42%          esc close · enter run

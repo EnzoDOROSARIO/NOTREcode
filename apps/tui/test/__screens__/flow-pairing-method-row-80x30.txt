@@ -9,8 +9,8 @@
 │ │   No pairing request is waiting notre pairing offer code                 │ │
 │ │ › ? Door code                   shows code · you decide                  │ │
 │ │   ? One-time link               shows link, qr · you decide              │ │
-│ │                                                                          │ │
 │ │  ! this row is a method: pick a joiner waiting above, then a or d        │ │
+│ │ [a] Allow twice  [d] Deny twice  [esc] close                             │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

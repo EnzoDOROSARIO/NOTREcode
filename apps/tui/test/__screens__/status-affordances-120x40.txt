@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default · scripted/default  plan  ✉ 3 !1         enter send · ctrl+t inbox · ctrl+j newline · tab focus
+ local  ● idle  default · scripted/default  plan  ctx 12% · cache 40%  enter send · ctrl+j newline · tab focus · ? keys
