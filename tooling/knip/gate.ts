@@ -4,6 +4,7 @@ import { OxlintReport } from '../oxlint-report/report.ts'
 import { WorkspaceGraph } from '../workspace-cycles/cycles.ts'
 import { KnipCaps } from './caps.ts'
 import { KnipFindings } from './findings.ts'
+import { cacheKeyOf, type WorkspaceLayoutEntry } from './layout-key.ts'
 
 class KnipGateFailed extends Schema.TaggedError<KnipGateFailed>()('KnipGateFailed', {
   message: Schema.String,
@@ -12,12 +13,26 @@ class KnipGateFailed extends Schema.TaggedError<KnipGateFailed>()('KnipGateFaile
   findings: Schema.Array(Schema.String),
 }) {}
 
-const runKnip = Effect.fn('knip run')(function* (input: { readonly root: string; readonly knip: string }) {
+const runKnip = Effect.fn('knip run')(function* (input: { readonly root: string; readonly knip: string; readonly cacheLocation: string }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const handle = yield* spawner.spawn(
-    ChildProcess.make(input.knip, ['--reporter', 'json', '--no-progress', '--no-exit-code', '--no-config-hints', '--include-entry-exports', '--cache'], {
-      cwd: input.root,
-    }),
+    ChildProcess.make(
+      input.knip,
+      [
+        '--reporter',
+        'json',
+        '--no-progress',
+        '--no-exit-code',
+        '--no-config-hints',
+        '--include-entry-exports',
+        '--cache',
+        '--cache-location',
+        input.cacheLocation,
+      ],
+      {
+        cwd: input.root,
+      },
+    ),
   )
   const [stdout, stderr] = yield* Effect.all(
     [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
@@ -39,7 +54,19 @@ const check = Effect.fn('knip gate check')(function* (input: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const output = yield* runKnip({ root: input.root, knip: input.knip })
+  // knip's cache is a function of the workspace layout, not only of file contents (layout-key.ts): a package that moved
+  // gets a fresh cache instead of a warm one still naming its old directory.
+  const layout: ReadonlyArray<WorkspaceLayoutEntry> = (yield* WorkspaceGraph.load(input.root)).map(manifest => ({
+    directory: path.relative(input.root, manifest.directory).split(path.sep).join('/'),
+    name: manifest.name,
+  }))
+  const cacheLocation = path.join(input.root, 'node_modules/.cache', `knip-${cacheKeyOf(layout)}`)
+  // One cache per checkout: a previous layout's cache is dead weight (tens of MB) once its layout is gone.
+  const cacheRoot = path.join(input.root, 'node_modules/.cache')
+  const keep = path.basename(cacheLocation)
+  const stale = (yield* fs.exists(cacheRoot)) ? (yield* fs.readDirectory(cacheRoot)).filter(entry => entry.startsWith('knip-') && entry !== keep) : []
+  yield* Effect.forEach(stale, entry => fs.remove(path.join(cacheRoot, entry), { recursive: true }).pipe(Effect.orElseSucceed(() => undefined)))
+  const output = yield* runKnip({ root: input.root, knip: input.knip, cacheLocation })
   const report = yield* Schema.decodeUnknownEffect(KnipFindings.reportFromJson)(output.stdout).pipe(
     Effect.mapError(
       error =>
@@ -50,7 +77,7 @@ const check = Effect.fn('knip gate check')(function* (input: {
         }),
     ),
   )
-  const workspaces = (yield* WorkspaceGraph.load(input.root)).map(manifest => path.relative(input.root, manifest.directory).split(path.sep).join('/'))
+  const workspaces = layout.map(entry => entry.directory)
   const diagnostics = KnipFindings.of({ report, workspaces })
   const capsExist = yield* fs.exists(input.capsPath)
   const caps = capsExist ? yield* Schema.decodeUnknownEffect(KnipCaps.fromJson)(yield* fs.readFileString(input.capsPath)) : {}
