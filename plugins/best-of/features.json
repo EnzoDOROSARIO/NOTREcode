@@ -64,7 +64,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/web/test/best-of-panel.system.test.ts",
+          "file": "plugins/best-of/test/best-of-panel.system.test.ts",
           "test": "three attempts of one task compare side by side, and keeping one discards the other two after a confirm"
         },
         {
@@ -79,8 +79,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-best-of-03-confirm.png",
-          "phone": "apps/web/artifacts/phone-best-of-03-confirm.png"
+          "desktop": "plugins/best-of/artifacts/desktop-best-of-03-confirm.png",
+          "phone": "plugins/best-of/artifacts/phone-best-of-03-confirm.png"
         }
       ]
     }

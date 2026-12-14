@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { Effect, Path } from 'effect'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Evals panel on the real dev app, at 1280 and 390 px: the palette opens the plugin-contributed kind, the panel lists
@@ -24,7 +24,11 @@ describe('Evals panel', () => {
       'lists the tasks, names the commands before any result, and New eval writes a task file it then lists',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), { env: { NOTRECODE_WEB_ENABLE: 'evals' } })
+          const path = yield* Path.Path
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+            env: { NOTRECODE_WEB_ENABLE: 'evals' },
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

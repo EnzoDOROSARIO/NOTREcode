@@ -3,7 +3,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { desktop, fill, modKey, openSession, phone, platform, pressKey, scriptedTurns, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { desktop, fill, modKey, openSession, phone, platform, pressKey, scriptedTurns, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Best-of panel on the real dev app, at 1280 and 390 px: one task fanned out to three attempts, each in its own JJ
@@ -149,11 +149,13 @@ describe('Best-of panel', () => {
       () =>
         Effect.gen(function* () {
           const repo = yield* jjRepo
+          const path = yield* Path.Path
           const { paths, open, pageErrors } = yield* openSession(script, {
             // The workspace plugin branches from a project, so the dev session is started on the scratch repository.
             devArgs: ['--token', 'web-test-owner', '--project', repo],
             // `best-of` is off by default: a batch spends N model turns and N workspaces on one task.
             env: { NOTRECODE_WEB_ENABLE: 'best-of' },
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
           for (const viewport of viewports) {

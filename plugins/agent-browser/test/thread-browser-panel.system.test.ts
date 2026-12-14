@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { openSession, pairedTools, platform, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { openSession, pairedTools, platform, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The thread browser panel on the running app (work order NN5): the existing panel draws the frame a real browser
@@ -182,7 +182,7 @@ describe('the thread browser panel on the running app', () => {
           const file = path.join(artifacts, name)
           assert.isTrue(
             yield* fs.exists(file),
-            `${name} is missing: capture it with NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/thread-browser-panel.system.test.ts`,
+            `${name} is missing: capture it with NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/agent-browser/test/thread-browser-panel.system.test.ts`,
           )
         }
       }),
@@ -200,7 +200,7 @@ describe('the thread browser panel on the running app', () => {
           const { paths, open, pageErrors, home } = yield* openSession(
             JSON.stringify(variants.flatMap(() => turns)),
             // `agent-browser` is off by default: it is a process and machine time an installation chooses to spend.
-            { env: { NOTRECODE_WEB_ENABLE: 'agent-browser' } },
+            { env: { NOTRECODE_WEB_ENABLE: 'agent-browser' }, artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') },
           )
 
           for (const viewport of variants) {

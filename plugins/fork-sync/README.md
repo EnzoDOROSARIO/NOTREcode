@@ -32,5 +32,5 @@ person's press fetches or syncs.
 `suggestOnSecurity` (on), `suggestAfterChanges` (10; 0 never).
 
 Proof: `test/fork-rules.test.ts`, `test/fork-kernel.test.ts`, `test/fork-ui.effect.test.ts`,
-`test/fork-sync.system.test.ts` (real git and jj), `apps/web/test/fork-sync.system.test.ts` (screenshots in
-`apps/web/artifacts/fork-sync/`), CLI recording in `apps/cli/artifacts/fork-sync.txt`.
+`test/fork-sync.system.test.ts` (real git and jj), `plugins/fork-sync/test/web-fork-sync.system.test.ts` (screenshots in
+`apps/web/artifacts/fork-sync/`), CLI recording in `plugins/fork-sync/artifacts/fork-sync.txt`.

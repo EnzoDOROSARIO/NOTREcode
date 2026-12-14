@@ -190,6 +190,9 @@
         "test/fixtures/*.ts",
         "test/fixtures/build-skew/entry.ts",
         "test/fixtures/build-skew-offers/entry.ts",
+        // `test/web-boot.ts` is loaded by path on the first `@notrecode/web-plugin/testing` import: the app registers the
+        // browser harness's boot there, and nothing imports it, which keeps the plugin package free of a dependency on the app.
+        "test/web-boot.ts",
         "sandbox/main.ts",
         "sandbox/viewer.ts",
       ],

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { notreCli, openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { notreCli, openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner round 26 (item 5): a notrecode fork, first-class. The installation watches a fork whose upstream released v0.2.0
@@ -69,8 +69,11 @@ describe('web: fork sync', () => {
       () =>
         Effect.gen(function* () {
           const checkout = yield* forkFixture
-          const { paths, open, home, pageErrors } = yield* openSession('[]')
-          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(`${paths.artifacts}/fork-sync`, { recursive: true })))
+          const path = yield* Path.Path
+          const { paths, open, home, pageErrors } = yield* openSession('[]', {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(paths.artifacts, { recursive: true })))
           yield* notreCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
           const page = yield* open(desktop)
           const chip = '[data-fork-sync="chip"]'
@@ -78,7 +81,7 @@ describe('web: fork sync', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator(chip).textContent()), 'Upstream · 3')
           yield* Effect.promise(() => page.locator(chip).hover())
           yield* seeText(page, '[data-shell-tip]', '1 security fix landed upstream · Upstream released v0.2.0')
-          yield* paths.shoot(page, 'fork-sync/desktop-chip.png')
+          yield* paths.shoot(page, 'desktop-chip.png')
 
           yield* Effect.promise(() => page.locator(chip).click())
           yield* seeVisible(page, '#fork-sync [data-fork="headline"]', 30_000)
@@ -87,7 +90,7 @@ describe('web: fork sync', () => {
           yield* seeVisible(page, '#fork-sync [data-fork-section="security"]')
           yield* Effect.promise(() => page.locator('#fork-sync [data-fork-action="preview"]').click())
           yield* seeText(page, '#fork-sync [data-fork="preview"]', 'No conflicts.')
-          yield* paths.shoot(page, 'fork-sync/desktop-settings.png')
+          yield* paths.shoot(page, 'desktop-settings.png')
           yield* Effect.promise(() => page.close())
 
           const small = yield* open(phone)
@@ -96,7 +99,7 @@ describe('web: fork sync', () => {
           yield* seeText(small, '#fork-sync [data-fork="headline"]', '1 revision ahead of, 3 behind upstream/main')
           const widest = yield* Effect.promise(() => small.locator('#fork-sync').evaluate(node => node.scrollWidth <= node.clientWidth + 1))
           assert.isTrue(widest, 'the card fits a phone without scrolling sideways')
-          yield* paths.shoot(small, 'fork-sync/phone-settings.png')
+          yield* paths.shoot(small, 'phone-settings.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, a git fixture, a CLI call and two Chromium pages.

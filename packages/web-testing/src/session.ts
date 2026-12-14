@@ -13,10 +13,10 @@ export const platform = NodeServices.layer
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
 
-const layout = Effect.gen(function* () {
+const layout = Effect.fn('web session layout')(function* (artifactsRoot?: string) {
   const path = yield* Path.Path
   const root = (yield* checkout).web
-  const artifacts = path.join(root, 'artifacts')
+  const artifacts = artifactsRoot ?? path.join(root, 'artifacts')
 
   return {
     root,
@@ -33,7 +33,7 @@ const layout = Effect.gen(function* () {
         : Effect.void,
   }
 })
-type Layout = Effect.Success<typeof layout>
+type Layout = Effect.Success<ReturnType<typeof layout>>
 export type Shoot = Layout['shoot']
 
 /**
@@ -160,6 +160,8 @@ const sealedEnv = (home: string) => ({
 interface DevServerOptions {
   readonly devArgs?: ReadonlyArray<string>
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where screenshots go (`paths.artifacts` and `paths.shoot`); absent means the app's own `apps/web/artifacts`. A plugin's test passes its `artifacts/`. */
+  readonly artifacts?: string
 }
 
 /**
@@ -168,7 +170,7 @@ interface DevServerOptions {
  * A test that drives its own browser (no Playwright) starts only this.
  */
 export const devServer = Effect.fn('dev server session')(function* (script: string, options: DevServerOptions = {}) {
-  const paths = yield* layout
+  const paths = yield* layout(options.artifacts)
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-' })

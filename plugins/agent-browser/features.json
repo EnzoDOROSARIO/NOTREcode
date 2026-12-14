@@ -86,13 +86,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/thread-browser-panel.system.test.ts",
+          "file": "plugins/agent-browser/test/thread-browser-panel.system.test.ts",
           "test": "shows the frame a real loopback browser captured in all four light and dark cells, and leaves no sidecar behind"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-browser-desktop.png",
-          "phone": "apps/web/artifacts/thread-browser-phone.png"
+          "desktop": "plugins/agent-browser/artifacts/thread-browser-desktop.png",
+          "phone": "plugins/agent-browser/artifacts/thread-browser-phone.png"
         }
       ]
     }

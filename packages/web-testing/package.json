@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./screenshot-write": "./src/screenshot-write.ts",
-    "./scene": "./src/scene.ts"
+    "./scene": "./src/scene.ts",
+    "./checkout": "./src/checkout.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

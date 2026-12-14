@@ -10,7 +10,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/fork-sync.txt"]
+          "recordings": ["plugins/fork-sync/artifacts/fork-sync.txt"]
         }
       },
       "operations": ["fork.status", "fork.fetch", "fork.preview", "fork.sync"],
@@ -41,17 +41,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/fork-sync.system.test.ts",
+          "file": "plugins/fork-sync/test/web-fork-sync.system.test.ts",
           "test": "the status bar says a sync is due and why, and Settings › Fork shows the fork against upstream with its changelog"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/fork-sync/desktop-settings.png",
-          "phone": "apps/web/artifacts/fork-sync/phone-settings.png"
+          "desktop": "plugins/fork-sync/artifacts/desktop-settings.png",
+          "phone": "plugins/fork-sync/artifacts/phone-settings.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/fork-sync.txt"
+          "recording": "plugins/fork-sync/artifacts/fork-sync.txt"
         },
         {
           "kind": "system",

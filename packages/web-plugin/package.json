@@ -110,7 +110,9 @@
     "./thread-views": "./src/thread-views.ts",
     "./presence-reads": "./src/presence-reads.ts",
     "./agent-reads": "./src/agent-reads.ts",
-    "./attachment-reads": "./src/attachment-reads.ts"
+    "./attachment-reads": "./src/attachment-reads.ts",
+    "./testing": "./src/testing-boot.ts",
+    "./testing-registry": "./src/testing-registry.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -128,6 +130,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   }
 }

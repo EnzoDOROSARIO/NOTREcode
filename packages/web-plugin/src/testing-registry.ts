@@ -1,0 +1,158 @@
+/* oxlint-disable antislop/no-export-bag -- this module is the web boot seam's contract: the `WebBoot` a checkout registers, and the one registration it calls; the helpers are named as the browser harness names them, so no call site gains a hop. */
+import type { NodeServices } from '@effect/platform-node/NodeServices'
+import type { Locator, Page } from '@playwright/test'
+import type { Effect, Layer, Schema, Scope } from 'effect'
+
+export interface Viewport {
+  readonly name: string
+  readonly width: number
+  readonly height: number
+  /** The page's `prefers-color-scheme`; omitted means Chromium's default (light). */
+  readonly colorScheme?: 'light' | 'dark'
+  /** A phone's touch screen: touch events and `(hover: none)`, so a tap is not a hover. */
+  readonly touch?: boolean
+}
+
+interface Shoot {
+  (page: Page, name: string): WebEffect<void>
+}
+
+interface SessionPaths {
+  readonly root: string
+  readonly dev: string
+  readonly artifacts: string
+  readonly shoot: Shoot
+}
+
+interface SessionOptions {
+  readonly devArgs?: ReadonlyArray<string>
+  readonly env?: Readonly<Record<string, string | undefined>>
+  /** Chromium flags; `webmcpBrowser` turns on the WebMCP API (`document.modelContext`). */
+  readonly browserArgs?: ReadonlyArray<string>
+  /** The folder this browser chose last for a new thread. */
+  readonly lastFolder?: string
+  /** Where screenshots go (`paths.artifacts` and `paths.shoot`); absent means the app's own `apps/web/artifacts`. */
+  readonly artifacts?: string
+}
+
+interface WebSession {
+  readonly paths: SessionPaths
+  readonly open: (viewport: Viewport, options?: { readonly as?: string }) => WebEffect<Page>
+  readonly openAt: (viewport: Viewport, path: string, options?: { readonly serviceWorkers?: 'allow' | 'block' }) => WebEffect<Page>
+  readonly pageErrors: ReadonlyArray<string>
+  readonly home: string
+}
+
+/** The checkout paths a plugin test may name (`repositoryRootOf` reads them, never a dependency on the app). */
+interface CheckoutPaths {
+  readonly root: string
+  readonly web: string
+  readonly cliMain: string
+  readonly cliBuild: string
+  readonly webBuild: string
+}
+
+interface SeamCaller {
+  (operation: string, input: Schema.Json): Effect.Effect<{ readonly ok: boolean; readonly body: Schema.Json }, never, never>
+}
+
+interface SeamPageTool {
+  readonly name: string
+  readonly title?: string
+  readonly description?: string
+  readonly readOnly: boolean
+  readonly consequential: boolean
+  readonly inputSchema?: Schema.Json
+}
+
+interface SeamToolResult {
+  readonly isError: boolean
+  readonly content: ReadonlyArray<{ readonly text: string }>
+  readonly structuredContent: Schema.Json | undefined
+}
+
+interface SeamPageTools {
+  readonly pairing: string
+  readonly call: (tool: string, input?: Schema.Json) => Effect.Effect<SeamToolResult, never, never>
+  readonly list: Effect.Effect<ReadonlyArray<SeamPageTool>, never, never>
+  readonly request: SeamCaller
+}
+
+type ScriptedFailure = 'rate-limited' | 'overloaded' | 'server' | 'auth' | 'quota' | 'invalid-request'
+
+/** The JSON form of one scripted model turn, as `plugins/models` writes it. */
+interface SerializedTurn {
+  readonly match?: string
+  readonly reasoning?: ReadonlyArray<string>
+  readonly text?: ReadonlyArray<string>
+  readonly toolCalls?: ReadonlyArray<{ readonly id?: string; readonly name: string; readonly params: Schema.Json }>
+  readonly usage?: {
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly cachedTokens?: number
+    readonly reasoningTokens?: number
+  }
+  readonly fail?: ScriptedFailure
+  readonly failAfterParts?: ScriptedFailure
+}
+
+/** The services every browser test provides through `platform` or its own scope. */
+type WebServices = NodeServices | Scope.Scope
+
+type WebEffect<A> = Effect.Effect<A, unknown, WebServices>
+
+type WaitState = 'attached' | 'detached' | 'visible' | 'hidden'
+
+/** What a checkout's `apps/web/test/web-boot.ts` registers: the browser harness a plugin's `test/` drives. */
+interface WebBoot {
+  readonly platform: Layer.Layer<NodeServices>
+  readonly desktop: Viewport
+  readonly phone: Viewport
+  readonly bothViewports: ReadonlyArray<Viewport>
+  readonly modKey: string
+  readonly webmcpBrowser: ReadonlyArray<string>
+  readonly openSession: (script: string, options?: SessionOptions) => WebEffect<WebSession>
+  readonly checkout: WebEffect<CheckoutPaths>
+  readonly openSettings: (page: Page, viewport: Viewport) => WebEffect<void>
+  readonly openThreads: (page: Page, viewport: Viewport) => WebEffect<void>
+  readonly openMenu: (page: Page, viewport: Viewport) => WebEffect<void>
+  readonly settingsTab: (page: Page, name: string) => WebEffect<void>
+  readonly pickOption: (page: Page, id: string, value: string) => WebEffect<void>
+  readonly fill: (page: Page, selector: string, value: string) => WebEffect<void>
+  readonly pressKey: (page: Page, key: string) => WebEffect<void>
+  readonly click: (page: Page, role: 'button' | 'tab', name: string) => WebEffect<void>
+  readonly text: (page: Page, selector: string) => WebEffect<string>
+  readonly count: (page: Page, selector: string, text: string) => WebEffect<number>
+  readonly seeText: (page: Page, selector: string, text: string) => WebEffect<void>
+  readonly seeAttached: (page: Page, selector: string) => WebEffect<void>
+  readonly seeGone: (page: Page, selector: string) => WebEffect<void>
+  readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>
+  readonly waitStep: (options: {
+    readonly page: Page
+    readonly step: string
+    readonly locator: Locator
+    readonly state?: WaitState
+    readonly timeout?: number
+  }) => WebEffect<void>
+  readonly composerValue: (locator: Locator) => Promise<string>
+  readonly pairedTools: (page: Page, viewport: Viewport) => WebEffect<SeamPageTools>
+  readonly pageCaller: (page: Page) => WebEffect<SeamCaller>
+  readonly notreCli: (home: string, args: ReadonlyArray<string>) => WebEffect<string>
+  readonly servedBundle: WebEffect<string>
+  readonly setupLeft: <C extends object>(
+    config: C & { readonly plugins?: { readonly builtin?: object } },
+  ) => C & { readonly plugins: { readonly builtin?: object } }
+  readonly scriptedTurns: (turns: ReadonlyArray<SerializedTurn>) => string
+  readonly shootInto: (options: { readonly directory: string }) => (page: Page, name: string) => WebEffect<void>
+  readonly writeScreenshotReported: (options: { readonly file: string; readonly bytes: Uint8Array }) => WebEffect<void>
+}
+
+let registered: WebBoot | undefined
+
+/** The web boot a checkout registers once, before a plugin test drives the app. */
+export const registerWebBoot = (candidate: WebBoot): void => {
+  registered = candidate
+}
+
+/** The registered boot, when a checkout loaded it. */
+export const registeredWebBoot = (): WebBoot | undefined => registered
