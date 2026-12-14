@@ -143,7 +143,7 @@ const loginToken = (options: { readonly home: string; readonly url: string; read
 const assertTargets = (page: Page, viewport: Viewport) =>
   Effect.promise(async () => {
     const least = viewport.touch === true ? 44 : 28
-    for (const control of await page.locator(viewport.touch === true ? `${chip} button, ${panel} button` : `${panel} button`).all()) {
+    for (const control of await page.locator(viewport.touch === true ? `${chip} button:visible, ${panel} button` : `${panel} button`).all()) {
       const box = await control.boundingBox()
       assert.isNotNull(box)
       assert.isAtLeast(box.height, least, `a control is a ${least} px target`)
@@ -194,6 +194,29 @@ const pressControl = (control: ReturnType<Page['getByRole']>) =>
     await control.focus()
     await control.press('Enter')
   })
+
+/** The width the shell's phone layout starts at: below it the status bar lives in the sidebar drawer. */
+const phoneWidth = 768
+
+/** The chip sits in the status bar; on a phone that bar shows in the open drawer's foot. */
+const openStatusRow = (page: Page, viewport: Viewport) =>
+  viewport.width < phoneWidth
+    ? Effect.gen(function* () {
+        if ((yield* Effect.promise(() => page.locator('[data-sidebar="open"]').count())) === 0) {
+          yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
+          yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
+        }
+      })
+    : Effect.void
+
+/** Closes the phone drawer by pressing the scrim beside it, so the layout behind it takes presses again. */
+const closeStatusDrawer = (page: Page, viewport: Viewport) =>
+  viewport.width < phoneWidth
+    ? Effect.gen(function* () {
+        yield* Effect.promise(() => page.mouse.click(viewport.width - 8, Math.round(viewport.height / 2)))
+        yield* Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor({ timeout: 10_000 }))
+      })
+    : Effect.void
 
 /** The wider screen opens a panel from its group menu; a phone has no chooser in v1, so it uses the page action. */
 const openClientsPanel = (page: Page, viewport: Viewport) =>
@@ -272,6 +295,7 @@ describe('web: server clients', () => {
             const page = yield* openAt(viewport, '/', { serviceWorkers: 'block' })
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             yield* openThreads(page, viewport)
+            yield* openStatusRow(page, viewport)
             // Nothing remote is connected yet: the status bar shows nothing, not an empty chip.
             yield* seeAttached(page, hiddenChip)
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'no chip while nothing remote is connected')
@@ -304,6 +328,7 @@ describe('web: server clients', () => {
             // Owner round 22 (r22-img1): the list is the kit's popover, closed by a press outside or Escape.
             if (viewport.width >= 768) yield* seePopoverContract({ page, trigger: page.locator('#server-clients-chip'), name: 'Clients' })
 
+            yield* closeStatusDrawer(page, viewport)
             yield* openClientsPanel(page, viewport)
             yield* seeAttached(page, panel)
             const device = page.locator('[data-device-group="live"] [data-server-device]', { hasText: 'remote-cli' })
