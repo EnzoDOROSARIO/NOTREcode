@@ -141,10 +141,13 @@ describe('reading status rows', () => {
   it.effect('carries the rows beside the label, and sends the probe input only when a live check is asked', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo])
-      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, {}), [
+      // A bar offers a hidden item off, so asking without `includeHidden` must not run its query at all: the test's own
+      // assertion is what a status line pays, the `includeHidden` reads are what `notre status` pays.
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, {}), [], 'a hidden item costs no read')
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { includeHidden: true }), [
         { id: 'demo.rows', text: '1 rows', tone: null, section: 'Elsewhere', lines: ['here'], hidden: true },
       ])
-      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { probe: true }), [
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { probe: true, includeHidden: true }), [
         { id: 'demo.rows', text: '2 rows', tone: null, section: 'Elsewhere', lines: ['here', 'there'], hidden: true },
       ])
     }).pipe(Effect.scoped),

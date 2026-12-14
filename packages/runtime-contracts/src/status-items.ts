@@ -148,7 +148,12 @@ const fillThread = (input: Record<string, Schema.Json>, threadId: string) => Rec
 
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: { readonly threadId?: string | undefined; readonly probe?: boolean; readonly timeoutMillis?: number | undefined } = {},
+  options: {
+    readonly threadId?: string | undefined
+    readonly probe?: boolean
+    readonly includeHidden?: boolean | undefined
+    readonly timeoutMillis?: number | undefined
+  } = {},
 ): Effect.Effect<ReadonlyArray<StatusItemText>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
@@ -156,6 +161,9 @@ const read = <E>(
       Effect.forEach(
         items,
         item => {
+          // A bar offers a hidden item off, so a status line reads none of them: only a reader that lists every item (`notre
+          // status`) pays for its query, and a hidden item whose query reads another plugin is then a read nobody asked for.
+          if (item.hiddenByDefault === true && options.includeHidden !== true) return Effect.succeed([])
           const declared = (options.probe === true ? item.query.probe : undefined) ?? item.query.input ?? {}
           const input = namesThread(declared) && options.threadId === undefined ? item.query.withoutThread : declared
           if (input === undefined) return Effect.succeed([])

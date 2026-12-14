@@ -170,6 +170,7 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
               StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), {
                 threadId: input.threadId,
                 probe: input.probe === true,
+                includeHidden: input.includeHidden === true,
                 timeoutMillis: input.timeoutMillis,
               }),
             ),

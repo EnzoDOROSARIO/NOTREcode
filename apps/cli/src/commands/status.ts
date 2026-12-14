@@ -114,7 +114,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
       const { builtin } = info.plugins
       const context = (yield* contextFromEnvironment).filter(([, value]) => value !== undefined)
       // A runtime without the layout plugin serves no status items: `null` in `--json`, and one line saying so below.
-      const statusItems = yield* caller.invokeEncoded('ui.statusItems', probe ? { probe: true } : {}).pipe(
+      const statusItems = yield* caller.invokeEncoded('ui.statusItems', probe ? { probe: true, includeHidden: true } : { includeHidden: true }).pipe(
         Effect.flatMap(decodeStatusItems),
         Effect.orElseSucceed(() => null),
       )
