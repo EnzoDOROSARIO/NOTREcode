@@ -11,10 +11,10 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
+import { distributionEntriesPlugin, readDistributionEntries } from '../../tooling/composition/distribution-entries.ts'
 import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.ts'
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
-import { distributionEntriesPlugin, readDistributionEntries } from './distribution-entries.ts'
 import { publishDist } from './dist-swap.ts'
 import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
@@ -170,7 +170,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   if (homeless.length > 0)
     return yield* new BuildFailed({
       message: `no chunk carries the built-in entry of ${homeless.join(', ')}`,
-      hint: 'Check that apps/cli/distribution-entries.ts still replaces packages/runtime/src/distribution-bundle.ts in this build.',
+      hint: 'Check that tooling/composition/distribution-entries.ts still replaces packages/runtime/src/distribution-bundle.ts in this build.',
     })
   yield* fs.writeFileString(path.join(stage, 'plugin-index.json'), `${JSON.stringify(releaseIndex, null, 2)}\n`)
   const unknown = releaseIndex.commands.filter(row => row.closure.status === 'unknown').length
