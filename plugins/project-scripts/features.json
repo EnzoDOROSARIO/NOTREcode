@@ -9,13 +9,13 @@
       "evidence": {
         "web": {
           "scenes": ["project-scripts-populated"],
-          "screenshots": ["apps/web/artifacts/additions/a4/desktop-01-scripts-menu.png", "apps/web/artifacts/additions/a4/phone-01-scripts.png"],
+          "screenshots": ["plugins/project-scripts/artifacts/desktop-01-scripts-menu.png", "plugins/project-scripts/artifacts/phone-01-scripts.png"],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/project-scripts.txt"]
+          "recordings": ["plugins/project-scripts/artifacts/project-scripts.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -49,12 +49,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/additions/a4/desktop-01-scripts-menu.png",
-          "phone": "apps/web/artifacts/additions/a4/phone-01-scripts.png"
+          "desktop": "plugins/project-scripts/artifacts/desktop-01-scripts-menu.png",
+          "phone": "plugins/project-scripts/artifacts/phone-01-scripts.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/project-scripts.txt"
+          "recording": "plugins/project-scripts/artifacts/project-scripts.txt"
         }
       ]
     }
