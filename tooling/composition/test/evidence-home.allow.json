@@ -40,7 +40,6 @@
     "plugins/inbox": 16,
     "plugins/inspect": 4,
     "plugins/instructions": 3,
-    "plugins/integration-queue": 2,
     "plugins/invites": 17,
     "plugins/launcher": 36,
     "plugins/leftovers": 8,
