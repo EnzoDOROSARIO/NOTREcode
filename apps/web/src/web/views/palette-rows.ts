@@ -87,27 +87,51 @@ const qualityOf = (row: PaletteRow, query: string): { readonly tier: number; rea
 }
 
 /**
- * The rows a query names, best match first, as Raycast's and Linear's command menus order them: the group never puts a
- * worse match above a better one, and this palette's own group (what the focused thread can do now) leads a tie.
+ * One row and how well the query names it, or `null` for a row no word of the query names. A scope's row that matched
+ * inside the plugin's own index (a message whose text holds the query, a thread body) has no visible match: it keeps its
+ * place after every row the query names in its face, under the lowest tier (`unseen`).
  */
-const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray<PaletteRow> => {
-  const needle = query.trim()
-  if (needle === '') return rows
+interface RankedRow {
+  readonly row: PaletteRow
+  readonly quality: { readonly tier: number; readonly at: number } | null
+  readonly index: number
+}
+
+/** The quality a row the query names only inside the plugin's index gets: under every word its face shows. */
+const unseen = { tier: 0, at: 0 } as const
+
+/** The rows of one list with their quality, dropping the ones a query does not name at all. */
+const ranked = (rows: ReadonlyArray<PaletteRow>, query: string, keep: ReadonlyArray<PaletteRow> = []): ReadonlyArray<RankedRow> =>
+  rows.flatMap((row, index) => {
+    const quality = qualityOf(row, query)
+    if (quality === null && !keep.includes(row)) return []
+    return [{ row, index, quality: quality ?? unseen }]
+  })
+
+/**
+ * The rows a query names, best match first, as Raycast's and Linear's command menus order them: the group never puts a
+ * worse match above a better one, and this palette's own group (what the focused thread can do now) leads a tie. A
+ * query is one flat list (council 2026-12-14), so a thread whose title starts the typed word leads the commands that
+ * merely hold it somewhere.
+ */
+const orderRanked = (entries: ReadonlyArray<RankedRow>): ReadonlyArray<PaletteRow> => {
   const contextual = (row: PaletteRow) => (row.group === groups.context ? 0 : 1)
-  return rows
-    .flatMap((row, index) => {
-      const quality = qualityOf(row, needle)
-      return quality === null ? [] : [{ row, index, quality }]
-    })
+  return [...entries]
     .sort(
       (left, right) =>
-        right.quality.tier - left.quality.tier ||
+        (right.quality?.tier ?? 0) - (left.quality?.tier ?? 0) ||
         left.row.label.length - right.row.label.length ||
-        left.quality.at - right.quality.at ||
+        (left.quality?.at ?? 0) - (right.quality?.at ?? 0) ||
         contextual(left.row) - contextual(right.row) ||
         left.index - right.index,
     )
     .map(entry => entry.row)
+}
+
+const rankRows = (rows: ReadonlyArray<PaletteRow>, query: string): ReadonlyArray<PaletteRow> => {
+  const needle = query.trim()
+  if (needle === '') return rows
+  return orderRanked(ranked(rows, needle))
 }
 
 /**
@@ -632,7 +656,14 @@ export class PaletteRows {
         ].sort((left, right) => left.rank - right.rank)
         return ranked.map(entry => entry.row)
       }
-      return [...leading, ...actions, ...captureActions(scoped.scopes, query), ...scopes, ...operationsRow(query, tools.length), ...creates]
+      // One flat ranked list across the commands and the scopes' rows (council 2026-12-14): a thread title that starts the
+      // typed word outranks a command that only holds it inside another one. A scope row the plugin matched in its own
+      // index (a message body) keeps a place under every row the query names in its face, and the create rows stay last.
+      const rankedRows = orderRanked([
+        ...ranked([...leading, ...actions, ...operationsRow(query, tools.length)], query),
+        ...ranked(scopes, query, scopes),
+      ])
+      return [...rankedRows, ...captureActions(scoped.scopes, query), ...creates]
     }
     const context = actions.filter(row => row.group === groups.context)
     // A row's curated actions lead Everything (⌘K on a focused row), then the scopes' recent rows and every verb.

@@ -53,6 +53,19 @@ const context: PaletteContext = {
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
 const rowsOf = (input: Omit<Parameters<typeof PaletteRows.rows>[0], 'actions'>) => PaletteRows.rows({ ...input, actions: shellActions })
 
+/** A command whose label only starts the word a thread's title names: the loose hit a title keeps its place above. */
+const plannerCommand = {
+  _tag: 'PageCommand' as const,
+  plugin: 'fixture',
+  id: 'page.fixture.planner',
+  title: 'Planner',
+  description: 'Opens the planner.',
+  input: { type: 'object' as const, properties: {}, required: [] },
+  authority: 'any' as const,
+  run: { _tag: 'OpenPanel' as const, kind: 'fixture.planner', params: {} },
+  palette: [{ label: 'Planner', keywords: 'planner week schedule', input: {} }],
+}
+
 describe('command palette rows', () => {
   it('lists the page actions at rest, adding the pending and running ones', () => {
     const rows = rowsOf({ query: '', scoped: threadRow('t2', 'Other thread'), context })
@@ -161,6 +174,22 @@ describe('command palette rows', () => {
   // keywords say “workspace”) above “Open Work”, because the This thread group was listed whole above the Actions one.
   // Raycast and Linear rank by how well a row matches, across groups: an exact label word beats a keyword prefix, and a
   // group heading never outranks a better match under it.
+  it('ranks a thread title that starts the query above a command that only holds it inside a word (council r4)', () => {
+    // The council typed “plan”: “Open Plans” and commands whose keywords hold it led the thread “Plan the palette
+    // redesign”, because a scope's rows were listed after every command without being ranked (council 2026-12-14).
+    const removeKind = pageRegistry.registerPageCommand(plannerCommand)
+    try {
+      const labels = PaletteRows.rows({ query: 'plan', context, actions: pageActions(), scoped: threadRow('th-1', 'Plan the palette redesign') }).map(
+        row => row.label,
+      )
+      assert.strictEqual(labels[0], 'Plan the palette redesign', 'the title whose word is the query leads')
+      // The command whose label only starts the word keeps its place under the exact title hit, not above it.
+      assert.isAbove(labels.indexOf('Planner'), 0, 'the prefix command follows the exact title hit')
+    } finally {
+      removeKind()
+    }
+  })
+
   it('ranks an exact label word above a keyword match in another group (owner 2026-12-08)', () => {
     const removes = [
       pageRegistry.registerPageCommand(landCommand),
@@ -435,10 +464,12 @@ describe('command palette rows', () => {
       byLink.filter(row => row.key.startsWith('scope:')).map(row => row.key),
       ['scope:threads.threads:t2', 'scope:threads.messages:t3'],
     )
-    assert.notStrictEqual(
+    // A title that starts the typed word now leads (council 2026-12-14, the council r4 verdict): a text match used to
+    // keep its place under every action, so a thread named by the query fell below commands that only held it.
+    assert.strictEqual(
       rowsOf({ query: 'approve', scoped: threadRow('t2', 'approve the plan'), context })[0]?.key,
       'scope:threads.threads:t2',
-      'a text match keeps its place after the actions',
+      'a word-start title hit leads the actions',
     )
   })
 
