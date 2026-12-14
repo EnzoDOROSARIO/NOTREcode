@@ -263,7 +263,10 @@ describe('the unit shard selection', () => {
     () =>
       Effect.gen(function* () {
         yield* reset
-        yield* edit('b.test.ts', `${yield* fixture.fs.readFileString(fixture.path.join(fixture.dir, 'b.test.ts'))}\n// a tracked edit\n`)
+        // A real edit to the test's own assertion: a comment-only edit is inert by design (`test-select-inert`), and this
+        // case is about a changed test file being named once, not about what a comment reaches.
+        const before = yield* fixture.fs.readFileString(fixture.path.join(fixture.dir, 'b.test.ts'))
+        yield* edit('b.test.ts', before.replace('expect(other).toBeGreaterThan(0)', 'expect(other).toBeGreaterThan(1)'))
         const lists = yield* threeShards
         // Each shard names the edited file exactly once; `--shard` is what divides them between the three jobs.
         expect(lists).toStrictEqual([['b.test.ts'], ['b.test.ts'], ['b.test.ts']])
@@ -281,7 +284,8 @@ describe('the unit shard selection', () => {
     () =>
       Effect.gen(function* () {
         yield* reset
-        yield* edit('b.test.ts', `${yield* fixture.fs.readFileString(fixture.path.join(fixture.dir, 'b.test.ts'))}\n// a tracked edit\n`)
+        const before = yield* fixture.fs.readFileString(fixture.path.join(fixture.dir, 'b.test.ts'))
+        yield* edit('b.test.ts', before.replace('expect(other).toBeGreaterThan(0)', 'expect(other).toBeGreaterThan(1)'))
         const path = fixture.path
         const published = yield* fixture.fs.makeTempDirectory({ prefix: 'notrecode-unit-shard-next-' })
         // A warm run: each shard restored the baseline, ran its share of the selection with the real runner, and
