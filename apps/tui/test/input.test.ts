@@ -337,6 +337,23 @@ describe('slash commands in the composer', () => {
 })
 
 describe('mouse (SGR 1006 reports)', () => {
+  it('three wheel notches up move the transcript back nine rows from the tail', () => {
+    // The tmux system test's own shape: one agent reply of 120 numbered rows, read from the tail at 80x24.
+    const reply = Array.from({ length: 120 }, (_, index) => `line ${String(index + 1).padStart(3, '0')} of the transcript`).join('\n')
+    const tui = drive(base({ messages: [message(1, 'human', 'hello from tmux'), message(2, 'agent', reply)] }))
+    const topRow = () => {
+      const match = /line (\d{3}) of the transcript/u.exec(tui.screen)
+      return match === null ? undefined : Number(match[1])
+    }
+    const before = topRow()
+    assert.isDefined(before, `the reply drew no numbered row:\n${tui.screen}`)
+    const cell = tui.find(`line ${String(Number(before) + 3).padStart(3, '0')} of the transcript`)
+    for (let notch = 1; notch <= 3; notch++) {
+      tui.mouse(64, cell.x, cell.y)
+      assert.strictEqual(topRow(), Number(before) - notch * 3, `wheel notch ${notch} of three did not move the transcript back ${notch * 3} rows`)
+    }
+  })
+
   it('wheel scrolls the timeline; a click on an item selects it; a sidebar click opens a thread', () => {
     const tui = drive(
       base({ messages: Array.from({ length: 30 }, (_, index) => message(index + 1, index % 2 === 0 ? 'human' : 'agent', `line ${index + 1}`)) }),
