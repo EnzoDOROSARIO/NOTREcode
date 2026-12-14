@@ -46,18 +46,18 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/draft-suggestions.test.ts",
+          "file": "plugins/starters/test/draft-suggestions.test.ts",
           "test": "draws three named one-line rows above the composer, which stays inside the 80×24 frame"
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/draft-suggestions.test.ts",
+          "file": "plugins/starters/test/draft-suggestions.test.ts",
           "test": "ctrl+1 and ctrl+2 put the prompt in the composer without sending, carets at the end"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/starter-tasks-desktop-light-02-tasks.png",
-          "phone": "apps/web/artifacts/starter-tasks-phone-light-02-tasks.png"
+          "desktop": "plugins/starters/artifacts/starter-tasks-desktop-light-02-tasks.png",
+          "phone": "plugins/starters/artifacts/starter-tasks-phone-light-02-tasks.png"
         }
       ]
     }

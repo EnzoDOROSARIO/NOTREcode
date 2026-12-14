@@ -117,6 +117,10 @@ const plan = (options: {
   readonly targets: ReadonlyArray<UiTarget>
   readonly snapshots: ReadonlyArray<string>
   readonly snapshotDirectory: string
+  /** A plugin's own snapshots directory, when its TUI tests keep them inside the plugin instead of the app. */
+  readonly snapshotDirectories?: Readonly<Record<string, string>> | undefined
+  /** Each snapshots directory's file names, keyed by directory (`snapshotDirectory` included). */
+  readonly snapshotsIn?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
   readonly inputs: ProofInputs
 }): Plan => {
   const rows = new Map(options.operations.map(row => [row.operation, row]))
@@ -138,7 +142,10 @@ const plan = (options: {
       if (owed(feature, 'web')) webPlugins.add(catalog.plugin)
       if (owed(feature, 'tui')) {
         const prefix = options.inputs.snapshotPrefix[catalog.plugin] ?? catalog.plugin
-        const pair = tuiPair({ prefix, snapshots: options.snapshots, directory: options.snapshotDirectory })
+        const own = options.snapshotDirectories?.[catalog.plugin]
+        const pair =
+          (own === undefined ? undefined : tuiPair({ prefix, snapshots: options.snapshotsIn?.get(own) ?? [], directory: own })) ??
+          tuiPair({ prefix, snapshots: options.snapshots, directory: options.snapshotDirectory })
         if (pair !== undefined) tui[`${catalog.plugin}/${feature.id}`] = pair
       }
     }

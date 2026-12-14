@@ -1,11 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { tuiCallOp, tuiPairOp, tuiToolsOp } from '@notrecode/tui-mcp/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
+import { localConnection } from '@notrecode/sdk'
+import { runTui, makeFrames, makeTestTerminal, scratchHome } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The terminal pairs itself: a running `notre tui` opens a lease on its own connection, shows its id in the status line,

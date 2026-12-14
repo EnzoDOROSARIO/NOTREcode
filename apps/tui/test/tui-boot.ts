@@ -1,6 +1,8 @@
 import { registerTuiBoot } from '@notrecode/cli-plugin/testing/tui-registry'
 import { localConnection } from '@notrecode/sdk'
 
+export type { Connection } from '@notrecode/sdk/client'
+
 import { TuiActions } from '../src/app/actions.ts'
 import { runCommand } from '../src/app/commands.ts'
 import { Layout } from '../src/app/layout.ts'

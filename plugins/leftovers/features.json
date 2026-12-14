@@ -15,12 +15,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-leftovers.test.ts",
+          "file": "plugins/leftovers/test/screen-leftovers.test.ts",
           "test": "groups each row under its owner, its removability or its blocker, and removes the picked one after a second press"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/leftovers-preview.txt"
+          "recording": "plugins/leftovers/artifacts/leftovers-preview.txt"
         }
       ]
     },
@@ -43,7 +43,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/leftovers-remove.txt"
+          "recording": "plugins/leftovers/artifacts/leftovers-remove.txt"
         }
       ]
     },
@@ -76,7 +76,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/leftovers-preview.txt"
+          "recording": "plugins/leftovers/artifacts/leftovers-preview.txt"
         }
       ]
     },
@@ -108,8 +108,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-leftovers-panel-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-leftovers-panel-phone-390-dark.png"
+          "desktop": "plugins/leftovers/artifacts/scene-leftovers-panel-1280-dark.png",
+          "phone": "plugins/leftovers/artifacts/scene-leftovers-panel-phone-390-dark.png"
         }
       ]
     },
@@ -163,8 +163,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-leftovers-panel-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-leftovers-panel-phone-390-dark.png"
+          "desktop": "plugins/leftovers/artifacts/scene-leftovers-panel-1280-dark.png",
+          "phone": "plugins/leftovers/artifacts/scene-leftovers-panel-phone-390-dark.png"
         }
       ]
     }

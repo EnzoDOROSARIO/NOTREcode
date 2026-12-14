@@ -1,14 +1,7 @@
 import { assert, describe, expect, it } from '@effect/vitest'
 import { OperationDenied, resolutionError } from '@notrecode/kernel/errors'
-import type { Connection } from '@notrecode/sdk/client'
 import { Effect, type Schema, Stream } from 'effect'
-import { runCommand } from '../src/app/commands.ts'
-import { Layout } from '../src/app/layout.ts'
-import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
-import { darkTheme } from '../src/app/theme.ts'
-import { view } from '../src/app/view.ts'
-import { Canvas } from '../src/render/screen.ts'
-import { makeRawDriver } from './harness.ts'
+import { runCommand, Layout, type Model, type Msg, type Connection, TuiModel, darkTheme, view, Canvas, makeRawDriver } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * VISION 2.14: an empty thread offers the rows plugins declare (`DraftSuggestion`: the starters plugin's three tasks for

@@ -5,8 +5,10 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

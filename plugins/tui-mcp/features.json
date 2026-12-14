@@ -25,7 +25,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/pairing.test.ts",
+          "file": "plugins/tui-mcp/test/pairing-controller.test.ts",
           "test": "shows its lease in the status line, replaces it after a plugin generation, and revokes it from the palette"
         }
       ]
@@ -39,12 +39,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/tui/test/actions.test.ts",
+          "file": "plugins/tui-mcp/test/actions.test.ts",
           "test": "opens a screen this connection offers, and refuses an id it does not"
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/actions.test.ts",
+          "file": "plugins/tui-mcp/test/actions.test.ts",
           "test": "reads the frame the person sees, and refuses an input that does not match its schema"
         },
         {
@@ -54,7 +54,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/pairing.test.ts",
+          "file": "plugins/tui-mcp/test/pairing-controller.test.ts",
           "test": "lists the terminal’s actions, reads the frame, opens a screen for real, and refuses what a person decides"
         }
       ]
@@ -78,7 +78,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/actions.test.ts",
+          "file": "plugins/tui-mcp/test/actions.test.ts",
           "test": "runs a palette row a person could pick, and refuses the ones that decide"
         }
       ]

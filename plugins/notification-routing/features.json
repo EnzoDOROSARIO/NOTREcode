@@ -138,8 +138,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-notification-routing-populated-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-notification-routing-phone-390-dark.png"
+          "desktop": "plugins/notification-routing/artifacts/scene-notification-routing-populated-1280-dark.png",
+          "phone": "plugins/notification-routing/artifacts/scene-notification-routing-phone-390-dark.png"
         }
       ]
     },
@@ -163,7 +163,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-notification-rules.test.ts",
+          "file": "plugins/notification-routing/test/screen-notification-rules.test.ts",
           "test": "lists quiet hours and every kind under desktop, flips one kind with t and turns quiet hours on with q (80x24)"
         }
       ],
@@ -171,8 +171,8 @@
         "tui": {
           "scenes": ["notification-routing-populated"],
           "screenshots": [
-            "apps/tui/test/__screens__/flow-notification-routing-opened-80x24.txt",
-            "apps/tui/test/__screens__/flow-notification-routing-opened-120x40.txt"
+            "plugins/notification-routing/test/__screens__/flow-notification-routing-opened-80x24.txt",
+            "plugins/notification-routing/test/__screens__/flow-notification-routing-opened-120x40.txt"
           ],
           "recordings": []
         }

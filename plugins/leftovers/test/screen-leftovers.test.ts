@@ -3,12 +3,9 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type KindReport, type Leftover, leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
-import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { callsUntil, frameMatching } from './screen-frames.ts'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, callsUntil, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Leftovers screen: the plugin's own `tui/leftovers` module, opened through `/leftovers` in the real TUI loop, over a

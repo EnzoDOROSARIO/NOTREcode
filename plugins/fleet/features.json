@@ -21,7 +21,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-fleet.test.ts",
+          "file": "plugins/fleet/test/screen-fleet.test.ts",
           "test": "lists the worker the coordinator leased, with its platform, its slots and its lease, and offers no way to enroll or run"
         }
       ]

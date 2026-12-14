@@ -151,7 +151,7 @@ keeps working; an artifact's size is its own and needs no plugin.
 exposures and the Settings module; `test/owned.test.ts` covers the ledger itself against real pids and real folders (a live
 owner is not listed, a dead one is, a reused pid is refused, a folder without the marker is kept, an unreadable ledger fails
 its kind). `packages/runtime/test/leftovers-builtin.test.ts` covers the built-in in a booted runtime
-(its Settings section and the default kinds), and `apps/tui/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
+(its Settings section and the default kinds), and `plugins/leftovers/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
 sections, the armed `x` and the reload after the removal result. Each owner's `test/leftovers*.test.ts` covers its own kind
 against the real operation; the `system` ones start a real supervisor, a real JJ repository and real workspaces.
 

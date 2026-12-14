@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

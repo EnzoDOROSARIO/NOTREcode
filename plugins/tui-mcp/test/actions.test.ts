@@ -1,14 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Thread } from '@notrecode/threads/contracts'
-import { TuiActions } from '../src/app/actions.ts'
-import { step } from '../src/app/loop.ts'
-import { type Model, type Msg, TuiModel, emptyField } from '../src/app/model.ts'
 import type { Schema } from 'effect'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
-import { darkTheme } from '../src/app/theme.ts'
-import { view } from '../src/app/view.ts'
-import { ScreenRegistry } from '../src/app/screens/index.ts'
 import pluginsSpec from '@notrecode/plugin-manager/tui/plugins'
+import { TuiActions, step, type Model, type Msg, TuiModel, emptyField, darkTheme, view, ScreenRegistry } from '@notrecode/cli-plugin/testing/tui'
 
 /** The Plugins screen is plugin-manager's: registered as its first `/plugins` would load it. */
 ScreenRegistry.remember(pluginsSpec)

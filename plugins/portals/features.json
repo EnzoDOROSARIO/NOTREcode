@@ -37,13 +37,13 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-portals.test.ts",
+          "file": "plugins/portals/test/screen-portals.test.ts",
           "test": "reads the real portals plugin: the portal this thread opened, and nothing of another thread’s"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portals-01-panel-desktop.png",
-          "phone": "apps/web/artifacts/portals-01-panel-phone.png"
+          "desktop": "plugins/portals/artifacts/portals-01-panel-desktop.png",
+          "phone": "plugins/portals/artifacts/portals-01-panel-phone.png"
         }
       ]
     },
@@ -83,8 +83,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portals-02-rows-desktop.png",
-          "phone": "apps/web/artifacts/portals-02-rows-phone.png"
+          "desktop": "plugins/portals/artifacts/portals-02-rows-desktop.png",
+          "phone": "plugins/portals/artifacts/portals-02-rows-phone.png"
         }
       ]
     },
@@ -119,8 +119,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portals-02-rows-desktop.png",
-          "phone": "apps/web/artifacts/portals-02-rows-phone.png"
+          "desktop": "plugins/portals/artifacts/portals-02-rows-desktop.png",
+          "phone": "plugins/portals/artifacts/portals-02-rows-phone.png"
         }
       ]
     },
@@ -155,8 +155,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portals-04-confirm-desktop.png",
-          "phone": "apps/web/artifacts/portals-04-confirm-phone.png"
+          "desktop": "plugins/portals/artifacts/portals-04-confirm-desktop.png",
+          "phone": "plugins/portals/artifacts/portals-04-confirm-phone.png"
         }
       ]
     },
@@ -196,8 +196,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portals-03-link-desktop.png",
-          "phone": "apps/web/artifacts/portals-03-link-phone.png"
+          "desktop": "plugins/portals/artifacts/portals-03-link-desktop.png",
+          "phone": "plugins/portals/artifacts/portals-03-link-phone.png"
         }
       ]
     },

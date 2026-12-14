@@ -1274,8 +1274,8 @@
     "fleet/workers": {
       "tui": {
         "files": [
-          "apps/tui/test/__screens__/flow-fleet-80x24.txt",
-          "apps/tui/test/__screens__/flow-fleet-wide-120x40.txt"
+          "plugins/fleet/test/__screens__/flow-fleet-80x24.txt",
+          "plugins/fleet/test/__screens__/flow-fleet-wide-120x40.txt"
         ],
         "from": [
           "snapshot:flow-fleet-80x24",

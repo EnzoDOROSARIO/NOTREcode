@@ -90,6 +90,7 @@ const repoRoot = Effect.gen(function* () {
 })
 
 const snapshotDirectory = 'apps/tui/test/__screens__'
+const pluginSnapshotDirectory = (plugin: string) => `plugins/${plugin}/test/__screens__`
 
 const loadCatalogs = Effect.fn('proofs catalogs')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
@@ -367,10 +368,30 @@ const program = Effect.gen(function* () {
   const inputs = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ProofInputs))(
     yield* fs.readFileString(path.join(root, 'verification', 'src', 'proofs', 'inputs.json')),
   )
-  const snapshots = yield* fs.readDirectory(path.join(root, snapshotDirectory))
+  const snapshots = yield* fs.readDirectory(path.join(root, snapshotDirectory)).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const snapshotDirectories: Record<string, string> = {}
+  const snapshotsIn = new Map<string, ReadonlyArray<string>>([[snapshotDirectory, snapshots]])
+  for (const plugin of new Set(catalogs.map(catalog => catalog.plugin))) {
+    const directory = pluginSnapshotDirectory(plugin)
+    if (!(yield* fs.exists(path.join(root, directory)).pipe(Effect.orElseSucceed(() => false)))) continue
+    const names = yield* fs.readDirectory(path.join(root, directory)).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    if (names.length === 0) continue
+    snapshotDirectories[plugin] = directory
+    snapshotsIn.set(directory, names)
+  }
   const existing = yield* readIndex(root)
   const planWith = (targets: ReadonlyArray<UiTarget>) =>
-    ProofPlans.plan({ catalogs, operations: builtinOperations, paths: commandPaths(), targets, snapshots, snapshotDirectory, inputs })
+    ProofPlans.plan({
+      catalogs,
+      operations: builtinOperations,
+      paths: commandPaths(),
+      targets,
+      snapshots,
+      snapshotDirectory,
+      snapshotDirectories,
+      snapshotsIn,
+      inputs,
+    })
   /** The index over the files on disk now: every file the plan names is checked once. */
   const indexText = Effect.fn('proofs index')(function* (plan: Plan, targets: ReadonlyArray<UiTarget>) {
     const named = [

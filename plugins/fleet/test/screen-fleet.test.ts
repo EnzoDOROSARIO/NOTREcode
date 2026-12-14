@@ -3,13 +3,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { runWorker } from '@notrecode/fleet'
-import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, Fiber, FileSystem, Layer, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
 import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Fleet screen (channel-parity rank 8, the TUI half): a read-only list of the workers this installation's coordinator
