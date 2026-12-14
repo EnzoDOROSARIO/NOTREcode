@@ -34,6 +34,7 @@
     "tooling/composition",
     "tooling/fleet-lead",
     "tooling/gate-cache",
+    "tooling/land-queue",
     "tooling/land",
     "tooling/our-free-model",
     "tooling/quarantine",

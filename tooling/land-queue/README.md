@@ -223,6 +223,77 @@ The backfill reads the verdicts that carry a gate time (2026-12-06 evening onwar
 `=== <time> git-batch` header and folds a pushed batch into one record. On 2026-12-07 at 10:17 it found 99 gates: p50
 4m44s, p90 9m25s, 70 % of them the whole unit project (added 29, toolchain 24, unrecorded input 14, deleted 2).
 
+## The honest refusal report
+
+The refusal numbers used to come from an unversioned script over the same three files, and two holes made them unusable
+as a baseline: a row the queue writes as `refused` may hold no verdict at all (a timeout, a host that answered nothing, a
+commit the push never received), and a line enqueued again after a refusal writes a second `refused` row for the one
+submission. `report.ts` reconciles both before counting anything: every gate entry gets one terminal verdict, a requeue is
+an attempt of one submission, a hold is a hold, and an abandoned line is an abandoned submission counted apart.
+
+```sh
+node tooling/land-queue/report.ts --state <queue state dir> [--reds <dir>] [--since <time>] [--until <time>] \
+  [--files <tsv>] [--ops <queue-ops.log>] [--gates <gates.jsonl>] [--offset <+HH:MM>] [--json | --rows]
+```
+
+**The `--state` contract.** The report reads a directory, never a path of its own, and never writes:
+
+1. `ledger.tsv` (required) — `<seq> <time> <branch> <state> <detail>`. `state` is the queue's own: `queued`, `running`,
+   `pushed`, `refused`, `host-failed`, `cancelled`, and `held` for a queue that parks a line. `seq` names an entry, so a
+   requeue writes a second `refused` row under the same `seq`; the report keys rows by their line, not by `seq`.
+2. `gates.jsonl` (required, or `--gates`) — one `GateRecord` per gate, through the Schema `gates-main.ts` writes: it names
+   the batch a refusal belonged to. A record written before `repro`/`tail` existed does not decode and is counted as such.
+3. `queue-ops.log` (required, or `--ops`) — `<iso> QUEUED|REPLACED <id12> <branch>`, the commit each enqueue carried. A
+   changed-files table (`--files <tsv>`, `<id12>\t<paths>`) turns it into what a line touched; without it no culprit, no
+   selection recall, and `red already on main` reads proximity alone.
+4. `known-reds.txt` and its `known-reds.txt.bak*` snapshots (optional, `--reds` when the queue mirrors them below its
+   ledger) — `main <sha> <time>` then `red <test file> > …`, the only record of which reds main carried on which sha.
+   `flakes.txt` beside them names a test that passed on the retry.
+
+A missing required file is an error naming the path and the flag that points elsewhere, never an empty result. `--since`
+and `--until` take `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`; the ledger, gates and snapshots write the queue host's wall clock
+and `queue-ops.log` UTC, so `--offset` (default `+01:00`) is how the two are read on one clock.
+
+**The four metrics.**
+
+1. **Refusal rate** — refusals / (refusals + pushes), with the old classifier's class table (its labels and its rules,
+   ported into the repo) and the class's share. `raw` keeps the old denominator (every `refused` row, requalification
+   off) so the two can be compared; `reconciled` drops the no-verdict rows and says how many.
+2. **First-attempt pass rate** — the share of original submissions whose first attempt pushed, overall and per cause: for
+   each class, the submissions whose first attempt it refused, how many landed, how many went green on the next attempt,
+   and how many were abandoned.
+3. **Refusals per landed line** — every refused attempt over the landed lines of the window.
+4. **Interventions per landed line** (the headline) — refusals + intake rebases + post-merge reverts, each counted once and
+   attributed to the line it landed on, over the landed lines, with the median repair time (a landed submission's push
+   minus its first refusal). Beside it, **original submissions needing intervention**: a submission with at least one
+   refused attempt, once, however many attempts. Work moved to intake or post-merge is charged here, never counted as a
+   saving, and a refusal of an abandoned submission is listed apart instead of charged to a line that never landed.
+
+Holds, requeues (an attempt after a refusal or a no-verdict) and abandoned submissions are listed separately. A held line
+is a hold, never a refusal, and it is neither landed nor abandoned.
+
+**Incidents and selection recall.** A red snapshot opens one incident per red and the next snapshot closes it, so a main
+red is one incident and not N refusals. Each incident carries its first and last red sha, the refusals it caused, the fix
+that touched the same inputs, and an origin from named evidence: `selection-miss` (a queue push in the 6 h before it
+touched the red's test or package), `direct-push` (the red's main sha is no queue push's commit), `flake` (`flakes.txt`
+names the same test within 12 h), `environment` (a host-failure marker beside the red — none in this state), else
+`unknown`. A gate-green line with a known culprit is a **selection miss** and names the input or check its selection would
+need; an incident with no such line is listed as escaped, never blamed on the selection. Without a snapshot a red
+discovered on two refused lines is still one incident, marked `two-lines`, with its first red sha and culprit unknown.
+
+**What it refuses to fake.** Any metric this state cannot answer is named in `unverified` (holds, intake rebases,
+post-merge reverts, escaped regressions, gate percentiles) rather than printed as a zero it never observed, and every
+place the report and the old classifier disagree is named in `discrepancies`: the requalified no-verdict rows, the
+fingerprint cut, the proximity windows, the enqueue-time file attribution.
+
+Golden check on the 2026-12-13 21:50 state directory: `--since '2026-12-11 00:00:00' --until '2026-12-13 21:50:00'`
+printed the known split exactly — 290 refusals, 340 pushes, 46.0 % — and the class table of `refusal-drop/plan.md`
+(72 / 55 / 52 / 44 / 41 / 14 / 5 / 7) row for row against the old `classify.mjs --rows`. On the same window, reconciled:
+238 refusals out of 578 entries (41.2 %, the 52 no-verdict rows removed), 0.70 refusals per landed line, **0.48
+interventions per landed line** with a 1h29m median repair, and 150 of 418 original submissions needing an intervention.
+The 25 reds a snapshot carries with no refusal in the window are named; the incidents without a snapshot are `two-lines`
+and their first red sha stays unknown.
+
 ## Why a landing stays near three minutes
 
 The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour
