@@ -69,6 +69,11 @@ interface ConsumerSettings {
   readonly laneTrySeconds: number
   readonly pollMillis: number
   readonly heartbeatSeconds: number
+  /**
+   * End the run when no lane runs and nothing is queued (`LANDQ_STOP_WHEN_EMPTY=1`, tests). The queue host's consumer
+   * idles instead: a line enqueued while it slept was landing with no consumer running at all (R2 wake).
+   */
+  readonly stopWhenEmpty: boolean
   /** This consumer, as the lease names it (`<pid> <host>`). */
   readonly pid: string
   readonly hostname: string
@@ -288,7 +293,10 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       // A lane is alive until a turn reaps it (the shell's `kill -0` answers for an unreaped child too), so its lane file
       // reads idle before the consumer ends.
       const alive = lanes[1] !== undefined || lanes[2] !== undefined
-      if (!alive && (stalled || (yield* pending) === 0)) return
+      // A stalled queue keeps ending the consumer (no lander can land it), an empty one does not: the next enqueue may
+      // arrive a second later, and a queued line with no consumer waits for nobody.
+      if (!alive && stalled) return
+      if (!alive && input.stopWhenEmpty && (yield* pending) === 0) return
       yield* Effect.sleep(Duration.millis(input.pollMillis))
     }
   })

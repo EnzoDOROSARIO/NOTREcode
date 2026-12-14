@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Deferred, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { Array, Deferred, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { type ConsumerPorts, makeLandingConsumer } from '../src/landing-consumer.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
@@ -52,7 +52,7 @@ const fixture = Effect.gen(function* () {
     affinity: () => Effect.succeed(Option.none()),
     log: text => note(`log ${text}`),
   }
-  const consumer = (overrides: Partial<ConsumerPorts>, lanes = 2) =>
+  const consumer = (overrides: Partial<ConsumerPorts>, lanes = 2, stopWhenEmpty = true) =>
     makeLandingConsumer({
       directory,
       ledger,
@@ -63,6 +63,7 @@ const fixture = Effect.gen(function* () {
       laneTrySeconds: 0,
       pollMillis: 5,
       heartbeatSeconds: 60,
+      stopWhenEmpty,
       pid: '777',
       hostname: 'here',
     })
@@ -256,6 +257,38 @@ describe('the landing consumer', () => {
       assert.strictEqual(yield* Ref.get(seconds), 0)
       // `b` went to lane 1 after `a`, never to a second lane.
       assert.deepStrictEqual((yield* t.details('b'))[1], 'running batch of 1 on m1 (lane 1) mode=selected')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps draining after the queue empties, so a line enqueued later still lands', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      const started = yield* Deferred.make<void>()
+      const landed = yield* Deferred.make<void>()
+      let turns = 0
+      const consumer = yield* t.consumer(
+        {
+          tick: Effect.gen(function* () {
+            turns += 1
+            if (turns === 1) yield* Deferred.succeed(started, undefined).pipe(Effect.ignore)
+          }),
+          lane: (_lane, lander, _mode, lines) =>
+            Effect.gen(function* () {
+              yield* t.note(`lane 1 ${lander}`)
+              yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+              yield* Deferred.succeed(landed, undefined).pipe(Effect.ignore)
+            }).pipe(Effect.orDie),
+        },
+        2,
+        false,
+      )
+      yield* Effect.forkScoped(consumer.run())
+      yield* Deferred.await(started)
+      // The queue was empty when the consumer's first turn ran; the line arrives after it.
+      yield* t.ledger.enqueue('a', 'me')
+      const answered = yield* Deferred.await(landed).pipe(Effect.timeoutOption(Duration.seconds(5)))
+      assert.isTrue(Option.isSome(answered))
+      assert.deepStrictEqual((yield* t.details('a')).slice(1), ['running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

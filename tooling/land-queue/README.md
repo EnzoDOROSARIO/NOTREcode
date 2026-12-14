@@ -33,6 +33,9 @@ verdict or sat in its own wait.
    the batch is `host-failed` and requeued alone; a line's second timeout is `refused` with "too big for the gate: split
    it or verify with test:remote and direct-push" (2026-12-13: l-research-fold and l-web-testing each ran past the gate
    alone, then again inside a batch, 50 min and four small lines lost).
+   The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
+   still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
+   cannot take the first batch at all, or when it loses its lease to another consumer.
 3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 8)
    and up to `LANDQ_BATCH_SECONDS` of predicted gate time (default 900 s, 0 turns the cap off), without waiting to fill
    it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the

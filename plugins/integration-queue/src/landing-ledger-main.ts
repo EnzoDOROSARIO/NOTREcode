@@ -281,6 +281,7 @@ const program = Effect.gen(function* () {
       heartbeatSeconds: config.limits.heartbeat,
       pid,
       hostname,
+      stopWhenEmpty: (yield* Config.String('LANDQ_STOP_WHEN_EMPTY').pipe(Config.withDefault('0'))) === '1',
       ports: steps.ports,
     })
     const holder = yield* consumer.run()

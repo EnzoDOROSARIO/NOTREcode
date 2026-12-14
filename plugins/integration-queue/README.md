@@ -205,7 +205,8 @@ wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown e
 status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in
                                    --json carries its last gate record's `repro` and `tail`
 unlock                             remove a consumer lock whose owner is gone; exit 1 while it is alive
-run                                the consumer: the lease and the loop (the launcher passes --pid, node's own)
+run                                the consumer: the lease and the loop (the launcher passes --pid, node's own); it
+                                   drains, then idles (LANDQ_STOP_WHEN_EMPTY=1 ends it once the queue is empty)
 landers                            each candidate probed now: can-land, stale (older land-git.sh), skipped, never-lands
 stats [args]                       landq.conf's stats_cmd with the arguments appended
 ```
