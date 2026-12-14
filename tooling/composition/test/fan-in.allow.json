@@ -103,7 +103,6 @@
     "plugins/runs/src/waits.ts": 930,
     "plugins/storage-sqlite/src/index.ts": 955,
     "plugins/threads/src/contracts.ts": 1226,
-    "plugins/threads/src/facts-contracts.ts": 880,
     "plugins/threads/src/interrupts.ts": 1226,
     "plugins/threads/src/model-changes.ts": 1226,
     "plugins/threads/src/projects-contracts.ts": 943,

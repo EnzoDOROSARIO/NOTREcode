@@ -73,7 +73,8 @@ export const generated: ReadonlyArray<Generated> = [
   {
     name: 'plugin-islands',
     paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile],
-    inputs: ['plugins/*/package.json', 'packages/*/package.json'],
+    // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
+    inputs: ['plugins/*/package.json', 'packages/*/package.json', 'packages/runtime/distribution.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
   },
