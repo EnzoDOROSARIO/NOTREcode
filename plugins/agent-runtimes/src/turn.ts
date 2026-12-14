@@ -702,15 +702,32 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const to = SubagentThreads.resumedAgent(call.input)
       return to === undefined ? parent : (launchByAgent.get(to) ?? parent)
     }
-    /** The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. */
-    const subagentThread = (launch: string, name: string | null) =>
+    /**
+     * The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. It records
+     * the route the subagent runs on, so its header and composer name this runtime, account and model, not a default.
+     */
+    const subagentThread = (launch: string, started: { readonly name: string | null; readonly model: string | null } | null) =>
       Effect.gen(function* () {
         const known = subagentThreads.get(launch)
         if (known !== undefined) return { threadId: known, made: false }
-        const title = SubagentThreads.title(name ?? SubagentThreads.nameOf(toolInputs.get(launch)?.input))
+        const launchInput = toolInputs.get(launch)?.input
+        const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput))
         const made = yield* kernel.invoke(threadsCreate, input.project === undefined ? { title } : { title, project: input.project }).pipe(withInvocation(as))
         yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
         subagentThreads.set(launch, made.id)
+        const route = SubagentThreads.routeOf({
+          agent: input.agent,
+          launch: launchInput,
+          started: started?.model ?? null,
+          // The model the CLI reported for this turn, as the step stamps (and the parent's subagent rows) name it.
+          turnModel: yield* reportedModel(),
+          account: (yield* Ref.get(currentAccount)) ?? input.account ?? null,
+        })
+        if (route !== null)
+          yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: made.id }).pipe(
+            withInvocation(as),
+            Effect.catchCause(cause => Effect.logWarning("a subagent's thread could not record the model it runs on", { cause })),
+          )
 
         return { threadId: made.id, made: true }
       })
@@ -881,7 +898,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           for (const event of events) {
             if (event._tag !== 'Subagent') continue
             const launch = launchOf(event.parent)
-            const child = yield* subagentThread(launch, event.activity._tag === 'Started' ? event.activity.name : null).pipe(
+            const child = yield* subagentThread(launch, event.activity._tag === 'Started' ? event.activity : null).pipe(
               Effect.catchCause(cause => Effect.as(Effect.logWarning('a subagent could not get a thread of its own', { cause }), null)),
             )
             if (child === null) continue

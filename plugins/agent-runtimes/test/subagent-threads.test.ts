@@ -21,4 +21,20 @@ describe("a CLI subagent's own thread", () => {
       assert.deepStrictEqual(SubagentThreads.decode({ parent: 'toolu_1', threadId: 'sub-1' }), { parent: 'toolu_1', threadId: 'sub-1' })
     }),
   )
+
+  it.effect("records the route it runs on: its own model, else its launch call's, else its turn's, on the turn's account", () =>
+    Effect.sync(() => {
+      const turn = { agent: 'claude-code', turnModel: 'opus', account: 'claude-a' }
+      assert.deepStrictEqual(SubagentThreads.routeOf({ ...turn, launch: { prompt: 'Read it' }, started: null }), {
+        model: 'claude-code/opus',
+        account: 'claude-a',
+        effort: null,
+      })
+      assert.strictEqual(SubagentThreads.routeOf({ ...turn, launch: { prompt: 'Read it', model: 'haiku' }, started: null })?.model, 'claude-code/haiku')
+      assert.strictEqual(SubagentThreads.routeOf({ ...turn, launch: { model: 'haiku' }, started: 'sonnet' })?.model, 'claude-code/sonnet')
+      assert.strictEqual(SubagentThreads.routeOf({ ...turn, launch: undefined, started: 'claude-code/sonnet' })?.model, 'claude-code/sonnet')
+      // Unknown is not absent: with no model named anywhere, nothing is recorded.
+      assert.isNull(SubagentThreads.routeOf({ ...turn, turnModel: null, launch: undefined, started: null }))
+    }),
+  )
 })
