@@ -37,7 +37,9 @@ const fixture = Effect.gen(function* () {
   const writer = path.join(root, 'writer')
   const other = path.join(root, 'other')
   yield* fs.makeDirectory(root, { recursive: true })
-  yield* run(root, ['init', '-q', '--bare', origin])
+  // `-b main`: without it the bare remote's HEAD is the host git's `init.defaultBranch`, and a host that defaults to
+  // `master` clones an unchecked-out origin whose `main` cannot receive the fixture's commits (non-fast-forward).
+  yield* run(root, ['init', '-q', '--bare', '-b', 'main', origin])
   yield* run(root, ['init', '-q', '-b', 'main', writer])
   yield* fs.writeFileString(path.join(writer, 'a.txt'), 'a\n')
   yield* run(writer, ['add', '-A'])
