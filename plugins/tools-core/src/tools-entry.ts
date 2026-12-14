@@ -1,14 +1,31 @@
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { RuntimeDefaults } from '@notrecode/runtime-contracts/services'
 import { Effect, Layer, Option, type Types } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin } from './approvals.ts'
 import type { ToolsConfig } from './builtin.ts'
 import { anyPathOperations, ApprovalMode, approvalOperations, shellMutations, toolOperations } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
 import { ShellJobs } from './shell.ts'
 import { Workspace } from './workspace.ts'
+
+/**
+ * The harness catalog's tools-core rows ride on this entry's setup, contributed here rather than from `plugin.ts`: every
+ * tools unit test loads that module, and pulling the exposure contract into it would grow the fan-in past its cap (G15).
+ */
+const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
+  id: plugin.id,
+  version: plugin.version,
+  operations: plugin.operations ?? [],
+  setup: Effect.map(plugin.setup, contributions => [
+    ...contributions,
+    whenLoaded(exposeTools({ name: 'tools-core-catalog', defaults: true, entries: catalogRows })),
+  ]),
+})
 
 /** Starting or stopping a long-running process is a command like `shell.run`: only `full-auto` lets an agent do it unasked. */
 const commandOperations = [...shellMutations.map(operation => operation.id), 'processes.start', 'processes.stop', 'processes.restart', 'processes.input']
@@ -55,5 +72,5 @@ export const toolsPlugins = (config: ToolsConfig) => {
       return yield* approvalsPlugin(options).setup
     }),
   })
-  return [tools, approvals]
+  return [withCatalog(tools), approvals]
 }
