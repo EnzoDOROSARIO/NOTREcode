@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { FleetLinks } from '@notrecode/web-app/fleet-link'
 import { showThread, ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
+import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * An open thread of a paired server whose machine stopped answering (plugins/web-app/README.md): the composer's

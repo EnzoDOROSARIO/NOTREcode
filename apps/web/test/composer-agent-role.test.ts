@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type ShellModel, ShellMessage } from '../src/web/shell/shell-model.ts'
 import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { ThreadViewMessage, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { ThreadViewMessage, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**

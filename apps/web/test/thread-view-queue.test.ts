@@ -1,6 +1,6 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): a steer carries text only, so the

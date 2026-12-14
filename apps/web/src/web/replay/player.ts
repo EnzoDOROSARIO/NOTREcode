@@ -12,7 +12,7 @@ import {
   VirtualTime,
 } from '@notrecode/replay'
 import { Cause, Effect, Layer, Option, Schema, Scope, Stream } from 'effect'
-import { Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart, type ThreadViewStep } from '../shell/thread/thread-view-part.ts'
+import { Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart, type ThreadViewStep } from '@notrecode/threads/web/thread-view-part'
 import { replayKernel, replayParticipant, replayTransport } from './transport.ts'
 
 /**

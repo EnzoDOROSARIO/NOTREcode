@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { openThread, ThreadViewMessage, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, ThreadViewMessage, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 
 /**

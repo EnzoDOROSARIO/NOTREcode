@@ -3,7 +3,7 @@ import type { Message } from '@notrecode/threads/contracts'
 import { Console, Effect, Stdio } from 'effect'
 import { step } from '../../../apps/tui/src/app/loop.ts'
 import { TuiModel } from '../../../apps/tui/src/app/model.ts'
-import { openThread, ThreadViewPart } from '../../../apps/web/src/web/shell/thread/thread-view-part.ts'
+import { openThread, ThreadViewPart } from '../../../plugins/threads/src/ui/thread-view-part.ts'
 
 /**
  * How long the web thread view and the TUI take to apply one `messages.watch` snapshot of N messages, the update a

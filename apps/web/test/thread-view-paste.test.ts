@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Command } from '@effect/ui'
-import { ThreadViewMessage, ThreadViewPart, openThread } from '../src/web/shell/thread/thread-view-part.ts'
+import { ThreadViewMessage, ThreadViewPart, openThread } from '@notrecode/threads/web/thread-view-part'
 import { maxPending } from '@notrecode/threads/web/attachments'
 
 /**

@@ -3,7 +3,7 @@ import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from './thread-view-part.ts'
+import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * The composer card's own control: the send seat at the row's end (the `+` menu is `views/thread-context-component.ts`). Each is a binding to

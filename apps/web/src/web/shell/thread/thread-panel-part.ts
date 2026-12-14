@@ -18,7 +18,7 @@ import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
-import { ComposerBar } from './composer-bar.ts'
+import { ComposerBar } from '@notrecode/threads/web/composer-bar'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 import { type FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
@@ -27,7 +27,15 @@ import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
-import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
+import {
+  openThread,
+  pendingCall,
+  type ThreadViewOut,
+  ThreadViewMessage,
+  ThreadViewModel,
+  ThreadViewPart,
+  type ThreadViewStep,
+} from '@notrecode/threads/web/thread-view-part'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Queue = Component.lazy('Queue', () => import('../../views/queue-component.ts').then(module => module.Queue))
@@ -198,7 +206,7 @@ class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
       const dialogs = yield* PageDialog
 
       return input =>
-        Effect.promise(() => import('./queue-change-run.ts')).pipe(
+        Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
           Effect.flatMap(({ runQueueChange }) => runQueueChange(client, dialogs, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged(answer)),
         )

@@ -69,7 +69,7 @@ export const makeKeptStreams = <A>(options: { readonly grace: Duration.Input }) 
 }
 
 /**
- * The same book without keeping anything: a replay (`shell/thread/thread-view-part.ts` `replay`) has no live gap to bridge, so it
+ * The same book without keeping anything: a replay (`plugins/threads/src/ui/thread-view-part.ts` `replay`) has no live gap to bridge, so it
  * reads the recorded stream directly. Nothing is forked, no queue outlives the reader, and a second read starts the
  * source again instead of reattaching to it — playback must not depend on a grace timer the archive never recorded.
  */

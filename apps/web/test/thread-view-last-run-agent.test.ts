@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openThread, ThreadTurns, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, ThreadTurns, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * Daily-drive P1: after a `notre serve` restart (or a reload, which forgets the page's own picks) a Codex thread's next send

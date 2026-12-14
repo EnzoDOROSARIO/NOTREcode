@@ -43,6 +43,8 @@
     "./web/composer-component": "./src/ui/composer-component.ts",
     "./web/composer-editor": "./src/ui/composer-editor.ts",
     "./web/composer-facts": "./src/ui/composer-facts.ts",
+    "./web/composer-bar": "./src/ui/composer-bar.ts",
+    "./web/thread-view-part": "./src/ui/thread-view-part.ts",
     "./web/composer-field": "./src/ui/composer-field.ts",
     "./web/composer-recall": "./src/ui/composer-recall.ts",
     "./web/composer-tray-component": "./src/ui/composer-tray-component.ts",

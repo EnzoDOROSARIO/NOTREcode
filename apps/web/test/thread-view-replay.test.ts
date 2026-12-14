@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, ReplayMarker } from '@notrecode/threads/contracts'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
-import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
+import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 const message = (seq: number, text = `#${String(seq)}`): ThreadMessage => ({
   id: `m${String(seq)}`,

@@ -47,7 +47,7 @@ import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
 import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions } from '@notrecode/threads/web/thread-regions'
 import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
-import { ThreadViewPart } from './thread/thread-view-part.ts'
+import { ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /** The thread header's panel icons: a quiet group before the ⋯; a phone's header folds them (the palette opens each). */
 const launcherStyles = { strip: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, phone: { display: 'none' } }) }

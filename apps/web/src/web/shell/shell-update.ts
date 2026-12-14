@@ -40,7 +40,7 @@ import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
-import { ThreadViewMessage } from './thread/thread-view-part.ts'
+import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 
 /**

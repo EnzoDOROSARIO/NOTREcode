@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
+import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * The thread panel as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the cross-talk the Foldkit
