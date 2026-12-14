@@ -208,6 +208,17 @@ describe('M3 static diff', () => {
     assert.deepStrictEqual(keys(StaticDiff.fingerprintsOf('typecheck', text)), ['<ws>/tooling/land-queue/static-diff.ts|TS2322|mine|'])
   })
 
+  it('the findings a writer stores are one step-annotated tab row each, in the order the parser sorted them', () => {
+    const text = ['tooling/b.ts(2,1): error TS2322: scratch', 'tooling/a.ts(1,3): error TS2307: Cannot find module "./x.ts".'].join('\n')
+    const rows = StaticDiff.fingerprintsOf('typecheck', text)
+
+    assert.strictEqual(
+      StaticDiff.renderFindings('typecheck', rows),
+      ['typecheck\t<ws>/tooling/a.ts\tTS2307\tCannot find module "./x.ts".', 'typecheck\t<ws>/tooling/b.ts\tTS2322\tscratch'].join('\n'),
+    )
+    assert.strictEqual(StaticDiff.renderFindings('lint', []), '')
+  })
+
   it.effect('the captured outputs parse: one real capture per step, with the shapes the gate prints', () =>
     Effect.gen(function* () {
       const lintGate = yield* load('lint-all-captured.txt')

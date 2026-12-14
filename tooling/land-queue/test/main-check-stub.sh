@@ -12,8 +12,10 @@ export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_C
 git init -q --bare "$T/origin.git"
 git init -q -b main "$T/src"
 # The tree the lander worktree checks out: its own shard script stands in for the real one, so a run reaches vitest's
-# summary and the record paths without running a test.
-mkdir -p "$T/src/tooling/land-shard"
+# summary and the record paths without running a test. The real static-steps.sh rides along and a fake `node` in the
+# lander's PATH answers the six static commands, so the writer path is the real one.
+mkdir -p "$T/src/tooling/land-shard" "$T/src/tooling/land-queue"
+cp "$SETUPDIR/static-steps.sh" "$T/src/tooling/land-queue/"
 cat >"$T/src/tooling/land-shard/shard-unit.sh" <<'SH'
 #!/usr/bin/env bash
 set -eu
@@ -120,6 +122,20 @@ for ((i = 0; i < n - 1; i++)); do
 done
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"
+REAL_NODE=$(command -v node)
+cat >"$L/bin/node" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  -e) exec $REAL_NODE "\$@" ;;
+  tooling/land-queue/static-diff-main.ts)
+    step=""; prev=""
+    for a in "\$@"; do [ "\$prev" = --step ] && step=\$a; prev=\$a; done
+    printf '%s\t<ws>/tooling/static-check.ts\tlint(no-unused-vars)\tVariable 'x' is declared but never used.\n' "\$step"
+    exit 0 ;;
+  --run) case "\$2" in lint) printf 'lint: 1 of 1 steps red: oxlint.\n'; exit 1 ;; *) exit 0 ;; esac ;;
+esac
+exit 0
+EOF
 chmod +x "$L/bin/"*
 landerconf() { bash "$SETUPDIR/setup-lander.sh" --queue --config "$T/$1" --fleet "$T/fleet3" --state "$T/state" --repo "$T/push.git" \
   --checkout "$T/fleet3" --main-check "$MC" --main-check-wt "$2" --main-check-out "$L/out" --host "lander1,ssh=lander-alias,config=$L/lander.conf" >/dev/null; }
@@ -131,6 +147,9 @@ mkdir -p "$T/fleet3/main-system"
 : >"$T/fleet3/main-system/reds.txt"
 rm -f "$T/calls3"; run3 landq3.conf
 check "a green run installs the map and a record for main's tip" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${MAIN:0:12}: 0 red" "$T/out3" && grep -q "^main $MAIN " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MAIN" ]'
+check "the run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
+check "a red static step is its own answer and never makes the unit run incomplete" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out/static.log" && [ -s "$T/fleet3/main-check/static-$MAIN.diagnostics" ]'
+check "a queue host without a main checkout says the hold misses the sha's static diagnostics" 'grep -q "WARNING no checkout= in .* names a main checkout" "$T/out3"'
 # The clone prunes a worktree's registration but the working directory survives: every git command there now answers
 # `fatal: gitfile does not point to a valid repository`.
 rm -rf "$L/clone/.git/worktrees/mcwt"

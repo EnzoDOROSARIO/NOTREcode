@@ -564,8 +564,18 @@ export class StaticDiff {
     return `${lines.join('\n')}\n`
   }
 
-  /** The same decision as data, for a caller that keeps a record instead of printing one. */
-  static renderJson(decision: Decision) {
+  /**
+   * The findings of one step as the rows a base-status record stores: `step<TAB>path<TAB>rule<TAB>message`, one per
+   * line, sorted by code point. The path is already `<ws>/…` when the scan was given the checkout root, so a later gate
+   * comparing the same tree normalizes both sides to one form.
+   */
+  static renderFindings(step: StaticStep, fingerprints: ReadonlyArray<Fingerprint>) {
+    return sorted(fingerprints)
+      .map(fingerprint => `${step}\t${fingerprint.file}\t${fingerprint.rule}\t${fingerprint.message}`)
+      .join('\n')
+  }
+
+  /** The same decision as data, for a caller that keeps a record instead of printing one. */ static renderJson(decision: Decision) {
     return {
       step: decision.step,
       verdict: decision.verdict,

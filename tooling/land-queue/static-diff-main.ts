@@ -16,6 +16,10 @@ import { type BaseSet, type Scan, type StaticStep, StaticDiff } from './static-d
  *
  * Exit: 0 pass, 1 refuse, 3 unknown (the caller keeps today's behaviour — the printed shadow line says which), 2 usage.
  * Unknown is never 0: a scan this tool cannot read whole must not wave a red step through.
+ *
+ * `--findings` is the writer's side: with no base it prints one `step<TAB>path<TAB>rule<TAB>message` line per finding of
+ * the step's output and exits 0, so a main-check run can store what the next gate subtracts. A scan the parser cannot read
+ * whole prints nothing and says why on stderr: a record holding no diagnostic for the step is unknown, never green.
  */
 
 const usage = `node tooling/land-queue/static-diff-main.ts --step <step> --output <file> [--base <sha> --state <dir> | --base-output <file>] [flags]
@@ -25,6 +29,7 @@ const usage = `node tooling/land-queue/static-diff-main.ts --step <step> --outpu
   --base <sha>             the base sha whose record decides (needs --state)
   --state <dir>            the queue state folder holding base-status/ (from landq.conf, never guessed)
   --base-output <file>     the base's captured output instead of a record
+  --findings               print the step's own findings (one step<TAB>path<TAB>rule<TAB>message line each) and exit 0
   --verdict <v>            the gate's own verdict for the step: red, green or unknown
   --root <dir>             the checkout root paths normalize against (default: none, so paths stay repo-relative)
   --emit <format>          text (default) or json
@@ -57,6 +62,7 @@ interface Args {
   readonly verdict: Verdict | undefined
   readonly root: string
   readonly emit: 'text' | 'json'
+  readonly findings: boolean
 }
 
 const isVerdict = (value: string): value is Verdict => value === 'red' || value === 'green' || value === 'unknown'
@@ -72,6 +78,10 @@ const parseArgs = (argv: ReadonlyArray<string>): Parsed => {
     const arg = argv[index] ?? ''
     if (!arg.startsWith('--')) return { why: `unexpected argument ${arg}` }
     const name = arg.slice(2)
+    if (name === 'findings') {
+      flags.set(name, '1')
+      continue
+    }
     const value = argv[index + 1]
     if (value === undefined || value.startsWith('--')) return { why: `--${name} needs a value` }
     flags.set(name, value)
@@ -85,8 +95,9 @@ const parseArgs = (argv: ReadonlyArray<string>): Parsed => {
   const base = flags.get('base')
   const baseOutput = flags.get('base-output')
   const state = flags.get('state')
-  if (base === undefined && baseOutput === undefined)
-    return { why: "--base <sha> with --state <dir>, or --base-output <file>: a comparison needs the base's set" }
+  const findings = flags.has('findings')
+  if (base === undefined && baseOutput === undefined && !findings)
+    return { why: "--base <sha> with --state <dir>, or --base-output <file>: a comparison needs the base's set (or --findings)" }
   if (base !== undefined && baseOutput !== undefined) return { why: 'give one base: --base or --base-output, not both' }
   if (base !== undefined && state === undefined) return { why: '--base needs --state <dir>, the queue state folder holding base-status/' }
   const verdictText = flags.get('verdict')
@@ -104,6 +115,7 @@ const parseArgs = (argv: ReadonlyArray<string>): Parsed => {
       verdict: verdictText !== undefined && isVerdict(verdictText) ? verdictText : undefined,
       root: flags.get('root') ?? '',
       emit,
+      findings,
     },
   }
 }
@@ -162,6 +174,12 @@ const program = Effect.gen(function* () {
   const candidate: Scan = Option.isSome(candidateText)
     ? StaticDiff.scanOf(args.step, candidateText.value, { root: args.root })
     : { fingerprints: [], red: false, complete: false, why: `the step's output file ${args.output} does not exist: the step did not run` }
+  if (args.findings) {
+    if (!candidate.complete) yield* Console.error(`static-diff ${args.step}: ${candidate.why}; its findings are unknown, so the record holds none`)
+    const rows = StaticDiff.renderFindings(args.step, candidate.fingerprints)
+    if (rows !== '') yield* Console.log(rows)
+    return
+  }
   const base: BaseSet = yield* baseOf(args)
   const decision = StaticDiff.decide({ step: args.step, candidate, base, verdict: args.verdict })
 

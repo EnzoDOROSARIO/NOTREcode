@@ -18,12 +18,13 @@ set -uo pipefail
 CONF=${LANDQ_CONFIG:-}
 fail() { echo "main-check: $1; test map and known reds NOT refreshed. $2"; exit 78; }
 [ -f "$CONF" ] || fail "no landq.conf (LANDQ_CONFIG='$CONF')" "Write it with tooling/land-queue/setup-lander.sh --queue and start main-check through landq.sh."
-conf_fleet="" conf_repo="" conf_main_check_wt="" conf_main_check_out="" conf_main_check_reserve="" conf_main_check_leads="" conf_main_check_notify=""
+conf_fleet="" conf_repo="" conf_state="" conf_checkout="" conf_main_check_wt="" conf_main_check_out="" conf_main_check_reserve="" conf_main_check_leads="" conf_main_check_notify=""
 # The values are shell-quoted by setup-lander.sh (printf %q), read the way landq.sh reads them.
 while IFS= read -r line || [ -n "$line" ]; do
-  case $line in fleet=* | repo=* | main_check_wt=* | main_check_out=* | main_check_reserve=* | main_check_leads=* | main_check_notify=*) eval "conf_$line" ;; esac
+  case $line in fleet=* | repo=* | state=* | checkout=* | main_check_wt=* | main_check_out=* | main_check_reserve=* | main_check_leads=* | main_check_notify=*) eval "conf_$line" ;; esac
 done <"$CONF"
 FLEET=$conf_fleet; R=$conf_repo; MWT=$conf_main_check_wt; MOUT=$conf_main_check_out
+STATE=$conf_state; CHECKOUT=$conf_checkout
 RESERVE=$conf_main_check_reserve; LEADS=$conf_main_check_leads; NOTIFY=$conf_main_check_notify
 HOST_LINE=$(sed -n 's/^host //p' "$CONF" | head -1)
 LANDER=$(echo "$HOST_LINE" | tr ',' '\n' | sed -n 's/^ssh=//p'); [ -n "$LANDER" ] || LANDER=${HOST_LINE%%,*}
@@ -84,7 +85,14 @@ run_unit() {
     rm -f \"\$O/tests.log\" \"\$O/shards.note\" \"\$O/dependencies.json\" \"\$O/results.json\" \"\$O/reads.json\"
     pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >\"\$O/remote.rc\"; exit 0; }
     LANDER_CONFIG=$(printf %q "$LANDER_CONF") SHARD_RESERVE=$(printf %q "$RESERVE") bash tooling/land-shard/shard-unit.sh \"\$W\" \"\$O\" --tag main-check --record >\"\$O.out\" 2>&1
-    echo rc=\$? >\"\$O/remote.rc\""
+    urc=\$?
+    echo rc=\$urc >\"\$O/remote.rc\"
+    # M3 (refusal-drop): the six static steps a gate runs, on this sha, off the landing path. They never change the
+    # unit run's rc; a step that could not run stores no diagnostic for itself, so the next gate answers unknown.
+    case \$urc in
+      0 | 1) rm -rf \"\$O/static\" \"\$O/static-diagnostics\"
+        bash tooling/land-queue/static-steps.sh --root \"\$W\" --out \"\$O/static\" --diagnostics \"\$O/static-diagnostics\" >\"\$O/static.log\" 2>&1 ;;
+    esac"
 }
 
 # why_remote: the reason run_unit wrote beside its exit code, or a hint when the run wrote none.
@@ -97,12 +105,47 @@ collect() {
   scp -q "$LANDER:$MOUT/remote.rc" "$OUT/remote.rc" 2>/dev/null || : >"$OUT/remote.rc"
   scp -q "$LANDER:$MOUT/tests.log" "$LANDER:$MOUT/shards.note" "$OUT/" || { : >"$OUT/total"; rm -f "$OUT/shards.note"; return 1; }
   mv "$OUT/tests.log" "$OUT/unit-$1.log"
+  # M3's artifacts ride along and are optional: a lander whose tree predates static-steps.sh answers nothing, and the
+  # next gate then reads the base as unknown rather than as green.
+  scp -q "$LANDER:$MOUT/static.log" "$OUT/static-$1.log" 2>/dev/null || :
+  scp -q "$LANDER:$MOUT/static-diagnostics" "$OUT/static-$1.diagnostics" 2>/dev/null || :
   # One summary per shard: every one must be there (shard-unit retries a dead shard once on another host). A run
   # without vitest's summary writes nothing (2026-12-06: two killed runs each wrote `checked *` with 0 reds).
   sed 's/\x1b\[[0-9;]*m//g' "$OUT/unit-$1.log" | grep -E '^ +Tests ' | sed -E 's/^ +Tests +//' | tr '\n' ';' >"$OUT/total"
   [ -s "$OUT/total" ] || return 1
   grep -q 'rc=75' "$OUT/remote.rc" && return 1
   return 0
+}
+# publish_diagnostics <sha>: the static diagnostics main-check found on that sha, where M3's comparison reads them. The
+# queue state's record is what the hold and `base-status-main.ts status` answer on this host; a gate runs on a lander,
+# which has no copy of this host's queue state, so every candidate lander also gets the record beside its known reds
+# (<folder of LANDER_KNOWN_REDS>/base-status/<sha>.json — the path land-git.sh derives). Never a reason to fail a run:
+# a base nobody wrote is `unknown` for the next gate, never green.
+publish_diagnostics() { # publish_diagnostics <sha>
+  local sha=$1 file=$OUT/static-$1.diagnostics record=$OUT/base-status-$1.json line name alias config dest
+  if [ ! -s "$file" ]; then
+    echo "main-check ${sha:0:12}: no static diagnostics came back ($file is missing or empty); the next gates read M3's base for it as unknown"
+    return 0
+  fi
+  if [ -n "$STATE" ] && [ -n "$CHECKOUT" ] && [ -f "$CHECKOUT/plugins/integration-queue/src/base-status-main.ts" ]; then
+    ( cd "$CHECKOUT" && node plugins/integration-queue/src/base-status-main.ts write --dir "$STATE" --sha "$sha" --source main-check --diagnostics "$file" ) \
+      || echo "main-check ${sha:0:12}: WARNING base-status write failed; the hold does not see this sha's static diagnostics"
+  else
+    echo "main-check ${sha:0:12}: WARNING no checkout= in $CONF names a main checkout with dependencies (write it with $SETUP --checkout <dir>); the hold does not see this sha's static diagnostics"
+  fi
+  node -e 'const fs = require("fs"); const [sha, file, out] = process.argv.slice(1); const diagnostics = fs.readFileSync(file, "utf8").split("\n").filter(line => line !== ""); fs.writeFileSync(out, JSON.stringify({ sha, diagnostics }) + "\n")' "$sha" "$file" "$record" \
+    || { echo "main-check ${sha:0:12}: WARNING could not build the lander base-status record"; return 0; }
+  for line in $(sed -n 's/^host //p' "$CONF"); do
+    name=${line%%,*}
+    alias=$(printf '%s\n' "$line" | tr , '\n' | sed -n 's/^ssh=//p'); [ -n "$alias" ] || alias=$name
+    config=$(printf '%s\n' "$line" | tr , '\n' | sed -n 's/^config=//p')
+    [ -n "$config" ] || { echo "main-check ${sha:0:12}: WARNING $name has no config= in $CONF; its gates read M3's base as unknown"; continue; }
+    dest=$(ssh -n -o ConnectTimeout=8 -o BatchMode=yes "$alias" ". $(printf %q "$config") && printf %s \"\${LANDER_KNOWN_REDS%/*}\"" 2>/dev/null) \
+      || { echo "main-check ${sha:0:12}: WARNING could not read $name's lander.conf ($alias $config); its gates read M3's base as unknown"; continue; }
+    [ -n "$dest" ] || { echo "main-check ${sha:0:12}: WARNING $name's lander.conf has no LANDER_KNOWN_REDS; its gates read M3's base as unknown"; continue; }
+    ssh -o ConnectTimeout=8 -o BatchMode=yes "$alias" "mkdir -p $(printf %q "$dest/base-status") && cat > $(printf %q "$dest/base-status/$sha.json")" <"$record" 2>/dev/null \
+      || echo "main-check ${sha:0:12}: WARNING could not write the base-status record on $name; its gates read M3's base as unknown"
+  done
 }
 while [ -e "$OUT/.pending" ]; do
   rm -f "$OUT/.pending"
@@ -146,6 +189,9 @@ while [ -e "$OUT/.pending" ]; do
   { printf 'main %s %s\nchecked *\n' "$sha" "$(date '+%F %T')"; cat "$OUT/reds-$sha.txt" main-system/reds.txt 2>/dev/null | awk '!seen[$0]++' | sed 's/^/red /'; } >"$OUT/known-reds.next"
   if on_lander '[ -n "${LANDER_KNOWN_REDS:-}" ] && cat >"$LANDER_KNOWN_REDS"' <"$OUT/known-reds.next"; then cp "$OUT/known-reds.next" known-reds.txt
   else echo "main-check: no LANDER_KNOWN_REDS in $LANDER:$LANDER_CONF (tooling/land-queue/setup-lander.sh); known reds not installed"; fi
+  # M3 (refusal-drop): the static diagnostics of this sha, written after the known-reds import's seed so the record a
+  # consumer imports a tick later keeps them (BaseStatusRules.merge), and copied to every lander's gate.
+  publish_diagnostics "$sha"
   prev=$(cat "$OUT/last-sha" 2>/dev/null); green=$(cat "$OUT/last-green" 2>/dev/null)
   new=$( [ -n "$prev" ] && grep -vxF -f "$OUT/reds-$prev.txt" "$OUT/reds-$sha.txt" 2>/dev/null)
   if [ -n "$new" ]; then
@@ -163,5 +209,6 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: $PWD/$OUT/unit-$sha.l
   [ -s "$OUT/reds-$sha.txt" ] || echo "$sha" >"$OUT/last-green"
   echo "$sha" >"$OUT/last-sha"
   echo "main-check ${sha:0:12}: $(wc -l <"$OUT/reds-$sha.txt" | tr -d ' ') red, $(echo -n "$new" | grep -c .) new, $(( $(date +%s) - start ))s, $total $(cat "$OUT/shards.note")"
-  ls -t "$OUT"/unit-*.log 2>/dev/null | tail -n +11 | while read -r f; do s=${f##*unit-}; rm -f "$f" "$OUT/reds-${s%.log}.txt"; done
+  ls -t "$OUT"/unit-*.log 2>/dev/null | tail -n +11 | while read -r f; do s=${f##*unit-}; rm -f "$f" "$OUT/reds-${s%.log}.txt" "$OUT/static-${s%.log}.log" "$OUT/static-${s%.log}.diagnostics"; done
+  ls -t "$OUT"/base-status-*.json 2>/dev/null | tail -n +11 | while read -r f; do rm -f "$f"; done
 done
