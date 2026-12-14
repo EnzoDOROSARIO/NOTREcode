@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Rail polish (owner round 12): a rail icon's × hides it in one click; a ⌘-drag (Ctrl elsewhere) of an icon opens a
@@ -48,7 +48,10 @@ describe('rail polish', () => {
       "hides an icon from its menu, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet",
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'tracing' } })
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: { NOTRECODE_WEB_ENABLE: 'tracing' },
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           const page = yield* open(desktop)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeVisible(page, railItem('Usage'), 30_000)

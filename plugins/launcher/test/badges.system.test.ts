@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, pressKey, seeAttached, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, press, pressKey, seeAttached, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Count badges (owner round 9): three turns the review gate holds are three reviews waiting and three inbox notices. The
@@ -34,7 +34,10 @@ describe('count badges', () => {
       'three held reviews put 3 on the Notifications launcher, the Reviews tab and its launcher row; deciding one counts 2',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--review-mode', 'human'] })
+          const { paths, open, pageErrors } = yield* openSession(script, {
+            devArgs: ['--review-mode', 'human'],
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           const page = yield* open(desktop)
           for (const [index, note] of notes.entries()) {
             // G then N (outside a field): a New thread tab for the next turn.

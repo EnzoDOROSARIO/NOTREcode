@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 import { tappableHeight } from '@notrecode/web-testing/targets'
 
 /**
@@ -76,10 +76,13 @@ describe('web: the process list is as dense as DSH’s transcript', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const project = path.resolve(import.meta.dirname, '..')
+          const project = path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'web')
           const fs = yield* FileSystem.FileSystem
-          yield* fs.makeDirectory(path.join(project, 'artifacts', 'r52-timeline'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          yield* fs.makeDirectory(path.join(path.resolve(import.meta.dirname, '..', 'artifacts'), 'r52-timeline'), { recursive: true })
+          const { open, paths, pageErrors, home } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],
@@ -127,7 +130,10 @@ describe('web: the process list is as dense as DSH’s transcript', () => {
             }
             // Kept beside the screenshots, refreshed with them: a plain run rewrites no committed file.
             if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
-              yield* fs.writeFileString(path.join(project, 'artifacts', 'r52-timeline', 'density-measured.json'), `${JSON.stringify(measured, null, 2)}\n`)
+              yield* fs.writeFileString(
+                path.join(path.resolve(import.meta.dirname, '..', 'artifacts'), 'r52-timeline', 'density-measured.json'),
+                `${JSON.stringify(measured, null, 2)}\n`,
+              )
 
             // The first turn: its four thoughts collapsed into the run of its four calls, one group under the fold.
             yield* seeText(page, '[data-part="calls-head"]', 'Ran 4 commands')

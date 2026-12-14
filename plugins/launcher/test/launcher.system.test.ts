@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The new tab's launcher on a phone (owner round 8, item 6): the palette opens it like any view, its list stacks in one
@@ -44,7 +44,7 @@ describe('new tab launcher', () => {
       'opens from the palette on a phone, stacks its views in one column of 44 px rows, and a pick opens the view',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(phone)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const row = yield* paletteRow(page, 'Open New tab', 'action:panel.open:launcher')

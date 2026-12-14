@@ -19,6 +19,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/ui-kit": "catalog:",
     "happy-dom": "catalog:"
   },
   "notrecode": {

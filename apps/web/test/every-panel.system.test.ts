@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
 import { Created, drawn, jjIdentity, makeProject, panelsOf, pluginsOffByDefault, stateOf } from './all-kinds-session.ts'
-import { behindCheckout } from './checkout-fixture.ts'
+import { behindCheckout } from '@notrecode/web-testing'
 import { notreCli, openSession, pairedTools, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 
 /**

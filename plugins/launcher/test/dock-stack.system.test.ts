@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeAttached, seeGone, type Viewport, waitStep } from '@notrecode/web-testing'
+import { openSession, platform, seeAttached, seeGone, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * A side area stacks two groups (owner round 7, item 1): a main tab dragged with real mouse events onto the lower half
@@ -32,7 +32,7 @@ describe('stacked sidebar groups', () => {
       "a main tab dropped on the sidebar's lower half takes it, the splitter moves and is saved, and closing it restores the list",
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(desktop)
           yield* ready(page)
           yield* seeAttached(page, `${top} #thread-search`)

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-plugin/testing'
 
 /**
  * Discover's filter column, on the real app (owner r75, the Steam store's Narrow by …): a checkbox column on the RIGHT,
@@ -66,7 +66,10 @@ describe('web: Discover’s filter column', () => {
       'two Discover panels keep their own checkboxes in their own URL state, cards carry a version and an updated day, and a phone gets the sheet',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession('[]', { browserArgs: webmcpBrowser })
+          const { open, paths, pageErrors } = yield* openSession('[]', {
+            browserArgs: webmcpBrowser,
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') {
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path

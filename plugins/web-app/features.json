@@ -20,7 +20,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/served-ui.system.test.ts",
+          "file": "plugins/web-app/test/served-ui.system.test.ts",
           "test": "a browser signs in from a login link and a remote `threads new` appears live, labelled, at 1280 and 390 px"
         },
         {
@@ -30,13 +30,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-01-login.png",
-          "phone": "apps/web/artifacts/served-phone-01-login.png"
+          "desktop": "plugins/web-app/artifacts/served-desktop-01-login.png",
+          "phone": "plugins/web-app/artifacts/served-phone-01-login.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-02-list.png",
-          "phone": "apps/web/artifacts/served-phone-02-list.png"
+          "desktop": "plugins/web-app/artifacts/served-desktop-02-list.png",
+          "phone": "plugins/web-app/artifacts/served-phone-02-list.png"
         }
       ],
       "settings": ["plugins.builtin.web-auth.config.publicUrl"]
@@ -50,7 +50,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/web/test/triggers-settings.system.test.ts",
+          "file": "plugins/web-app/test/triggers-settings.system.test.ts",
           "test": "two triggers are listed, the fired one opens its history, and one is disabled through its confirm at 1280 and 390 px"
         },
         {
@@ -60,8 +60,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/triggers-settings-desktop-01-list.png",
-          "phone": "apps/web/artifacts/triggers-settings-phone-01-list.png"
+          "desktop": "plugins/web-app/artifacts/triggers-settings-desktop-01-list.png",
+          "phone": "plugins/web-app/artifacts/triggers-settings-phone-01-list.png"
         }
       ]
     },
@@ -84,18 +84,18 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/page-command-copy.test.ts",
+          "file": "plugins/web-app/test/page-command-copy.test.ts",
           "test": "puts the field the answer names on the clipboard"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/rail-tips.system.test.ts",
+          "file": "plugins/web-app/test/rail-tips.system.test.ts",
           "test": "the link before the QR copies this server’s URL for agents, a tip on a wide screen and a row in the phone’s menu"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/rail-foot/rail-foot-link-desktop.png",
-          "phone": "apps/web/artifacts/rail-foot/rail-foot-link-phone.png"
+          "desktop": "plugins/web-app/artifacts/rail-foot/rail-foot-link-desktop.png",
+          "phone": "plugins/web-app/artifacts/rail-foot/rail-foot-link-phone.png"
         }
       ]
     },
@@ -128,28 +128,28 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.effect.test.ts",
+          "file": "plugins/web-app/test/timeline.effect.test.ts",
           "test": "reads \"Ran 2 commands, read 1 file\" with its failed count, and its head asks to open it"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.effect.test.ts",
+          "file": "plugins/web-app/test/timeline.effect.test.ts",
           "test": "open, one line per call in mono with its state; a line reveals its call, which then draws its whole row there"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/timeline-groups.system.test.ts",
+          "file": "plugins/web-app/test/timeline-groups.system.test.ts",
           "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"1 subagent reported back\""
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline-groups/desktop-02-lines.png",
-          "phone": "apps/web/artifacts/timeline-groups/phone-02-lines.png"
+          "desktop": "plugins/web-app/artifacts/timeline-groups/desktop-02-lines.png",
+          "phone": "plugins/web-app/artifacts/timeline-groups/phone-02-lines.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline-groups/desktop-03-revealed.png",
-          "phone": "apps/web/artifacts/timeline-groups/phone-03-revealed.png"
+          "desktop": "plugins/web-app/artifacts/timeline-groups/desktop-03-revealed.png",
+          "phone": "plugins/web-app/artifacts/timeline-groups/phone-03-revealed.png"
         },
         {
           "kind": "unit",
@@ -158,13 +158,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/timeline-density.system.test.ts",
+          "file": "plugins/web-app/test/timeline-density.system.test.ts",
           "test": "Thought, tool and group rows are 24 px lines on a 26 px pitch, with 44 px hit areas on a phone, and thoughts collapse into \"Ran 4 commands\""
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r52-timeline/density-open-1280.png",
-          "phone": "apps/web/artifacts/r52-timeline/density-open-390.png"
+          "desktop": "plugins/web-app/artifacts/r52-timeline/density-open-1280.png",
+          "phone": "plugins/web-app/artifacts/r52-timeline/density-open-390.png"
         }
       ]
     },
@@ -182,13 +182,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/composer-popover.system.test.ts",
+          "file": "plugins/web-app/test/composer-popover.system.test.ts",
           "test": "opens upward from the chip inside the window, unclipped and off the composer, on a short desktop; a phone keeps its sheet"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/ai-accounts-add/picker-desktop-01-anchored.png",
-          "phone": "apps/web/artifacts/ai-accounts-add/picker-phone-01-sheet.png"
+          "desktop": "plugins/web-app/artifacts/ai-accounts-add/picker-desktop-01-anchored.png",
+          "phone": "plugins/web-app/artifacts/ai-accounts-add/picker-phone-01-sheet.png"
         }
       ]
     },
@@ -216,8 +216,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/new-thread-r13/desktop-01-empty-page.png",
-          "phone": "apps/web/artifacts/new-thread-r13/phone-01-empty-page.png"
+          "desktop": "plugins/web-app/artifacts/new-thread-r13/desktop-01-empty-page.png",
+          "phone": "plugins/web-app/artifacts/new-thread-r13/phone-01-empty-page.png"
         }
       ]
     },
@@ -250,7 +250,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/servers-check.txt"
+          "recording": "plugins/web-app/artifacts/servers-check.txt"
         },
         {
           "kind": "unit",
@@ -264,8 +264,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/add-machine-suggestions-desktop.png",
-          "phone": "apps/web/artifacts/add-machine-suggestions-phone.png"
+          "desktop": "plugins/web-app/artifacts/add-machine-suggestions-desktop.png",
+          "phone": "plugins/web-app/artifacts/add-machine-suggestions-phone.png"
         }
       ]
     },

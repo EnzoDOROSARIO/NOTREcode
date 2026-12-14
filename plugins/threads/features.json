@@ -460,12 +460,12 @@
       "proof": [
         {
           "kind": "scene",
-          "file": "apps/web/test/timeline.effect.test.ts",
+          "file": "plugins/web-app/test/timeline.effect.test.ts",
           "test": "a long message folds to its first lines behind \"Show all N lines\", and opens to \"Show less\""
         },
         {
           "kind": "scene",
-          "file": "apps/web/test/timeline.effect.test.ts",
+          "file": "plugins/web-app/test/timeline.effect.test.ts",
           "test": "nearing the top reads the page before, with no press"
         },
         {
@@ -558,7 +558,7 @@
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/new-thread-r13/desktop-04-plain-chat-pick-folder.png",
-          "phone": "apps/web/artifacts/new-thread-r13/phone-01-empty-page.png"
+          "phone": "plugins/web-app/artifacts/new-thread-r13/phone-01-empty-page.png"
         }
       ]
     }

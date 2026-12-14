@@ -56,3 +56,7 @@ export const servedSession = boot.servedSession
 export const shootInto = boot.shootInto
 export const startServe = boot.startServe
 export const sceneCapture = boot.sceneCapture
+export const pageCaller = boot.pageCaller
+export const paletteTools = boot.paletteTools
+export const behindCheckout = boot.behindCheckout
+export const git = boot.git

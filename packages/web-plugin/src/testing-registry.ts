@@ -192,6 +192,8 @@ interface WebBoot {
   readonly paletteTools: WebPaletteTools
   readonly sceneCapture: WebSceneCapture
   readonly seePopoverContract: (options: { readonly page: Page; readonly trigger: Locator; readonly name: string }) => WebEffect<void>
+  readonly behindCheckout: (incoming: ReadonlyArray<string>) => WebEffect<string>
+  readonly git: (cwd: string, ...args: ReadonlyArray<string>) => WebEffect<string>
 }
 
 let registered: WebBoot | undefined

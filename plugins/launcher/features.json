@@ -26,12 +26,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/tabs/desktop-tabs-01b-launcher.png",
-          "phone": "apps/web/artifacts/tabs/phone-tabs-01b-launcher.png"
+          "desktop": "plugins/launcher/artifacts/tabs/desktop-tabs-01b-launcher.png",
+          "phone": "plugins/launcher/artifacts/tabs/phone-tabs-01b-launcher.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/launcher.system.test.ts",
+          "file": "plugins/launcher/test/launcher.system.test.ts",
           "test": "opens from the palette on a phone, stacks its views in one column of 44 px rows, and a pick opens the view"
         }
       ]
@@ -66,13 +66,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/badges.system.test.ts",
+          "file": "plugins/launcher/test/badges.system.test.ts",
           "test": "three held reviews put 3 on the Notifications launcher, the Reviews tab and its launcher row; deciding one counts 2"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/badges/desktop-01-three-waiting.png",
-          "phone": "apps/web/artifacts/badges/phone-01-menu.png"
+          "desktop": "plugins/launcher/artifacts/badges/desktop-01-three-waiting.png",
+          "phone": "plugins/launcher/artifacts/badges/phone-01-menu.png"
         }
       ]
     },
@@ -111,22 +111,22 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/rail-folders/desktop-02-open.png",
-          "phone": "apps/web/artifacts/rail-folders/phone-01-add.png"
+          "desktop": "plugins/launcher/artifacts/rail-folders/desktop-02-open.png",
+          "phone": "plugins/launcher/artifacts/rail-folders/phone-01-add.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/rail-folders/desktop-03-organize.png",
-          "phone": "apps/web/artifacts/rail-folders/phone-02-organize.png"
+          "desktop": "plugins/launcher/artifacts/rail-folders/desktop-03-organize.png",
+          "phone": "plugins/launcher/artifacts/rail-folders/phone-02-organize.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/rail-folders.system.test.ts",
+          "file": "plugins/launcher/test/rail-folders.system.test.ts",
           "test": "folds an icon dropped on another into a folder, renames and opens it, dissolves it when a view is dragged out; Organize hides a view; + adds one"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/rail-folders.system.test.ts",
+          "file": "plugins/launcher/test/rail-folders.system.test.ts",
           "test": "on a phone the + is a bottom sheet of 44 px rows, and Organize rail keeps 44 px rows"
         }
       ]
@@ -156,7 +156,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/tab-menu-plugin-entries.effect.test.ts",
+          "file": "plugins/launcher/test/tab-menu-plugin-entries.effect.test.ts",
           "test": "Collapse folds its sidebar through page.sidebar.collapse; Hide from rail runs page.rail.hide"
         },
         {
@@ -166,12 +166,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/rail-polish/desktop-03-copy-drag.png",
-          "phone": "apps/web/artifacts/rail-polish/phone-01-folder-section.png"
+          "desktop": "plugins/launcher/artifacts/rail-polish/desktop-03-copy-drag.png",
+          "phone": "plugins/launcher/artifacts/rail-polish/phone-01-folder-section.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/rail-polish.system.test.ts",
+          "file": "plugins/launcher/test/rail-polish.system.test.ts",
           "test": "hides an icon from its menu, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet"
         }
       ]
@@ -206,12 +206,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/dock-stack/desktop-light-02-dropped-bottom-half.png",
-          "phone": "apps/web/artifacts/dock-stack/phone-01-unchanged.png"
+          "desktop": "plugins/launcher/artifacts/dock-stack/desktop-light-02-dropped-bottom-half.png",
+          "phone": "plugins/launcher/artifacts/dock-stack/phone-01-unchanged.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/dock-stack.system.test.ts",
+          "file": "plugins/launcher/test/dock-stack.system.test.ts",
           "test": "a main tab dropped on the sidebar's lower half takes it, the splitter moves and is saved, and closing it restores the list"
         }
       ]

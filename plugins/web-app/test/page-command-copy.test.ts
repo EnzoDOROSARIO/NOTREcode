@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -7,7 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
-import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
+import { paletteTools } from '@notrecode/web-plugin/testing'
 
 /**
  * A `Copy` page command (owner round 10, DSH's rail-foot link "Copy URL for agents"): the page calls the query and puts
@@ -44,11 +44,26 @@ const client = (kernel: KernelShape): TransportClient => ({
   backlog: Effect.succeed({ streams: 0, queued: 0 }),
 })
 
+/** A clipboard stand-in for the node test environment: `copyText` reads `navigator.clipboard` on the page. */
+let clipboardText = ''
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  value: {
+    clipboard: {
+      readText: () => Promise.resolve(clipboardText),
+      writeText: (text: string) => {
+        clipboardText = text
+        return Promise.resolve()
+      },
+    },
+  },
+})
+
 describe('a Copy page command', () => {
   it.effect('puts the field the answer names on the clipboard', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([serving({ url: 'http://192.168.1.44:7340' })])
-      const answer = yield* PaletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
+      const answer = yield* paletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
       assert.deepStrictEqual(answer, { _tag: 'State', state: '' })
       assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), 'http://192.168.1.44:7340')
     }),
@@ -58,7 +73,7 @@ describe('a Copy page command', () => {
     Effect.gen(function* () {
       yield* Effect.promise(() => navigator.clipboard.writeText('kept'))
       const kernel = yield* makeKernel([serving(null)])
-      const answer = yield* PaletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
+      const answer = yield* paletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
       assert.deepStrictEqual(answer, { _tag: 'Failed', message: 'fixture.where answered no server.url to copy: run `notre fixture where` to see why.' })
       assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), 'kept')
     }),

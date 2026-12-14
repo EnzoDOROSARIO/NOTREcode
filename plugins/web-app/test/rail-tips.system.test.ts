@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { expect, type Page } from '@playwright/test'
-import { notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * DSH's rail foot (owner round 4, r4-img3/4): 30 px icon controls, each named by a dark tip beside the rail on hover and
@@ -46,7 +46,7 @@ describe('web: the rail foot tips', () => {
       'names each icon in a tip beside the rail, on hover and on keyboard focus',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession('[]')
+          const { open, paths, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(desktop)
           yield* seeAttached(page, '#open-settings')
           const button = yield* Effect.promise(() => page.locator('#open-settings').boundingBox())
@@ -91,7 +91,7 @@ describe('web: the rail foot tips', () => {
       'is a slot: the backlog and inbox launchers draw by rank under a hairline while their plugins are on, and none while off',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession('[]')
+          const { open, home, paths, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           // Off: the backlog is off on a fresh home, and the inbox is turned off here. Neither contributes a button.
           yield* notreCli(home, ['plugins', 'disable', 'inbox'])
           const off = yield* open(desktop)
@@ -161,7 +161,7 @@ describe('web: the rail foot tips', () => {
       'the link before the QR copies this server’s URL for agents, a tip on a wide screen and a row in the phone’s menu',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession('[]')
+          const { open, paths, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write']))
           yield* seeAttached(page, '[data-plugins="loaded"] [data-rail-foot] #copy-url')

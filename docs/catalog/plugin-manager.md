@@ -1,7 +1,7 @@
 ---
 readme: plugins/plugin-manager/README.md
-screenshots: apps/web/artifacts/plugins-desktop-02-plugins.png, apps/web/artifacts/plugins-desktop-03-info-sheet.png, apps/web/artifacts/packs-desktop-02-preview.png, apps/web/artifacts/plugin-grants-desktop-01-permissions.png, apps/web/artifacts/plugins-phone-02-plugins.png, apps/web/artifacts/packs-phone-02-preview.png
-recordings: apps/cli/artifacts/plugins-list.txt, apps/cli/artifacts/packs-preview.txt, apps/cli/artifacts/plugins-install-permissions.txt
+screenshots: plugins/plugin-manager/artifacts/plugins-desktop-02-plugins.png, apps/web/artifacts/plugins-desktop-03-info-sheet.png, plugins/plugin-manager/artifacts/packs-desktop-02-preview.png, plugins/plugin-manager/artifacts/plugin-grants-desktop-01-permissions.png, plugins/plugin-manager/artifacts/plugins-phone-02-plugins.png, plugins/plugin-manager/artifacts/packs-phone-02-preview.png
+recordings: plugins/plugin-manager/artifacts/plugins-list.txt, plugins/plugin-manager/artifacts/packs-preview.txt, apps/cli/artifacts/plugins-install-permissions.txt
 ---
 
 Install, update, remove, enable, disable and configure plugins and packs, with a lockfile, permission grants and guided onboarding, from every channel.

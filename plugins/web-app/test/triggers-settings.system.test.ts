@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, seeVisible, settingsTab, text, type Viewport } from '@notrecode/web-testing'
+import { openSession, openSettings, platform, seeAttached, seeText, seeVisible, settingsTab, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Settings › Triggers on the real dev process, desktop 1280 and phone 390: two triggers created through
@@ -84,7 +84,7 @@ describe('web: Settings › Triggers', () => {
       'two triggers are listed, the fired one opens its history, and one is disabled through its confirm at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const first = yield* open(desktop)
           const server = yield* meta(first, 'notrecode-server')
           const token = yield* meta(first, 'notrecode-token')

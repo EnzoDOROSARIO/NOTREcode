@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, writeScreenshotReported } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, setupLeft, writeScreenshotReported } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -19,7 +19,7 @@ const viewports = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ] as const
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
+const cliMain = `${import.meta.dirname}/../../../apps/cli/src/main.ts`
 const repoRoot = `${import.meta.dirname}/../../..`
 
 const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>

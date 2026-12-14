@@ -20,7 +20,7 @@ import {
   TimelineMessage,
 } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
-import { pageRegistry } from '../src/web/shell/page-registry.ts'
+import { registerCodeBlockAction, registerMenuItem, registerPathOpener, registerToolView } from './timeline-registry.ts'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the rows the thread view
@@ -338,7 +338,7 @@ describe('an expanded turn', () => {
 describe('a tool row drawn by the plugin that owns the tool', () => {
   it.effect('reads the label, the summary and the result line its ToolView declares; an undescribed tool keeps the generic row', () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerToolView({
+      const dispose = registerToolView({
         _tag: 'ToolView',
         plugin: 'tools-core',
         id: 'tools-core.view.shell.run',
@@ -386,7 +386,7 @@ describe('a tool whose view titles its row and leaves its outcome to its own met
 
   it.effect('reads its summary as its title, without its label, and without a Failed word of its own', () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerToolView({
+      const dispose = registerToolView({
         _tag: 'ToolView',
         plugin: 'agent-runtimes-claude-code',
         id: 'agent-runtimes-claude-code.view.Agent',
@@ -437,7 +437,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
   })
   const views = (): (() => void) => {
     const disposers = [
-      pageRegistry.registerToolView({
+      registerToolView({
         _tag: 'ToolView',
         plugin: 'tools-core',
         id: 'v.run',
@@ -446,7 +446,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
         summary: ['{input.command}'],
         activity: { verb: 'Ran', one: 'command', many: 'commands' },
       }),
-      pageRegistry.registerToolView({
+      registerToolView({
         _tag: 'ToolView',
         plugin: 'tools-core',
         id: 'v.read',
@@ -861,7 +861,7 @@ describe("a message's ⋯ lists the plugins' entries", () => {
 
   it.effect('an entry draws under the ⋯ and runs its page command filled with the message', () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerMenuItem({
+      const dispose = registerMenuItem({
         _tag: 'MenuItem',
         plugin: 'backlog',
         id: 'add-message',
@@ -947,7 +947,7 @@ describe('a file an answer links to', () => {
 
   it.effect("is a button that runs the opener's page command with the path, the line and the thread", () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerPathOpener({
+      const dispose = registerPathOpener({
         _tag: 'PathOpener',
         plugin: 'host-open',
         id: 'editor',
@@ -970,7 +970,7 @@ describe('a file an answer links to', () => {
   // A failed read retries once (the subscription waits a moment first), then the answer's links open the current files.
   it.effect("retries a failed read of an anchored answer's files once, then leaves its links on the current files", () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerPathOpener({
+      const dispose = registerPathOpener({
         _tag: 'PathOpener',
         plugin: 'tools-core',
         id: 'files',
@@ -994,7 +994,7 @@ describe('a file an answer links to', () => {
 
   it.effect('in an anchored answer, opens a file at the commit the answer saw, and leaves a path that was no file then as code', () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerPathOpener({
+      const dispose = registerPathOpener({
         _tag: 'PathOpener',
         plugin: 'tools-core',
         id: 'files',
@@ -1138,7 +1138,7 @@ describe('a fenced code block in an answer', () => {
 
   it.effect("draws a plugin's action before Copy, which runs its page command with the code and the thread", () =>
     Effect.gen(function* () {
-      const dispose = pageRegistry.registerCodeBlockAction({
+      const dispose = registerCodeBlockAction({
         _tag: 'CodeBlockAction',
         plugin: 'terminal',
         id: 'run',

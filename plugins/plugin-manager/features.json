@@ -36,16 +36,16 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-install.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-install.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-list.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-list.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-02-plugins.png",
-          "phone": "apps/web/artifacts/plugins-phone-02-plugins.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-02-plugins.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-02-plugins.png"
         },
         {
           "kind": "unit",
@@ -78,17 +78,17 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-configure-invalid.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-configure-invalid.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-04-config-refused.png",
-          "phone": "apps/web/artifacts/plugins-phone-04-config-refused.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-04-config-refused.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-04-config-refused.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-05-configured.png",
-          "phone": "apps/web/artifacts/plugins-phone-05-configured.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-05-configured.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-05-configured.png"
         }
       ]
     },
@@ -116,12 +116,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-permissions.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-permissions.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugin-grants-desktop-01-permissions.png",
-          "phone": "apps/web/artifacts/plugin-grants-phone-01-permissions.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugin-grants-desktop-01-permissions.png",
+          "phone": "plugins/plugin-manager/artifacts/plugin-grants-phone-01-permissions.png"
         }
       ]
     },
@@ -154,16 +154,16 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/packs-preview.txt"
+          "recording": "plugins/plugin-manager/artifacts/packs-preview.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/packs-install.txt"
+          "recording": "plugins/plugin-manager/artifacts/packs-install.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/packs-desktop-02-preview.png",
-          "phone": "apps/web/artifacts/packs-phone-02-preview.png"
+          "desktop": "plugins/plugin-manager/artifacts/packs-desktop-02-preview.png",
+          "phone": "plugins/plugin-manager/artifacts/packs-phone-02-preview.png"
         }
       ]
     },
@@ -201,11 +201,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-create.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-create.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-conformance.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-conformance.txt"
         }
       ]
     },
@@ -229,14 +229,14 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-publish.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-publish.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/plugins-publish.txt"]
+          "recordings": ["plugins/plugin-manager/artifacts/plugins-publish.txt"]
         }
       }
     },
@@ -254,16 +254,16 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/setup.txt"
+          "recording": "plugins/plugin-manager/artifacts/setup.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/setup-first-run.txt"
+          "recording": "plugins/plugin-manager/artifacts/setup-first-run.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-01-onboarding.png",
-          "phone": "apps/web/artifacts/plugins-phone-01-onboarding.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-01-onboarding.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-01-onboarding.png"
         },
         {
           "kind": "unit",
@@ -272,8 +272,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/onboarding-recommended-desktop-00-question.png",
-          "phone": "apps/web/artifacts/onboarding-recommended-phone-00-question.png"
+          "desktop": "plugins/plugin-manager/artifacts/onboarding-recommended-desktop-00-question.png",
+          "phone": "plugins/plugin-manager/artifacts/onboarding-recommended-phone-00-question.png"
         }
       ]
     },
@@ -302,8 +302,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/onboarding-recommended-desktop-01-step.png",
-          "phone": "apps/web/artifacts/onboarding-recommended-phone-01-step.png"
+          "desktop": "plugins/plugin-manager/artifacts/onboarding-recommended-desktop-01-step.png",
+          "phone": "plugins/plugin-manager/artifacts/onboarding-recommended-phone-01-step.png"
         }
       ]
     },
@@ -344,13 +344,13 @@
     {
       "id": "notrecode-version",
       "title": "Which notrecode runs, in Settings \u203a General",
-      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings \u203a General's About draws the same answer (apps/web/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
+      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings \u203a General's About draws the same answer (plugins/plugin-manager/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
       "surfaces": ["cli", "agent", "mcp"],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/installation-version.txt"]
+          "recordings": ["plugins/plugin-manager/artifacts/installation-version.txt"]
         }
       },
       "operations": ["installation.version"],
@@ -362,7 +362,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/config.effect.test.ts",
+          "file": "plugins/plugin-manager/test/notrecode-version.effect.test.ts",
           "test": "scene: General\u2019s About shows the version, the linked commit and the release time; unknown reads as unknown"
         }
       ]
@@ -416,13 +416,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/statusbar.system.test.ts",
+          "file": "plugins/plugin-manager/test/statusbar.system.test.ts",
           "test": "draws \"Update \u00b7 3\" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/statusbar/desktop-02-update-panel.png",
-          "phone": "apps/web/artifacts/statusbar/phone-02-update-panel.png"
+          "desktop": "plugins/plugin-manager/artifacts/statusbar/desktop-02-update-panel.png",
+          "phone": "plugins/plugin-manager/artifacts/statusbar/phone-02-update-panel.png"
         }
       ]
     },
@@ -446,7 +446,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-anatomy-impact.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-anatomy-impact.txt"
         },
         {
           "kind": "unit",
@@ -455,8 +455,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-06-plugin-panel.png",
-          "phone": "apps/web/artifacts/plugins-phone-06-plugin-panel.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-06-plugin-panel.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-06-plugin-panel.png"
         },
         {
           "kind": "unit",
@@ -465,8 +465,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-08-anatomy-diagram.png",
-          "phone": "apps/web/artifacts/plugins-phone-08-anatomy-diagram.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-08-anatomy-diagram.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-08-anatomy-diagram.png"
         },
         {
           "kind": "unit",
@@ -475,12 +475,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-disable-with-dependents.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-disable-with-dependents.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plugins-desktop-10-turn-off-dialog.png",
-          "phone": "apps/web/artifacts/plugins-phone-10-turn-off-dialog.png"
+          "desktop": "plugins/plugin-manager/artifacts/plugins-desktop-10-turn-off-dialog.png",
+          "phone": "plugins/plugin-manager/artifacts/plugins-phone-10-turn-off-dialog.png"
         }
       ]
     },
@@ -513,17 +513,17 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-desktop-01-list.png",
-          "phone": "apps/web/artifacts/discover-phone-01-list.png"
+          "desktop": "plugins/plugin-manager/artifacts/discover-desktop-01-list.png",
+          "phone": "plugins/plugin-manager/artifacts/discover-phone-01-list.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-desktop-02-detail.png",
-          "phone": "apps/web/artifacts/discover-phone-02-detail.png"
+          "desktop": "plugins/plugin-manager/artifacts/discover-desktop-02-detail.png",
+          "phone": "plugins/plugin-manager/artifacts/discover-phone-02-detail.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-catalog.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-catalog.txt"
         },
         {
           "kind": "unit",
@@ -532,20 +532,20 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/discover-filters.system.test.ts",
+          "file": "plugins/plugin-manager/test/discover-filters.system.test.ts",
           "test": "two Discover panels keep their own checkboxes in their own URL state, cards carry a version and an updated day, and a phone gets the sheet"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r75-ui/filters-1280.png",
-          "phone": "apps/web/artifacts/r75-ui/filters-390.png"
+          "desktop": "plugins/plugin-manager/artifacts/r75-ui/filters-1280.png",
+          "phone": "plugins/plugin-manager/artifacts/r75-ui/filters-390.png"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/plugins-catalog.txt"]
+          "recordings": ["plugins/plugin-manager/artifacts/plugins-catalog.txt"]
         }
       }
     },
@@ -584,24 +584,24 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-discover.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-discover.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-index-desktop-01-available.png",
-          "phone": "apps/web/artifacts/discover-index-phone-01-available.png"
+          "desktop": "plugins/plugin-manager/artifacts/discover-index-desktop-01-available.png",
+          "phone": "plugins/plugin-manager/artifacts/discover-index-phone-01-available.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-index-desktop-02-release.png",
-          "phone": "apps/web/artifacts/discover-index-phone-02-release.png"
+          "desktop": "plugins/plugin-manager/artifacts/discover-index-desktop-02-release.png",
+          "phone": "plugins/plugin-manager/artifacts/discover-index-phone-02-release.png"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/plugins-discover.txt"]
+          "recordings": ["plugins/plugin-manager/artifacts/plugins-discover.txt"]
         }
       }
     },
@@ -635,24 +635,24 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/plugins-catalog-sources.txt"
+          "recording": "plugins/plugin-manager/artifacts/plugins-catalog-sources.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-sources-desktop-01-cards.webp",
-          "phone": "apps/web/artifacts/discover-sources-phone-01-cards.webp"
+          "desktop": "plugins/plugin-manager/artifacts/discover-sources-desktop-01-cards.webp",
+          "phone": "plugins/plugin-manager/artifacts/discover-sources-phone-01-cards.webp"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/discover-sources-desktop-02-catalogs.webp",
-          "phone": "apps/web/artifacts/discover-sources-phone-02-catalogs.webp"
+          "desktop": "plugins/plugin-manager/artifacts/discover-sources-desktop-02-catalogs.webp",
+          "phone": "plugins/plugin-manager/artifacts/discover-sources-phone-02-catalogs.webp"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/plugins-catalog-sources.txt"]
+          "recordings": ["plugins/plugin-manager/artifacts/plugins-catalog-sources.txt"]
         }
       }
     }

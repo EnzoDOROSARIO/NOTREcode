@@ -31,7 +31,6 @@
     "./web/setup-first-visit": "./src/ui/setup-first-visit.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/ai-accounts": "workspace:*",
@@ -54,11 +53,7 @@
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {
-    "@notrecode/agent-loop": "workspace:*",
-    "@notrecode/transport": "workspace:*",
-    "happy-dom": "catalog:"
-  },
+  "devDependencies": {},
   "notrecode": {
     "id": "plugin-manager",
     "cli": [

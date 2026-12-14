@@ -6,6 +6,9 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -17,6 +20,9 @@
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
-    "@notrecode/web-app": "workspace:*"
+    "@notrecode/web-app": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }

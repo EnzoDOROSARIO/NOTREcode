@@ -40,3 +40,4 @@ export {
 export { count, seeAttached, seeGone, seeText, seeVisible, text, waitStep } from './see.ts'
 export { DevSession, devServer, openSession, platform, SessionLayer, type Shoot, webmcpBrowser } from './session.ts'
 export { bothViewports, desktop, phone, type Viewport } from './viewports.ts'
+export { behindCheckout, git } from './checkout-fixture.ts'

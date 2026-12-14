@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, pageCaller, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, pageCaller, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * DSH's process groups and subagent notices in the real app (owner round 11, r11-img3 and r11-img4), at 1280 and 390 px.
@@ -64,10 +64,13 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const project = path.resolve(import.meta.dirname, '..')
+          const project = path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'web')
           const fs = yield* FileSystem.FileSystem
-          yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-groups'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          yield* fs.makeDirectory(path.join(path.resolve(import.meta.dirname, '..', 'artifacts'), 'timeline-groups'), { recursive: true })
+          const { open, paths, pageErrors, home } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           // The dev agent may run commands, unasked: the turn is about how its calls read, not about approving them.
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],

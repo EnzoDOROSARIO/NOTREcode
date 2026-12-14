@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeAttached, type Viewport } from '@notrecode/web-testing'
+import { openSession, platform, seeAttached, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The composer's agent and model picker hangs from the composer card its chip sits on (owner round 12, r12-img14): it
@@ -36,7 +36,9 @@ describe('web: the composer picker hangs from its chip', () => {
       'opens upward from the chip inside the window, unclipped and off the composer, on a short desktop; a phone keeps its sheet',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
 
           const page = yield* open(short)
           yield* openPicker(page)

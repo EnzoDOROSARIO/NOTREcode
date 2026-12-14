@@ -1,6 +1,6 @@
 ---
 readme: plugins/ai-accounts/README.md
-recordings: apps/cli/artifacts/setup-first-run.txt
+recordings: plugins/plugin-manager/artifacts/setup-first-run.txt
 ---
 
 Several AI accounts per provider (Claude, Codex, OpenCode, Copilot subscriptions through their official CLIs, plus API keys), picked per turn, skipping signed-out and exhausted ones.

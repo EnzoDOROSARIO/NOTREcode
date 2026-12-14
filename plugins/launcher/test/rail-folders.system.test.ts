@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Rail folders (owner round 11): a rail icon dropped on another's centre makes a folder (iOS), named after its first view
@@ -53,7 +53,10 @@ describe('rail folders', () => {
       'folds an icon dropped on another into a folder, renames and opens it, dissolves it when a view is dragged out; Organize hides a view; + adds one',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'tracing' } })
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: { NOTRECODE_WEB_ENABLE: 'tracing' },
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           const page = yield* open(desktop)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeVisible(page, railItem('Usage'), 30_000)
@@ -121,7 +124,7 @@ describe('rail folders', () => {
       'on a phone the + is a bottom sheet of 44 px rows, and Organize rail keeps 44 px rows',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           const page = yield* open(phone)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeVisible(page, '[data-wb-switcher] [data-wb-rail-add="left"]', 30_000)

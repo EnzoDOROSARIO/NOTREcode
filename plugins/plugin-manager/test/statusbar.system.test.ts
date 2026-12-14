@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { behindCheckout, git } from './checkout-fixture.ts'
-import { click, notreCli, openMenu, openSession, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { behindCheckout, click, git, notreCli, openMenu, openSession, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner round 9 on the real app: the status bar's `Update · N` while the NOTREcode checkout is behind (dshfiles' Update
@@ -55,7 +54,9 @@ describe('web: status bar update chip and rail foot', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const checkout = yield* behindCheckout(incoming)
-          const { open, paths, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, paths, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+            artifacts: new URL('../artifacts', import.meta.url).pathname,
+          })
           // The running server reloads on the config change and follows the fixture from its next generation.
           yield* notreCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
           yield* fs.makeDirectory(path.join(paths.artifacts, 'statusbar'), { recursive: true })
