@@ -9,7 +9,9 @@
     "./screenshot-write": "./src/screenshot-write.ts",
     "./scene": "./src/scene.ts",
     "./checkout": "./src/checkout.ts",
-    "./popover-contract": "./src/popover-contract.ts"
+    "./popover-contract": "./src/popover-contract.ts",
+    "./folds": "./src/folds.ts",
+    "./targets": "./src/targets.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

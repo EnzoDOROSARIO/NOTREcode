@@ -117,7 +117,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/multiplayer-share.system.test.ts",
+          "file": "plugins/comments/test/multiplayer-share.system.test.ts",
           "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
         },
         {
@@ -240,7 +240,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/multiplayer-share.system.test.ts",
+          "file": "plugins/comments/test/multiplayer-share.system.test.ts",
           "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
         },
         {

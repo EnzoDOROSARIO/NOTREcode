@@ -494,7 +494,7 @@ program.pipe(
   `workspaces.integrate`; and a folder of
   repositories through the real CLI: `notre workspaces project` lists both, `create` branches both, `diff` reports both,
   `integrate` lands both. Recorded CLI session:
-  [apps/cli/artifacts/workspaces-multirepo.txt](../../apps/cli/artifacts/workspaces-multirepo.txt) (refreshed by that
+  [plugins/workspace/artifacts/workspaces-multirepo.txt](../../plugins/workspace/artifacts/workspaces-multirepo.txt) (refreshed by that
   test with `NOTRECODE_SCREENSHOTS=1`).
 
 ## Open

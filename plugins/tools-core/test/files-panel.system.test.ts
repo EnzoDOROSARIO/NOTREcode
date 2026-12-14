@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
-import { serveSandbox } from '../sandbox/serve.ts'
-import { capturePicture, captureLink, captureViewport, capturing, sceneClock } from './scene-captures.ts'
-import { writeScreenshot } from '@notrecode/web-testing/screenshot-write'
+import { sceneCapture, writeScreenshotReported } from '@notrecode/web-plugin/testing'
+
+const { captureLink, capturePicture, captureViewport, capturing, sceneClock, serveSandbox } = sceneCapture
 
 /**
  * The Files panel's gestures in Chromium, on the `tools-core-files-populated` and `-phone` scenes: a scene draws a state,
@@ -18,7 +18,7 @@ const shot = (page: Page, viewport: '1280' | '390', name: string) =>
     if (!capturing) return
     const path = yield* Path.Path
     const file = path.join(import.meta.dirname, '..', 'artifacts', `${viewport === '390' ? 'phone' : 'desktop'}-files-${name}.png`)
-    yield* writeScreenshot({ file, bytes: yield* capturePicture(page, viewport) })
+    yield* writeScreenshotReported({ file, bytes: yield* capturePicture(page, viewport) })
   })
 
 const open = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string, viewport: '1280' | '390') =>

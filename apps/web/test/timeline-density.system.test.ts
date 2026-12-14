@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
-import { tappableHeight } from './fixtures/targets.ts'
+import { tappableHeight } from '@notrecode/web-testing/targets'
 
 /**
  * The timeline's process list as dense as DSH's transcript (owner round 52): "›_ Bash · Check stuck process 2s", one

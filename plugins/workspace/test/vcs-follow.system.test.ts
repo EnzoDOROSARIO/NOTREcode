@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * R13-H (owner 2026-12-04): "if user selected something explicitly then stay on the selected one; otherwise default
@@ -10,7 +10,7 @@ import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, 
  * its picker sticks while other threads are focused, lives in the address bar (`p.vcs-history.<panel>.root`), and survives a
  * reload and the phone layout's redraw.
  *
- * Screenshots under `apps/web/artifacts/vcs-r13/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/workspace/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 900 }
@@ -114,9 +114,11 @@ describe('the VCS graph follows the focused thread unless a repository is picked
       () =>
         Effect.gen(function* () {
           const { alpha, beta, gamma } = yield* makeRepositories
-          const session = yield* openSession(JSON.stringify([{ text: ['Answer A.'] }, { text: ['Answer B.'] }]))
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
+          const session = yield* openSession(JSON.stringify([{ text: ['Answer A.'] }, { text: ['Answer B.'] }]), {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(session.paths.artifacts, 'vcs-r13'), { recursive: true })
           for (const folder of [gamma, beta, alpha]) yield* notreCli(session.home, ['projects', 'add', folder])
           const page = yield* session.openAt(desktop, '/')
@@ -201,7 +203,11 @@ describe('the VCS graph follows the focused thread unless a repository is picked
       () =>
         Effect.gen(function* () {
           const { gamma } = yield* makeRepositories
-          const session = yield* openSession(JSON.stringify([]), { devArgs: ['--project', gamma] })
+          const path = yield* Path.Path
+          const session = yield* openSession(JSON.stringify([]), {
+            devArgs: ['--project', gamma],
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })

@@ -46,6 +46,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

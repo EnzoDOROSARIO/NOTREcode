@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openSession, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
  * A thread whose turn runs on an external CLI, in a real browser (VISION §10.55): the `claude-code` runtime spawns the

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { click, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },

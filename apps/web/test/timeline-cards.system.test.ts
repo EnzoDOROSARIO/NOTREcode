@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from '@notrecode/web-testing'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
  * The two timeline cards the agent loop serves from its own `ui/` folder, drawn in a real browser at both sizes: the

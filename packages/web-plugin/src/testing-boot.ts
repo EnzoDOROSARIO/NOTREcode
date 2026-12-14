@@ -52,3 +52,7 @@ export const writeScreenshotReported = boot.writeScreenshotReported
 export const webmcpBrowser = boot.webmcpBrowser
 export const checkout = boot.checkout
 export const seePopoverContract = boot.seePopoverContract
+export const servedSession = boot.servedSession
+export const shootInto = boot.shootInto
+export const startServe = boot.startServe
+export const sceneCapture = boot.sceneCapture

@@ -21,22 +21,26 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/comments-add.txt"
+          "recording": "plugins/comments/artifacts/comments-add.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/comments-list.txt"
+          "recording": "plugins/comments/artifacts/comments-list.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/comments-resolve.txt"
+          "recording": "plugins/comments/artifacts/comments-resolve.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/comments-add.txt", "apps/cli/artifacts/comments-list.txt", "apps/cli/artifacts/comments-resolve.txt"]
+          "recordings": [
+            "plugins/comments/artifacts/comments-add.txt",
+            "plugins/comments/artifacts/comments-list.txt",
+            "plugins/comments/artifacts/comments-resolve.txt"
+          ]
         }
       }
     },
@@ -60,19 +64,19 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/comments.system.test.ts",
+          "file": "plugins/comments/test/comments.system.test.ts",
           "test": "a commenter comments with @Sam on her phone; Sam reads the count and the mention, resolves, and she reads Resolved by Sam"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/comments/desktop-02-resolved.png",
-          "phone": "apps/web/artifacts/comments/phone-02-resolved.png"
+          "desktop": "plugins/comments/artifacts/desktop-02-resolved.png",
+          "phone": "plugins/comments/artifacts/phone-02-resolved.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["comments-populated", "comments-phone"],
-          "screenshots": ["apps/web/artifacts/comments/desktop-02-resolved.png", "apps/web/artifacts/comments/phone-02-resolved.png"],
+          "screenshots": ["plugins/comments/artifacts/desktop-02-resolved.png", "plugins/comments/artifacts/phone-02-resolved.png"],
           "recordings": []
         }
       }
@@ -122,19 +126,19 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/comments.system.test.ts",
+          "file": "plugins/comments/test/comments.system.test.ts",
           "test": "a commenter comments with @Sam on her phone; Sam reads the count and the mention, resolves, and she reads Resolved by Sam"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/comments/desktop-01-mention.png",
-          "phone": "apps/web/artifacts/comments/phone-01-commented.png"
+          "desktop": "plugins/comments/artifacts/desktop-01-mention.png",
+          "phone": "plugins/comments/artifacts/phone-01-commented.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["comments-populated"],
-          "screenshots": ["apps/web/artifacts/comments/desktop-01-mention.png", "apps/web/artifacts/comments/phone-01-commented.png"],
+          "screenshots": ["plugins/comments/artifacts/desktop-01-mention.png", "plugins/comments/artifacts/phone-01-commented.png"],
           "recordings": []
         }
       }
@@ -154,24 +158,24 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/guest-thread.effect.test.ts",
+          "file": "plugins/comments/test/guest-thread.effect.test.ts",
           "test": "a commenter's composer is the Comment bar, a viewer's the View only line, a sender's the card"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/multiplayer-share.system.test.ts",
+          "file": "plugins/comments/test/multiplayer-share.system.test.ts",
           "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-share/desktop-00-comment-bar.png",
-          "phone": "apps/web/artifacts/multiplayer-share/phone-01-comment-bar.png"
+          "desktop": "plugins/comments/artifacts/desktop-00-comment-bar.png",
+          "phone": "plugins/comments/artifacts/phone-01-comment-bar.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["comments-bar", "comments-bar-phone"],
-          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-00-comment-bar.png", "apps/web/artifacts/multiplayer-share/phone-01-comment-bar.png"],
+          "screenshots": ["plugins/comments/artifacts/desktop-00-comment-bar.png", "plugins/comments/artifacts/phone-01-comment-bar.png"],
           "recordings": []
         }
       }

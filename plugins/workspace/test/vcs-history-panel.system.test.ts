@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { jj, runChild } from '@notrecode/kernel-test/child'
 import type { Locator, Page } from '@playwright/test'
 import { Clock, Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The VCS graph on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
@@ -13,7 +13,7 @@ import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Vi
  * reveal it without caring which dock holds it. Every row
  * comes from `vcs.log` and every detail from `vcs.show`; the test reads only the DOM.
  *
- * Screenshots under `apps/web/artifacts/vcs-history/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/workspace/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -125,7 +125,10 @@ describe('VCS graph on jj', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const { paths, openAt, pageErrors } = yield* openSession('[]', { devArgs: ['--project', project] })
+          const { paths, openAt, pageErrors } = yield* openSession('[]', {
+            devArgs: ['--project', project],
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'vcs-history'), { recursive: true })
 
           for (const viewport of viewports) {

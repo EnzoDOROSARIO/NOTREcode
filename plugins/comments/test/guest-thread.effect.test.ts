@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { unlessNotExposed } from '../src/web/errors.ts'
+import { unlessNotExposed } from '@notrecode/web-plugin/unless-not-exposed'
 import { commentBar } from '@notrecode/comments/ui-metadata'
 import { resolveSlot } from '@notrecode/docklayout/order'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
@@ -14,7 +14,7 @@ import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
 import { RunControl } from '@notrecode/runs/web/run-control-component'
 import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { beforeAll } from 'vitest'
-import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
+import { registerCoreToolViews } from './core-tool-views.ts'
 
 beforeAll(registerCoreToolViews)
 

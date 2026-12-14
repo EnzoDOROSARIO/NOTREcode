@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { openMenu, platform, seeAttached, seeVisible, servedBundle, startServe, type Viewport } from '@notrecode/web-testing'
+import { openMenu, platform, seeAttached, seeVisible, servedBundle, startServe, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * notrecode with no sign-in (PP7, owner r14: "usable without signing in anywhere"; 2026-12-04: "no sign-in friction when
  * local"): the owner's own `notre serve` on loopback opens straight into the app, web-auth on or off, the way Jupyter, Vite
  * and Docker Desktop's dashboards do on localhost. With the web-auth plugin off every sign-in surface leaves with it: no sign-in screen, no Sign-out timer or Signed-in browsers in
- * Settings, no Pair a phone in the rail. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/polish/pp7/`.
+ * Settings, no Pair a phone in the rail. `NOTRECODE_SCREENSHOTS=1` writes `plugins/web-auth/artifacts/`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -22,7 +22,7 @@ const shoot = (page: Page, name: string) =>
     if (!screenshots) return
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'polish', 'pp7')
+    const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     yield* fs.makeDirectory(directory, { recursive: true })
     yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
   })

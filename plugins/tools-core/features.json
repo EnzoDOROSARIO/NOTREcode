@@ -178,42 +178,42 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/files-panel.system.test.ts",
+          "file": "plugins/tools-core/test/files-panel.system.test.ts",
           "test": "goes to a file, edits over the drawn lines, finds in the file and draws its change, at 1280 and 390"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-files-01-go-to-file.png",
-          "phone": "apps/web/artifacts/phone-files-01-go-to-file.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-01-go-to-file.png",
+          "phone": "plugins/tools-core/artifacts/phone-files-01-go-to-file.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-files-02-edit.png",
-          "phone": "apps/web/artifacts/phone-files-02-edit.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-02-edit.png",
+          "phone": "plugins/tools-core/artifacts/phone-files-02-edit.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-files-03-find.png",
-          "phone": "apps/web/artifacts/phone-files-03-find.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-03-find.png",
+          "phone": "plugins/tools-core/artifacts/phone-files-03-find.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-files-04-changes.png",
-          "phone": "apps/web/artifacts/phone-files-04-changes.png"
+          "desktop": "plugins/tools-core/artifacts/desktop-files-04-changes.png",
+          "phone": "plugins/tools-core/artifacts/phone-files-04-changes.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["tools-core-files-populated", "tools-core-files-phone"],
           "screenshots": [
-            "apps/web/artifacts/desktop-files-01-go-to-file.png",
-            "apps/web/artifacts/phone-files-01-go-to-file.png",
-            "apps/web/artifacts/desktop-files-02-edit.png",
-            "apps/web/artifacts/phone-files-02-edit.png",
-            "apps/web/artifacts/desktop-files-03-find.png",
-            "apps/web/artifacts/phone-files-03-find.png",
-            "apps/web/artifacts/desktop-files-04-changes.png",
-            "apps/web/artifacts/phone-files-04-changes.png"
+            "plugins/tools-core/artifacts/desktop-files-01-go-to-file.png",
+            "plugins/tools-core/artifacts/phone-files-01-go-to-file.png",
+            "plugins/tools-core/artifacts/desktop-files-02-edit.png",
+            "plugins/tools-core/artifacts/phone-files-02-edit.png",
+            "plugins/tools-core/artifacts/desktop-files-03-find.png",
+            "plugins/tools-core/artifacts/phone-files-03-find.png",
+            "plugins/tools-core/artifacts/desktop-files-04-changes.png",
+            "plugins/tools-core/artifacts/phone-files-04-changes.png"
           ],
           "recordings": []
         }

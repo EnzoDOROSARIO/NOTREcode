@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
  * The palette's own rows for a parked tool call (`action:approval.approve`, `action:approval.reject`) reach the kernel

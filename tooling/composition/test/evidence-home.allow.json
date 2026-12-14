@@ -8,7 +8,7 @@
     "plugins/annotations": 18,
     "plugins/backlog": 22,
     "plugins/checkpoints": 10,
-    "plugins/comments": 14,
+    "plugins/comments": 1,
     "plugins/config": 32,
     "plugins/delegation": 25,
     "plugins/diagrams": 4,
@@ -34,11 +34,10 @@
     "plugins/team": 13,
     "plugins/terminal": 5,
     "plugins/threads": 55,
-    "plugins/tools-core": 9,
     "plugins/tui-mcp": 5,
     "plugins/web-app": 39,
-    "plugins/web-auth": 46,
-    "plugins/workspace": 31,
+    "plugins/web-auth": 18,
+    "plugins/workspace": 3,
     "plugins/workstream": 8
   }
 }

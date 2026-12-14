@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The VCS graph on a plain git project (owner round 12: "it should just work with git & no jj"), on the real dev app at
@@ -12,7 +12,7 @@ import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Vi
  * file's patch; on desktop, Set branch… creates a branch from the row menu and a dragged branch moves only after the
  * inline confirm.
  *
- * Screenshots under `apps/web/artifacts/vcs-graph/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/workspace/artifacts/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -107,7 +107,10 @@ describe('VCS graph on git', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const { paths, openAt, pageErrors } = yield* openSession('[]', { devArgs: ['--project', project] })
+          const { paths, openAt, pageErrors } = yield* openSession('[]', {
+            devArgs: ['--project', project],
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'vcs-graph'), { recursive: true })
 
           for (const viewport of viewports) {

@@ -2,13 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle, setupLeft } from '@notrecode/web-testing'
+import { platform, servedBundle, setupLeft } from '@notrecode/web-plugin/testing'
 
 /**
  * "Request access" on the served sign-in page, two browser viewports and a real `notre serve`: the visitor asks, the owner
  * approves from outside the page (the command the inbox names), and the page signs itself in through the poll. A second
  * round denies the request and proves the page says so and falls back to a login link.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-{desktop,phone}-access-0{1-request,2-approved,3-denied}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/web-auth/artifacts/served-{desktop,phone}-access-0{1-request,2-approved,3-denied}.png`.
  */
 
 const viewports = [

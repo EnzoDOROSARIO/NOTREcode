@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 import { fill, openSession, platform, press, seeText } from '@notrecode/web-testing'
 
 /**

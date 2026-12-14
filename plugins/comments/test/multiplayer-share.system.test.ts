@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, type Viewport } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, type Viewport } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -14,7 +14,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * thread. Lee comments from the bar and Sam's message counts it. Sam opens Share in the thread header, reads Lee as a
  * commenter, removes her, and Lee's page gives way to the sign-in screen: her session is over.
  * After a reload Share still copies the link for anyone the server keeps, and Reset link ends Mia's session (D43).
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-share/{desktop-00-invited,phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,phone-01-share,desktop-02-removed,phone-02-removed,desktop-03-kept-link,phone-03-kept-link,phone-03-reset}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/comments/artifacts/{desktop-00-invited,phone-01-comment-bar,desktop-00-comment-bar,desktop-01-share,phone-01-share,desktop-02-removed,phone-02-removed,desktop-03-kept-link,phone-03-kept-link,phone-03-reset}.png`.
  */
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
@@ -190,7 +190,7 @@ describe('web: the commenter role and Share', () => {
           const shoot = (page: Page, name: string) =>
             Effect.gen(function* () {
               if (!screenshots) return
-              const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'multiplayer-share')
+              const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
               yield* fs.makeDirectory(directory, { recursive: true })
               yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
             })

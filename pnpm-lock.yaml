@@ -4100,6 +4100,9 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/docklayout':
+        specifier: workspace:*
+        version: link:../../docklayout
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -4109,12 +4112,21 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -8946,6 +8958,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
@@ -8976,6 +8991,12 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:..
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9469,6 +9490,12 @@ importers:
       '@notrecode/web-auth':
         specifier: workspace:*
         version: link:..
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9739,6 +9766,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
+      '@notrecode/web-testing':
+        specifier: workspace:*
+        version: link:../../packages/web-testing
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
  * QA 2026-12-11 row 2: with "Use for new threads" saved on a Claude Code route and no native model, a fresh page's first

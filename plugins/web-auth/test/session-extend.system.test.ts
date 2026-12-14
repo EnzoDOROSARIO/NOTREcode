@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Settings › Session on the real dev process, desktop 1280 and phone 390: a browser signs in from a link `web.login`
@@ -18,7 +18,7 @@ import { openSession, openSettings, platform, seeAttached, settingsTab, type Vie
  * Sign-in works as in `sessions.system.test.ts`: the dev process serves its own build at its transport address, and that
  * page is the one that trades the code for a session (`POST /web/login`, same origin).
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/session-{desktop,phone}-01-expiry.png` and `-02-extended.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/web-auth/artifacts/session-{desktop,phone}-01-expiry.png` and `-02-extended.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -31,7 +31,7 @@ const phone = (viewport: Viewport) => viewport.width < 640
 const dayMillis = 86_400_000
 
 const repoRoot = `${import.meta.dirname}/../../..`
-const webBuild = `${import.meta.dirname}/../src/build.ts`
+const webBuild = `${import.meta.dirname}/../../../apps/web/src/build.ts`
 
 const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
@@ -123,7 +123,10 @@ describe('web: Settings › Session', () => {
           yield* fs.makeDirectory(outside, { recursive: true })
           const outDir = path.join(scratch, 'web')
           yield* buildPage({ outside, outDir })
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_DIST: outDir } })
+          const { paths, open, pageErrors } = yield* openSession('[]', {
+            env: { NOTRECODE_WEB_DIST: outDir },
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

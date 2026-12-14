@@ -16,7 +16,7 @@ import {
   seeVisible,
   type Viewport,
 } from '@notrecode/web-testing'
-import { openFolds } from './fixtures/folds.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
  * The keyboard walk past the first view ([plans/17](../../../plans/17-verification-debt.md) W12): the timeline of a real

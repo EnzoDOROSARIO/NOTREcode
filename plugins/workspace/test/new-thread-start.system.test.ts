@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openFolds } from './fixtures/folds.ts'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openFolds } from '@notrecode/web-testing/folds'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner round 13 (R13-I): the new-thread page says where a thread will work, as t3code's run context and DSH's own
@@ -10,7 +10,7 @@ import { fill, notreCli, openSession, platform, press, seeAttached, seeText, see
  * a branch) and the machine it runs on. Picking a git folder and New worktree, then sending, starts the thread in a
  * fresh worktree of that repository; the pick is remembered for the folder.
  *
- * Screenshots under `apps/web/artifacts/new-thread-r13/` and `new-thread-r17/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/workspace/artifacts/` and `new-thread-r17/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -75,6 +75,7 @@ describe('web: where a new thread works', () => {
           const session = yield* openSession(JSON.stringify([{ text: ['Working in the worktree.'] }]), {
             devArgs: ['--project', server],
             lastFolder: '',
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
@@ -145,7 +146,11 @@ describe('web: where a new thread works', () => {
             { toolCalls: [{ id: 'c2', name: 'fs_read', params: { path: 'README.md' } }] },
             { text: ['Read the readme.'] },
           ]
-          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server], lastFolder: '' })
+          const session = yield* openSession(JSON.stringify(turns), {
+            devArgs: ['--project', server],
+            lastFolder: '',
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* notreCli(session.home, ['projects', 'add', project])
@@ -192,6 +197,7 @@ describe('web: where a new thread works', () => {
           const session = yield* openSession(JSON.stringify([{ text: ['Working in the fix worktree.'] }]), {
             devArgs: ['--project', server],
             lastFolder: '',
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r17'), { recursive: true })
@@ -273,7 +279,11 @@ describe('web: where a new thread works', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server], lastFolder: '' })
+          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), {
+            devArgs: ['--project', server],
+            lastFolder: '',
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* notreCli(session.home, ['projects', 'add', project])

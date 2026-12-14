@@ -35,13 +35,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-01-login.png",
-          "phone": "apps/web/artifacts/served-phone-01-login.png"
+          "desktop": "plugins/web-auth/artifacts/served-desktop-01-login.png",
+          "phone": "plugins/web-auth/artifacts/served-phone-01-login.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/sessions-desktop-01-list.png",
-          "phone": "apps/web/artifacts/sessions-phone-01-list.png"
+          "desktop": "plugins/web-auth/artifacts/sessions-desktop-01-list.png",
+          "phone": "plugins/web-auth/artifacts/sessions-phone-01-list.png"
         },
         {
           "kind": "unit",
@@ -89,8 +89,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/invite-desktop-01-invite.png",
-          "phone": "apps/web/artifacts/invite-phone-02-joined.png"
+          "desktop": "plugins/web-auth/artifacts/invite-desktop-01-invite.png",
+          "phone": "plugins/web-auth/artifacts/invite-phone-02-joined.png"
         }
       ]
     },
@@ -163,26 +163,26 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/served-ui.access.system.test.ts",
+          "file": "plugins/web-auth/test/served-ui.access.system.test.ts",
           "test": "a visitor asks, the owner approves, and the page signs in; a refused request says so and falls back to a link"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-access-01-request.png",
-          "phone": "apps/web/artifacts/served-phone-access-01-request.png"
+          "desktop": "plugins/web-auth/artifacts/served-desktop-access-01-request.png",
+          "phone": "plugins/web-auth/artifacts/served-phone-access-01-request.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-access-03-denied.png",
-          "phone": "apps/web/artifacts/served-phone-access-03-denied.png"
+          "desktop": "plugins/web-auth/artifacts/served-desktop-access-03-denied.png",
+          "phone": "plugins/web-auth/artifacts/served-phone-access-03-denied.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/web-requests.txt"
+          "recording": "plugins/web-auth/artifacts/web-requests.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/web-requests-headless.txt"
+          "recording": "plugins/web-auth/artifacts/web-requests-headless.txt"
         }
       ]
     },
@@ -217,17 +217,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/session-extend.system.test.ts",
+          "file": "plugins/web-auth/test/session-extend.system.test.ts",
           "test": "a signed-in browser reads its expiry, and Extend by 1 day moves it one day past the press, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/session-desktop-01-expiry.png",
-          "phone": "apps/web/artifacts/session-phone-01-expiry.png"
+          "desktop": "plugins/web-auth/artifacts/session-desktop-01-expiry.png",
+          "phone": "plugins/web-auth/artifacts/session-phone-01-expiry.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/web-extend.txt"
+          "recording": "plugins/web-auth/artifacts/web-extend.txt"
         }
       ]
     },
@@ -260,8 +260,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/statusbar/desktop-05-pair-phone.png",
-          "phone": "apps/web/artifacts/statusbar/phone-05-pair-phone.png"
+          "desktop": "plugins/web-auth/artifacts/desktop-05-pair-phone.png",
+          "phone": "plugins/web-auth/artifacts/phone-05-pair-phone.png"
         }
       ]
     },
@@ -294,20 +294,20 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/sign-in-off.system.test.ts",
+          "file": "plugins/web-auth/test/sign-in-off.system.test.ts",
           "test": "the loopback page opens straight into the app and shows no sign-in surface, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/polish/pp7/desktop-01-no-sign-in.png",
-          "phone": "apps/web/artifacts/polish/pp7/phone-01-no-sign-in.png"
+          "desktop": "plugins/web-auth/artifacts/desktop-01-no-sign-in.png",
+          "phone": "plugins/web-auth/artifacts/phone-01-no-sign-in.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/polish/pp7/desktop-02-settings.png",
-          "phone": "apps/web/artifacts/polish/pp7/phone-02-settings.png"
+          "desktop": "plugins/web-auth/artifacts/desktop-02-settings.png",
+          "phone": "plugins/web-auth/artifacts/phone-02-settings.png"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/serve-sign-in-off.txt" }
+        { "kind": "cli", "recording": "plugins/web-auth/artifacts/serve-sign-in-off.txt" }
       ]
     },
     {
@@ -330,13 +330,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/sign-in-off.system.test.ts",
+          "file": "plugins/web-auth/test/sign-in-off.system.test.ts",
           "test": "with web-auth on (the default) the loopback page still opens straight into the app, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/polish/pp7/desktop-03-local-page.png",
-          "phone": "apps/web/artifacts/polish/pp7/phone-03-local-page.png"
+          "desktop": "plugins/web-auth/artifacts/desktop-03-local-page.png",
+          "phone": "plugins/web-auth/artifacts/phone-03-local-page.png"
         }
       ]
     }

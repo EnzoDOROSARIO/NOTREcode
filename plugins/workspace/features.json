@@ -35,12 +35,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workspaces-multirepo.txt"
+          "recording": "plugins/workspace/artifacts/workspaces-multirepo.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/workspaces-02-rows-desktop.png",
-          "phone": "apps/web/artifacts/workspaces-02-rows-phone.png"
+          "desktop": "plugins/workspace/artifacts/workspaces-02-rows-desktop.png",
+          "phone": "plugins/workspace/artifacts/workspaces-02-rows-phone.png"
         }
       ]
     },
@@ -73,19 +73,19 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r50-land/after-1280.png",
-          "phone": "apps/web/artifacts/r50-land/after-390.png"
+          "desktop": "plugins/workspace/artifacts/r50-land/after-1280.png",
+          "phone": "plugins/workspace/artifacts/r50-land/after-390.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["workspace-populated", "workspace-phone", "workspace-empty", "workspace-loading", "workspace-error"],
           "screenshots": [
-            "apps/web/artifacts/r50-land/after-1280.png",
-            "apps/web/artifacts/r50-land/after-390.png",
-            "apps/web/artifacts/r50-land/after-folded-ready-1280.png",
-            "apps/web/artifacts/r50-land/after-folded-ready-390.png",
-            "apps/web/artifacts/r50-land/after-land-all-confirm-390.png"
+            "plugins/workspace/artifacts/r50-land/after-1280.png",
+            "plugins/workspace/artifacts/r50-land/after-390.png",
+            "plugins/workspace/artifacts/r50-land/after-folded-ready-1280.png",
+            "plugins/workspace/artifacts/r50-land/after-folded-ready-390.png",
+            "plugins/workspace/artifacts/r50-land/after-land-all-confirm-390.png"
           ],
           "recordings": []
         }
@@ -115,8 +115,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/workspaces-03-diff-desktop.png",
-          "phone": "apps/web/artifacts/workspaces-03-diff-phone.png"
+          "desktop": "plugins/workspace/artifacts/workspaces-03-diff-desktop.png",
+          "phone": "plugins/workspace/artifacts/workspaces-03-diff-phone.png"
         }
       ]
     },
@@ -144,12 +144,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workspaces-multirepo.txt"
+          "recording": "plugins/workspace/artifacts/workspaces-multirepo.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
-          "phone": "apps/web/artifacts/workspaces-04-confirm-phone.png"
+          "desktop": "plugins/workspace/artifacts/workspaces-04-confirm-desktop.png",
+          "phone": "plugins/workspace/artifacts/workspaces-04-confirm-phone.png"
         }
       ]
     },
@@ -182,8 +182,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
-          "phone": "apps/web/artifacts/workspaces-04-confirm-phone.png"
+          "desktop": "plugins/workspace/artifacts/workspaces-04-confirm-desktop.png",
+          "phone": "plugins/workspace/artifacts/workspaces-04-confirm-phone.png"
         }
       ]
     },
@@ -313,35 +313,35 @@
         "web": {
           "scenes": [],
           "screenshots": [
-            "apps/web/artifacts/vcs-history/desktop-01-rows.png",
-            "apps/web/artifacts/vcs-history/phone-01-rows.png",
-            "apps/web/artifacts/vcs-history/desktop-02-details.png",
-            "apps/web/artifacts/vcs-history/phone-02-details.png",
-            "apps/web/artifacts/vcs-graph/desktop-01-rows.png",
-            "apps/web/artifacts/vcs-graph/phone-01-rows.png",
-            "apps/web/artifacts/vcs-graph/desktop-03-patch.png",
-            "apps/web/artifacts/vcs-graph/phone-03-patch.png",
-            "apps/web/artifacts/vcs-graph/desktop-06-confirm-branch.png",
-            "apps/web/artifacts/vcs-graph/desktop-00-no-thread.png",
-            "apps/web/artifacts/vcs-graph/phone-00-no-thread.png",
-            "apps/web/artifacts/vcs-r13/desktop-04-follows-focused.png",
-            "apps/web/artifacts/vcs-r13/desktop-05-picker-follow.png",
-            "apps/web/artifacts/vcs-r13/desktop-06-picked-sticks.png",
-            "apps/web/artifacts/vcs-r13/phone-02-picked-sticks.png"
+            "plugins/workspace/artifacts/vcs-history/desktop-01-rows.png",
+            "plugins/workspace/artifacts/vcs-history/phone-01-rows.png",
+            "plugins/workspace/artifacts/vcs-history/desktop-02-details.png",
+            "plugins/workspace/artifacts/vcs-history/phone-02-details.png",
+            "plugins/workspace/artifacts/vcs-graph/desktop-01-rows.png",
+            "plugins/workspace/artifacts/vcs-graph/phone-01-rows.png",
+            "plugins/workspace/artifacts/vcs-graph/desktop-03-patch.png",
+            "plugins/workspace/artifacts/vcs-graph/phone-03-patch.png",
+            "plugins/workspace/artifacts/vcs-graph/desktop-06-confirm-branch.png",
+            "plugins/workspace/artifacts/vcs-graph/desktop-00-no-thread.png",
+            "plugins/workspace/artifacts/vcs-graph/phone-00-no-thread.png",
+            "plugins/workspace/artifacts/vcs-r13/desktop-04-follows-focused.png",
+            "plugins/workspace/artifacts/vcs-r13/desktop-05-picker-follow.png",
+            "plugins/workspace/artifacts/vcs-r13/desktop-06-picked-sticks.png",
+            "plugins/workspace/artifacts/vcs-r13/phone-02-picked-sticks.png"
           ],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/vcs-history.txt"]
+          "recordings": ["plugins/workspace/artifacts/vcs-history.txt"]
         }
       },
       "operations": ["vcs.log", "vcs.show", "vcs.diff", "vcs.fetch", "vcs.push", "vcs.undo", "vcs.bookmark.set", "vcs.tag.set", "vcs.revert"],
       "proof": [
         {
           "kind": "system",
-          "file": "apps/web/test/vcs-follow.system.test.ts",
+          "file": "plugins/workspace/test/vcs-follow.system.test.ts",
           "test": "focus A reads A, focus B reads B; a picked C stays while A is focused, after a reload and on a phone"
         },
         {
@@ -396,27 +396,27 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/vcs-history.system.test.ts",
+          "file": "plugins/workspace/test/vcs-history-panel.system.test.ts",
           "test": "the rail offers it, the palette opens it, and its rows, landmarks and details come from the repository"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/vcs-graph.system.test.ts",
+          "file": "plugins/workspace/test/vcs-graph.system.test.ts",
           "test": "a plain git project: the git badge, uncommitted changes on top, refs as badges, a commit and its patch; a branch made and moved after the confirm"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/vcs-history.txt"
+          "recording": "plugins/workspace/artifacts/vcs-history.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/vcs-history/desktop-01-rows.png",
-          "phone": "apps/web/artifacts/vcs-history/phone-01-rows.png"
+          "desktop": "plugins/workspace/artifacts/vcs-history/desktop-01-rows.png",
+          "phone": "plugins/workspace/artifacts/vcs-history/phone-01-rows.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/vcs-graph/desktop-01-rows.png",
-          "phone": "apps/web/artifacts/vcs-graph/phone-01-rows.png"
+          "desktop": "plugins/workspace/artifacts/vcs-graph/desktop-01-rows.png",
+          "phone": "plugins/workspace/artifacts/vcs-graph/phone-01-rows.png"
         }
       ]
     },
@@ -444,22 +444,22 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/start-bar.effect.test.ts",
+          "file": "plugins/workspace/test/start-bar.effect.test.ts",
           "test": "a base picks a new workspace from it and remembers it for the folder, on the chosen machine"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/new-thread-start.system.test.ts",
+          "file": "plugins/workspace/test/new-thread-start.system.test.ts",
           "test": "picks a git folder and New worktree from a branch: the thread runs in a fresh worktree of that repository"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workspaces-start.txt"
+          "recording": "plugins/workspace/artifacts/workspaces-start.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/new-thread-r13/desktop-02-where-menu.png",
-          "phone": "apps/web/artifacts/new-thread-r13/phone-02-where-sheet.png"
+          "desktop": "plugins/workspace/artifacts/new-thread-r13/desktop-02-where-menu.png",
+          "phone": "plugins/workspace/artifacts/new-thread-r13/phone-02-where-sheet.png"
         }
       ]
     },
@@ -487,12 +487,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r21-clone-dialog-desktop.png",
-          "phone": "apps/web/artifacts/r21-clone-dialog-phone.png"
+          "desktop": "plugins/workspace/artifacts/r21-clone-dialog-desktop.png",
+          "phone": "plugins/workspace/artifacts/r21-clone-dialog-phone.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/projects-clone.txt"
+          "recording": "plugins/workspace/artifacts/projects-clone.txt"
         }
       ]
     }

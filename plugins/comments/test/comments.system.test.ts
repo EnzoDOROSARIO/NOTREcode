@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
+import { desktop, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
@@ -8,7 +8,7 @@ import { Effect, Path, Schema } from 'effect'
  * real `notre serve`; the owner (Sam) at 1280 px and a commenter invitation (Lee) at 390 px on one thread. Lee comments on
  * Sam's message with `@Sam`; Sam's message shows the open comment without hover, his inbox lists the mention, he resolves
  * the discussion, and Lee's sheet reads "Resolved by Sam". Lee never gets a composer: a commenter does not send to the agent.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/comments/{phone-01-commented,desktop-01-mention,desktop-02-resolved,phone-02-resolved}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/comments/artifacts/{phone-01-commented,desktop-01-mention,desktop-02-resolved,phone-02-resolved}.png`.
  */
 
 /** The page is signed in and live; a miss says what the page drew instead. */
@@ -62,7 +62,7 @@ describe('web: people’s comments on a message', () => {
           const thread = Schema.decodeUnknownSync(Created)(yield* owner('threads.create', { title })).id
           yield* owner('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Use a queue for the retries, capped at three.' }] })
           const invitation = Schema.decodeUnknownSync(MintedLink)(yield* owner('invites.create', { thread, target: 'person', name: 'Lee', role: 'commenter' }))
-          const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts', 'comments') })
+          const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
 
           const sam = yield* open(desktop, 'sam desktop')
           const samLink = yield* loginLink('owner')

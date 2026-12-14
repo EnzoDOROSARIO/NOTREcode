@@ -13,7 +13,7 @@ export interface HitBox {
 }
 
 /** How far the `::after` hit box reaches past the drawn box, on each side; 0 when there is none or it is not in px. */
-export const hitReach = (after: HitBox): number => {
+const hitReach = (after: HitBox): number => {
   if (after.content === 'none' || after.content === 'normal') return 0
   const top = Number.parseFloat(after.top)
   const bottom = Number.parseFloat(after.bottom)

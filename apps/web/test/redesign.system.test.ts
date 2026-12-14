@@ -16,8 +16,8 @@ import {
   type Viewport,
 } from '@notrecode/web-testing'
 import { lowContrast } from './fixtures/contrast.ts'
-import { openFolds } from './fixtures/folds.ts'
-import { tappableHeight } from './fixtures/targets.ts'
+import { openFolds } from '@notrecode/web-testing/folds'
+import { tappableHeight } from '@notrecode/web-testing/targets'
 
 /**
  * The redesign proof: every main view at desktop and phone, light and dark. One test per viewport, each with its own
