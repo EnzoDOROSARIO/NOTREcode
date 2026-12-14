@@ -30,7 +30,7 @@ export const bootstrap = (input: { readonly port: string; readonly workerId: str
     `case "$home" in "$runs"/run.????????) trap 'rm -rf -- "$home"' EXIT;; *) exit 1;; esac`,
     'head -c "$bytes" > "$home/worker.mjs"',
     'exec 3<&0',
-    `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --home "$home" </dev/null 3<&- &`,
+    `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --one-shot --home "$home" </dev/null 3<&- &`,
     'worker=$!',
     '{ while IFS= read -r -u 3 _; do :; done; kill -TERM "$worker" 2>/dev/null || true; } &',
     'sender=$!',

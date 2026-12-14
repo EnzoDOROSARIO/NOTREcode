@@ -88,4 +88,10 @@ describe('the worker bootstrap', () => {
       assert.match(ended.workerHome, /^\.notrecode-test-remote\/runs\/run\.[A-Za-z0-9]{8}$/u)
     }),
   )
+
+  // The run drains the worker itself when it ends; the fleet's "enroll this machine again" advice made that look like host
+  // state someone had to fix (2026-12-14).
+  it('starts the worker as a one-shot, so its drain reads as the run ending', () => {
+    assert.include(bootstrap({ port: '1', workerId: 'scratch' }), '--one-shot')
+  })
 })
