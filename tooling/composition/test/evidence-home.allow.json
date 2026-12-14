@@ -42,7 +42,6 @@
     "plugins/memory": 13,
     "plugins/models": 5,
     "plugins/notification-routing": 3,
-    "plugins/observability": 20,
     "plugins/pairing": 8,
     "plugins/plugin-manager": 63,
     "plugins/portals": 11,

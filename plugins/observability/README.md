@@ -52,7 +52,7 @@ hour             	  calls	      in	     out	         cached (hit)	   cost	  esti
 
 The store's own reads are not traced: a call to `traces.list` or `traces.get` writes no span, so a page that refreshes the trace list never pushes the work it looks for out of its newest window. Helper checks that run outside an operation carry no span of their own for the same reason (the operation's span covers them).
 
-All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `notre traces list`, `notre traces get <trace>`, `notre runs inspect <run>`, `notre health list`, `notre health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `apps/cli/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `apps/web/artifacts/traces-{desktop,phone}-*.png`.
+All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `notre traces list`, `notre traces get <trace>`, `notre runs inspect <run>`, `notre health list`, `notre health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `plugins/observability/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `plugins/observability/artifacts/traces-{desktop,phone}-*.png`.
 
 ### The Usage page
 
