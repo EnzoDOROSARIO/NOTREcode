@@ -568,7 +568,7 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             platform: globalThis.process?.platform ?? 'linux',
             path,
           })
-          assert.isNotNull(configRoot, 'the platform has a configuration root')
+          if (configRoot === undefined) return yield* Effect.die(new Error('the platform has a configuration root'))
           yield* writeText({ file: path.join(configRoot, 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
           yield* writeText({ file: path.join(project, 'AGENTS.md'), text: '# Project rules\n\nUse pnpm.\n' })
           // HOME is the scratch harness home, not the machine's: `skills.importable` and the global instruction root read
