@@ -1,6 +1,21 @@
-import type { Types } from 'effect'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import type { Plugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { Effect, type Types } from 'effect'
+import { entries as catalogRows } from './exposures.ts'
 import type { McpPluginOptions } from './plugin.ts'
 import { McpConfig } from './settings.ts'
+
+/**
+ * The harness catalog's mcp rows ride on this entry's setup, contributed here rather than from `plugin.ts`: every mcp unit
+ * test loads that module, and pulling the contribution helpers into it would grow the fan-in past its cap (G15).
+ */
+const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
+  id: plugin.id,
+  version: plugin.version,
+  operations: plugin.operations ?? [],
+  setup: Effect.map(plugin.setup, contributions => [...contributions, whenLoaded(exposeTools({ name: 'mcp-catalog', defaults: true, entries: catalogRows }))]),
+})
 
 /**
  * The `mcp` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). Imported
@@ -25,6 +40,6 @@ export const mcpBuiltin = {
     if (config.callerWrites !== undefined) options.callerWrites = config.callerWrites
     if (config.surface !== undefined) options.surfaces = { mcp: config.surface }
 
-    return [(await import('./plugin.ts')).mcpPlugin(options)]
+    return [withCatalog((await import('./plugin.ts')).mcpPlugin(options))]
   },
 }

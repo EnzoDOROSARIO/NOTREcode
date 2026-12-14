@@ -25,9 +25,6 @@ const trustStateLine =
 
 const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
 
-/** What every `notre mcp …` read and `refresh` say when the installation holds no server: the one command that adds one. */
-const mcpNoServers = 'no MCP servers; next: notre mcp add <name> -- <command>'
-
 const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
 
 /** One tree node, indented by depth, with how it left its parent (`fork@3`, `delegation`, `handoff@12`). */
@@ -44,22 +41,6 @@ const diffMessage = {
 }
 
 export const harnessExposures: ReadonlyArray<Exposure> = [
-  // `notre tools` itself: the default entry in `catalog.ts` marks it, this one gives it its command spelling and text. No
-  // `capabilities`: the hand-written command booted every capability, so every exposed operation is listed.
-  // `notre tools list` is the verb people reach for; both spellings are this one operation, so neither can drift.
-  {
-    _tag: 'Tool',
-    operation: 'tools.list',
-    cli: { path: ['tools'], aliases: [['tools', 'list']] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        { each: 'tools', lines: ['{operation}\t{readOnly|yes:read}{readOnly|no:write}\t{description}'] },
-        { each: 'resources', lines: ['{uri}\tresource\t{description}'] },
-        { when: '{tools|count|map:0=1,*=}', lines: ['no tools are exposed; plugins mark them with exposeTools, or pass --include <id|prefix.*>.'] },
-      ],
-    },
-  },
   // Threads, runs, inbox and the runtime: what a person does from any client.
   {
     _tag: 'Tool',
@@ -852,145 +833,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     complete: { id: { list: 'backlog.list', rows: 'items' } },
     render: { _tag: 'Text', lines: [backlogItemLine] },
   })),
-  // MCP servers and events: `notre mcp list|refresh` are the names people know; `notre mcp servers …` stays an alias.
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.list',
-    cli: { capabilities: [], path: ['mcp', 'list'], aliases: [['mcp', 'servers', 'list']] },
-    // A header and one server a row: the tab-joined line this replaced had no header, and the failure reason — the
-    // longest cell — ran off an 80-column terminal. A table gives the prose column the room it has and cuts it there,
-    // while `--json` keeps every character. The state and its reason are what this view is for; what a server runs is
-    // `notre mcp servers config`'s, which is where a command line stays whole.
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'SERVER', value: '{name}' },
-        { label: 'TRANSPORT', value: '{transport}' },
-        { label: 'STATE', value: '{state}' },
-        { label: 'ERROR', value: '{error}' },
-      ],
-      empty: mcpNoServers,
-    },
-  },
-  { _tag: 'Tool', operation: 'mcp.servers.add' },
-  // `notre mcp login <name>` runs both halves with a loopback redirect; the generated `notre mcp servers login|loginComplete`
-  // are the halves for a client that brings its own redirect.
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.login',
-    render: { _tag: 'Text', lines: ['open {authorizationUrl} to sign in to {name}; then: notre mcp servers login-complete --state {state} --code <code>'] },
-  },
-  { _tag: 'Tool', operation: 'mcp.servers.loginComplete', render: { _tag: 'Text', lines: ['signed in to {name}: {state}'] } },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.logout',
-    destructive: true,
-    cli: { capabilities: [], path: ['mcp', 'logout'], aliases: [['mcp', 'servers', 'logout']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{signedOut|map:true=signed out of,*=no sign-in stored for} {name}; sign in: notre mcp login {name}'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.remove',
-    destructive: true,
-    cli: { capabilities: [], path: ['mcp', 'remove'], aliases: [['mcp', 'servers', 'remove']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['removed {name}; next: notre mcp add {name} -- <command>'] },
-  },
-  // The switch beside each server in the composer's MCP servers panel: off keeps its configuration, on connects it again.
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.disable',
-    cli: { capabilities: [], path: ['mcp', 'disable'], aliases: [['mcp', 'servers', 'disable']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its configuration stays; next: notre mcp enable {name}'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.enable',
-    cli: { capabilities: [], path: ['mcp', 'enable'], aliases: [['mcp', 'servers', 'enable']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['{name} is on: {state}'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.refresh',
-    cli: { capabilities: [], path: ['mcp', 'refresh'], aliases: [['mcp', 'servers', 'refresh']], positional: ['name'] },
-    // A refresh that reconnected nothing printed nothing, so a person could not tell it ran. The count says it
-    // happened, each server says how it came back, and the last line names where the reason and the retry are.
-    render: {
-      _tag: 'Text',
-      lines: [
-        { when: '{@count|map:0=,*=ok}', lines: ['✓ refreshed {@count} server{@count|map:1=,*=s}'] },
-        { each: '', lines: ['{name}: {state}'], empty: mcpNoServers },
-        {
-          when: '{@count|map:0=,*=ok}',
-          lines: ['notre mcp list says why a server failed; notre mcp refresh <name> retries one'],
-        },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.servers.config',
-    // The stored configuration as a table rather than the pretty JSON a terminal was printing. `state` is what the
-    // configuration itself says: a stored entry, so `configured`. Whether it connects is `mcp.servers.list`'s answer —
-    // this operation never contacts a server. The target is the command or the URL alone: arguments are `--json`'s, so
-    // every cell here is one word and a terminal has no reason to cut one.
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'SERVER', value: '{server.name}' },
-        { label: 'TRANSPORT', value: '{server.transport._tag|map:Stdio=stdio,Http=http}' },
-        { label: 'TARGET', value: '{server.transport.command}{server.transport.url}' },
-        { label: 'STATE', value: 'configured' },
-      ],
-      empty: mcpNoServers,
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.approvals.list',
-    cli: { capabilities: [], path: ['mcp', 'approvals'] },
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'CLIENT', value: '{client}' },
-        { label: 'OPERATIONS', value: '{operations}' },
-        { label: 'GRANTED BY', value: '{grantedBy}' },
-        { label: 'ID', value: '{id}' },
-      ],
-      empty: 'no standing approvals; next: notre mcp approvals grant <client> <operation or prefix.*>',
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.approvals.grant',
-    cli: { capabilities: [], path: ['mcp', 'approvals', 'grant'], positional: ['client', 'operations'] },
-    render: {
-      _tag: 'Text',
-      lines: ['✓ {client} runs {operations} without asking; destructive calls still ask; undo: notre mcp approvals revoke {id}'],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'mcp.approvals.revoke',
-    cli: { capabilities: [], path: ['mcp', 'approvals', 'revoke'], positional: ['id'] },
-    render: { _tag: 'Text', lines: ['{revoked|map:true=revoked,*=no such approval} {id}; list: notre mcp approvals'] },
-  },
-  { _tag: 'Tool', operation: 'events.publish' },
-  {
-    _tag: 'Tool',
-    operation: 'events.recent',
-    render: {
-      _tag: 'Table',
-      rows: '',
-      columns: [
-        { label: 'SEQ', value: '{seq}' },
-        { label: 'SOURCE', value: '{source}' },
-        { label: 'TYPE', value: '{type}' },
-        { label: 'SUBJECT', value: '{subject}' },
-      ],
-      // The payload is the reader's (`--json`): a terminal shows what happened, not the frame an automation replays.
-      empty: 'no events retained; next: notre events publish --source demo --type demo.ping',
-    },
-  },
   { _tag: 'Tool', operation: 'fleet.workers' },
   { _tag: 'Tool', operation: 'fleet.enroll' },
   { _tag: 'Tool', operation: 'fleet.run' },
@@ -1110,18 +952,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
-  {
-    _tag: 'Internal',
-    operation: 'events.watch',
-    reason: 'subscription: automations and MCP resource subscribers follow it; events.recent is the exposed read',
-  },
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `notre processes logs --follow` streams it; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
   { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
-  // Internal: seams and steps other operations drive.
-  { _tag: 'Internal', operation: 'tools.exposed', reason: 'the raw exposure marks; tools.list resolves them against the registry and is the exposed read' },
   {
     _tag: 'Internal',
     operation: 'agent.external.account',
