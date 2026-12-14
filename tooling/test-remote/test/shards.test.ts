@@ -195,16 +195,16 @@ describe('the merged report', () => {
 })
 
 describe('a shard wall clock', () => {
-  it('gives the system and acceptance projects an hour: browsers and served processes do not fit half an hour', () => {
-    assert.equal(shardTimeoutMs({ project: 'system' }), 60 * 60_000)
-    assert.equal(shardTimeoutMs({ project: 'acceptance' }), 60 * 60_000)
+  it('gives the system and acceptance projects 90 minutes: browsers and served processes fit neither 30 nor 60', () => {
+    assert.equal(shardTimeoutMs({ project: 'system' }), 90 * 60_000)
+    assert.equal(shardTimeoutMs({ project: 'acceptance' }), 90 * 60_000)
     assert.equal(shardTimeoutMs({ project: 'unit' }), 30 * 60_000)
     assert.equal(shardTimeoutMs({ project: 'typecheck' }), 30 * 60_000)
   })
 
   it('lets one call override its wall, and ignores an empty, zero or junk override', () => {
     assert.equal(shardTimeoutMs({ project: 'unit', overrideSeconds: 45 }), 45_000)
-    assert.equal(shardTimeoutMs({ project: 'system', overrideSeconds: 5400 }), 5_400_000)
+    assert.equal(shardTimeoutMs({ project: 'system', overrideSeconds: 3600 }), 3_600_000)
     assert.isUndefined(shardTimeoutSeconds(''))
     assert.isUndefined(shardTimeoutSeconds(undefined))
     assert.isUndefined(shardTimeoutSeconds('0'))

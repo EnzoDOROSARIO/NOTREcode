@@ -29,14 +29,15 @@ export const shardArgs = (shard: Shard): ReadonlyArray<string> => (shard.total >
  * How long one shard may run before the coordinator kills it. The unit project fits half an hour on any fleet worker; the
  * `system` and `acceptance` projects drive real browsers, servers and CLIs and do not (2026-12-14: the system baseline's
  * two shards were both killed at 30 minutes, so `main-system/reds.txt` was never written and every gate counted main's
- * system reds as new). Their shard wall is an hour, inside `main-system.sh`'s own `timeout 3600`. One call can ask for
- * another wall through `shardTimeoutSeconds`.
+ * system reds as new). Their shard wall is 90 minutes, inside `main-system.sh`'s own `timeout 7200`: the run that first
+ * proved the wall (2026-12-14) was still going after 59 minutes on two workers. One call can ask for another wall through
+ * `shardTimeoutSeconds`.
  */
 export const shardTimeoutMs = (input: { readonly project: string; readonly overrideSeconds?: number | undefined }) =>
   input.overrideSeconds !== undefined && input.overrideSeconds > 0
     ? input.overrideSeconds * 1000
     : input.project === 'system' || input.project === 'acceptance'
-      ? 60 * 60_000
+      ? 90 * 60_000
       : 30 * 60_000
 
 /**

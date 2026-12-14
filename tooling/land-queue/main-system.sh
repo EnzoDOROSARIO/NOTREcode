@@ -44,18 +44,20 @@ W=$PWD/$OUT/wt
   && nice -n 10 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 ) || { log "main-system ${sha:0:12}: INCOMPLETE (checkout or install failed in $W), known reds kept"; exit 1; }
 [ -z "$WORKERS" ] || { mkdir -p "$W/.notrecode" && cp "$WORKERS" "$W/.notrecode/test-workers.json"; }
 RUN=$OUT/system-$sha.log
-(cd "$W" && nice -n 10 timeout "${MAIN_SYSTEM_TIMEOUT:-3600}" node --run test:remote -- system) >"$RUN" 2>&1
+(cd "$W" && nice -n 10 timeout "${MAIN_SYSTEM_TIMEOUT:-7200}" node --run test:remote -- system) >"$RUN" 2>&1
 rc=$?
 # test:remote prefixes each shard's lines with `[<worker>] ` and repeats the tails as `  [stdout] `; one copy is enough.
 sed 's/\x1b\[[0-9;]*m//g' "$RUN" >"$OUT/raw.log"
 sed 's/^  \[std\(out\|err\)\] //; s/^\[[^]]*\] //' "$OUT/raw.log" >"$OUT/plain.log"
 shards=$(sed -n 's/^\[remote\] system: \([0-9][0-9]*\) shards on .*/\1/p' "$OUT/raw.log" | tail -1)
+# What each shard actually took: the suite's real size, and the reason a run that never finished was too big for its wall.
+shardSeconds=$(sed -nE 's/^\[remote\] shard [0-9]+\/[0-9]+ on ([^:]+): (exit [0-9]+|timed out) in ([0-9.]+)s$/\1 \3s/p' "$OUT/raw.log" | tr '\n' ';' | sed 's/;$//')
 # One vitest summary per shard, each under its worker's own prefix (one shard per worker).
 summaries=$(grep -E '^\[[^]]+\] +Tests ' "$OUT/raw.log" | grep -v '^\[remote\]' | cut -d']' -f1 | sort -u | wc -l | tr -d ' ')
 total=$(grep -E '^\[[^]]+\] +Tests ' "$OUT/raw.log" | grep -v '^\[remote\]' | sed -E 's/^[^]]*\] +Tests +//' | tr '\n' ';')
 if [ "$rc" = 124 ] || [ -z "$shards" ] || ! grep -q '^\[remote\] verdict for system' "$OUT/raw.log" || grep -q '^\[remote\]   .*unplaced' "$OUT/raw.log" \
   || [ "$summaries" -lt "$shards" ]; then
-  log "main-system ${sha:0:12}: INCOMPLETE (rc=$rc, ${summaries:-0} of ${shards:-?} shard summaries; $FLEET/$RUN), known reds kept"
+  log "main-system ${sha:0:12}: INCOMPLETE (rc=$rc, ${summaries:-0} of ${shards:-?} shard summaries, shards ${shardSeconds:-?}; $FLEET/$RUN), known reds kept"
   exit 1
 fi
 grep -E '^ FAIL ' "$OUT/plain.log" | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' \
@@ -85,5 +87,5 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: $FLEET/$RUN"
   [ -n "$NOTIFY" ] && printf '%s\n' "$new" | sed "s/^/$(date +%H:%M) MAIN-RED (system) /; s/\$/ after ${sha:0:12}/" >>"$NOTIFY"
 fi
 echo "$sha" >"$OUT/last-sha"
-log "main-system ${sha:0:12}: $(wc -l <"$OUT/reds-$sha.txt" | tr -d ' ') red, $(printf '%s' "$new" | grep -c .) new, $(( $(date +%s) - start ))s, $total"
+log "main-system ${sha:0:12}: $(wc -l <"$OUT/reds-$sha.txt" | tr -d ' ') red, $(printf '%s' "$new" | grep -c .) new, $(( $(date +%s) - start ))s, shards ${shardSeconds:-?}, $total"
 ls -t "$OUT"/system-*.log 2>/dev/null | tail -n +8 | while read -r f; do s=${f##*system-}; rm -f "$f" "$OUT/reds-${s%.log}.txt"; done
