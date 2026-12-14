@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
-import { MainCheckRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
+import { MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
 /**
@@ -71,6 +71,25 @@ describe('fleet launcher config', () => {
     assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=on`).hold.mode, 'on')
     assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=#nonsense`).hold.mode, 'off')
     assert.deepStrictEqual(configOf(conf, { LANDQ_HOLD_ON_RED: '1' }).hold.mode, 'off')
+  })
+
+  it('opts the consumer into the nightly system baseline from main_system_workers, with its launcher', () => {
+    assert.isTrue(Option.isNone(configOf(conf).mainSystem))
+    const config = configOf(`${conf}\nmain_system_workers=/srv/fleet/test-workers.json`, { LANDQ_LAUNCHER: '/x/landq.sh' })
+    assert.deepStrictEqual(Option.getOrNull(config.mainSystem), { workers: '/srv/fleet/test-workers.json', every: 21_600, moved: 20 })
+    assert.deepStrictEqual(Option.getOrNull(config.launcher), '/x/landq.sh')
+    assert.isTrue(Option.isNone(configOf(conf, { LANDQ_LAUNCHER: '/x/landq.sh' }).mainSystem))
+    const tuned = configOf(`${conf}\nmain_system_workers=/w.json`, { LANDQ_MAIN_SYSTEM_EVERY: '3600', LANDQ_MAIN_SYSTEM_LINES: '3' })
+    assert.deepStrictEqual(Option.getOrNull(tuned.mainSystem), { workers: '/w.json', every: 3600, moved: 3 })
+  })
+
+  it('starts the system baseline when it is missing, older than its window, or main moved past it', () => {
+    const due = (baseline: boolean, ageSeconds: number, moved: number | null) =>
+      MainSystemRules.due({ baseline, ageSeconds, moved: Option.fromNullishOr(moved), every: 21_600, lines: 20 })
+    assert.deepStrictEqual(
+      [due(false, 0, 0), due(true, 21_599, 0), due(true, 21_600, 0), due(true, 0, 19), due(true, 0, 20), due(true, 0, null)],
+      [true, false, true, false, true, false],
+    )
   })
 
   it('starts main-check on the first turn, then once per LANDQ_MAIN_CHECK_EVERY seconds', () => {

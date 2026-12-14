@@ -156,26 +156,31 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `--main-system-workers <test-workers.json>`), writes the reds to `<fleet>/main-system/reds.txt`, merges them into
    every lander's known reds so a gate counts them as already red on main, and names new ones to the main-check leads
    and notify log; main-check carries the file into each rebuild. An incomplete run changes nothing.
-   `test/main-system-stub.sh` proves it.
+   With `main_system_workers=` in `landq.conf` (the opt-in), the consumer's tick also starts `landq.sh system-run` when
+   that baseline is missing, older than `LANDQ_MAIN_SYSTEM_EVERY` (6 h), or main moved `LANDQ_MAIN_SYSTEM_LINES` (20)
+   commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`. Unset, nothing starts it.
+   `test/main-system-stub.sh` proves it, and `test/main-check-stub.sh` the loud warning a missing baseline prints.
 
-| Variable              | Meaning                                                                  |
-| --------------------- | ------------------------------------------------------------------------ |
-| `LANDQ_CONFIG`        | the queue config, default `landq.conf` beside `landq.sh`                 |
-| `NOTRECODE_FLEET_DIR` | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                  |
-| `LANDQ_DIR`           | the queue's state; default `<fleet>/landq`                               |
-| `LANDQ_BATCH`         | lines per batch, default 8; 1 lands one line at a time                   |
-| `LANDQ_BATCH_SECONDS` | predicted gate seconds one batch may add up to, default 900              |
-| `LANDQ_LANDERS`       | overrides the host lines (tests); its hosts use the two variables below  |
-| `LANDQ_LANDER_CONFIG` | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER` |
-| `LANDQ_LAND_CMD`      | the land command for those hosts                                         |
-| `LANDQ_LANDERS_NEVER` | overrides `never`; unset, the queue config's own `never=` line decides   |
-| `LANDQ_LANDER`        | one fixed lander (overrides the list; tests use a fake)                  |
-| `LANDQ_NO_START`      | `1`: `enqueue` does not start a consumer (tests)                         |
-| `LANDQ_STATE`         | overrides `state`, default `$LANDQ_DIR/state`                            |
-| `LANDQ_REPO`          | overrides `repo`, the bare repo the consumer fetches and pushes from     |
-| `LANDQ_ORIGIN_URL`    | overrides `origin`, used once to create that repo                        |
-| `LANDQ_PROBE_TTL`     | seconds a cached probe result is trusted, default 600                    |
-| `LANDQ_REQUIRE_PUSH`  | `1`: also prove `git push --dry-run` on a candidate (not needed under C) |
+| Variable                  | Meaning                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `LANDQ_CONFIG`            | the queue config, default `landq.conf` beside `landq.sh`                                       |
+| `NOTRECODE_FLEET_DIR`     | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                                        |
+| `LANDQ_DIR`               | the queue's state; default `<fleet>/landq`                                                     |
+| `LANDQ_BATCH`             | lines per batch, default 8; 1 lands one line at a time                                         |
+| `LANDQ_BATCH_SECONDS`     | predicted gate seconds one batch may add up to, default 900                                    |
+| `LANDQ_LANDERS`           | overrides the host lines (tests); its hosts use the two variables below                        |
+| `LANDQ_LANDER_CONFIG`     | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER`                       |
+| `LANDQ_LAND_CMD`          | the land command for those hosts                                                               |
+| `LANDQ_LANDERS_NEVER`     | overrides `never`; unset, the queue config's own `never=` line decides                         |
+| `LANDQ_LANDER`            | one fixed lander (overrides the list; tests use a fake)                                        |
+| `LANDQ_NO_START`          | `1`: `enqueue` does not start a consumer (tests)                                               |
+| `LANDQ_STATE`             | overrides `state`, default `$LANDQ_DIR/state`                                                  |
+| `LANDQ_REPO`              | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
+| `LANDQ_ORIGIN_URL`        | overrides `origin`, used once to create that repo                                              |
+| `LANDQ_PROBE_TTL`         | seconds a cached probe result is trusted, default 600                                          |
+| `LANDQ_MAIN_SYSTEM_EVERY` | seconds a `main-system/reds.txt` baseline may age before the tick runs it again, default 21600 |
+| `LANDQ_MAIN_SYSTEM_LINES` | commits main may move past `main-system/last-sha` before the tick runs it again, default 20    |
+| `LANDQ_REQUIRE_PUSH`      | `1`: also prove `git push --dry-run` on a candidate (not needed under C)                       |
 
 `landq.sh` is a launcher for `plugins/integration-queue/src/landing-ledger-main.ts` (the plugin README, "The landing
 queue CLI"); landq.conf's `checkout=` key (`setup-lander.sh --queue --checkout <dir>`, or `LANDQ_CHECKOUT`) names the

@@ -40,6 +40,11 @@ OUT=main-check; mkdir -p "$OUT"
 touch "$OUT/.pending"
 mkdir "$OUT/.lock" 2>/dev/null || exit 0
 trap 'rmdir "$OUT/.lock"' EXIT
+# A baseline nobody wrote: main-system.sh was started by cron only until 2026-12-14, and a queue host without that cron
+# left every gate counting main's system reds as new. Loud, once per run, naming the one command that writes it.
+if [ ! -f "$FLEET/main-system/reds.txt" ]; then
+  echo "WARNING main-check: no main-system/reds.txt: every gate counts main's system reds as new until one system run writes the baseline. Run: bash $(dirname "$0")/landq.sh system-run (and set main_system_workers= in $CONF so the consumer keeps it fresh)"
+fi
 # on_lander <script>: runs on the lander with its lander.conf sourced and its PATH.
 on_lander() { ssh -o ServerAliveInterval=30 "$LANDER" ". $(printf %q "$LANDER_CONF") && export PATH=\$LANDER_PATH:\$PATH && $1"; }
 # run_unit <sha>: writes $OUT/remote.rc (`rc=N`: 0 green, 1 reds, 75 a shard never completed). The tree checks itself

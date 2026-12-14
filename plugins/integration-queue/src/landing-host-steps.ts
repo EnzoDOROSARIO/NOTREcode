@@ -65,6 +65,27 @@ export class MainCheckRules {
   }
 }
 
+export class MainSystemRules {
+  /**
+   * The nightly SYSTEM baseline's next run (2026-12-14): `main_system_workers` is the opt-in, and nothing else started
+   * `main-system.sh`, so `main-system/reds.txt` was never written and every gate counted main's system reds as new. The
+   * baseline is due when it is missing, older than `every` seconds, or main moved `lines` commits past the sha it was
+   * taken on. `moved` is unknown while the queue's repo cannot count it: the age alone decides, never a guess.
+   */
+  static due(input: {
+    readonly baseline: boolean
+    readonly ageSeconds: number
+    readonly moved: Option.Option<number>
+    readonly every: number
+    readonly lines: number
+  }) {
+    if (!input.baseline) return true
+    if (input.ageSeconds >= input.every) return true
+
+    return Option.match(input.moved, { onNone: () => false, onSome: moved => moved >= input.lines })
+  }
+}
+
 /** The drift check's answer: each candidate's reason when it runs an older land-git.sh, and whether none matched. */
 class DriftRules {
   static read(text: string, code: number) {
@@ -581,13 +602,68 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       yield* Ref.update(seenReds, seen => new Map([...seen, [file, stamp]]))
     }
   }).pipe(Effect.ignore)
+  /**
+   * `system-run` from the tick (2026-12-14): nothing scheduled `main-system.sh`, so the baseline `main-system/reds.txt`
+   * was never written and every lander counted main's system reds as new forever. `main_system_workers` opts in; the run
+   * self-guards on its own `.lock` and `last-sha`, and one start per `every` keeps a tick from spawning it every poll.
+   */
+  const lastMainSystem = yield* Ref.make(0)
+  /** Commits main moved past the baseline's `last-sha`: 0 when they are the same, none while the repo cannot count it. */
+  const movedPast = Effect.gen(function* () {
+    const last = (yield* read(path.join(config.fleet, 'main-system', 'last-sha'))).trim()
+    if (last === '') return Option.none<number>()
+    const main = yield* mainSha
+    if (main === '') return Option.none<number>()
+    if (last === main || last.startsWith(main)) return Option.some(0)
+    const counted = yield* output('git', [`--git-dir=${config.repo}`, 'rev-list', '--count', `${last}..${main}`])
+    const parsed = Number(counted)
+
+    return counted !== '' && Number.isFinite(parsed) ? Option.some(parsed) : Option.none<number>()
+  }).pipe(Effect.orElseSucceed(() => Option.none<number>()))
+  const systemBaseline = Effect.gen(function* () {
+    if (Option.isNone(config.mainSystem)) return
+    const settings = config.mainSystem.value
+    const now = yield* seconds
+    if (now - (yield* Ref.get(lastMainSystem)) < settings.every) return
+    const reds = yield* fs.stat(path.join(config.fleet, 'main-system', 'reds.txt')).pipe(Effect.option)
+    const stamp = yield* Clock.currentTimeMillis
+    const ageSeconds = Option.match(reds, {
+      onNone: () => 0,
+      onSome: info =>
+        Math.max(
+          0,
+          Math.floor(
+            (stamp -
+              Option.getOrElse(
+                Option.map(info.mtime, mtime => mtime.getTime()),
+                () => stamp,
+              )) /
+              1000,
+          ),
+        ),
+    })
+    const moved = yield* movedPast
+    const due = MainSystemRules.due({ baseline: Option.isSome(reds), ageSeconds, moved, every: settings.every, lines: settings.moved })
+    if (!due) return
+    yield* Ref.set(lastMainSystem, now)
+    if (Option.isNone(config.launcher)) {
+      yield* log(
+        'WARNING main-system: main_system_workers is set but LANDQ_LAUNCHER is unset: start the queue through landq.sh so the system baseline can be refreshed',
+      )
+      return
+    }
+    yield* background(`bash ${quoted(config.launcher.value)} system-run`, 'main-system.log')
+  }).pipe(Effect.ignore)
   const tick = Effect.gen(function* () {
     yield* importReds
-    if (Option.isNone(config.mainCheck)) return
-    const now = yield* seconds
-    if (!MainCheckRules.due(yield* Ref.get(lastMainCheck), now, config.limits.mainCheckEvery)) return
-    yield* Ref.set(lastMainCheck, now)
-    yield* background(`bash ${quoted(config.mainCheck.value)}`, 'main-check.log')
+    if (Option.isSome(config.mainCheck)) {
+      const now = yield* seconds
+      if (MainCheckRules.due(yield* Ref.get(lastMainCheck), now, config.limits.mainCheckEvery)) {
+        yield* Ref.set(lastMainCheck, now)
+        yield* background(`bash ${quoted(config.mainCheck.value)}`, 'main-check.log')
+      }
+    }
+    yield* systemBaseline
   })
 
   const ports: ConsumerPorts = {

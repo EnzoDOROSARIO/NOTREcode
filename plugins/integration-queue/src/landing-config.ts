@@ -27,6 +27,19 @@ export interface QueueConfig {
   readonly origin: Option.Option<string>
   readonly deleteLanded: Option.Option<string>
   readonly mainCheck: Option.Option<string>
+  /**
+   * `main_system_workers` (a test-workers.json): opt-in, the consumer's tick keeps the nightly SYSTEM baseline fresh by
+   * starting `bash <launcher> system-run`. Unset = no system-run from the consumer, as before.
+   */
+  readonly mainSystem: Option.Option<{
+    readonly workers: string
+    /** Seconds a baseline may age before the tick asks for another run (`LANDQ_MAIN_SYSTEM_EVERY`, 6 h). */
+    readonly every: number
+    /** Commits main may move past the baseline's sha before the tick asks for another run (`LANDQ_MAIN_SYSTEM_LINES`). */
+    readonly moved: number
+  }>
+  /** This launcher's own path (`LANDQ_LAUNCHER`, exported by landq.sh): what the system tick starts `system-run` through. */
+  readonly launcher: Option.Option<string>
   readonly retakeMain: Option.Option<string>
   readonly statsCommand: Option.Option<string>
   readonly deployLander: string
@@ -90,7 +103,20 @@ interface ConfigProblem {
 
 type Env = (name: string) => Option.Option<string>
 
-const confKeys = new Set(['fleet', 'state', 'repo', 'delete_landed', 'main_check', 'retake_main', 'stats_cmd', 'never', 'origin', 'hold_on_red', 'queue'])
+const confKeys = new Set([
+  'fleet',
+  'state',
+  'repo',
+  'delete_landed',
+  'main_check',
+  'main_system_workers',
+  'retake_main',
+  'stats_cmd',
+  'never',
+  'origin',
+  'hold_on_red',
+  'queue',
+])
 
 /** One `printf %q` word back to its text: backslash escapes, '…', "…" and $'…'. */
 const unquote = (word: string) => {
@@ -219,6 +245,7 @@ export class QueueConfigRules {
     }
     const directory = Option.getOrElse(value('LANDQ_DIR'), () => `${fleet.value}/landq`)
     const repo = Option.getOrElse(value('LANDQ_REPO', 'repo'), () => `${directory}/git`)
+    const systemWorkers = Option.filter(Option.fromNullishOr(keys.get('main_system_workers')), found => found !== '')
 
     return {
       conf,
@@ -230,6 +257,12 @@ export class QueueConfigRules {
       origin: value('LANDQ_ORIGIN_URL', 'origin'),
       deleteLanded: value('LANDQ_DELETE_LANDED', 'delete_landed'),
       mainCheck: value('LANDQ_MAIN_CHECK', 'main_check'),
+      mainSystem: Option.map(systemWorkers, workers => ({
+        workers,
+        every: positive('LANDQ_MAIN_SYSTEM_EVERY', 21_600),
+        moved: positive('LANDQ_MAIN_SYSTEM_LINES', 20),
+      })),
+      launcher: Option.filter(env('LANDQ_LAUNCHER'), found => found !== ''),
       retakeMain: value('LANDQ_RETAKE_MAIN', 'retake_main'),
       statsCommand: value('LANDQ_STATS_CMD', 'stats_cmd'),
       deployLander: Option.getOrElse(value('LANDQ_DEPLOY_LANDER'), () => `${fleet.value}/lead-tools/deploy-lander.ts`),
