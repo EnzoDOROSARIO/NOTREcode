@@ -750,7 +750,9 @@ const drawn = {
   'ui-kit': {
     draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/ui-kit/ui/kit'))
+        // The examples are a lazy chunk of their own: fetch it with the panel, before the scene presses anything, so
+        // the cold load never eats the wait for the opened example.
+        const [module] = yield* Effect.all([loading(() => import('@notrecode/ui-kit/ui/kit')), loading(() => import('@notrecode/web-plugin/kit-entries'))])
         const box = panelBox(element, state === 'phone' ? '100dvh' : '800px')
         // The kit's examples may read what any island reads (`KitRequirements`): the page's connection and its params, none here.
         yield* mountIsland({

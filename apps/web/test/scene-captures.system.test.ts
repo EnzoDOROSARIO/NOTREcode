@@ -129,6 +129,19 @@ describe('the scene captures', () => {
             Effect.promise(() => chromium.launch()),
             closed => Effect.promise(() => closed.close()),
           )
+          const scenePage = (viewport: '1280' | '390') =>
+            Effect.acquireRelease(
+              Effect.promise(async () => {
+                const opened = await browser.newPage({ viewport: captureViewport(viewport), reducedMotion: 'reduce', colorScheme: 'dark' })
+                await opened.clock.setFixedTime(sceneClock)
+                return opened
+              }),
+              (page: Page) => Effect.promise(() => page.close()),
+            )
+          // One page per viewport: a scene is a fresh navigation, so reusing the page saves 249 context creations while
+          // every scene still starts from a clean document.
+          const desktopPage = yield* scenePage('1280')
+          const phonePage = yield* scenePage('390')
           const written: Array<{ readonly file: string; readonly report: string }> = []
           // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
           const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
@@ -137,30 +150,27 @@ describe('the scene captures', () => {
           const drawn = mounted.flatMap(entry => entry.scenes.scenes)
           for (const found of drawn) {
             const viewport = found.viewport === 'phone' ? '390' : '1280'
-            const page = yield* Effect.acquireRelease(
-              Effect.promise(async () => {
-                const opened = await browser.newPage({ viewport: captureViewport(viewport), reducedMotion: 'reduce', colorScheme: 'dark' })
-                await opened.clock.setFixedTime(sceneClock)
-                await opened.goto(`${pages.url}${captureLink(found.id, viewport)}`)
-                return opened
-              }),
-              (page: Page) => Effect.promise(() => page.close()),
-            )
+            const page = viewport === '390' ? phonePage : desktopPage
+            yield* Effect.promise(() => page.goto(`${pages.url}${captureLink(found.id, viewport)}`))
             yield* sceneReady(page, found)
             const file = yield* captureFile({ root, scene: found.id, viewport, scheme: captureScheme })
-            const bytes = yield* capturePicture(page, viewport)
-            if (viewport === '390') {
-              // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
-              const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
-              assert.isBelow(
-                top,
-                captureViewport(viewport).height,
-                `${found.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
-              )
-              phone.push({ scene: found.id, file: capturing ? file : yield* committedFile(file), bytes })
+            // A normal run writes nothing: only a phone page compares pixels, and only a capture run needs every picture.
+            let report = 'not written'
+            if (viewport === '390' || capturing) {
+              const bytes = yield* capturePicture(page, viewport)
+              if (viewport === '390') {
+                // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
+                const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
+                assert.isBelow(
+                  top,
+                  captureViewport(viewport).height,
+                  `${found.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
+                )
+                phone.push({ scene: found.id, file: capturing ? file : yield* committedFile(file), bytes })
+              }
+              if (capturing) report = yield* writeScreenshot({ file, bytes })
             }
-            if (capturing) written.push({ file, report: yield* writeScreenshot({ file, bytes }) })
-            else written.push({ file, report: 'not written' })
+            written.push({ file, report })
           }
           assert.lengthOf(written, drawn.length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
