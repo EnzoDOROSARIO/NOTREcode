@@ -496,25 +496,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [] },
     render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
   },
-  {
-    _tag: 'Tool',
-    operation: 'code.diagnostics',
-    cli: { capabilities: ['tools', 'code-intel'], flags: { paths: 'file' }, positional: ['paths'] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        { each: 'diagnostics', lines: ['{file}:{line}:{col}\t{severity}\t{message}'] },
-        '[[{diagnostics|count|map:0=1,*=|guard}{checked|count|unless:0|guard}no diagnostics in {checked|count} file(s).]]',
-        { status: '{truncated|yes:more diagnostics than the cap; fix these first.}' },
-        { each: 'unchecked', lines: [{ status: 'unchecked {file}: {reason}' }] },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'code.symbols' },
-  { _tag: 'Tool', operation: 'code.renamePreview' },
-  { _tag: 'Tool', operation: 'code.rename' },
-  { _tag: 'Tool', operation: 'code.actions' },
-  { _tag: 'Tool', operation: 'code.applyAction' },
   ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
     _tag: 'Tool',
     operation,
@@ -532,6 +513,4 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'agent.external.sessions.wake' },
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
-  { _tag: 'Internal', operation: 'codemode.run', reason: 'codemode agent tool: runs agent-written TypeScript in a sandbox' },
-  { _tag: 'Internal', operation: 'codemode.api', reason: 'codemode agent tool: the typed API codemode.run scripts call' },
 ]
