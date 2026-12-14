@@ -1,16 +1,4 @@
-import {
-  agentEventsTopic,
-  type AgentInfo,
-  AgentLoopFailure,
-  AgentNotFound,
-  agentInterrupt,
-  agentRun,
-  agentsGet,
-  agentSteer,
-  agentsList,
-  NothingToRun,
-  SteerUnsupported,
-} from '@notrecode/agent-loop'
+import { agentEventsTopic, type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { EventBus } from '@notrecode/events-bus'
@@ -19,41 +7,23 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import {
-  awaitEvent,
-  makeApprovalGrants,
-  RunStateConflict,
-  runKind,
-  runsCancel,
-  runsGet,
-  runsList,
-  runsRecord,
-  runsRecover,
-  runsRetry,
-  runsSignal,
-  runsStart,
-  type RunSummary,
-} from '@notrecode/runs'
+import { awaitEvent, makeApprovalGrants, runKind, runsGet, runsList, runsRecord, runsSignal, runsStart, type RunSummary } from '@notrecode/runs'
 import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
-import { agentExternalCli, agentExternalModels, type ExternalCli, type ExternalModelCatalog } from '@notrecode/agent-runtime-contracts/cli'
+import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import { type ExternalAgentDefinition, ExternalAgentDefinition as ExternalAgentDefinitionSchema } from '@notrecode/agent-runtime-contracts/runtime-options'
-import { ExternalReasoningEffort, ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
+import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
-import { cliQuestionApprovalView, cliToolViews } from './tool-views.ts'
 import { externalTurnBody, type TurnDeps } from './turn.ts'
-import { ExternalReceipt, intentStep, launchStep, warmStep } from './external-receipt.ts'
+import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
@@ -61,12 +31,32 @@ import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { agentRunDomain } from './contributions/agent-run.ts'
+import { agentsDomain } from './contributions/agents.ts'
+import { inventoryDomain } from './contributions/inventory.ts'
+import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
+import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
+import { runsControlDomain } from './contributions/runs-control.ts'
+import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
+import { steeringDomain } from './contributions/steering.ts'
+import { viewsDomain } from './contributions/views.ts'
+import { warmDomain } from './contributions/warm.ts'
 
-const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
-const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
-
-const runsFailure = (error: { readonly _tag: string }) =>
-  new AgentLoopFailure({ message: `runs failed: ${error._tag}`, hint: 'Inspect the run with runs.get or runs.list, then retry.' })
+/**
+ * The domain modules under `contributions/`, one coherent group of this runtime's contributions each: a new
+ * contribution joins its domain's file instead of the one shared tail every feature used to edit. The composed order is
+ * this list by `order`, and a test proves it is the registration this plugin had before the split.
+ */
+export const runtimeContributionDomains: ReadonlyArray<ContributionDomain> = [
+  viewsDomain,
+  inventoryDomain,
+  runKindsDomain,
+  agentRunDomain,
+  agentsDomain,
+  steeringDomain,
+  runsControlDomain,
+  warmDomain,
+]
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
 
@@ -76,10 +66,6 @@ const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
  * work ended, so the thread reads as working meanwhile (owner 2026-12-11: a session still running tasks looked idle).
  * Its own kind, so `activeRun` never joins it and a new message still starts a turn.
  */
-const BackgroundWork = Schema.Struct({ threadId: Schema.String, keeperId: Schema.String, after: Schema.Int, tasks: Schema.Int })
-const backgroundEventOf = (work: { readonly keeperId: string; readonly after: number }) => `agent.background:${work.keeperId}:${String(work.after)}`
-const backgroundRunIdOf = (work: { readonly keeperId: string; readonly after: number }) => `background-${work.keeperId}-${String(work.after)}`
-
 const PendingWake = Schema.Struct({ turn: ExternalTurnInput, keeperId: Schema.String, after: Schema.Int, taskIds: Schema.Array(Schema.String) })
 type PendingWake = typeof PendingWake.Type
 const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
@@ -823,274 +809,42 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         })
 
-      // The CLI's own tools read like notrecode's in the timeline: this runtime declares its protocol's rows.
-      // A runtime whose turns ask questions also says how a run waiting on one is answered.
-      const views = [
-        ...cliToolViews(`agent-runtimes-${options.id}`, protocol),
-        ...(protocol.asksQuestions === true ? [cliQuestionApprovalView(`agent-runtimes-${options.id}`)] : []),
-      ]
-      return [
-        ...(views.length === 0 ? [] : [contributeUi({ plugin: `agent-runtimes-${options.id}`, entries: views })]),
-        whenLoaded(
-          contribute(harnessProcesses).finalize({
-            name: definition.id,
-            map: recorded => Effect.sync(() => [...recorded, ...cliProcesses.values()]),
-          }),
-        ),
-        whenLoaded(
-          contribute(harnessVersionTargets).finalize({
-            name: definition.id,
-            map: targets =>
-              Effect.map(currentCli, cli => {
-                const target = { agent: definition.id, protocol: definition.protocol, ...cli }
-                return [...targets, protocol.testedVersions === undefined ? target : { ...target, tested: protocol.testedVersions }]
-              }),
-          }),
-        ),
-        ...runKind({
-          kind,
-          description: 'One external agent CLI turn on a thread: spawn the CLI in the workspace, post its output, record its usage.',
-          input: ExternalTurnInput,
-          output: ExternalTurnOutput,
-          startOperation: agentRun.id,
-          // The CLI runs on the owner's subscription login: only a caller rooted at the owner starts it, never a grant.
-          ownerOnly: true,
-          run: body,
-        }),
-        ...runKind({
-          kind: backgroundKind,
-          description: "A warm CLI session's background work after its turn settled: waits until the session reports it ended.",
-          input: BackgroundWork,
-          output: Schema.Struct({}),
-          // Spends nothing: it only waits for the session this runtime already runs.
-          startOperation: null,
-          ownerOnly: true,
-          run: work =>
-            awaitEvent(backgroundEventOf(work), {
-              key: 'background',
-              timeout: Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000),
-              reason: {
-                label: work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`,
-                detail: `${definition.id} reports their end on this thread`,
-                hint: null,
-                attempt: null,
-                attempts: null,
-                retryNow: null,
-              },
-            }).pipe(Effect.as({})),
-        }),
-        contribute(agentRun).impl({
-          name: definition.id,
-          strength: 'normal',
-          match: { keys: [definition.id] },
-          run: start,
-        }),
-        // A model id names its runtime: this runtime asked for another runtime's model is refused at the call, before a
-        // run exists, with the call that runs it there (a run that started only to fail at once told nobody how).
-        contribute(agentRun).admit({
-          name: `${definition.id}-model`,
-          guard: input =>
-            input.agent === definition.id
-              ? modelVerdict({ threadId: input.threadId, model: input.route?.model ?? input.model })
-              : Effect.succeed(Verdict.allow),
-        }),
-        contribute(runsStart).admit({
-          name: `${definition.id}-model`,
-          guard: input =>
-            input.kind !== kind
-              ? Effect.succeed(Verdict.allow)
-              : Option.match(decodeTurnInput(input.input), {
-                  onNone: () => Effect.succeed(Verdict.allow),
-                  onSome: turn => modelVerdict({ threadId: turn.threadId, model: turn.model }),
-                }),
-        }),
-        /**
-         * This runtime's row, and — when the caller asked (`includeModels: true`) — this CLI's own model ids on it, read
-         * through the account plugin's seam: a picker then offers a (agent, model) pair the CLI can run, instead of a name
-         * it may refuse. The read decorates the row this finalize publishes, so it runs after the list exists and never
-         * on a plain list, whichever plugin put the row there and whatever an installation without an account plugin
-         * answers.
-         */
-        contribute(agentsList).finalize({
-          name: definition.id,
-          map: (agents, input) =>
-            Effect.gen(function* () {
-              // `agent-loop.defaultAgent` selects this runtime's agent by id: add its entry and mark it the default where
-              // the caller reads it, leaving every other entry as its own plugin described it.
-              const selected = yield* selectedDefaultAgent
-              const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
-              const available = yield* installed
-              const marked = listed.map(agent => {
-                const isDefault = selected === definition.id ? agent.id === definition.id : agent.isDefault
-                return agent.id === definition.id ? { ...agent, isDefault, available } : isDefault === agent.isDefault ? agent : { ...agent, isDefault }
-              })
-              if (input.includeModels !== true) return marked
-              const kernel = yield* Kernel
-              const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))
-              if (!knows) return marked
-              const catalog = yield* kernel
-                .invoke(agentExternalModels, { agent: definition.id, read: input.readModels === true })
-                .pipe(Effect.orElseSucceed((): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail: 'the catalog read failed' })))
+      /**
+       * What the domain modules under `contributions/` read: the runtime this boot resolved and the bookkeeping the
+       * domains share. `start`, `body` and the model guard stay here, because they are what this plugin wires, not one
+       * domain's own business.
+       */
+      const sources: RuntimeSources = {
+        pluginId: `agent-runtimes-${options.id}`,
+        definition,
+        protocol,
+        kind,
+        backgroundKind,
+        agentRunId: agentRun.id,
+        info,
+        installed,
+        selectedDefaultAgent,
+        currentCli,
+        cliProcesses,
+        modelVerdict,
+        decodeTurnInput,
+        runKind,
+        awaitEvent,
+        queueAdd: agentQueueAdd,
+        start,
+        body,
+        steerLive,
+        queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
+        kills,
+        keeperHome,
+        fileSystem,
+        path,
+        sweepSpools,
+        rearmWakes,
+        recoverWarmSessions: warmRecovery,
+        isClaudeCode: options.protocol === claudeCodeProtocolId,
+      }
 
-              return marked.map(row =>
-                row.id === definition.id ? { ...row, modelChoices: catalog.choices, modelCatalog: { state: catalog.state, detail: catalog.detail } } : row,
-              )
-            }),
-        }),
-        contribute(agentsGet).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            input.id === definition.id ? Effect.map(selectedDefaultAgent, selected => ({ ...info, isDefault: selected === definition.id })) : next(input),
-        }),
-        /**
-         * A CLI turn reads its prompt once, at spawn (stdin is closed after it), so its next safe point is the end of the
-         * turn: while it runs, the message goes into the thread's queue (`agent.queue.add`, stored before this answers)
-         * and is sent as the next turn, resuming the same CLI session, once this one completes, also after a restart. A
-         * turn that already ended gets its new turn at once. `now` would need the CLI to accept input mid-turn, which
-         * `claude -p` and `codex exec` do not here (plans/work/claude-runtime.md D1).
-         */
-        contribute(agentSteer).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const detail = yield* kernel
-                .invoke(runsGet, { runId: input.runId })
-                .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
-              if (detail === null || detail.kind !== kind) return yield* next(input)
-              // Codex cannot take a new prompt mid-turn here; accept it with the same durable queue as plain steering.
-              const queuesNow = definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id
-              const mode = queuesNow ? 'next-step' : (input.mode ?? 'next-step')
-              // A warm session's running turn reads the message on its live stdin (plans/work/claude-runtime.md S9).
-              const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
-              if (warm !== undefined) return yield* steerLive({ runId: input.runId, warm, text: input.text, mode })
-              if (mode === 'now')
-                return yield* new SteerUnsupported({
-                  runId: input.runId,
-                  mode,
-                  hint: `${definition.id} reads its prompt only when it starts; steer with mode "next-step" (the message starts the next turn), or agent.interrupt the run and send it.`,
-                })
-              const turn = decodeTurnInput(detail.input)
-              if (turn._tag === 'None') return yield* next(input)
-              const threadId = turn.value.threadId
-              /** The turn that answers the steering message: it keeps the explicit model the journaled turn was asked for. */
-              const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type =>
-                model === undefined ? { threadId: thread, agent: definition.id } : { threadId: thread, agent: definition.id, model }
-              if (activeStates.some(state => state === detail.state)) {
-                const queued = yield* kernel.invoke(agentQueueAdd, { threadId, text: input.text }).pipe(
-                  Effect.mapError(
-                    error =>
-                      new AgentLoopFailure({
-                        message: `the message could not be stored for the next turn: ${error._tag}`,
-                        hint: 'Send it again once the turn ends, or check the agent-loop plugin with notre plugins list.',
-                      }),
-                  ),
-                )
-                if (queued.sent !== null) return { runId: queued.sent.runId, mode, delivered: 'new-run' as const }
-                return queued.queued === null
-                  ? { runId: input.runId, mode, delivered: 'queued' as const }
-                  : { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
-              }
-              const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
-              const started = yield* start(nextTurn(threadId, turn.value.model))
-
-              return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }
-            }),
-        }),
-        /**
-         * Retrying a turn whose CLI provably never started (its dispatch went through a keeper and no launch was
-         * committed) starts the turn again as a new run on the same thread and session: re-driving the failed run would
-         * refuse on its own dispatch forever, and nothing ran, so nothing repeats. Like a re-drive, it answers once the new
-         * run settled. Any other failed run retries as usual.
-         */
-        contribute(runsRetry).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const detail = yield* kernel.invoke(runsGet, { runId: input.runId })
-              if (detail.kind !== kind || detail.state !== 'failed') return yield* next(input)
-              const record = yield* kernel.invoke(runsRecord, { runId: input.runId })
-              const entry = (name: string) => Option.fromNullishOr(record.entries.find(each => each.name === name))
-              const intent = Option.flatMap(entry(intentStep), each => ExternalReceipt.readIntent(each.data))
-              const launch = Option.flatMap(entry(launchStep), each => ExternalReceipt.readLaunch(each.data))
-              const turn = decodeTurnInput(detail.input)
-              if (Option.isNone(intent) || Option.isNone(turn) || ExternalReceipt.mayHaveRun({ intent: intent.value, launch })) return yield* next(input)
-              // A turn that ran with no session (a fresh one, as the failure hints print) starts with none again: its message
-              // may be one an earlier turn answered, which only a fresh session sends again.
-              const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: definition.id, wait: true }
-              const plain: typeof agentRun.input.Type = turn.value.sessionId === null ? { ...resumed, freshSession: true } : resumed
-              const again: typeof agentRun.input.Type = turn.value.model === undefined ? plain : { ...plain, model: turn.value.model }
-              const started = yield* start(again).pipe(
-                Effect.mapError(
-                  error =>
-                    new RunStateConflict({
-                      runId: input.runId,
-                      state: 'failed',
-                      // `NothingToRun` carries no message of its own: the reason is never left empty.
-                      message: `the turn's CLI never started, and starting it again as a new run failed: ${error.message !== '' ? error.message : error._tag === 'NothingToRun' ? 'no message on the thread is waiting for an answer' : error._tag}`,
-                      hint:
-                        error.hint ??
-                        `Start it yourself: notre ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${definition.id}","wait":true}'.`,
-                    }),
-                ),
-              )
-              return yield* kernel.invoke(runsGet, { runId: started.runId })
-            }),
-        }),
-        /**
-         * `runs.cancel` journals a signal the drive reads at its next boundary, which a CLI turn reaches only when its CLI
-         * ends: so the CLI of a cancelled turn is stopped here, through the connection this server follows it on, or
-         * through its keeper when no drive here follows it (a run cancelled after a restart).
-         */
-        contribute(runsCancel).finalize({
-          name: definition.id,
-          map: output =>
-            Effect.gen(function* () {
-              if (output.run.kind !== kind) return output
-              const kill = kills.get(output.run.runId)
-              if (kill !== undefined) {
-                yield* kill
-                return output
-              }
-              if (keeperHome === null) return output
-              const kept = yield* KeeperClient.find({ home: keeperHome, runId: output.run.runId })
-              if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
-
-              return output
-            }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path)),
-        }),
-        contribute(runsRecover).observe({
-          name: `${definition.id}-keeper-spools`,
-          tap: event => (event._tag === 'Succeeded' ? Effect.andThen(sweepSpools, rearmWakes) : Effect.void),
-        }),
-        // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
-        contribute(agentInterrupt).around({
-          name: definition.id,
-          band: 'policy',
-          wrap: next => input =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              const detail = yield* kernel
-                .invoke(runsGet, { runId: input.runId })
-                .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
-              // Only this agent's runs: another external runtime (or the native loop) handles its own.
-              if (detail === null || detail.kind !== kind) return yield* next(input)
-              // Record the cancel first: a CLI killed before the signal is journaled could reach the settle boundary
-              // and complete the run before the cancel is seen.
-              const cancelled = yield* kernel
-                .invoke(runsCancel, input.reason === undefined ? { runId: input.runId } : { runId: input.runId, reason: input.reason })
-                .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-              const kill = kills.get(input.runId)
-              if (kill !== undefined) yield* kill
-
-              return { runId: input.runId, state: cancelled.run.state }
-            }),
-        }),
-        ...(options.protocol === claudeCodeProtocolId ? warmRecovery : []),
-      ]
+      return runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources))
     }),
   })

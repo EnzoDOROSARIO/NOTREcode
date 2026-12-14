@@ -11,7 +11,6 @@ export {
   RunEventBody,
   RunState,
   RunStates,
-  RunStateConflict,
   RunSummary,
   runsApprove,
   runsChildren,
