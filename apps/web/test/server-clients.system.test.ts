@@ -4,7 +4,9 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
+  openPhonePanel,
   openSession,
+  openThreads,
   pairedTools,
   platform,
   pointAtServer,
@@ -206,7 +208,7 @@ const openClientsPanel = (page: Page, viewport: Viewport) =>
     // A tab registers no tool until it is paired over WebMCP, so the phone pairs it first.
     const tools = yield* pairedTools(page, viewport)
     yield* tools.call('page.layout.open', { kind: 'server-clients.clients' })
-    yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
+    yield* openPhonePanel(page, viewport, 'Clients')
   })
 
 describe('web: server clients', () => {
@@ -269,7 +271,7 @@ describe('web: server clients', () => {
           for (const viewport of viewports) {
             const page = yield* openAt(viewport, '/', { serviceWorkers: 'block' })
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
-            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* openThreads(page, viewport)
             // Nothing remote is connected yet: the status bar shows nothing, not an empty chip.
             yield* seeAttached(page, hiddenChip)
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'no chip while nothing remote is connected')
@@ -334,9 +336,9 @@ describe('web: server clients', () => {
             yield* watcher.kill()
             yield* watcher.exitCode
             // A phone draws one panel at a time: the chip lives in the Threads panel, so look at it there.
-            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* openThreads(page, viewport)
             yield* seeAttached(page, hiddenChip)
-            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Clients$/u }).click())
+            yield* openPhonePanel(page, viewport, 'Clients')
             yield* refreshUntil(page, page.locator('[data-device-group="recent"] [data-server-device]', { hasText: 'remote-cli' }), 'the stopped device')
             yield* seeText(page, '[data-device-group="recent"]', 'last seen')
             yield* assertTargets(page, viewport)

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle } from '@notrecode/web-testing'
 
 /**
  * The owner's browser on the real thing: a built CLI bundle, a zero-config `notre serve` (a fresh home, no
@@ -204,7 +204,7 @@ describe('web: the owner’s browser on `notre serve`', () => {
             yield* seen(page, '#connection[data-status="connected"]')
 
             // The thread list: a phone shows it from the switcher's Threads tab.
-            if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* openThreads(page, viewport)
             // The thread's own row: the project group that now holds it carries `#threads li` too.
             yield* seen(page, '#threads li[data-thread]')
             // The row's Done and ⋯ on hover, from the built stylesheet: line icons, never filled squares.

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
+import { desktop, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
@@ -35,12 +35,14 @@ const Inbox = Schema.fromJsonString(
 )
 
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
-  Effect.promise(async () => {
-    if (viewport.touch === true) await page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()
-    const row = page.locator('#threads li[data-thread]', { hasText: title })
-    await row.waitFor({ state: 'attached', timeout: 30_000 })
-    await row.locator('button').first().click()
-    await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+  Effect.gen(function* () {
+    yield* openThreads(page, viewport)
+    yield* Effect.promise(async () => {
+      const row = page.locator('#threads li[data-thread]', { hasText: title })
+      await row.waitFor({ state: 'attached', timeout: 30_000 })
+      await row.locator('button').first().click()
+      await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+    })
   })
 
 describe('web: people’s comments on a message', () => {

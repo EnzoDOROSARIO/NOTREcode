@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -371,7 +371,7 @@ describe('web: two browsers, one invitation', () => {
           assert.strictEqual(yield* Effect.promise(() => guest.locator('#login').count()), 0, 'the guest link signs in without a code field')
           // The link names the thread, so the guest lands in it, and the guest's whole thread list is that one row.
           yield* waitForComposer(guest)
-          yield* Effect.promise(() => guest.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+          yield* openThreads(guest, { name: 'guest', ...guestViewport })
           yield* waitFor(guest, '#threads li[data-thread]')
           const guestRows = yield* Effect.promise(() => guest.locator('#threads li[data-thread]').count())
           assert.strictEqual(guestRows, 1, 'the guest’s thread list has exactly the invited thread')

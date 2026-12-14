@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle, setupLeft, writeScreenshotReported } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, setupLeft, writeScreenshotReported } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -219,7 +219,7 @@ describe('web: the served UI', () => {
             const title = `from the mac ${viewport.name}`
             yield* runNotre({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
             // A phone draws one panel at a time: the Threads panel has to be the shown one before its rows exist.
-            if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* openThreads(page, viewport)
             yield* seeThread(page, title)
             yield* shoot(page, `served-${viewport.name}-02-list.png`)
 

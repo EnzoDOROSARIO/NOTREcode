@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -151,7 +151,7 @@ const InboxKinds = Schema.Struct({ items: Schema.Array(Schema.Struct({ kind: Sch
  */
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
   Effect.gen(function* () {
-    if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+    if (viewport.touch === true) yield* openThreads(page, viewport)
     yield* Effect.promise(async () => {
       const row = page.locator('#threads li[data-thread]', { hasText: title })
       // Nothing was sent in it yet, so the list files it in the closed "Empty drafts" group: one press opens the group.

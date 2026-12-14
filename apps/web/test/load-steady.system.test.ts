@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { mintOwnerLink, platform, servedBundle, startServe } from '@notrecode/web-testing'
+import { mintOwnerLink, openThreads, platform, servedBundle, startServe } from '@notrecode/web-testing'
 
 /**
  * A page refresh paints the app once, in its final theme, and nothing moves after (owner 2026-12-04: "ensure there's no
@@ -242,7 +242,7 @@ describe('web: a refresh paints once and holds still', () => {
             yield* seen(page, '#connection[data-status="connected"]')
 
             // A restored thread: open it once, then every reload brings it back from the kept layout.
-            if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+            yield* openThreads(page, viewport)
             yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).first().click())
             const thread = '#thread-view [data-wb-root]:not([data-wb-loading]) [data-part="composer-card"]'
             yield* seen(page, thread)

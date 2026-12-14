@@ -80,21 +80,25 @@ export const pickOption = (page: Page, id: string, value: string): Effect.Effect
     await option.waitFor({ state: 'hidden', timeout: 5_000 })
   })
 
+/** A panel's exact title, as a locator's text filter: the switcher matches whole titles, not substrings. */
+const title = (name: string): RegExp => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u')
+
 /**
- * The thread list: a phone shows it from the switcher's Threads tab, or from More panels while a thread is shown (its
- * header is then the phone's one bar, the strip folded away); a wide screen docks it on the left already.
+ * A phone's panel by its title: the switcher's own tab, or More panels while a thread is shown (its header is then the
+ * phone's one bar and the strip folds away, leaving that list as the only way between panels).
  */
-export const openThreads = (page: Page, viewport: Viewport) =>
+export const openPhonePanel = (page: Page, viewport: Viewport, name: string) =>
   isPhone(viewport)
     ? Effect.promise(async () => {
-        const tab = page.locator('[data-wb-switch]', { hasText: /^Threads$/u })
+        const tab = page.locator('[data-wb-switch]', { hasText: title(name) })
         await page.locator('[data-wb-switcher]').first().waitFor()
         if (await tab.isVisible()) return tab.click()
         await page.locator('[data-wb-panels-more]').click()
-        await page.locator('[data-wb-tab-list-item]', { hasText: /^Threads$/u }).click()
+        await page.locator('[data-wb-tab-list-item]', { hasText: title(name) }).click()
       })
     : Effect.void
 
+export const openThreads = (page: Page, viewport: Viewport) => openPhonePanel(page, viewport, 'Threads')
 /** The app's controls (Board, Settings, theme): a phone's Menu drawer, a wide screen's rail foot (nothing to open). */
 export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
 

@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -114,12 +114,14 @@ const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 
 const openThread = (page: Page, viewport: Viewport, title: string, threadId: string) =>
-  Effect.promise(async () => {
-    if (viewport.touch === true) await page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()
-    const row = page.locator('#threads li[data-thread]', { hasText: title })
-    await row.waitFor({ state: 'attached', timeout: 30_000 })
-    await row.locator('button').first().click()
-    await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+  Effect.gen(function* () {
+    yield* openThreads(page, viewport)
+    yield* Effect.promise(async () => {
+      const row = page.locator('#threads li[data-thread]', { hasText: title })
+      await row.waitFor({ state: 'attached', timeout: 30_000 })
+      await row.locator('button').first().click()
+      await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })
+    })
   })
 
 describe('web: Share reaches a friend outside this computer', () => {

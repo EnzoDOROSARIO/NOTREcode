@@ -6,6 +6,7 @@ export {
   foldContextColumn,
   listOption,
   openMenu,
+  openPhonePanel,
   openSettings,
   openThreads,
   pickOption,
