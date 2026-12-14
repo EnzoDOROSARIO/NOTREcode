@@ -33,7 +33,6 @@
     "plugins/drop": 3,
     "plugins/dsh-compat": 8,
     "plugins/evals": 4,
-    "plugins/federation": 5,
     "plugins/fleet": 1,
     "plugins/fork-sync": 4,
     "plugins/goals": 9,

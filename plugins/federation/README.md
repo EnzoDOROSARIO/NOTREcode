@@ -62,7 +62,7 @@ Sharing agents and workers, discovery, redaction and the cross-installation run 
 Every `Tool` entry is marked with `exposeTools` (`src/exposures.ts`) only when the generation has `tools.exposed` (the
 mcp plugin), so it is an agent tool, an MCP tool, a generated `notre` command with a text render (`notre agents share`,
 `notre peers discover`, `notre shares list|revoke|audit`, `notre agents remote run`, `notre workers remote run`,
-`notre redaction preview`, …) and a palette action; recorded output in `apps/cli/artifacts/federation-*.txt`.
+`notre redaction preview`, …) and a palette action; recorded output in `plugins/federation/artifacts/federation-*.txt`.
 
 `messages.send`, `messages.list` and `messages.watch` are not redefined: the plugin contributes a capability `admit`
 guard and a routing `impl` (strength `normal`, over `@notrecode/threads`' `sqlite` impl) to those existing operations, so

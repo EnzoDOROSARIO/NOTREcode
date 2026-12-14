@@ -29,7 +29,7 @@
           "file": "plugins/federation/test/federation.test.ts",
           "test": "federation.installation.info names this installation; capabilities.list shows exactly what another one shared"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/identity.txt" }
+        { "kind": "cli", "recording": "plugins/federation/artifacts/identity.txt" }
       ]
     },
     {
@@ -54,7 +54,7 @@
           "file": "plugins/federation/test/security.test.ts",
           "test": "a correctly signed request from B is accepted with B participant provenance"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/federation-shares-list.txt" }
+        { "kind": "cli", "recording": "plugins/federation/artifacts/federation-shares-list.txt" }
       ]
     },
     {
@@ -172,9 +172,9 @@
           "file": "plugins/federation/test/agents.test.ts",
           "test": "federation.agents.share: alice on A discovers B's agent and runs it; the loop, the model and the reply stay on B; the reply is redacted; observe scope cannot run"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/federation-peers-discover.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/federation-agents-share.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/federation-agents-remote-run.txt" }
+        { "kind": "cli", "recording": "plugins/federation/artifacts/federation-peers-discover.txt" },
+        { "kind": "cli", "recording": "plugins/federation/artifacts/federation-agents-share.txt" },
+        { "kind": "cli", "recording": "plugins/federation/artifacts/federation-agents-remote-run.txt" }
       ]
     }
   ]
