@@ -63,6 +63,8 @@ describe('transport server entry', () => {
           '.': './src/index.ts',
           './client': './src/client.ts',
           './contracts': './src/contracts.ts',
+          // A plugin's HTTP mount app (`notrecode.mounts`): the types a mount module declares, no Node server (afbb551d9c20).
+          './http-mount': './src/http-mount.ts',
           './server': './src/server-entry.ts',
           // `packages/replay` digests a recording's footer with this module rather than a second copy of SHA-256.
           './sha256': './src/sha256.ts',
