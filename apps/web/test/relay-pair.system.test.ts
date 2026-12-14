@@ -9,8 +9,9 @@ import { devicesList, devicesPair, relayServe } from '@notrecode/relay/contracts
 import { serveRelay } from '@notrecode/relay/node'
 import { exposureOf } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { threadsPlugin } from '@notrecode/threads'
-import { threadsCreate } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { click, fill, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
@@ -20,7 +21,11 @@ const owner = human('owner', { correlationId: 'web-relay' })
 const phone: Viewport = { name: 'phone', width: 390, height: 844 }
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
-/** A relay on loopback and an installation behind it (threads, runs, inbox, relay), as `notre serve` with the relay on would run. */
+/**
+ * A relay on loopback and an installation behind it (threads, runs, inbox, the UI host, relay), as `notre serve` with the
+ * relay on would run. The UI host is the installation's, not the page's: a phone reads the panel kinds and slot items from
+ * `ui.contributions` over the relay, so an installation without it renders a shell of raw kind ids (no Threads tab).
+ */
 const installationBehindRelay = Effect.gen(function* () {
   const relay = yield* serveRelay({})
   const fs = yield* FileSystem.FileSystem
@@ -32,6 +37,7 @@ const installationBehindRelay = Effect.gen(function* () {
     threadsPlugin,
     runsPlugin(),
     inboxPlugin,
+    uiHostPlugin(),
     relayPlugin({ url: relay.wsUrl, appUrl: 'http://placeholder/', expandExposure: exposureOf }),
   ]).pipe(Effect.provide(sqlite))
   const connected = yield* Deferred.make<void>()
@@ -41,8 +47,12 @@ const installationBehindRelay = Effect.gen(function* () {
   )
   yield* Deferred.await(connected)
 
-  /** The fragment of a fresh pairing link, to open on the dev server's page. */
-  const fragment = Effect.map(kernel.invoke(devicesPair, {}), pairing => pairing.link.slice(pairing.link.indexOf('#')))
+  /**
+   * The fragment of a fresh pairing link, to open on the dev server's page. A phone that opens the app is a full client:
+   * it reads `ui.contributions` and the layout, which `@ui` names (`notre pair --scope ui`), so `@default` alone would
+   * leave it a shell with no panel kinds.
+   */
+  const fragment = Effect.map(kernel.invoke(devicesPair, { expose: ['@default', '@ui'] }), pairing => pairing.link.slice(pairing.link.indexOf('#')))
   return { kernel, fragment }
 })
 
@@ -53,7 +63,10 @@ describe('pairing a phone through the relay', () => {
       () =>
         Effect.gen(function* () {
           const { kernel, fragment } = yield* installationBehindRelay
-          yield* kernel.invoke(threadsCreate, { title: 'Reached from the phone' }).pipe(withInvocation(owner))
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Reached from the phone' }).pipe(withInvocation(owner))
+          // A thread nothing was ever sent in is filed in the list's closed "Empty drafts" group: one line puts the row
+          // on the page the phone lists.
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Reached from the phone' }] }).pipe(withInvocation(owner))
           const { paths, openAt } = yield* openSession('[]')
 
           const wide = yield* openAt(desktop, `/${yield* fragment}`)
