@@ -903,100 +903,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  {
-    _tag: 'Tool',
-    operation: 'accounts.list',
-    // `accounts` is an everyday `notre --help` entry: ai-accounts says so here, on its own exposure.
-    cli: { capabilities: ['ai-accounts'], featured: true },
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'ACCOUNT', value: '{account.id}' },
-        { label: 'KIND', value: '{account.kind}' },
-        { label: 'HOST', value: '{account.host}' },
-        { label: 'ON', value: '{account.enabled|yes:on}{account.enabled|no:off}' },
-        { label: 'AUTH', value: '{auth.state|default:unchecked}' },
-        { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
-      ],
-      empty: 'no accounts; `notre setup` adopts the CLI logins it finds, or add one with `notre accounts add --kind <kind>`.',
-      after: [{ status: '[[{@count|unless:0} account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve]]' }],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'accounts.add',
-    // It stores an account and never signs in, so the human answer is the row it added and the next command its live status calls for.
-    render: {
-      _tag: 'Text',
-      lines: ['added {id}\t{kind}\t{host}', '{runtimesEnabled|yes:agent runtimes turned on}', '[[next: {next}]]'],
-    },
-  },
-  { _tag: 'Tool', operation: 'accounts.login' },
-  {
-    _tag: 'Tool',
-    operation: 'accounts.status',
-    render: { _tag: 'Text', lines: ['{account}\t{state}[[ ({method})]][[ — {detail}]]'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'accounts.quota',
-    render: {
-      _tag: 'Text',
-      lines: [
-        '{account}\t{state}[[ · {plan}]][[ · {remainingPercent}% left]]{exhausted|yes: · exhausted}[[ — {reason}]]',
-        { each: 'windows', lines: ['  {label}: {usedPercent}% used[[ · resets {resetsAt|time}]]'] },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'accounts.enable' },
-  { _tag: 'Tool', operation: 'accounts.disable' },
-  { _tag: 'Tool', operation: 'accounts.remove', destructive: true },
-  { _tag: 'Tool', operation: 'accounts.refresh' },
-  {
-    _tag: 'Tool',
-    operation: 'accounts.detect',
-    render: {
-      _tag: 'Text',
-      lines: [
-        { each: 'logins', lines: ['{kind}\t{profileDir} — {hint}'], empty: 'no CLI profiles found; run notre setup to add an account' },
-        '[[next: notre accounts adopt ({pending|unless:0} available)]]',
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'accounts.adopt',
-    render: {
-      _tag: 'Text',
-      lines: [
-        { each: 'adopted', lines: ['adopted {id}\t{kind}'], empty: 'no new logins adopted' },
-        { each: 'skipped', lines: ['skipped {profileDir} — {reason}'] },
-        '{runtimesEnabled|yes:agent runtimes turned on}',
-      ],
-    },
-  },
-  // One CLI home is one account: the ids that share one, previewed, then folded on --yes (the `apply` opt-in).
-  {
-    _tag: 'Tool',
-    operation: 'accounts.mergeHomes',
-    render: {
-      _tag: 'Text',
-      lines: [
-        { each: 'groups', lines: ['{profileDir}\tkeeps {kept}\tfolds {folded|join}'], empty: 'every CLI home is one account' },
-        '[[folded into the kept ids; {files} config file(s) rewritten{applied|yes:x|guard}{groups|guard}]]',
-        '[[next: notre accounts merge-homes --yes{applied|no:x|guard}{groups|guard}]]',
-      ],
-    },
-  },
-  // Renaming an account and its extra-usage switch: the AI accounts panel's write, on every channel (golden rule 3).
-  {
-    _tag: 'Tool',
-    operation: 'accounts.update',
-    cli: { positional: ['account'] },
-    render: { _tag: 'Text', lines: ['updated {id}\t{displayName}\textra usage {allowExtraUsage|yes:on}{allowExtraUsage|no:off}'] },
-  },
-  // A profile's declared accounts reconciled into the store: the same decision as adopting a login, always on the user's call.
-  { _tag: 'Tool', operation: 'accounts.declare' },
+  // One CLI home is one account: the ids that share one, previewed, then folded on --yes (the `apply` opt-in).,
+  // Renaming an account and its extra-usage switch: the AI accounts panel's write, on every channel (golden rule 3).,
+  // A profile's declared accounts reconciled into the store: the same decision as adopting a login, always on the user's call.,
   {
     _tag: 'Tool',
     operation: 'harness.versions',
@@ -2247,7 +2156,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `notre processes logs --follow` streams it; processes.logs is the exposed read' },
-  { _tag: 'Internal', operation: 'accounts.watch', reason: 'subscription: the account views follow it to read again; accounts.list is the exposed read' },
   { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live views and live-applying plugins follow it; config.diff is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
@@ -2273,11 +2181,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
   { _tag: 'Tool', operation: 'agent.external.sessions.unposted' },
   { _tag: 'Tool', operation: 'agent.external.sessions.wake' },
-  { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
-  { _tag: 'Internal', operation: 'accounts.observeRateLimits', reason: 'model routing seam: provider adapters feed observed rate limits' },
-  { _tag: 'Internal', operation: 'accounts.rank', reason: 'model routing seam: ranks accounts for one call' },
   { _tag: 'Internal', operation: 'models.payers', reason: 'model routing seam: the accounts a route may try, read through models.routes' },
-  { _tag: 'Internal', operation: 'accounts.select', reason: 'model routing seam: picks the account a call runs as' },
   { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },

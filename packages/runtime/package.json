@@ -18,7 +18,10 @@
     "./plugin-switch-contracts": "./src/plugin-switch-contracts.ts",
     "./schemas": "./src/schemas.ts",
     "./scripted": "./src/scripted.ts",
-    "./setting-kinds": "./src/setting-kinds.ts"
+    "./setting-kinds": "./src/setting-kinds.ts",
+    "./builtins": "./src/builtins.ts",
+    "./exposure": "./src/exposure.ts",
+    "./runtime-operations": "./src/runtime-plugin.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

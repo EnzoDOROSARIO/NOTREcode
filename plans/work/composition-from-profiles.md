@@ -305,9 +305,9 @@ manifests; codemode ops renamed `codemode.run/api` (S).
 3. ◐ 6c dissolve `harness-exposures.ts` into each owner's `exposures.ts` (one chunk per prefix: runs, threads, accounts,
    vcs, config, workspaces, backlog, inbox, sessions, memory, models, observability). Measured 2026-12-14: the file holds
    370 rows over 63 prefixes across ~35 owners, so the 12 named prefixes are 178 of them and deleting the file is 6c-2
-   (the other ~192 rows), which keeps A14 `OPEN`. Started 2026-12-14: `runs` moved (30 rows into
-   `plugins/runs/src/exposures.ts`, contributed by the runs built-in entry so the new module stays out of the G15 graph);
-   the other 11 prefixes are 6c-2.
+   (the other ~192 rows), which keeps A14 `OPEN`. Started 2026-12-14: `runs` and `accounts` moved (30 and 19 rows into
+   `plugins/runs/src/exposures.ts` and `plugins/ai-accounts/src/exposures.ts`; the runs one is contributed by the runs
+   built-in entry so the new module stays out of the G15 graph); the other 10 prefixes are 6c-2.
    Decision (owner, 2026-12-14): a row moved out of the catalog keeps its provenance as `harnessDefault` on the exposure
    entry — stamped by `exposeTools({ defaults: true })` — and the mcp plugin's finalizer ordered `outermost` drops exactly
    those when `mcp.defaultExposures: false`, so an installation that turned the harness catalog off keeps seeing what it

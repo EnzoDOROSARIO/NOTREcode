@@ -28,6 +28,7 @@ import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
+import { entries as accountsRows } from './exposures.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import { accountsImportFrom } from './import-contracts.ts'
 import { importFromDsh, importFromExposure } from './import-dsh.ts'
@@ -1193,6 +1194,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           }),
         ),
         whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
+        // The harness catalog's accounts rows, next to their operations since wave 6c: marked `harnessDefault` so
+        // `mcp.defaultExposures: false` still drops them.
+        whenLoaded(exposeTools({ name: 'ai-accounts-catalog', defaults: true, entries: accountsRows })),
         ...(dshCredentials === undefined ? [] : registerSecretBackend(dshCredentialsBackend({ ...dshCredentials, fs }))),
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
         ...adoptRuntimes(agents),

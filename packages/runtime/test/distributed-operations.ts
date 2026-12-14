@@ -3,7 +3,8 @@ import type { AnyOperation } from '@notrecode/kernel/operation'
 import { pushOperations } from '@notrecode/inbox/web-push'
 import { pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert } from '@notrecode/plugin-host/contracts'
 import { Effect } from 'effect'
-import { distributionBuiltins, exposureOf } from '../src/index.ts'
+import { distributionBuiltins } from '../src/builtins.ts'
+import { exposureOf } from '../src/exposure.ts'
 import { runtimeOperations } from '../src/runtime-plugin.ts'
 
 /**

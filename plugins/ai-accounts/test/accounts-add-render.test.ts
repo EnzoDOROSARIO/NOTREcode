@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type RenderSpec, renderOutput } from '@notrecode/runtime-contracts/render'
-import { harnessExposures } from '../src/harness-exposures.ts'
+import { entries } from '../src/exposures.ts'
 
 /**
  * `notre accounts add` answers with the account it stored, and it did print that object as JSON. The exposure's `render`
@@ -8,8 +8,8 @@ import { harnessExposures } from '../src/harness-exposures.ts'
  * step its live status calls for (`next`): the login while the profile is signed out, the models once it answers.
  */
 
-/** One entry from the harness exposures, as the generated command reads it. */
-const entry = harnessExposures.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'accounts.add')
+/** The row, now that wave 6c put it beside the accounts operations. */
+const entry = entries.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'accounts.add')
 
 /** A `vibe` account on the worker `wsl-box`, shaped as `accounts.add` answers (`AddedAccount`). */
 const account = {
@@ -35,7 +35,7 @@ const linesOf = (spec: RenderSpec, output: Added) => (renderOutput({ spec, outpu
 
 describe('accounts.add tells a person what it added and what to run next', () => {
   it('the exposure renders the account and its next step, not the Account object', () => {
-    assert.isDefined(entry, 'harnessExposures must classify accounts.add')
+    assert.isDefined(entry, 'the ai-accounts exposures must classify accounts.add')
     if (entry?._tag !== 'Tool') return
     assert.isDefined(entry.render, 'accounts.add declares a render; without it the command prints the Account as JSON')
     if (entry.render === undefined) return
