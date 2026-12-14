@@ -50,7 +50,7 @@ case "\$1 \$2" in
   "exec vitest")
     [ "\${LIST_FAIL:-0}" = 1 ] && { echo "list failed" >&2; exit 1; }
     case "\$*" in
-      *run*) printf '%s\n' "\$*" >"$T/vitest-args" ;;
+      *run*) printf '%s\n' "\$*" >>"$T/vitest-args" ;;
       *) for a in "\$@"; do case "\$a" in --json=*) json=\${a#--json=} ;; esac; done
          printf '[{"file":"%s/packages/a.test.ts"},{"file":"%s/test/b.test.ts"}]\\n' "$W" "$W" >"\${json:?}" ;;
     esac ;;
@@ -69,11 +69,11 @@ printf 'unit ran %s file(s)\n' "\$(grep -c . "$T/shard-list")" >"\$out/tests.log
 printf 'stub 2w %sf i0s 1s\n' "\$(grep -c . "$T/shard-list")" >"\$out/shards.note"
 EOF
 chmod +x "$T/bin/"* "$W/tooling/land-shard/shard-unit.sh"
-run_gate() { # run_gate → GATERV, GATENOTE
-  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
+run_gate() { # run_gate → GATERV, GATENOTE; PLANNED_BODY replaces the stub's `planned` (default: no cache plan)
+  PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G PLANNED_BODY="${PLANNED_BODY:-:}" bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=0; MAX_WORKERS=2
-    planned() { :; }  # no cache plan: empty misses, no cache-plan.json
+    planned() { eval "$PLANNED_BODY"; }  # the cache plan this case reads: empty for no plan, a file list when a plan names what moved
     unit_tests; echo "RC=$?" >"'"$T"'/rc"
     cat "$G/select.note" >"'"$T"'/note"' _ "$LG" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=//p' "$T/rc" | tail -1); GATENOTE=$(cat "$T/note" 2>/dev/null)
@@ -91,6 +91,18 @@ check "the note says bounded and names the refused selection" 'echo "$GATENOTE" 
 rm -rf "$G"/* "$T/shard-arg" "$T/shard-list" "$T/vitest-args"; LIST_FAIL=1 run_gate
 check "a failed list passes with nothing to run" '[ "$GATERV" = 0 ] && [ ! -s "$T/vitest-args" ]'
 check "the note says there was no file list" 'echo "$GATENOTE" | grep -q "no file list here: the floor only"'
+# A cache plan that names only the file that moved: the tree guards are added to the bounded list here, so a guard the
+# plan never names still runs (2026-12-14: l-registries landed a system test with no boot freeze while the note said the
+# tree guards always run; the plan's few changed files held no guard, so system-boots never ran).
+echo 'export const guard = 1' >test/guard.test.ts
+echo 'export const changed = 1' >test/changed.test.ts
+printf '%s' '{"projects":{"unit":{"files":{"test/guard.test.ts":{"duration":5000},"test/changed.test.ts":{"duration":5000}}}}}' >"$T/x/map/results.json"
+printf '%s\n' test/guard.test.ts >"$T/x/map/tree-guards.txt"
+rm -rf "$G"/* "$T/shard-arg" "$T/shard-list" "$T/vitest-args"; PLANNED_BODY='printf "%s\n" test/changed.test.ts' run_gate
+check "a guard the cache plan never names still joins the bounded list" 'grep -qx "test/guard.test.ts" "$G/selected.files"'
+check "a guard the cache plan never names still runs" 'grep -q "test/guard.test.ts" "$T/vitest-args"'
+check "the file the plan named runs too" 'grep -q "test/changed.test.ts" "$T/vitest-args"'
+: >"$T/x/map/tree-guards.txt"
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- note"; cat "$G/select.note"; }
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

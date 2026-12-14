@@ -480,6 +480,12 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # full budget and requeued into the same run.
   local misses budgetnote="" floor_only=0
   misses=$(planned | tr '\n' ' '); misses=$(echo $misses)
+  # The floor only runs what the candidate list holds, and a cache plan names the files that moved: a refused selection
+  # adds the tree guards and the line's own tests here, or a guard no change touched never runs (2026-12-14: l-registries
+  # landed a system test with no boot freeze while select.note said the tree guards always run; the plan named a few
+  # changed files, none of them a guard, so `system-boots` never ran).
+  misses=$(echo $misses $TESTS $(while read -r guard; do [ -f "$guard" ] && echo "$guard"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null) | tr ' ' '\n' | awk 'NF' | sort -u | tr '\n' ' ')
+  misses=$(echo $misses)
   if [ -n "$misses" ]; then
     misses=$(drop_slow $misses | tr '\n' ' '); misses=$(echo $misses)
     misses=$(budget_full $misses | tr '\n' ' '); misses=$(echo $misses)
@@ -501,6 +507,12 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       || { misses=$(git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$' | tr '\n' ' '); floor_only=1
            budgetnote="; no file list here: the floor only (tree guards and the line's test files)"; }
   fi
+  # The floor only runs what the candidate list holds, and a cache plan names the files that moved: a refused selection
+  # adds the tree guards and the line's own tests here, after the budgets so neither can defer or drop them, or a guard
+  # no change touched never runs (2026-12-14: l-registries landed a system test with no boot freeze while select.note said
+  # the tree guards always run; the plan named a few changed files, none of them a guard, so `system-boots` never ran).
+  misses=$(echo $misses $TESTS $(while read -r guard; do [ -f "$guard" ] && echo "$guard"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null) | tr ' ' '\n' | awk 'NF' | sort -u | tr '\n' ' ')
+  misses=$(echo $misses)
   echo $misses | tr ' ' '\n' >"$G/selected.files"
   SELECTNOTE="bounded, unsharded ($MAX_WORKERS workers): selection refused ($reason)$fullnote$(slownote)$budgetnote"; echo "$SELECTNOTE" >"$G/select.note"
   [ "$FULL_BUDGET" = off ] && RUNTO=${LAND_RUN_TIMEOUT:-1800} || RUNTO=$(( FULL_BUDGET + 300 ))
