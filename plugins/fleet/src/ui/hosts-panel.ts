@@ -537,6 +537,23 @@ const styles = {
     color: 'fg-muted',
     textAlign: 'center',
   }),
+  /** A compact inline notice: one line of muted warning text with its fix beside it, no red block over the panel. */
+  loopbackNote: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 1.5,
+    rowGap: 0.75,
+    margin: 0,
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderRadius: 'sm',
+    backgroundColor: 'warning-subtle',
+    color: 'warning-ink',
+    fontSize: 'xs',
+    overflowWrap: 'anywhere',
+  }),
+  noteText: css.class({ flex: '1 1 16rem', minWidth: 0 }),
   error: css.class({
     margin: 0,
     paddingBlock: 1.25,
@@ -862,11 +879,15 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 h.div
                   .attr('role', 'note')
                   .attr('data-fleet-join-loopback', '')
-                  .class(styles.error)
+                  .class(styles.loopbackNote)
                   .children(
-                    self === undefined
-                      ? `Only this machine can reach ${loopback}: run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`
-                      : `Only this machine can reach ${loopback}.`,
+                    h.span
+                      .class(styles.noteText)
+                      .children(
+                        self === undefined
+                          ? `Only this machine can reach ${loopback}: run notre config set fleet.listen '{"host":"<this machine's tailnet address>","port":0}' here, then add the machine again.`
+                          : `Only this machine can reach ${loopback}.`,
+                      ),
                     ...(self === undefined
                       ? []
                       : [
