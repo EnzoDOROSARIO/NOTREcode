@@ -97,6 +97,12 @@ const flagValueCandidates = (
 
 const flagNames = (flag: CommandSpec.Flag) => [`--${flag.name}`, ...flag.aliases.map(alias => (alias.length === 1 ? `-${alias}` : `--${alias}`))]
 
+/**
+ * Flags the bare-prompt mode (`notre -p`) reads before any command parses, so the tree declares none of them: the headless
+ * settings are read from argv itself (`settings.ts`), which is why `--output-format` completes nothing from the spec.
+ */
+const promptFlagValues = new Map([['--output-format', ['text', 'json', 'stream-json']]])
+
 const findFlag = (spec: CommandSpec.Spec, token: string): CommandSpec.Flag | undefined =>
   spec.flags.find(flag => !flag.hidden && flagNames(flag).includes(token.split('=')[0] ?? token))
 
@@ -121,14 +127,21 @@ const candidates = (options: {
     let path: Array<string> = [root.name]
     let positional = 0
     let pendingFlag: CommandSpec.Flag | undefined
+    let pendingPrompt: ReadonlyArray<string> | undefined
     for (const word of before) {
       const spec = Option.getOrUndefined(specAt(path))
       if (spec === undefined) break
-      if (pendingFlag !== undefined) {
+      if (pendingFlag !== undefined || pendingPrompt !== undefined) {
         pendingFlag = undefined
+        pendingPrompt = undefined
         continue
       }
       if (word.startsWith('-')) {
+        const prompt = promptFlagValues.get(word.split('=')[0] ?? word)
+        if (prompt !== undefined && !word.includes('=')) {
+          pendingPrompt = prompt
+          continue
+        }
         const flag = findFlag(spec, word)
         if (flag !== undefined && flag.type._tag !== 'Boolean' && !word.includes('=')) pendingFlag = flag
         continue
@@ -145,6 +158,7 @@ const candidates = (options: {
     const matching = (values: ReadonlyArray<string>) => values.filter(value => value.startsWith(current))
     const here = path.slice(1).join(' ')
     const command = options.generated.commands.find(each => each.path.join(' ') === here)
+    if (pendingPrompt !== undefined) return matching(pendingPrompt)
     if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, { idLists: command?.idLists ?? {}, idRows: command?.idRows ?? {} }))
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
