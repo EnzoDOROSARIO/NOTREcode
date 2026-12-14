@@ -4,9 +4,11 @@ import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Host } from '@notrecode/host'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { migrate } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { pastSessionsSettingsSection } from './ui-metadata.ts'
 import {
   type Message,
@@ -538,6 +540,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
 
       // `whenLoaded`: the archive loads without the threads plugin, as it always has (its file sources do not need it).
       return [
+        whenLoaded(exposeTools({ name: 'sessions-catalog', defaults: true, entries: catalogRows })),
         whenLoaded(
           contribute(threadsCreate).observe({
             name: 'sessions-index-new-thread',
