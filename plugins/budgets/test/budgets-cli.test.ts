@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
-import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { cellWidth } from '@notrecode/cli-plugin/cell-width'
+import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -94,7 +96,9 @@ describe('notre budgets', () => {
         )
         yield* notre(['budgets', 'list'])
 
+        const path = yield* Path.Path
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'budgets-session',
           command: 'notre budgets … (one session: enable, set, alert, refusal before the call, override, raise)',
           text: transcript.join('\n'),

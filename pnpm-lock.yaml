@@ -1325,6 +1325,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -3347,6 +3350,9 @@ importers:
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:..
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:../../delegation
@@ -3362,6 +3368,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite

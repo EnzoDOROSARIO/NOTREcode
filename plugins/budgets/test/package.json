@@ -9,11 +9,13 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/budgets": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "happy-dom": "catalog:"

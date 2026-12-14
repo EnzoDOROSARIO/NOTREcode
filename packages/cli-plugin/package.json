@@ -10,12 +10,19 @@
     "./presentation": "./src/presentation.ts",
     "./composer-commands": "./src/composer-commands.ts",
     "./tui": "./src/tui.ts",
-    "./argv": "./src/argv.ts"
+    "./argv": "./src/argv.ts",
+    "./cell-width": "./src/cell-width.ts",
+    "./testing": "./src/testing-boot.ts",
+    "./testing/scrub": "./src/testing-scrub.ts",
+    "./testing/clock": "./src/testing-clock.ts",
+    "./testing/scratch": "./src/testing-scratch.ts",
+    "./testing/recording": "./src/testing-recording.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "vitest": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
