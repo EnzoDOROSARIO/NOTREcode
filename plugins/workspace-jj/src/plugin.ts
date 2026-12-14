@@ -1,5 +1,7 @@
 import { contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -15,6 +17,7 @@ import { landingContributions } from './landing.ts'
 import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { WorkspaceLeftovers } from './leftover-actions.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
@@ -172,6 +175,9 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
             }
 
       return [
+        // The harness catalog's workspace, vcs and project rows, next to the plugin that owns them (composition wave 6c):
+        // `defaults: true` keeps their `harnessDefault` mark, so `mcp.defaultExposures: false` still drops them.
+        whenLoaded(exposeTools({ name: 'workspace-jj-catalog', defaults: true, entries: catalogRows })),
         ...workspaceContributions({
           store,
           recipes: makeRecipeStore(sql),
@@ -245,6 +251,9 @@ export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'en
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 
       return [
+        // The harness catalog's workspace, vcs and project rows, next to the plugin that owns them (composition wave 6c):
+        // `defaults: true` keeps their `harnessDefault` mark, so `mcp.defaultExposures: false` still drops them.
+        whenLoaded(exposeTools({ name: 'workspace-jj-catalog', defaults: true, entries: catalogRows })),
         ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
         ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),
         contributeEach({
