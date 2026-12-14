@@ -156,12 +156,15 @@ const actionRows = (input: {
         label: entry.label,
         description: entry.description ?? '',
         keywords: entry.keywords,
-        action: { _tag: 'Page', name: action.name, input: entry.input },
+        // An entry that declares the operation whose form it opens runs that form's command instead (Raycast's argument
+        // form for a command whose arguments are not filled yet): `Add to backlog` with no title opens the title form.
+        action: entry.form === undefined ? { _tag: 'Page', name: action.name, input: entry.input } : { _tag: 'OpenTool', operation: entry.form },
         group,
-        // A command has no identity of its own: the plate stays neutral and the right column names the noun.
+        // A command has no identity of its own unless its contributor names one: the plate stays neutral, and the right
+        // column names the verb's noun.
         kind: entry.kind ?? groups.commandKind,
-        icon: entry.icon ?? 'command',
-        tone: '',
+        icon: entry.icon ?? (entry.form === undefined ? 'command' : 'terminal'),
+        tone: entry.tone ?? '',
       }
       return entry.previews === true ? { ...built, previews: true } : built
     }

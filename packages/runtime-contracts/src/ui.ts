@@ -355,6 +355,17 @@ const PageCommandRow = Schema.Struct({
   icon: Schema.optionalKey(DisplayName),
   /** The word at the row's right edge (`Command`, `Setting`); absent: `Command`. */
   kind: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * The identity slot the row's plate takes (`backlog`, `thread`, `message`, `file`): the page's tone table names the
+   * tokens, and a tone it does not know draws the neutral plate. A command about one kind of thing wears that kind's
+   * plate (council 2026-12-14: "Add to backlog" was grey on desktop while the same row was tinted on a phone).
+   */
+  tone: Schema.optionalKey(DisplayName),
+  /**
+   * An exposed operation whose form this row opens instead of running the command as typed (`Add to backlog` with no
+   * title): Raycast's argument form for a command whose arguments are not filled yet.
+   */
+  form: Schema.optionalKey(Schema.NonEmptyString),
 })
 
 /**

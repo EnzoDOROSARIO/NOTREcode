@@ -185,6 +185,18 @@ export const addCommand = {
   input: PageCommands.input(Schema.Struct({ title: Schema.NonEmptyString, body: Schema.optionalKey(Schema.String) })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'backlog.create', input: { title: '{input.title}', body: '{input.body}' } },
+  // At rest in Commands (council 2026-12-14): the plate wears the backlog's own tone, and with nothing typed the row opens
+  // the title form, as Raycast fills the arguments of a command it cannot run yet.
+  palette: [
+    {
+      label: 'Add to backlog',
+      icon: 'kanban',
+      tone: 'backlog',
+      keywords: 'add create new backlog item task todo inbox board',
+      input: {},
+      form: 'backlog.create',
+    },
+  ],
 } satisfies UiContribution
 
 /**

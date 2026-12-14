@@ -92,6 +92,15 @@ describe('PaletteScope', () => {
     }
     assert.isTrue(decode(command)._tag === 'Success')
     assert.isTrue(decode({ ...command, palette: [{ label: 'Archive holds', input: {}, icon: 'Archive' }] })._tag === 'Failure', 'an icon names a mask')
+    // A command about one kind of thing wears that kind's plate, and a row with nothing filled opens the operation's form.
+    assert.isTrue(
+      decode({ ...command, palette: [{ label: 'Add to backlog', input: {}, tone: 'backlog', form: 'backlog.create' }] })._tag === 'Success',
+      'a palette row names its plate tone and the form it opens',
+    )
+    assert.isTrue(
+      decode({ ...command, palette: [{ label: 'Add to backlog', input: {}, tone: 'Backlog' }] })._tag === 'Failure',
+      'a tone names a slot in lower case, as a scope’s does',
+    )
   })
 
   it('a row kind declares the glyph and tone its actions page header draws', () => {

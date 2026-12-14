@@ -82,6 +82,10 @@ export interface PaletteEntry<Input> {
   readonly icon?: string
   /** The word at the row's right edge (`Command`, `Setting`); absent: `Command`. */
   readonly kind?: string
+  /** The identity slot the plate takes (`backlog`, `thread`); absent: the neutral plate. */
+  readonly tone?: string
+  /** An exposed operation whose form the row opens instead of running with its own input (`Add to backlog`). */
+  readonly form?: string
 }
 
 /** The palette's view of the page when it lists actions: its context and the query typed. */
@@ -952,6 +956,8 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
                   contextual: actsOnThread(command),
                   ...(row.icon === undefined ? {} : { icon: row.icon }),
                   ...(row.kind === undefined ? {} : { kind: row.kind }),
+                  ...(row.tone === undefined ? {} : { tone: row.tone }),
+                  ...(row.form === undefined ? {} : { form: row.form }),
                 })),
         })
         return command.rows === undefined ? built : { ...built, rows: queriedRows(command, command.rows) }

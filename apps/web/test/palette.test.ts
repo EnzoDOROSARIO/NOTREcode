@@ -50,6 +50,28 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
+/** A plugin's command row that wears a tone and opens a form, as the backlog's Add to backlog does. */
+const addToBacklogCommand = {
+  _tag: 'PageCommand' as const,
+  plugin: 'backlog',
+  id: 'page.backlog.add',
+  title: 'Add to backlog',
+  description: 'Add a backlog item with this title and body to the first column.',
+  input: { type: 'object' as const, properties: { title: { type: 'string' as const } }, required: ['title'] },
+  authority: 'human' as const,
+  run: { _tag: 'Operation' as const, operation: 'backlog.create', input: { title: '{input.title}' } },
+  palette: [
+    {
+      label: 'Add to backlog',
+      icon: 'kanban' as const,
+      tone: 'backlog',
+      keywords: 'add create new backlog item task todo inbox board',
+      input: {},
+      form: 'backlog.create',
+    },
+  ],
+}
+
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
 const rowsOf = (input: Omit<Parameters<typeof PaletteRows.rows>[0], 'actions'>) => PaletteRows.rows({ ...input, actions: shellActions })
 
@@ -245,6 +267,23 @@ describe('command palette rows', () => {
     }
     // A view the core always answers carries no plugin, so the switch never hides it.
     assert.include(labels('Settings: General', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: General')
+  })
+
+  it('wears the tone a command declares, and opens the form it names when its input is not filled (council r4)', () => {
+    const remove = pageRegistry.registerPageCommand(addToBacklogCommand)
+    try {
+      const rows = PaletteRows.rows({ query: '', context, actions: pageActions() })
+      const row = rows.find(candidate => candidate.label === 'Add to backlog')
+      assert.isDefined(row, 'listed at rest, among the commands')
+      assert.strictEqual(row?.tone, 'backlog', 'the plate takes the backlog tone, on desktop and phone alike')
+      assert.deepStrictEqual(row?.action, { _tag: 'OpenTool', operation: 'backlog.create' }, 'an unfilled row opens the title form')
+      // Its words find it too, so it is searchable and not only visible.
+      assert.isTrue(
+        PaletteRows.rows({ query: 'add backlog', context, actions: pageActions() }).some(candidate => candidate.label === 'Add to backlog'),
+      )
+    } finally {
+      remove()
+    }
   })
 
   it('lists nothing before the shell actions arrive, and every row runs a declared page action', () => {
