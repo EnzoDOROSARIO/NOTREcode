@@ -42,7 +42,7 @@ receipts|cancel`, web palette actions, and `@default` client exposure (cancel st
 ([src/ui-metadata.ts](src/ui-metadata.ts)) is an Effect UI island ([src/ui/tasks.ts](src/ui/tasks.ts)) that reads
 `tasks.list` and `tasks.get`; its scenes are in [ui/scenes.ts](ui/scenes.ts).
 
-Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../apps/cli/artifacts/agents-send-tasks-session.txt).
+Recorded CLI session: [plugins/task-collab/artifacts/agents-send-tasks-session.txt](../../plugins/task-collab/artifacts/agents-send-tasks-session.txt).
 
 ## Design decisions
 

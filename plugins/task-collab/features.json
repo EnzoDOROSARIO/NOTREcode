@@ -21,7 +21,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/agents-send-tasks-session.txt"
+          "recording": "plugins/task-collab/artifacts/agents-send-tasks-session.txt"
         },
         {
           "kind": "debt",

@@ -1,6 +1,6 @@
 ---
 readme: plugins/task-collab/README.md
-recordings: apps/cli/artifacts/agents-send-tasks-session.txt
+recordings: plugins/task-collab/artifacts/agents-send-tasks-session.txt
 ---
 
 Publish a backlog item to a pool of agents: several claim and contribute, a command or reviewer verifies the result before it counts, and every contribution gets a signed receipt. Off by default.
