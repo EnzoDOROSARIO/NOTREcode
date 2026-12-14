@@ -50,8 +50,6 @@
     "plugins/notification-routing": 3,
     "plugins/observability": 20,
     "plugins/pairing": 8,
-    "plugins/participants": 5,
-    "plugins/plans": 2,
     "plugins/plugin-manager": 63,
     "plugins/portals": 11,
     "plugins/presence": 8,

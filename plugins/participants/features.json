@@ -31,7 +31,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/participants-session.txt"
+          "recording": "plugins/participants/artifacts/participants-session.txt"
         }
       ]
     },
@@ -59,7 +59,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/participants-session.txt"
+          "recording": "plugins/participants/artifacts/participants-session.txt"
         }
       ]
     },
@@ -87,7 +87,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/participants-session.txt"
+          "recording": "plugins/participants/artifacts/participants-session.txt"
         }
       ]
     },
@@ -126,14 +126,17 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-participants-populated-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-participants-phone-390-dark.png"
+          "desktop": "plugins/participants/artifacts/scene-participants-populated-1280-dark.png",
+          "phone": "plugins/participants/artifacts/scene-participants-phone-390-dark.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["participants-populated", "participants-phone"],
-          "screenshots": ["apps/web/artifacts/scene-participants-populated-1280-dark.png", "apps/web/artifacts/scene-participants-phone-390-dark.png"],
+          "screenshots": [
+            "plugins/participants/artifacts/scene-participants-populated-1280-dark.png",
+            "plugins/participants/artifacts/scene-participants-phone-390-dark.png"
+          ],
           "recordings": []
         }
       }

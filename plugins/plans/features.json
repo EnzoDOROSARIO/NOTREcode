@@ -198,17 +198,17 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-plans-populated-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-plans-phone-390-dark.png"
+          "desktop": "plugins/plans/artifacts/scene-plans-populated-1280-dark.png",
+          "phone": "plugins/plans/artifacts/scene-plans-phone-390-dark.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["plans-populated", "plans-parked", "plans-phone"],
           "screenshots": [
-            "apps/web/artifacts/scene-plans-populated-1280-dark.png",
+            "plugins/plans/artifacts/scene-plans-populated-1280-dark.png",
             "apps/web/artifacts/scene-plans-parked-1280-dark.png",
-            "apps/web/artifacts/scene-plans-phone-390-dark.png"
+            "plugins/plans/artifacts/scene-plans-phone-390-dark.png"
           ],
           "recordings": []
         }

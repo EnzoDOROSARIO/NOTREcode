@@ -20,7 +20,7 @@ const line = (command: string, result: CliResult) => `$ ${command}\n${result.out
 /**
  * The generated `participants` commands against a real `notre` on a scratch home: `get` answers the caller's default
  * profile, `set` edits its name, color and avatar, `avatar` serves the content-addressed bytes back, and `resolve`
- * names a page of ids in the order it was given. Recorded under `apps/cli/artifacts/participants-session.txt` with
+ * names a page of ids in the order it was given. Recorded under `plugins/participants/artifacts/participants-session.txt` with
  * `NOTRECODE_SCREENSHOTS=1`.
  */
 describe('participant profiles in the CLI', () => {

@@ -94,7 +94,7 @@ the frame, which has no address bar of its own.
 The Operations panel, opened from the group menu (`page.layout.open`, the agent's own path) at 1280 and 390:
 
 | ![](../../plugins/compositions/artifacts/compositions-desktop-01-operations.png) | ![](../../plugins/compositions/artifacts/compositions-phone-01-operations.png) |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 
 The panel is an Effect UI island (`src/ui/operations.ts`) that reads the live registry through `operations.list` and,
 when a row opens, `operations.explain`; what it lists and how a plan becomes lanes is `src/operations-view.ts`. Its
