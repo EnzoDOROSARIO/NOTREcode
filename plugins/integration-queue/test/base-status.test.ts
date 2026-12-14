@@ -108,7 +108,9 @@ describe('base status', () => {
           'red apps/a.test.ts > x\napps/c.test.ts > z\napps/src/a.ts lint/x boom',
         )
         yield* store.importKnownReds(knownReds(red1, ['*'], []), Option.some(map))
-        assert.strictEqual(BaseStatusRules.answer(yield* store.read(red1)), 'green')
+        // The red ids a complete main-check seed replaces; a diagnostic a writer saw on that same sha stays (the tree
+        // is the same tree), which is what M3's comparison reads on the next gate.
+        assert.strictEqual(BaseStatusRules.answer(yield* store.read(red1)), 'red apps/src/a.ts lint/x boom')
         assert.strictEqual(BaseStatusRules.answer(yield* store.read('dddddddd')), 'unknown')
         // A gate's view of a few files green is no green for the tree, and a red carried from the last main no red.
         yield* store.importKnownReds(knownReds(red2, [], ['apps/a.test.ts > carried']), Option.some(map))

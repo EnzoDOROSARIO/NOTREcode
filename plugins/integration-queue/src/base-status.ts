@@ -98,10 +98,17 @@ export class BaseStatusRules {
       .trim()
   }
 
-  /** A complete main-check run replaces what the sha knew; anything else adds to it. */
+  /**
+   * A complete main-check run replaces what the sha knew; anything else adds to it. Diagnostics are the exception: a
+   * writer that stores none for the sha (the consumer importing main-check's known reds) says nothing about the ones a
+   * writer that saw them stored, and both describe the same sha. Two writers land a tick apart, so a drop here would
+   * lose the static diagnostics M3's comparison reads on most runs.
+   */
   static merge(before: Option.Option<BaseStatusRecord>, next: BaseStatusRecord): BaseStatusRecord {
-    if (Option.isNone(before) || before.value.sha !== next.sha || (next.source === 'main-check' && next.complete)) return next
+    if (Option.isNone(before) || before.value.sha !== next.sha) return next
     const old = before.value
+    const diagnostics = Array.dedupe([...old.diagnostics, ...next.diagnostics])
+    if (next.source === 'main-check' && next.complete) return { ...next, diagnostics }
 
     return {
       ...next,
@@ -109,7 +116,7 @@ export class BaseStatusRules {
       complete: old.complete || next.complete,
       checked: Array.dedupe([...old.checked, ...next.checked]),
       reds: Array.dedupe([...old.reds, ...next.reds]),
-      diagnostics: Array.dedupe([...old.diagnostics, ...next.diagnostics]),
+      diagnostics,
       inputs: { ...old.inputs, ...next.inputs },
     }
   }
