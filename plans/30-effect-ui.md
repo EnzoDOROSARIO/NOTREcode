@@ -147,7 +147,7 @@ Risks:
 Rules for every chunk: work in your own workspace, then `pnpm install --offline --frozen-lockfile` (except chunk A, which
 changes the lockfile); `node --run`, not `pnpm run`; the 2 s default test timeout (a load-induced timeout: rerun the file
 alone before investigating); no `node:*` imports; phone 390 px / 44 px targets for anything drawn. **Never touch**
-`apps/web/src/web/shell/shell-view.ts`, `apps/web/src/web/shell/thread/thread-view-part.ts`, `apps/web/src/web/{errors,thread-panel}.ts`,
+`apps/web/src/web/shell/shell-view.ts`, `plugins/threads/src/ui/thread-view-part.ts`, `apps/web/src/web/{errors,thread-panel}.ts`,
 `apps/web/src/dev.ts`, `plugins/webmcp/src/driver.ts`, `.agents/skills/real-model-ui-qa`,
 `plans/09-decisions.md` (lead-owned until the user approves a row), `AGENTS.md` (lead-owned).
 

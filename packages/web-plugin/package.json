@@ -106,6 +106,9 @@
     "./page-settings": "./src/page-settings.ts",
     "./fleet-link": "./src/fleet-link.ts",
     "./add-machine-draft": "./src/add-machine-draft.ts",
+    "./add-flow": "./src/add-flow.ts",
+    "./thread-views": "./src/thread-views.ts",
+    "./presence-reads": "./src/presence-reads.ts",
     "./agent-reads": "./src/agent-reads.ts",
     "./attachment-reads": "./src/attachment-reads.ts"
   },

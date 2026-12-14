@@ -7,10 +7,20 @@ import type { KernelClient } from '@notrecode/web-plugin/client'
  * first pick, so the page's entry carries neither the canvas conversion nor the reveal operation's schema.
  */
 
-class ImageActionFailed extends Schema.TaggedError<ImageActionFailed>()('ImageActionFailed', { message: Schema.String }) {}
+class ImageActionFailed extends Schema.TaggedError<ImageActionFailed>()('ImageActionFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 const attempt = <A>(what: string, run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: cause => new ImageActionFailed({ message: `${what}: ${cause instanceof Error ? cause.message : String(cause)}` }) })
+  Effect.tryPromise({
+    try: run,
+    catch: cause =>
+      new ImageActionFailed({
+        message: `${what}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        hint: 'download the image instead, or copy it from a page on a secure origin',
+      }),
+  })
 
 /** The clipboard takes PNG only (Chrome, Safari): any other image is drawn once onto a canvas and encoded as PNG. */
 const pngOf = async (blob: Blob): Promise<Blob> => {
@@ -30,7 +40,8 @@ export class ImageActions {
     const clipboard = navigator.clipboard as Clipboard | undefined
     if (clipboard === undefined)
       return yield* new ImageActionFailed({
-        message: 'Copy image needs this page over https or on localhost: download the image instead, or open the page from the machine NOTREcode runs on',
+        message: 'Copy image needs this page over https or on localhost',
+        hint: 'download the image instead, or open the page from the machine NOTREcode runs on',
       })
     // The item takes the pending PNG at once: Safari keeps the click's permission only for a write started inside it.
     const png = fetch(src)

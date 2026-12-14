@@ -297,7 +297,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // on a bar that names the thread): the layout that draws the switcher counts it once, so the bar asks it for the room
   // rather than spelling a number the switcher owns.
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.header.phoneLayout',
     property: 'paddingRight',
     value: 'var(--wb-panel-bar-room, 8px)',
@@ -446,14 +446,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.composerColumn',
     property: 'paddingBottom',
     value: 'max(16px, env(safe-area-inset-bottom))',
     count: 1,
   },
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.composerColumn.[data-thread-empty="true"] &',
     property: 'paddingBottom',
     value: '12dvh',
@@ -462,14 +462,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The phone's context sheet is a docked tray: while it is open the timeline reserves the tray's stop (a `dvh`, which no
   // token spells) less what already sits under the timeline, so the newest turn stays above the tray.
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.scroll.body:has([data-part="context-sheet"]) &',
     property: 'paddingBottom',
     value: 'max(0px, calc(50dvh - 240px))',
     count: 1,
   },
   {
-    file: 'src/web/shell/thread/thread-panel-part.ts',
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.scroll.body:has([data-part="context-sheet"][data-tall]) &',
     property: 'paddingBottom',
     value: 'max(0px, calc(92dvh - 240px))',

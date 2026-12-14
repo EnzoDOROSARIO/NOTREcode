@@ -12,7 +12,7 @@ import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
-import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { ThreadPanelMessage, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { bootModel } from './fixtures/shell-root.ts'
 
 const everything: PaletteQuery = {

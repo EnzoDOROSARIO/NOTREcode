@@ -40,6 +40,9 @@
   },
   "notrecode": {
     "id": "runs",
+    "extends": [
+      "./web/run-control-part"
+    ],
     "cli": [
       {
         "path": [

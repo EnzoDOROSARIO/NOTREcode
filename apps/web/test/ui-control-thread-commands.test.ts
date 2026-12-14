@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type ShellModel, ShellMessage } from '../src/web/shell/shell-model.ts'
-import { showThread, ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { showThread, ThreadPanelMessage, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { WebCommands } from '../src/web/ui-control/commands.ts'

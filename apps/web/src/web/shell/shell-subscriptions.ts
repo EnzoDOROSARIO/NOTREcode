@@ -31,7 +31,7 @@ import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
-import { ThreadPanelPart } from './thread/thread-panel-part.ts'
+import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
 
 const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ShellMessage.ConnectionTicked({ now }))))

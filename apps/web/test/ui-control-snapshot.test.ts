@@ -6,7 +6,7 @@ import { decodeUiSnapshot, uiSnapshotFindings } from '@notrecode/ui-control'
 import { Effect } from 'effect'
 import { WebItems, type WebListProvider, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
 import { bootModel } from './fixtures/shell-root.ts'
-import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { showThread, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
 

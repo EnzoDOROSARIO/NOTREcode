@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { appeared } from './fixtures/appeared.ts'
 import { providePageViews } from './fixtures/page-views.ts'
 

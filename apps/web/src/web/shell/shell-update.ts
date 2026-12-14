@@ -39,7 +39,7 @@ import { Regions } from './regions.ts'
 import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
-import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
+import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 

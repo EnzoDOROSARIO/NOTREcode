@@ -17,6 +17,8 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
+import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
@@ -38,17 +40,13 @@ import {
 } from '@notrecode/threads/web/thread-view-part'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
-const Queue = Component.lazy('Queue', () => import('../../views/queue-component.ts').then(module => module.Queue))
 const ComposerMore = Component.lazy('ComposerMore', () => import('@notrecode/threads/web/composer-more-component').then(module => module.ComposerMore))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('@notrecode/threads/web/start-bar-component').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
-const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace/clone-dialog').then(module => module.CloneDialog))
-const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('@notrecode/web-app/add-machine').then(module => module.AddMachineDialog))
 const TurnRail = Component.lazy('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
 const Scrubber = Component.lazy('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
-const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
 /**
  * One live thread as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): its view and run, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two
@@ -1238,7 +1236,7 @@ const contextView = <M>(
     .class(styles.host)
     .attr('data-context-island', inputs.part)
     .children(
-      ThreadContext(h, {
+      pageThreadViews.of().context(h, {
         key: `context:${inputs.part}:${inputs.panel}`,
         props: { panel: inputs.panel, part: inputs.part },
         onEmit: event => inputs.wrap(headerAsked({ _tag: 'FollowRun', runId: event.runId })),
@@ -1467,7 +1465,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
                                   const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
                                   return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
-                                    Queue(h, {
+                                    pageThreadViews.of().queue(h, {
                                       key: `queue:${inputs.panel}:${view.threadId}`,
                                       props: { threadId: view.threadId, version, busy: view.busy, stopped: model.runControl.state === 'cancelled' },
                                       onEmit: event =>
@@ -1797,8 +1795,9 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
 const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThreadView: (message: ThreadViewMessage) => M) => {
   const adding = model.threadView.adding
   if (adding === null) return null
+  const addDialogs = pageAddFlow.of()
   return adding.flow === 'clone'
-    ? CloneDialog(h, {
+    ? addDialogs.clone(h, {
         key: `clone:${panel}`,
         props: {
           id: scopedId('thread-clone'),
@@ -1815,7 +1814,7 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
             ? toThreadView(ThreadViewMessage.ClosedAdd({ result: '', cloneDraft: event.draft, back: true }))
             : toThreadView(ThreadViewMessage.ClosedAdd({ result: event.path, cloneDraft: { source: event.source, destination: event.destination } })),
       })
-    : AddMachineDialog(h, {
+    : addDialogs.machine(h, {
         key: `machine:${panel}`,
         props: {
           id: scopedId('thread-add-machine'),

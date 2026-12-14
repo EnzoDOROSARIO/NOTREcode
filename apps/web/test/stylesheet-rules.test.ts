@@ -138,7 +138,7 @@ const row = (duration: number, viewport: number): PaneStyleDebt => ({ duration, 
  */
 const paneRecipes: ReadonlyArray<string> = [
   '../../plugins/inbox/src/ui/notifications.ts',
-  'src/web/shell/thread/thread-panel-part.ts',
+  '../../plugins/threads/src/ui/thread-panel-part.ts',
   'src/web/views/status-marks.ts',
 ]
 
@@ -147,7 +147,7 @@ const paneStyleBaseline = {
   // The header's run dot still uses an animation shorthand with a literal duration. The remaining viewport
   // conditions belong to the header and the composer; the title's phone shape, the conversation padding and the rail
   // follow the pane, and the switcher room the dock counts.
-  'src/web/shell/thread/thread-panel-part.ts': row(1, 8),
+  '../../plugins/threads/src/ui/thread-panel-part.ts': row(1, 8),
   '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }

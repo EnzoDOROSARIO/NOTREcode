@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { FleetLinks } from '@notrecode/web-app/fleet-link'
-import { showThread, ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { showThread, ThreadPanelMessage, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 
 /**

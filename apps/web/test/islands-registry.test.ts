@@ -12,7 +12,7 @@ import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { IslandHostMessage } from '../src/web/shell/chrome-parts.ts'
 import { islandChild } from '../src/web/shell/children.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**

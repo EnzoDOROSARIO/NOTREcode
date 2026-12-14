@@ -108,7 +108,15 @@ const servedConnection = () => {
 /** The page on its connection: a connected route's page when one takes it (`?setup`), else the shell. */
 const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
   const resources = Layer.provideMerge(ThemePart.hostLayer, kernel)
-  Effect.runFork(openConnected(resources).pipe(Effect.flatMap(taken => (taken ? Effect.void : Effect.sync(() => mountShellRoot(resources, connected))))))
+  // The page's views of the plugins a thread panel may not name (`shell/page-views.ts`) are a chunk of their own, fetched
+  // here and landed before the shell draws: a detached page (`?gallery`, a pairing link) never mounts it.
+  Effect.runFork(
+    Effect.promise(() => import('./shell/page-views.ts')).pipe(
+      Effect.map(module => module.providePageViews()),
+      Effect.flatMap(() => openConnected(resources)),
+      Effect.flatMap(taken => (taken ? Effect.void : Effect.sync(() => mountShellRoot(resources, connected)))),
+    ),
+  )
 }
 
 /**

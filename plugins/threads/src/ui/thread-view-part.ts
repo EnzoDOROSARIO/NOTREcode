@@ -746,7 +746,7 @@ const WriteReplayUrl = Command.make('WriteReplayUrl', { args: { at: Schema.NullO
 
 /** A group's line or `page.timeline.tool.reveal`: the opened row scrolled into view and washed (`call-reveal.ts`, lazy). */
 const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, callId: Schema.String } }, input =>
-  Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
+  Effect.promise(() => import('@notrecode/threads/web/call-reveal')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.reveal(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
@@ -754,7 +754,7 @@ const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, cal
 
 /** `page.timeline.turn.reveal`: the turn's footer (or its live slot while it runs) scrolled into view and washed. */
 const RevealTurn = Command.make('RevealTurn', { args: { root: Schema.String, runId: Schema.String } }, input =>
-  Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
+  Effect.promise(() => import('@notrecode/threads/web/call-reveal')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.revealTurn(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
@@ -762,7 +762,7 @@ const RevealTurn = Command.make('RevealTurn', { args: { root: Schema.String, run
 
 /** `page.timeline.message.reveal`: the message's row scrolled into view and washed, once the thread draws it. */
 const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.String, messageId: Schema.String, wash: Schema.Boolean } }, input =>
-  Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
+  Effect.promise(() => import('@notrecode/threads/web/call-reveal')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.revealMessage(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
@@ -2660,7 +2660,7 @@ const replaySubscriptions = <M>(
       : [
           Subscription.make(`${prefix}replayPresenter`, [model.threadId, follow.participant, follow.name], ([threadId, participant, name]) =>
             Stream.unwrap(
-              Effect.promise(() => import('../../replay/presenter.ts')).pipe(Effect.map(module => module.presenterMoves({ participant, threadId }))),
+              Effect.promise(() => import('@notrecode/threads/web/presenter')).pipe(Effect.map(module => module.presenterMoves({ participant, threadId }))),
             ).pipe(Stream.map(at => replay(ThreadReplayEvent.Presented({ participant, name, at })))),
           ),
         ]),

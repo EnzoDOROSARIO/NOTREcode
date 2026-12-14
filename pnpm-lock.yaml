@@ -8591,6 +8591,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/drafts':
+        specifier: workspace:*
+        version: link:../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -8612,6 +8615,9 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@notrecode/ui-control':
+        specifier: workspace:*
+        version: link:../../packages/ui-control
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin

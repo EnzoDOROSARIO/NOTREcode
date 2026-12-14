@@ -72,6 +72,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     "the replay's actor and file filter narrows the scrubber's own marker strip over a recording, and the replay clears it when it closes",
   ],
   [
+    'plugins/threads/src/ui/thread-view-part.ts',
+    "the find bar's query is a control over the loaded thread, opened by the find key and gone when the bar closes: it is not one of the thread's filters",
+  ],
+  [
     'plugins/chat-bridge/src/ui/channels.ts',
     "Add channels' query is a combobox popover over a pending pick; it is cleared when the popover opens, closes or adds",
   ],
