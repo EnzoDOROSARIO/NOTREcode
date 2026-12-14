@@ -1,6 +1,6 @@
 ---
 readme: plugins/tweet-context/README.md
-recordings: apps/cli/artifacts/tweet-context.txt, apps/cli/artifacts/animations-frames.txt
+recordings: plugins/tweet-context/artifacts/tweet-context.txt, plugins/tweet-context/artifacts/animations-frames.txt
 ---
 
 Two agent tools for visual references. `tweets.context` reads a public X post — text, photos, the quoted post, the author's own thread replies and stills from its video — through the FxEmbed API, so you can hand an agent a link instead of screenshots. `animations.frames` reads a local screen recording, video or GIF and answers when each motion starts and ends, which part of the frame moves, the nearest CSS timing function and key frames, so an agent can rebuild the animation in code. Images are stored as artifacts and reach vision models automatically. Off by default: `notre plugins enable tweet-context`.
