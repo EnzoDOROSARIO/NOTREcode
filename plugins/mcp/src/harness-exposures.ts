@@ -589,22 +589,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'code.rename' },
   { _tag: 'Tool', operation: 'code.actions' },
   { _tag: 'Tool', operation: 'code.applyAction' },
-  // Skills (the skills plugin marks them; this adds the rendering).
-  {
-    _tag: 'Tool',
-    operation: 'skills.list',
-    cli: { positional: ['query'] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: ['{name}  ({origin}[[, pack {pack}]])  {description}'],
-          empty: 'no skills; install some with a pack (notre packs install <folder>) or add .agents/skills/<name>/SKILL.md',
-        },
-      ],
-    },
-  },
   ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
     _tag: 'Tool',
     operation,

@@ -6,6 +6,7 @@ import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { skillsMentionSource, skillsSettingsSection } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { entries as catalogRows } from './exposures.ts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import {
   maxSkillFileBytes,
@@ -321,7 +322,14 @@ export const skillsPlugin = (options: SkillsOptions) =>
       ]
       const slash = options.slash === false ? [] : yield* slashSkills(skills.get)
 
-      return [...contributions, ...slash, whenLoaded(exposures)]
+      return [
+        ...contributions,
+        ...slash,
+        whenLoaded(exposures),
+        // The harness catalog's skills row: this plugin's own exposure above stays unmarked, the catalog row is dropped
+        // with `mcp.defaultExposures: false` (composition wave 6c).
+        whenLoaded(exposeTools({ name: 'skills-catalog', defaults: true, entries: catalogRows })),
+      ]
     }),
   })
 
