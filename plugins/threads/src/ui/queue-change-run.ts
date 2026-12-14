@@ -1,10 +1,10 @@
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { Effect, Match, Option, Schema } from 'effect'
-import type { Pending } from '@notrecode/threads/web/attachments'
+import type { Pending } from './attachments.ts'
 import { agentReads, type QueuedAttachment } from '@notrecode/web-plugin/agent-reads'
 import { describeError } from '@notrecode/web-plugin/errors'
 import type { KernelClient } from '@notrecode/web-plugin/client'
-import type { QueueChange } from '@notrecode/threads/web/queue-change'
+import type { QueueChange } from './queue-change.ts'
 import { restoredFiles } from './paste-restore.ts'
 
 /** A refusal's words and recovery, as every kernel error carries them. */

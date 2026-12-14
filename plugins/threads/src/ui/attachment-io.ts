@@ -4,7 +4,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
-import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
+import { maxBytes, type Pending } from './attachments.ts'
 
 /**
  * Loaded on first use (reading a picked, dropped or pasted file, or a thumbnail to draw), so the shell's chunk carries

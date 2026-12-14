@@ -10,7 +10,7 @@ import { connect } from '@notrecode/transport/client'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { webBuiltins } from '../src/server/profile.ts'
-import { uploadAttachments } from '../src/web/shell/thread/attachment-io.ts'
+import { uploadAttachments } from '@notrecode/threads/web/attachment-io'
 
 const owner: Authenticated = { participant: { id: 'owner', kind: 'human' }, scope: {} }
 const maxFrameBytes = 64 * 1024

@@ -2,7 +2,7 @@ import type { CopiedFile } from '@notrecode/web-plugin/clipboard'
 import { Effect } from 'effect'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import type { KernelClient } from '@notrecode/web-plugin/client'
-import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
+import { maxBytes, type Pending } from './attachments.ts'
 
 /**
  * Putting back the files a message carried (owner 2026-12-12: Copy carries a message's attachments and annotations, and

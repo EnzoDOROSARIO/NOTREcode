@@ -91,13 +91,13 @@ const ImageMenu = Component.lazy('ImageMenu', () => import('@notrecode/threads/w
 const startChunk = loadChunk(() => import('@notrecode/threads/web/thread-start'))
 /** Settings' contract is a chunk of its own (bundle-budget.test.ts): an open thread's route read fetches it. */
 /** File reading and thumbnails load with their own chunk on first use. */
-const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
+const attachmentIo = loadChunk(() => import('@notrecode/threads/web/attachment-io'))
 
 /** Putting back the files a copied message carried loads with its own chunk, fetched by the first paste of one. */
-const pasteRestore = loadChunk(() => import('./paste-restore.ts'))
+const pasteRestore = loadChunk(() => import('@notrecode/threads/web/paste-restore'))
 
 /** An image menu's Copy, Download and Show in Finder: their own chunk, fetched with the first pick. */
-const imageActions = loadChunk(() => import('./image-actions.ts'))
+const imageActions = loadChunk(() => import('@notrecode/threads/web/image-actions'))
 
 /** What an image's right-click menu runs (`page.thread.image.copy|download|reveal`). */
 const ImageAction = Schema.Literals(['copy', 'download', 'reveal'])
@@ -1273,7 +1273,7 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
       return ({ threadId }) =>
         Effect.gen(function* () {
           // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with the page.
-          const { steerQueued } = yield* Effect.promise(() => import('./queue-change-run.ts'))
+          const { steerQueued } = yield* Effect.promise(() => import('@notrecode/threads/web/queue-change-run'))
           yield* steerQueued(client, threadId)
 
           return ThreadViewMessage.QueuedMessage()
