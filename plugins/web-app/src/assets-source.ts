@@ -101,19 +101,6 @@ const read = Effect.gen(function* () {
 })
 
 /**
- * The commit the build on disk was built from, as its `.source-commit` says: `None` for a binary's embedded map (built
- * with the binary, so never stale), a build without the stamp, or no build at all. A server compares it with its own.
- */
-export const webBuildCommit: Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
-  if (embeddedAssets !== null) return Option.none()
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const text = yield* fs.readFileString(path.join(yield* diskDirectory, sourceStamp))
-
-  return Option.some(text.trim()).pipe(Option.filter(commit => /^[0-9a-f]{7,64}$/u.test(commit)))
-}).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-
-/**
  * The UI's assets, read once: the loader the server creates in its setup and the route resolves per request, so the first
  * request reads the build and the rest share it. Nothing is module-level, so two servers in one process read their own,
  * and the file system it reads with is the one it was built in. `None` is a build that was never made, which the route

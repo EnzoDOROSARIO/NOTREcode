@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./compile-cache": "./src/compile-cache.ts",
     "./host": "./src/host.ts",
-    "./process-name": "./src/process-name.ts"
+    "./process-name": "./src/process-name.ts",
+    "./web-build-commit": "./src/web-build-commit.ts"
   },
   "dependencies": {
     "effect": "catalog:"

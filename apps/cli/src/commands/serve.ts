@@ -346,7 +346,7 @@ const staleWebBuild = Effect.fn('serve web build stamp')(
   function* (options: { readonly out: OutputShape; readonly version: string | undefined }) {
     const commit = /\(source ([\da-f]+)\)/u.exec(options.version ?? '')?.[1]
     if (commit === undefined) return
-    const assets = yield* Effect.promise(() => import('@notrecode/web-app/assets-source'))
+    const assets = yield* Effect.promise(() => import('@notrecode/host/web-build-commit'))
     const built = yield* assets.webBuildCommit
     if (Option.isNone(built) || built.value.startsWith(commit) || commit.startsWith(built.value)) return
     yield* options.out.status(
