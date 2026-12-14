@@ -7,10 +7,24 @@ MC=${1:-$(cd "$(dirname "$0")/.." && pwd)/main-check.sh}
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
-check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); if [ "${STUB_DEBUG:-0}" != 1 ] && [ -s "$T/out3" ]; then printf '%s\n' "--- out3 (tail)"; tail -n 12 "$T/out3"; fi; fi; }
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$T/origin.git"
-git init -q -b main "$T/src" && git -C "$T/src" commit -q --allow-empty -m one && git -C "$T/src" push -q "$T/origin.git" main
+git init -q -b main "$T/src"
+# The tree the lander worktree checks out: its own shard script stands in for the real one, so a run reaches vitest's
+# summary and the record paths without running a test.
+mkdir -p "$T/src/tooling/land-shard"
+cat >"$T/src/tooling/land-shard/shard-unit.sh" <<'SH'
+#!/usr/bin/env bash
+set -eu
+O=$2
+mkdir -p "$O"
+printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n' >"$O/tests.log"
+printf 'shard 1 done\n' >"$O/shards.note"
+printf '{}' >"$O/dependencies.json"
+printf '{}' >"$O/results.json"
+SH
+git -C "$T/src" add -A && git -C "$T/src" commit -q -m one && git -C "$T/src" push -q "$T/origin.git" main
 MAIN=$(git -C "$T/src" rev-parse HEAD)
 git init -q --bare "$T/push.git" && git -C "$T/push.git" remote add origin "$T/origin.git"
 mkdir -p "$T/fleet" "$T/bin"
@@ -39,15 +53,23 @@ cat >"$T/bin2/ssh" <<EOF
 #!/usr/bin/env bash
 echo "ssh \$*" >>"$T/remote-calls"
 case "\$*" in
-  *remote.rc*) printf 'rc=128 reason=git worktree add failed (does the clone have that commit?)\n' >"$T/fleet/main-check/remote.rc" ;;
+  *remote.rc*) printf 'rc=128 reason=git worktree add failed (does the clone have that commit?)\n' >"$T/mcout/remote.rc" ;;
 esac
 exit 0
 EOF
 cat >"$T/bin2/scp" <<EOF
 #!/usr/bin/env bash
 echo "scp \$*" >>"$T/remote-calls"
-printf 'no vitest summary here\n' >"$T/fleet/main-check/tests.log"
-printf 'shard 1 never finished\n' >"$T/fleet/main-check/shards.note"
+printf 'no vitest summary here\n' >"$T/mcout/tests.log"
+printf 'shard 1 never finished\n' >"$T/mcout/shards.note"
+args=()
+for a in "\$@"; do case "\$a" in -q|-r|-p) ;; *) args+=("\$a") ;; esac; done
+n=\${#args[@]}; dest=\${args[\$((n - 1))]}
+for ((i = 0; i < n - 1; i++)); do
+  src=\${args[\$i]}
+  case "\$src" in lander-alias:*) src=\${src#lander-alias:} ;; esac
+  cp -- "\$src" "\$dest"
+done
 exit 0
 EOF
 chmod +x "$T/bin2/"*
@@ -64,6 +86,67 @@ check "a missing main-system/reds.txt is a loud warning naming the run that writ
 mkdir -p "$T/fleet/main-system"; : >"$T/fleet/main-system/reds.txt"
 rm -f "$T/out"; (cd "$T/fleet" && PATH="$T/bin2:$PATH" LANDQ_CONFIG="$T/landq2.conf" bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc")
 check "a baseline that exists (even with no reds) says nothing" '! grep -q "no main-system/reds.txt" "$T/out"'
+# --- A lander that runs what main-check sends, for real: a local clone, its own lander.conf, one worktree, and the fake
+# ssh executes the script with this machine's shell. 2026-12-14: main-check's worktree lost its registration in the
+# clone (its .git gitfile named a worktree the clone no longer had), every run died at git checkout, and the shards'
+# previous output was scp'd back and installed as a fresh record (202 reds on a main with 24).
+L=$T/lander
+mkdir -p "$L/bin"
+git clone -q "$T/origin.git" "$L/clone"
+cat >"$L/lander.conf" <<EOF
+LANDER_CLONE=$L/clone
+LANDER_TEST_MAP=$L/test-map
+LANDER_KNOWN_REDS=$L/known-reds.txt
+LANDER_PATH=$L/bin
+LANDER_WT=$L/never
+LANDER_MAIN_WT=$L/never-main
+EOF
+cat >"$L/bin/ssh" <<EOF
+#!/usr/bin/env bash
+echo "ssh \$*" >>"$T/calls3"
+for last; do :; done
+exec bash -c "\$last"
+EOF
+cat >"$L/bin/scp" <<EOF
+#!/usr/bin/env bash
+echo "scp \$*" >>"$T/calls3"
+args=()
+for a in "\$@"; do case "\$a" in -q|-r|-p) ;; *) args+=("\$a") ;; esac; done
+n=\${#args[@]}; dest=\${args[\$((n - 1))]}
+for ((i = 0; i < n - 1; i++)); do
+  src=\${args[\$i]}
+  case "\$src" in lander-alias:*) src=\${src#lander-alias:} ;; esac
+  cp -- "\$src" "\$dest"
+done
+EOF
+printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"
+chmod +x "$L/bin/"*
+landerconf() { bash "$SETUPDIR/setup-lander.sh" --queue --config "$T/$1" --fleet "$T/fleet3" --state "$T/state" --repo "$T/push.git" \
+  --checkout "$T/fleet3" --main-check "$MC" --main-check-wt "$2" --main-check-out "$L/out" --host "lander1,ssh=lander-alias,config=$L/lander.conf" >/dev/null; }
+landerconf landq3.conf "$L/mcwt"
+advance() { PREV=$NEW; git -C "$T/src" commit -q --allow-empty -m "next $1" && git -C "$T/src" push -q "$T/origin.git" main && NEW=$(git -C "$T/src" rev-parse HEAD); }
+NEW=$MAIN
+run3() { (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/$1" bash "$MC" >"$T/out3" 2>&1; echo $? >"$T/rc3"); }
+mkdir -p "$T/fleet3/main-system"
+: >"$T/fleet3/main-system/reds.txt"
+rm -f "$T/calls3"; run3 landq3.conf
+check "a green run installs the map and a record for main's tip" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${MAIN:0:12}: 0 red" "$T/out3" && grep -q "^main $MAIN " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MAIN" ]'
+# The clone prunes a worktree's registration but the working directory survives: every git command there now answers
+# `fatal: gitfile does not point to a valid repository`.
+rm -rf "$L/clone/.git/worktrees/mcwt"
+check "the fixture is the real failure: a checkout whose gitfile names a removed worktree" '! git -C "$L/mcwt" rev-parse --is-inside-work-tree >/dev/null 2>&1'
+advance dangle; run3 landq3.conf
+check "a worktree the clone no longer has is removed and re-added, not trusted" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "not a usable git checkout" "$T/out3" && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && git -C "$L/mcwt" rev-parse --is-inside-work-tree >/dev/null 2>&1'
+check "the repaired run installs a record for the new tip" 'grep -q "^main $NEW " "$L/known-reds.txt"'
+# A run that dies before the shard used to scp the shards' previous tests.log back and install it as this run's record.
+printf '#!/usr/bin/env bash\nexit 1\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
+advance stall; run3 landq3.conf
+check "a run that stalls before the shard is incomplete, naming pnpm install, and installs no record" 'grep -q "INCOMPLETE (rc=1 pnpm install failed" "$T/out3" && grep -q "^main $PREV " "$L/known-reds.txt" && ! grep -q "^main $NEW " "$L/known-reds.txt"'
+printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
+# main-check owns one worktree; the lander's own are never removed, even when the config names one.
+mkdir -p "$L/never"; : >"$L/never/keep"
+landerconf landq4.conf "$L/never"; run3 landq4.conf
+check "a main_check_wt that names the lander's own worktree is refused, and nothing is removed" 'grep -q "names the lander" "$T/out3" && [ -f "$L/never/keep" ]'
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"

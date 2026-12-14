@@ -47,21 +47,44 @@ if [ ! -f "$FLEET/main-system/reds.txt" ]; then
 fi
 # on_lander <script>: runs on the lander with its lander.conf sourced and its PATH.
 on_lander() { ssh -o ServerAliveInterval=30 "$LANDER" ". $(printf %q "$LANDER_CONF") && export PATH=\$LANDER_PATH:\$PATH && $1"; }
-# run_unit <sha>: writes $OUT/remote.rc (`rc=N`: 0 green, 1 reds, 75 a shard never completed). The tree checks itself
-# with its own shard-unit.sh. 2026-12-07: a single host OOM-killed runs twice in a row (rc=137), hence the sharding.
+# run_unit <sha>: writes $OUT/remote.rc (`rc=N reason=…`: 0 green, 1 reds, 75 a shard never completed, 128 the run could not
+# start). The tree checks itself with its own shard-unit.sh. 2026-12-07: a single host OOM-killed runs twice in a row
+# (rc=137), hence the sharding.
 # Every step that can end the run names itself in remote.rc: a bare `rc=128` (2026-12-14: shards went RETRY then rc 1 and
 # the record said only "INCOMPLETE (rc=128)") leaves the next person guessing whether it was the fetch, the worktree, the
-# checkout, the install or the shard script.
+# checkout, the install or the shard script. The file lands in the lander's own run folder and is copied back, because a
+# path expanded here names a directory the lander does not have (2026-12-14: every run wrote
+# `main-check/remote.rc: No such file or directory`, so the queue host read an old reason, or none).
+#
+# 2026-12-14: main-check trusted `[ -d "$W" ]` as proof of a worktree. The clone had pruned the registration of a tree
+# left in place, so `git checkout` inside it died with `fatal: gitfile does not point to a valid repository`, every run
+# after 06:52 that day failed at that step, and the previous shards' tests.log was scp'd back and installed as the new
+# tip's record (202 reds on a main with ~24). Hence: a worktree the clone no longer knows is removed and re-added, a
+# checkout that is not at the commit main names is a reason of its own, and the shard's old output is deleted before the
+# shard runs so no run is ever recorded from another run's log.
 run_unit() {
-  on_lander "set -u; W=$(printf %q "$MWT"); O=$(printf %q "$MOUT"); F=$(printf %q "$1")
-    git -C \"\$LANDER_CLONE\" fetch -q origin || { echo 'rc=128 reason=git fetch failed in the lander clone (origin unreachable)' >\"$OUT/remote.rc\"; exit 0; }
-    [ -d \"\$W\" ] || git -C \"\$LANDER_CLONE\" worktree add -f -q --detach \"\$W\" \"\$F\" || { echo 'rc=128 reason=git worktree add failed (does the clone have that commit?)' >\"$OUT/remote.rc\"; exit 0; }
-    cd \"\$W\" || { echo 'rc=128 reason=the main-check worktree is gone' >\"$OUT/remote.rc\"; exit 0; }
-    git checkout -q -f --detach \"\$F\" || { echo 'rc=128 reason=git checkout failed in the main-check worktree' >\"$OUT/remote.rc\"; exit 0; }
+  on_lander "set -u; W=$(printf %q "$MWT"); O=$(printf %q "$MOUT"); F=$(printf %q "$1"); CL=\$LANDER_CLONE
+    mkdir -p \"\$O\" 2>/dev/null || { echo \"main-check: cannot create \$O on the lander\" >&2; exit 0; }
+    wt_ok() { git -C \"\$W\" rev-parse --is-inside-work-tree >/dev/null 2>&1; }
+    git -C \"\$CL\" fetch -q origin || { echo 'rc=128 reason=git fetch failed in the lander clone (origin unreachable)' >\"\$O/remote.rc\"; exit 0; }
+    case \"\$W\" in ''|/) echo 'rc=128 reason=main_check_wt is empty or /' >\"\$O/remote.rc\"; exit 0;; esac
+    case \"\$W\" in \"\${LANDER_WT:-}\"|\"\${LANDER_MAIN_WT:-}\") echo 'rc=128 reason=main_check_wt names the lander worktree, which main-check never touches' >\"\$O/remote.rc\"; exit 0;; esac
+    if [ -d \"\$W\" ] && ! wt_ok; then
+      echo \"main-check: \$W is not a usable git checkout (its .git gitfile names a worktree \$CL no longer has): removing it and adding it back\"
+      rm -rf -- \"\$W\" || { echo 'rc=128 reason=the main-check worktree is a dangling checkout and could not be removed' >\"\$O/remote.rc\"; exit 0; }
+      git -C \"\$CL\" worktree prune
+    fi
+    [ -d \"\$W\" ] || git -C \"\$CL\" worktree add -f -q --detach \"\$W\" \"\$F\" || { echo 'rc=128 reason=git worktree add failed (does the clone have that commit?)' >\"\$O/remote.rc\"; exit 0; }
+    cd \"\$W\" || { echo 'rc=128 reason=the main-check worktree is gone' >\"\$O/remote.rc\"; exit 0; }
+    wt_ok || { echo 'rc=128 reason=the main-check worktree is not a usable git checkout' >\"\$O/remote.rc\"; exit 0; }
+    git checkout -q -f --detach \"\$F\" || { echo 'rc=128 reason=git checkout failed in the main-check worktree' >\"\$O/remote.rc\"; exit 0; }
+    [ \"\$(git rev-parse HEAD)\" = \"\$F\" ] || { echo 'rc=128 reason=the main-check worktree is not at the commit main names' >\"\$O/remote.rc\"; exit 0; }
     git clean -fdq -e node_modules
-    pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >\"$OUT/remote.rc\"; exit 0; }
+    mkdir -p \"\$O\"
+    rm -f \"\$O/tests.log\" \"\$O/shards.note\" \"\$O/dependencies.json\" \"\$O/results.json\" \"\$O/reads.json\"
+    pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >\"\$O/remote.rc\"; exit 0; }
     LANDER_CONFIG=$(printf %q "$LANDER_CONF") SHARD_RESERVE=$(printf %q "$RESERVE") bash tooling/land-shard/shard-unit.sh \"\$W\" \"\$O\" --tag main-check --record >\"\$O.out\" 2>&1
-    echo rc=\$? >\"$OUT/remote.rc\""
+    echo rc=\$? >\"\$O/remote.rc\""
 }
 
 # why_remote: the reason run_unit wrote beside its exit code, or a hint when the run wrote none.
@@ -70,7 +93,9 @@ why_remote() { sed -n 's/.*reason=\(.*\)/\1/p' "$OUT/remote.rc" 2>/dev/null | he
 # was incomplete (no output, an rc=75 shard, or no vitest summary at all): the caller retries and then says why.
 collect() {
   run_unit "$1"
-  scp -q "$LANDER:$MOUT/tests.log" "$LANDER:$MOUT/shards.note" "$OUT/" || { : >"$OUT/total"; return 1; }
+  rm -f "$OUT/remote.rc"
+  scp -q "$LANDER:$MOUT/remote.rc" "$OUT/remote.rc" 2>/dev/null || : >"$OUT/remote.rc"
+  scp -q "$LANDER:$MOUT/tests.log" "$LANDER:$MOUT/shards.note" "$OUT/" || { : >"$OUT/total"; rm -f "$OUT/shards.note"; return 1; }
   mv "$OUT/tests.log" "$OUT/unit-$1.log"
   # One summary per shard: every one must be there (shard-unit retries a dead shard once on another host). A run
   # without vitest's summary writes nothing (2026-12-06: two killed runs each wrote `checked *` with 0 reds).

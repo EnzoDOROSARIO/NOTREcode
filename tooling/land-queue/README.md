@@ -150,6 +150,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `dependencies.json`, `reads.json`, `results.json`) and known reds. A config it cannot use is named in
    `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
+   A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
    `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
    `main-system.sh` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
    runs `node --run test:remote -- system` on main's tip from its own worktree of `repo=` (optional
