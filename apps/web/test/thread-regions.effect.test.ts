@@ -217,6 +217,9 @@ describe('the thread panel’s region items as data', () => {
     // (`triggers.thread-reminders`), between the Working row and the queue.
     // The header leaves 400 to the budgets plugin's chip (`budgets.chip`), between the title and the actions.
     const ranks = new Map([
+      // The end group leaves 200 to the models plugin's seat and 300 to the tool running now, between More and the
+      // context ring: the core items keep their places around them.
+      ['thread.composer.end', [100, 400, 500]],
       ['thread.composer.dock', [100, 400, 500]],
       // Replay sits between the run state and the trail.
       ['thread.header', [100, 200, 300, 500, 600, 650, 660, 700]],
