@@ -15,8 +15,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { runsElsewhere } from '../../runs/src/contracts.ts'
+import { entries as runsRows } from '../../runs/src/exposures.ts'
 import { jsonSchemaOf } from '../src/catalog.ts'
-import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { exposeTools, toolsList } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 
@@ -60,6 +61,13 @@ const elsewhereFixture = (admit: 'owner' | 'deny') => {
         name: 'owner',
         // `harness.peers` is @admin inside the read; a caller it refuses gets an empty report, never a peer's names.
         guard: () => Effect.succeed(admit === 'deny' ? Verdict.deny('runs.elsewhere is this installation’s own read') : Verdict.allow),
+      }),
+      // The row itself, from where wave 6c put it: the runs plugin's exposures, imported rather than copied, so this
+      // test keeps holding the shipped row (same schema, same description, no new `probe` default).
+      exposeTools({
+        name: 'runs-elsewhere',
+        defaults: true,
+        entries: runsRows.filter(entry => entry._tag === 'Tool' && entry.operation === 'runs.elsewhere'),
       }),
     ]),
   })

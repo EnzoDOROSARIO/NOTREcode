@@ -286,272 +286,14 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'presence.get',
     reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
   },
-  {
-    _tag: 'Tool',
-    operation: 'runs.kinds',
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'KIND', value: '{kind}' },
-        // Prose: `brief` cuts it at a word, so every row stays one line a terminal does not have to wrap.
-        { label: 'DESCRIPTION', value: '{description|brief:60}' },
-      ],
-      empty: 'no run kind is registered in this home',
-      after: ['[[{@count|map:0=next: notre plugins enable agent-loop — a plugin adds its kind with `runKind`,*=}]]'],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.list',
-    cli: { capabilities: [], flags: { states: 'state', threadId: 'thread' } },
-    // Ids short (a run id resolves from its first 8 characters everywhere) so a row fits 80 cells with the state it is in.
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'RUN', value: '{runId|head:8}' },
-        { label: 'STATE', value: '{state}' },
-        { label: 'KIND', value: '{kind}' },
-        { label: 'THREAD', value: '{threadId|head:8|default:-}' },
-        { label: 'UPDATED', value: '{updatedAt|time}' },
-      ],
-      empty: 'no run matches here',
-      after: ['[[{@count|map:0=next: notre runs start --kind <kind> — `notre runs kinds` names the kinds this home registers,*=}]]'],
-    },
-  },
   // What runs elsewhere: the read the Elsewhere panel and the TUI `/elsewhere` screen already call, offered as is. It
   // carries no `probe` default of its own (the schema's optional field is the caller's explicit ask) and no wider grant
   // than the operation's own guard: `harness.peers`, the admin-only read behind the peer names, stays unexposed.
   // Its render is the `notre status` Elsewhere block: one line per place, each naming the command that lists the rest, and a
-  // closing line that keeps "not checked" (`runs: null`) apart from "nothing runs" (`runs: []`).
-  {
-    _tag: 'Tool',
-    operation: 'runs.elsewhere',
-    cli: { capabilities: [] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        { each: 'servers', lines: ['server {name} · notre servers list'] },
-        { each: 'machines', lines: ['machine {peerId} ({kind}) · notre harness peers'] },
-        {
-          each: 'workers',
-          lines: ['worker {id} {slots} {slots|map:1=slot,*=slots}, {outstanding} outstanding{draining|yes:, draining} · notre fleet workers'],
-        },
-        { each: 'unreachable', lines: ['unreachable {name}: {reason} · notre harness peers'] },
-        { each: 'shared', lines: ['shared “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · notre threads remote list'] },
-        { each: 'team', lines: ['team “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · notre team feed'] },
-        { each: 'runs', lines: ['live “{title|default:untitled}” {threadId|head:8} {state|default:unknown} · {owner} · notre threads remote list'] },
-        '[[{@input.probe|no:asked|guard}{runs|json|map:null=not probed: cached places only · notre runs elsewhere --probe,*=}]]',
-        '[[{@input.probe|guard}{runs|json|map:null=probe unavailable: no live scan (notre ops describe runs.elsewhere),*=}]]',
-        '{runs|json|map:[]=no active runs reported elsewhere,*=}',
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.get',
-    cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument] },
-    // The report a person reads: what the run is, where it stands, and the input and output cut to one screen. The rest of
-    // the detail (the pin's plugin list, the committed activities) is what `runs timeline` and `--json` are for.
-    render: {
-      _tag: 'Text',
-      lines: [
-        'run {runId} · {kind} · {state}[[: {reason}]][[ · thread {threadId|head:8}]]',
-        '[[waiting for approval: {pendingApproval.key}]]',
-        'input  {input|json|head:120}',
-        '[[output {output|json|head:120}]]',
-        // `fingerprint` is the word the parity recorder masks: the identity is a content hash of the plugins a run is
-        // pinned to, so a baseline that spelled it out would move whenever any built-in's code changed.
-        '[[plan fingerprint {pin.identity}]]',
-        { status: 'next: notre runs timeline {runId}' },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'runs.start' },
-  {
-    _tag: 'Tool',
-    operation: 'runs.approve',
-    cli: { positional: [runArgument] },
-    // One answer wins: the loser reads who answered instead of a bare "already answered" it cannot act on.
-    render: {
-      _tag: 'Text',
-      lines: [
-        { when: '{recorded|yes:won}', lines: ['approved\t{run.state}'] },
-        {
-          when: '{recorded|no:lost}',
-          lines: ['already {decision.kind|map:approve=approved,reject=rejected} by {decision.by|default:someone} — nothing changed.\t{run.state}'],
-        },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.reject',
-    cli: { positional: [runArgument] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        { when: '{recorded|yes:won}', lines: ['rejected\t{run.state}'] },
-        {
-          when: '{recorded|no:lost}',
-          lines: ['already {decision.kind|map:approve=approved,reject=rejected} by {decision.by|default:someone} — nothing changed.\t{run.state}'],
-        },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'runs.cancel', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['cancelled\t{run.state}'] } },
-  {
-    _tag: 'Tool',
-    operation: 'runs.pause',
-    cli: { positional: [runArgument] },
-    render: { _tag: 'Text', lines: ['{recorded|yes:pausing}{recorded|no:nothing to pause}\t{run.state}'] },
-  },
-  { _tag: 'Tool', operation: 'runs.resume', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['resumed\t{state}'] } },
-  // A retry that ends `failed` again (a turn whose delivery is uncertain starts nothing) exits non-zero with its reason.
-  {
-    _tag: 'Tool',
-    operation: 'runs.retry',
-    cli: {
-      positional: [runArgument],
-      verdict: {
-        field: 'state',
-        fail: ['failed'],
-        hint: 'The retry did not get the run past its failure: the line above says why and what to run instead (`notre runs show <run-id>` has the rest).',
-      },
-    },
-    render: { _tag: 'Text', lines: ['retrying\t{state}', { when: '{reason}', lines: [{ status: '{reason}' }] }] },
-  },
-  { _tag: 'Tool', operation: 'runs.signal' },
-  // The workflow inspector's data: `notre runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.
-  {
-    _tag: 'Tool',
-    operation: 'runs.timeline',
-    cli: { capabilities: [], positional: [runArgument] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        'run {run.runId} · {run.kind} · {run.state}[[: {run.reason}]] · {duration}[[ · saga {run.compensation.state}]][[ · parent {run.parentRunId}]]',
-        {
-          each: 'entries',
-          lines: [
-            '{offset|padStart:8}  {kind|pad:12} {name|head:40}\t{status}[[\t{duration}]][[\t×{attempts|unless:1}]][[\t{detail|firstLine|head:80}]][[\t→ {childRunId}]]',
-          ],
-          empty: 'nothing journaled yet.',
-        },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.children',
-    cli: { capabilities: [], positional: [runArgument] },
-    // The tree's shape is the indent: each depth shifts the id two cells, so a child sits under the run that started it.
-    render: {
-      _tag: 'Table',
-      columns: [
-        { label: 'RUN', value: '{depth|map:1=,2=  ,3=    ,4=      ,*=        }{runId|head:8}' },
-        { label: 'STATE', value: '{state}' },
-        { label: 'KIND', value: '{kind}' },
-        { label: 'UPDATED', value: '{updatedAt|time}' },
-      ],
-      empty: 'no child runs under this run',
-      after: ['[[{@count|map:0=next: notre runs show <id> — a run started with runChild appears here,*=}]]'],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.compensate',
-    destructive: true,
-    cli: { positional: [runArgument] },
-    render: { _tag: 'Text', lines: ['{runId}\t{state}\tsaga {compensation.state|default:none}[[: {compensation.error}]]'] },
-  },
-  { _tag: 'Tool', operation: 'runs.skip', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['{runId}\t{state}[[: {reason}]]'] } },
-  // Reproducible run records and deterministic replay: `notre runs record|replay|diff-records`, MCP tools, palette actions.
-  {
-    _tag: 'Tool',
-    operation: 'runs.record',
-    cli: { capabilities: [], positional: [runArgument] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        'run {runId} · {kind} · input {inputHash} · pin {pin.identity}{recorded|no: · records off}',
-        { each: 'plugins', lines: ['plugin  {id}@{version}\t#{hash}'] },
-        {
-          each: 'entries',
-          lines: [
-            'step    {name}\t{data.model|default:-}\tsystem {data.system.hash|default:-}\ttools {data.tools.fingerprint|default:-}[[\tws {data.workspace.changeId|head:12}]]',
-          ],
-        },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.replay',
-    // Not `capabilities: []`: the replay runs the run kind's body, so the plugin that registers it must load.
-    cli: { positional: [runArgument] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        '{outcome}\t{runId} · {kind} · {state} · {replayed|count} of {journaled} steps',
-        '{message}',
-        '[[drift   {planDrift.pinned} → {planDrift.current}]]',
-        { each: 'planDrift.changed', lines: ['        {.}'] },
-        '[[diverged at step {divergence.position} ({divergence.kind}): asked {divergence.activity|default:-}, journal {divergence.expected|default:-}]]',
-        { each: 'divergence.fields', lines: ['  {path}\t{explanation}'] },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.simulate',
-    // `capabilities: []`: the simulator is pure, so nothing but the core profile is needed to answer it.
-    cli: { capabilities: [], positional: ['workflow', 'seed'] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        '{workflow}\tseed {seed}\t{faults}\t{state}\t{virtualMillis} ms virtual',
-        '[[reason: {reason}]]',
-        '{trace|count} step(s)\t{journal|count} journal write(s)\t{crashes|count} crash(es)\t{signals|count} signal(s)',
-        { each: 'crashes', lines: ['crash   lifetime {lifetime}, before {before}, at {at} ms'] },
-        { each: 'signals', lines: ['signal  {data}\tat {at} ms{delivered|no:\trefused}'] },
-        '[[output: {output|json}]]',
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.diffRecords',
-    render: {
-      _tag: 'Text',
-      lines: [
-        '{a} vs {b}: {identical|yes:identical}{identical|no:different}',
-        { each: 'differences', lines: ['  {path}\t{explanation}'], empty: '  nothing differs.' },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.fork',
-    // The branch runs the kind's body live, so the plugin that registers it must load (full profile).
-    cli: { positional: [runArgument] },
-    render: {
-      _tag: 'Text',
-      lines: ['forked {from} through step {through} → {run.runId} · {run.state}[[: {run.reason}]]', '[[thread {threadId}]]'],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.prune',
-    destructive: true,
-    cli: { capabilities: [] },
-    render: { _tag: 'Text', lines: [{ each: 'pruned', lines: ['pruned  {.}'], empty: 'nothing to prune.' }] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'runs.storage',
-    cli: { capabilities: [] },
-    render: { _tag: 'Text', lines: ['runs {runs} ({settled} settled, prunable) · held artifacts {heldArtifacts} ({heldBytes} bytes)'] },
-  },
+  // closing line that keeps "not checked" (`runs: null`) apart from "nothing runs" (`runs: []`).,,,,,,,,
+  // A retry that ends `failed` again (a turn whose delivery is uncertain starts nothing) exits non-zero with its reason.,,
+  // The workflow inspector's data: `notre runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.,,,,
+  // Reproducible run records and deterministic replay: `notre runs record|replay|diff-records`, MCP tools, palette actions.,,,,,,,
   // The inbox reads add a rendering to the default entry (catalog.ts), which owns the command's path and aliases: the
   // later entry's fields win, so one declaration names the command and the other says how a terminal shows it.
   {
@@ -1032,7 +774,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'push.test',
     render: { _tag: 'Text', lines: ['{delivered}\tdelivered\t{gone}\tgone\t{failed}\tfailed'] },
   },
-
   // Agents, models and accounts.
   {
     _tag: 'Tool',
@@ -1256,7 +997,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   // A profile's declared accounts reconciled into the store: the same decision as adopting a login, always on the user's call.
   { _tag: 'Tool', operation: 'accounts.declare' },
-
   {
     _tag: 'Tool',
     operation: 'harness.versions',
@@ -1273,7 +1013,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: [{ status: 'Use --refresh for public registry metadata; --json shows path evidence, shadowed copies and recovery hints.' }],
     },
   },
-
   // Replacing a CLI: preview first, then the approved plan. Both are owner-only (`@admin`) and the update needs
   // `--confirm`; a Nix- or manually-installed CLI is only ever described.
   {
@@ -1308,7 +1047,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-
   // Maintenance consent, receipts and the fleet: who may ask this machine to update its CLIs (`harness.grant`), which
   // machines this one may ask (`harness.peerEnroll`), what each batch did (`harness.receipts`), and one plan across them
   // (`harness.fleetPlan` / `harness.fleetUpdate`). Every write is the owner's, and `notre harness update fleet` spells the
@@ -1400,7 +1138,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-
   // Memory, prompts, instructions.
   { _tag: 'Tool', operation: 'memory.note' },
   {
@@ -1500,7 +1237,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'whiteboard.restore' },
   { _tag: 'Tool', operation: 'instructions.list' },
   { _tag: 'Tool', operation: 'instructions.resolve' },
-
   // Settings.
   { _tag: 'Tool', operation: 'config.get' },
   { _tag: 'Tool', operation: 'config.set' },
@@ -1545,7 +1281,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: ['scope  {scope}', 'file   {location}', 'next: notre config get — every setting, its value and where it comes from'],
     },
   },
-
   // Workspaces, checkpoints, processes, code.
   {
     _tag: 'Tool',
@@ -1987,7 +1722,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'code.rename' },
   { _tag: 'Tool', operation: 'code.actions' },
   { _tag: 'Tool', operation: 'code.applyAction' },
-
   // Session archive.
   {
     _tag: 'Tool',
@@ -2106,7 +1840,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-
   // Skills (the skills plugin marks them; this adds the rendering).
   {
     _tag: 'Tool',
@@ -2123,7 +1856,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-
   // The board (the backlog plugin marks its operations; these add the renderings and completions).
   {
     _tag: 'Tool',
@@ -2233,7 +1965,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'backlog.remove', complete: { id: { list: 'backlog.list', rows: 'items' } } },
-
   // MCP servers and events: `notre mcp list|refresh` are the names people know; `notre mcp servers …` stays an alias.
   {
     _tag: 'Tool',
@@ -2373,7 +2104,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no events retained; next: notre events publish --source demo --type demo.ping',
     },
   },
-
   // Federation, fleet and tests.
   { _tag: 'Tool', operation: 'federation.installation.info', cli: { path: ['installation', 'info'] } },
   { _tag: 'Tool', operation: 'capabilities.list' },
@@ -2387,7 +2117,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'fleet.run' },
   { _tag: 'Tool', operation: 'tests.plan' },
   { _tag: 'Tool', operation: 'tests.run' },
-
   // Review reads besides the decisions the reviews plugin marks.
   {
     _tag: 'Tool',
@@ -2414,7 +2143,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-
   // Watchtower.
   {
     _tag: 'Tool',
@@ -2485,7 +2213,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-
   {
     _tag: 'Tool',
     operation: 'watchtower.runs',
@@ -2502,11 +2229,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no run recorded yet; `notre watchtower scan` scans now, and an installation with the weekly schedule enabled records one per firing.',
     },
   },
-
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
   { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
-  { _tag: 'Internal', operation: 'runs.watch', reason: 'subscription: `notre runs watch` and the run views follow it; tools are unary calls' },
   { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
   { _tag: 'Internal', operation: 'backlog.watch', reason: 'subscription: the board follows it; backlog.list is the exposed read' },
   {
@@ -2528,7 +2253,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
   { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
   { _tag: 'Internal', operation: 'models.invoke', reason: 'stream that spends money per call: people reach models through chat, agents through agent.run' },
-
   // Internal: seams and steps other operations drive.
   { _tag: 'Internal', operation: 'tools.exposed', reason: 'the raw exposure marks; tools.list resolves them against the registry and is the exposed read' },
   {
@@ -2580,17 +2304,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
-  { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
-  {
-    _tag: 'Internal',
-    operation: 'runs.statusLines',
-    reason: 'status rows: `notre status` and the status line read them through ui.statusItems; runs.list is the exposed read',
-  },
-  {
-    _tag: 'Internal',
-    operation: 'runs.elsewhereLines',
-    reason: 'status rows: `notre status` reads them through ui.statusItems; runs.elsewhere is the exposed read',
-  },
   {
     _tag: 'Internal',
     operation: 'processes.statusLines',
@@ -2601,13 +2314,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'models.readiness',
     reason: 'status words: `notre status` reads them through ui.statusItems; models.recommend is the exposed read',
   },
-  { _tag: 'Internal', operation: 'runs.drive', reason: 'the durable run engine drives a run step by step' },
-  { _tag: 'Internal', operation: 'runs.forkInput', reason: 'registry: runs.fork asks the run kind for the forked input; callers use runs.fork' },
-  { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },
   { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
   { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },
   { _tag: 'Internal', operation: 'triggers.webhook', reason: 'one HTTP delivery to a webhook trigger, verified by its signature' },
-
   // Internal: agent tools scoped to a thread workspace (a person uses their own editor and shell).
   { _tag: 'Internal', operation: 'workspace.root', reason: 'agent tool: the thread workspace every file and shell tool resolves against' },
   { _tag: 'Internal', operation: 'fs.read', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },

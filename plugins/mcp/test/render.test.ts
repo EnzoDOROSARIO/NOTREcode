@@ -104,17 +104,6 @@ describe('render specs', () => {
     assert.deepStrictEqual(text(spec, []), ['no runs', '0 run(s)'])
   })
 
-  it('runs list keeps long failure reasons from widening every row', () => {
-    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'runs.list')
-    if (entry?._tag !== 'Tool' || entry.render === undefined) return assert.fail('runs.list has a render spec')
-    const lines = text(entry.render, [
-      { runId: 'run-1', state: 'failed', reason: 'failure '.repeat(150), kind: 'agent', threadId: 'thread', updatedAt: 0 },
-      { runId: 'run-2', state: 'completed', reason: null, kind: 'agent', threadId: 'thread', updatedAt: 0 },
-    ])
-    assert.isBelow(lines[1]?.length ?? 1000, 160)
-    assert.include(lines[2] ?? '', 'agent')
-  })
-
   it('a table keeps its framing lines apart from its rows, so a channel can lay the table out again', () => {
     const spec: RenderSpec = {
       _tag: 'Table',

@@ -19,7 +19,8 @@
     "./web/run-control-component": "./src/ui/run-control-component.ts",
     "./web/run-control-part": "./src/ui/run-control-part.ts",
     "./tui/runs": "./src/tui/runs.ts",
-    "./tui/elsewhere": "./src/tui/elsewhere.ts"
+    "./tui/elsewhere": "./src/tui/elsewhere.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

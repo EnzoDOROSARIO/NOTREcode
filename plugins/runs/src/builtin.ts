@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigStore } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
@@ -13,7 +14,11 @@ export const runsBuiltin = {
   manifest: { tags: ['agents'] as const, area: 'models' as const },
   // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
   load: async (config: RunsConfig) => {
-    const [{ runsPlugin }, { elsewhereProbeJobs }] = await Promise.all([import('./runs-plugin.ts'), import('./elsewhere-server.ts')])
+    const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }] = await Promise.all([
+      import('./runs-plugin.ts'),
+      import('./elsewhere-server.ts'),
+      import('./exposures.ts'),
+    ])
     const options = runsOptionsOf(config)
     // Built once for its metadata: the run engine only exists inside a setup, which is where the probe's stores are.
     const built = runsPlugin(options)
@@ -26,7 +31,14 @@ export const runsBuiltin = {
           // `runs.elsewhere` probes with the installation's own paired-server and enrolled-machine tokens: the jobs read
           // installation-scope records only, so no caller and no project can redirect one.
           const probes = { jobs: elsewhereProbeJobs({ store: yield* ConfigStore, secrets: yield* Secrets }) }
-          return yield* runsPlugin({ ...options, probes }).setup
+          // What every channel offers for these operations (an agent tool, an MCP tool, the generated `notre runs …`
+          // command and a palette action) is contributed here rather than from `runs-plugin.ts`: the rows moved next
+          // to their contracts (composition wave 6c), and this entry is lazy, so importing them from the plugin module
+          // would put a new module into the graph every unit test that loads the runs plugin already pays for (G15).
+          const contributions = yield* runsPlugin({ ...options, probes }).setup
+
+          // `whenLoaded`: a generation without the mcp plugin has no `tools.exposed` to contribute to.
+          return [...contributions, whenLoaded(exposures)]
         }),
       }),
     ]

@@ -302,8 +302,16 @@ manifests; codemode ops renamed `codemode.run/api` (S).
    the one place that sees the whole distribution); `exposureOf` expands the groups over each generation's operations and
    `exposure.ts` names no id (G8 there: 0). Privileges → profile (R20) not done: not trivial, no R20 row says what a
    profile may change; a follow-up.
-3. 6c dissolve `harness-exposures.ts` into each owner's `exposures.ts` (one chunk per prefix: runs, threads, accounts,
-   vcs, config, workspaces, backlog, inbox, sessions, memory, models, observability).
+3. ◐ 6c dissolve `harness-exposures.ts` into each owner's `exposures.ts` (one chunk per prefix: runs, threads, accounts,
+   vcs, config, workspaces, backlog, inbox, sessions, memory, models, observability). Measured 2026-12-14: the file holds
+   370 rows over 63 prefixes across ~35 owners, so the 12 named prefixes are 178 of them and deleting the file is 6c-2
+   (the other ~192 rows), which keeps A14 `OPEN`. Started 2026-12-14: `runs` moved (30 rows into
+   `plugins/runs/src/exposures.ts`, contributed by the runs built-in entry so the new module stays out of the G15 graph);
+   the other 11 prefixes are 6c-2.
+   Decision (owner, 2026-12-14): a row moved out of the catalog keeps its provenance as `harnessDefault` on the exposure
+   entry — stamped by `exposeTools({ defaults: true })` — and the mcp plugin's finalizer ordered `outermost` drops exactly
+   those when `mcp.defaultExposures: false`, so an installation that turned the harness catalog off keeps seeing what it
+   saw before; `plugins/mcp/test/default-exposures.test.ts` pins both halves.
 4. 6d remaining test relocation + evidence moves per plugin (G11 → 0); fold research notes per plugin (§6).
 
 Rough total: ≈95 chunks, ≈45 executor-weeks; waves 0–1 are the critical path (≈2 weeks with 6 executors).
