@@ -322,6 +322,7 @@
     "checks.runs",
     "config.changes",
     "delegation.activity",
+    "delegation.callSubagents",
     "delegation.turnChildren",
     "docklayout.get",
     "docklayout.presets.get",

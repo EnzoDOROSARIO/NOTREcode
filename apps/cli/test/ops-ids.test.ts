@@ -123,6 +123,7 @@ config.write
 context.compact
 decisions.recent
 delegation.activity
+delegation.callSubagents
 delegation.report
 delegation.running
 delegation.settled

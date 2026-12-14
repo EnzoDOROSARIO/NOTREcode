@@ -180,6 +180,45 @@ export const delegationTurnChildren = defineOperation({
   error: DelegationError,
 })
 
+/**
+ * A tool call that started a subagent or wrote to one, as its timeline row reads it (dshfiles' subagent rows): a
+ * `Launch` names its subagent, the model it runs on and where it stands; a `Message` names whom it went to (the
+ * subagent's name, never the CLI's raw agent id) and whether it arrived.
+ */
+export const CallSubagent = Schema.Union([
+  Schema.TaggedStruct('Launch', {
+    callId: Schema.String,
+    name: Schema.String,
+    /** Its own thread, the one a CLI subagent is mirrored into; null before it reported anything. */
+    threadId: Schema.NullOr(Schema.String),
+    /** `<runtime>/<model>`, or the short name the call asked for (`haiku`); null when unknown. */
+    model: Schema.NullOr(Schema.String),
+    state: Schema.Literals(['running', 'finished', 'failed']),
+    startedAt: Schema.Number,
+    finishedAt: Schema.NullOr(Schema.Number),
+  }),
+  Schema.TaggedStruct('Message', {
+    callId: Schema.String,
+    /** The subagent's name; null when nothing in reach names the agent it went to. */
+    recipient: Schema.NullOr(Schema.String),
+    threadId: Schema.NullOr(Schema.String),
+    /** `queued`: the CLI holds it for the subagent's next tool round; `delivered`: it resumed the subagent with it. */
+    delivery: Schema.Literals(['sending', 'queued', 'delivered', 'failed']),
+  }),
+])
+export type CallSubagent = typeof CallSubagent.Type
+
+export const delegationCallSubagents = defineOperation({
+  id: 'delegation.callSubagents',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "A thread's calls that started or messaged an external CLI's subagents, as their timeline rows read them: each launch with its subagent's name, model, state, start and end, each message with the subagent it went to and whether it arrived. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread whose timeline draws the calls.' }) }),
+  output: Schema.Struct({ calls: Schema.Array(CallSubagent) }),
+  error: DelegationError,
+})
+
 /** One thread's latest turn while it runs, with every subagent it started so far: a row of `delegation.running`. */
 const RunningSubagents = Schema.Struct({
   threadId: Schema.String,
@@ -310,6 +349,7 @@ export const operations = [
   delegationRunning,
   delegationThreadSubagents,
   delegationThreadBackgroundJobs,
+  delegationCallSubagents,
   delegationReport,
   delegationSettled,
 ]

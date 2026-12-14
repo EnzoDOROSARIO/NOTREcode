@@ -23,6 +23,7 @@ import {
   agentChildren,
   agentDelegate,
   type Child,
+  delegationCallSubagents,
   type ChildActivity,
   type ChildStatus,
   delegationActivity,
@@ -39,6 +40,7 @@ import {
   type TurnChild,
 } from './contracts.ts'
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
+import { CallSubagents } from './call-subagents.ts'
 import {
   resultsNoticeItem,
   rowSubagentsItem,
@@ -728,13 +730,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
 
       /** The turn's messages, newest first in pages, until the pages reach back before the turn started. */
-      const turnMessages = (threadId: string, startedAt: number) =>
+      const turnMessages = (threadId: string, startedAt: number, pages = activityPages) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const messages: Array<Message> = []
           let cursor: number | null = null
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page starts at the previous page's cursor
-          for (let page = 0; page < activityPages; page++) {
+          for (let page = 0; page < pages; page++) {
             const answer: typeof messagesList.output.Type = yield* kernel.invoke(
               messagesList,
               cursor === null ? { thread: threadId, order: 'desc', limit: 500 } : { thread: threadId, order: 'desc', limit: 500, cursor },
@@ -945,8 +947,33 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.withSpan('running subagents read', { attributes: { threads: input.threads.length } }),
         )
 
+      /**
+       * The subagent calls of a thread's newest 1 000 messages, as their timeline rows read them: an older call's row keeps
+       * its title and reads no state, as a page that loaded that far back is rare and a read of the whole history is not.
+       */
+      const callSubagents = (input: typeof delegationCallSubagents.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const messages = yield* turnMessages(input.threadId, 0, 2)
+          const settled = new Map(
+            yield* Effect.forEach(
+              CallSubagents.launchingRuns(messages),
+              runId =>
+                Effect.map(
+                  Effect.option(kernel.invoke(runsGet, { runId })),
+                  run => [runId, Option.match(run, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })] as const,
+                ),
+              { concurrency: 4 },
+            ),
+          )
+          const now = yield* Clock.currentTimeMillis
+
+          return { calls: CallSubagents.of({ messages, settled: runId => settled.get(runId) ?? true, now }) }
+        }).pipe(Effect.withSpan('subagent calls read', { attributes: { thread: input.threadId } }))
+
       return [
         whenLoaded(exposeTools({ name: 'delegation-catalog', defaults: true, entries: catalogRows })),
+        contribute(delegationCallSubagents).impl({ name: 'threads', run: callSubagents }),
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
         contribute(delegationThreadSubagents).impl({
