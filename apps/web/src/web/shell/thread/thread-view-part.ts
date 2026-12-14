@@ -1586,8 +1586,14 @@ const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadV
   }
 }
 
+/**
+ * A draft of annotations alone while a turn runs: a steer carries words only, so it goes to the queue, which takes the
+ * drafts with it (the annotations plugin's `agent.queue.add` prepare).
+ */
+const annotationsAlone = (model: ThreadViewModel) => model.busy && model.draft.trim() === '' && model.pending.length === 0 && sendsAlone(model)
+
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.busy && model.pending.length > 0) return queuedWithFiles(model, correlationId)
+  if (model.busy && (model.pending.length > 0 || annotationsAlone(model))) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
   if (model.sending !== null || text === '' || !model.busy || model.runId === '') return only(model)
   return (
@@ -1623,7 +1629,7 @@ const sentAgent = (model: ThreadViewModel): ThreadViewModel['agent'] => {
 
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.sending !== null) return only(model)
-  if (model.busy && model.pending.length > 0) return queuedWithFiles(model, correlationId)
+  if (model.busy && (model.pending.length > 0 || annotationsAlone(model))) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
   if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
   if (model.busy)
@@ -2131,7 +2137,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SteerFailed: (message): ThreadViewStep => only({ ...model, sending: null, error: message.message }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
-      if (model.pending.length > 0) return queuedWithFiles(model, '')
+      if (model.pending.length > 0 || annotationsAlone(model)) return queuedWithFiles(model, '')
       const text = model.draft.trim()
       if (model.sending !== null || text === '' || model.threadId === '') return only(model)
       return {
