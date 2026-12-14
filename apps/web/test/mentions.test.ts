@@ -334,6 +334,32 @@ describe('the composer @ list', () => {
     assert.strictEqual(MentionCompletion.asked('read the file'), null)
   })
 
+  it('asks for the mention at the caret, wherever it stands in the draft', () => {
+    const asked = (value: string, caret: number) => MentionCompletion.asked(MentionCompletion.typing({ value, caret }))
+    // At the start, mid-line, after a line break, before other text: the `@` the caret follows opens the list.
+    assert.strictEqual(asked('@ then more', 1), '')
+    assert.strictEqual(asked('first @ line', 7), '')
+    assert.strictEqual(asked('first line\n@ag', 14), 'ag')
+    assert.strictEqual(asked('see @src/ma and the rest', 11), 'src/ma')
+    assert.strictEqual(asked('one\ntwo @\nthree', 9), '')
+    // A caret away from any `@` asks for nothing, even when the draft ends in one.
+    assert.strictEqual(asked('first line @', 5), null)
+    assert.strictEqual(asked('mail a@b.c now', 8), null)
+  })
+
+  it('a pick replaces the mention at the caret, keeps the text after it, and puts the caret after the token', () => {
+    const list = { query: '', rows: [mention('agent', 'reviewer')], active: 0, error: '' }
+    const pick = (value: string, caret: number) => {
+      const head = MentionCompletion.picked({ draft: MentionCompletion.typing({ value, caret }), list, index: 0 })
+      return head === null ? null : MentionCompletion.placed({ value, caret, head })
+    }
+    assert.deepStrictEqual(pick('ask @ about it', 5), { value: 'ask @agent:reviewer about it', caret: 20 })
+    assert.deepStrictEqual(pick('ask @rev\nnext line', 8), { value: 'ask @agent:reviewer \nnext line', caret: 20 })
+    assert.deepStrictEqual(pick('@', 1), { value: '@agent:reviewer ', caret: 16 })
+    // Text glued to the caret keeps the token's space, so the token still ends where the mention does.
+    assert.deepStrictEqual(pick('ask @rest', 5), { value: 'ask @agent:reviewer rest', caret: 20 })
+  })
+
   it('a read answers for the draft it started on, and a newer draft owns the list', () => {
     const answer = { query: 'sr', rows: [mention('file', 'src/main.ts')], error: '' }
     assert.deepStrictEqual(

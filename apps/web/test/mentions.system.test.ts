@@ -61,7 +61,7 @@ const waitForValue = (page: Page, pattern: string) =>
 describe('web: the composer @ mentions', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'typing @ offers files, threads and agents, @agent: narrows it, and the picked token sends with the message',
+      'typing @ offers files, threads and agents, @agent: narrows it, the picked token sends with the message, and a mid-draft mention keeps what follows the caret',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -134,9 +134,40 @@ describe('web: the composer @ mentions', () => {
             assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(field))), '', 'the composer empties once the message is sent')
             yield* Effect.promise(() => page.close())
           }
+          for (const viewport of viewports.slice(0, 2)) {
+            const page = yield* open(viewport)
+            yield* seeAttached(page, field)
+            // A line break as Shift+Enter types it: the editor's own, where a filled "\n" would be markup of the browser's.
+            yield* fill(page, field, 'first line')
+            yield* press(page, field, 'Shift+Enter')
+            yield* Effect.promise(() => page.keyboard.type('ask  about it'))
+            // The caret goes between the two spaces of the second line, as a click or the arrows put it there.
+            yield* Effect.promise(() =>
+              page.evaluate(selector => {
+                const node = document.querySelector<HTMLElement & { setSelectionRange(start: number, end: number): void }>(selector)
+                node?.focus()
+                node?.setSelectionRange(15, 15)
+              }, field),
+            )
+            yield* Effect.promise(() => page.keyboard.type('@agent:planner', { delay: 20 }))
+            yield* seeVisible(page, menu, 30_000)
+            yield* seeFirst(page, `${menu} [data-mention="agent"][data-target="planner"]`)
+            yield* paths.shoot(page, `mentions-caret-${viewport.name}-01-open.png`)
+            yield* press(page, field, 'Enter')
+            yield* waitForValue(page, '^first line\\nask @agent:planner about it$')
+            yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 0 }))
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator(field).evaluate(node => ('selectionEnd' in node ? Number(node.selectionEnd) : -1))),
+              'first line\nask @agent:planner '.length,
+              'the caret stands after the token and its space, before the text that followed it',
+            )
+            yield* paths.shoot(page, `mentions-caret-${viewport.name}-02-inserted.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          // A mention typed mid-draft, after a line break, opens the list at the caret and keeps what follows it.
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then opens a thread and types a mention in two viewports.
+      // Boots the dev server (Vite + runtime) and Chromium, then opens a thread and types a mention in three viewports.
       90_000,
     )
 

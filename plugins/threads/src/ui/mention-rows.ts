@@ -5,8 +5,8 @@
  * templates. The page knows no source by name. Picking one inserts the typed token its plugin resolves
  * (`@notrecode/runtime-contracts/mention-tokens`), never a pasted path: the message the person sent stays what they typed.
  *
- * Everything here works at the end of the draft, where the caret follows a person typing a mention. A mention typed in
- * the middle of a message is completed once the draft ends with it.
+ * Everything here reads the draft up to the caret (`MentionCompletion.typing`), so a mention typed anywhere in a message
+ * is completed where it is typed.
  *
  * A draft that starts with `/` (DSH's slash menu), or the composer's `+`, lists DSH's sections instead: This thread,
  * Commands and MCP servers (the `ComposerCommand`s plugins contribute to `ui.contributions`, and the page's own `/file`

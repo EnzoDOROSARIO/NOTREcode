@@ -77,11 +77,14 @@ const textOf = (node: Node): string => {
 }
 
 /**
- * The tokens that may be drawn as references: all but one the draft ends on, which the person may still be typing,
- * unless it is a reference already (`kept`, as `offset:token`), which deleting what followed it does not undo.
+ * The tokens that may be drawn as references: all but one the person may still be typing, the one the draft ends on or
+ * the caret (`typingAt`) stands right after, unless it is a reference already (`kept`, as `offset:token`), which
+ * deleting what followed it does not undo.
  */
-const tokenSpans = (value: string, kept: ReadonlySet<string>): ReadonlyArray<MentionSpan> =>
-  Mentions.spans(value).filter(span => span.end < value.length || kept.has(`${span.start}:${value.slice(span.start, span.end)}`))
+const tokenSpans = (input: { readonly value: string; readonly kept: ReadonlySet<string>; readonly typingAt: number }): ReadonlyArray<MentionSpan> =>
+  Mentions.spans(input.value).filter(
+    span => (span.end < input.value.length && span.end !== input.typingAt) || input.kept.has(`${span.start}:${input.value.slice(span.start, span.end)}`),
+  )
 
 const nothingKept: ReadonlySet<string> = new Set()
 
@@ -191,6 +194,12 @@ export class ComposerEditor extends HTMLElement {
     if (this.#focused()) this.setSelectionRange(end, end)
   }
 
+  /** Puts a draft in the field with the caret at `caret`: a token that ends there is still being typed, not yet drawn. */
+  placeDraft(draft: { readonly value: string; readonly caret: number }) {
+    this.#render(draft.value, nothingKept, draft.caret)
+    this.setSelectionRange(draft.caret, draft.caret)
+  }
+
   get selectionStart(): number {
     return this.#readSelection()[0]
   }
@@ -241,7 +250,7 @@ export class ComposerEditor extends HTMLElement {
     if (this.#composing) return
     const value = this.value
     const [start, end] = this.#readSelection()
-    this.#render(value, new Set(this.#drawn()))
+    this.#render(value, new Set(this.#drawn()), start === end ? end : value.length)
     if (this.#focused()) this.setSelectionRange(start, end)
   }
 
@@ -285,11 +294,11 @@ export class ComposerEditor extends HTMLElement {
     this.dataset.empty = this.value === '' ? 'true' : 'false'
   }
 
-  #faces(value: string, kept: ReadonlySet<string>) {
+  #faces(value: string, kept: ReadonlySet<string>, typingAt: number) {
     const mentions =
       this.#references === null
         ? []
-        : tokenSpans(value, kept).flatMap(span => {
+        : tokenSpans({ value, kept, typingAt }).flatMap(span => {
             const face = this.#references?.(span)
             return face === null || face === undefined ? [] : [{ start: span.start, end: span.end, face }]
           })
@@ -313,13 +322,13 @@ export class ComposerEditor extends HTMLElement {
   }
 
   /** Rebuilds the DOM for `value`: its text and each available reference. */
-  #render(value: string, kept: ReadonlySet<string> = nothingKept) {
+  #render(value: string, kept: ReadonlySet<string> = nothingKept, typingAt = value.length) {
     const nodes: Array<Node> = []
     let at = 0
     // A redraw (a label arrived) keeps the picked reference picked: the node that stands at its offset takes it over.
     const pickedAt = this.#picked?.isConnected === true ? this.#spanOf(this.#picked)[0] : -1
     this.#picked = null
-    for (const span of this.#faces(value, kept)) {
+    for (const span of this.#faces(value, kept, typingAt)) {
       if (span.start < at) continue
       if (span.start > at) nodes.push(document.createTextNode(value.slice(at, span.start)))
       if (span.start === 0 || value[span.start - 1] === '\n') nodes.push(document.createTextNode(caretStop))
@@ -361,7 +370,8 @@ export class ComposerEditor extends HTMLElement {
 
   /** The tokens `value` would draw as references now, in the form `#drawn` reads. */
   #wanted(value: string): string {
-    return this.#faces(value, new Set(this.#drawn()))
+    const [start, end] = this.#readSelection()
+    return this.#faces(value, new Set(this.#drawn()), start === end ? end : value.length)
       .map(span => `${span.start}:${value.slice(span.start, span.end)}`)
       .join(' ')
   }
@@ -439,8 +449,12 @@ export class ComposerEditor extends HTMLElement {
     this.setSelectionRange(start, end)
   }
 
+  /** A token left behind as the caret moves on is no longer being typed: it is drawn as a reference then. */
   readonly #onSelection = () => {
-    if (this.#focused()) this.#readSelection()
+    if (!this.#focused()) return
+    this.#readSelection()
+    if (this.#composing) return
+    if (this.#wanted(this.value) !== this.#drawn().join(' ')) this.redraw()
   }
 
   readonly #onBlur = () => this.#release()

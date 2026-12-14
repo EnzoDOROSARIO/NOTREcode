@@ -45,6 +45,24 @@ export interface MentionAnswer {
 /** The completion's own decisions, apart from its DOM: what a draft asks for, what a read answers, and what a key moves. */
 export class MentionCompletion {
   /**
+   * The draft up to the caret: what the list completes. A mention is typed where the caret is, at the start, mid-line,
+   * after a line break or before other text (Slack's, Linear's and DSH's Lexical composer read the text before the caret,
+   * as the terminal composer does).
+   */
+  static readonly typing = (input: { readonly value: string; readonly caret: number }): string => input.value.slice(0, input.caret)
+
+  /**
+   * The field after a pick: `head` (the draft up to the caret, its mention replaced by the token) followed by what stood
+   * after the caret, and the caret right after the inserted token's space. A space already after the caret stands for the
+   * token's own, so a pick never leaves two.
+   */
+  static readonly placed = (input: { readonly value: string; readonly caret: number; readonly head: string }) => {
+    const rest = input.value.slice(input.caret)
+    const kept = input.head.endsWith(' ') && rest.startsWith(' ') ? rest.slice(1) : rest
+    return { value: `${input.head}${kept}`, caret: input.head.length }
+  }
+
+  /**
    * The list a draft asks for: the mention being typed (`see @src/ma` → `src/ma`), or `null` when the draft ends in no
    * mention — a space after a complete token, or text that mentions nothing.
    */
@@ -363,6 +381,12 @@ export const compose = (host: Host) =>
         KeyboardList.reveal(menu.querySelector('[data-active="true"]'))
       }
       const onInput = () => Queue.offerUnsafe(events, { _tag: 'Drafted' })
+      /** A caret moved by a click or an arrow leaves the mention it was in, or lands in another: the list follows it. */
+      const onCaret = () => {
+        if (globalThis.document.activeElement === field) onInput()
+      }
+      /** The draft up to the caret: the mention the list completes, wherever in the message it is typed. */
+      const typed = () => MentionCompletion.typing({ value: field.value, caret: field.selectionEnd })
       const onClosed = () => Queue.offerUnsafe(events, { _tag: 'Closed' })
       const onKey = (event: KeyboardEvent) => {
         const current = shown()
@@ -397,6 +421,7 @@ export const compose = (host: Host) =>
       field.addEventListener('input', onInput)
       // The chunk loads after the field draws: a draft typed (or filled) before this listener existed is read now.
       if (field.value !== '') onInput()
+      globalThis.document.addEventListener('selectionchange', onCaret)
       form.addEventListener('submit', onClosed)
       globalThis.document.addEventListener('keydown', onKey, true)
       menu.addEventListener('pointerdown', onPointer)
@@ -407,6 +432,7 @@ export const compose = (host: Host) =>
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           field.removeEventListener('input', onInput)
+          globalThis.document.removeEventListener('selectionchange', onCaret)
           form.removeEventListener('submit', onClosed)
           globalThis.document.removeEventListener('keydown', onKey, true)
           globalThis.document.removeEventListener('pointerdown', onOutside, true)
@@ -448,14 +474,15 @@ export const compose = (host: Host) =>
       }
 
       /**
-       * Writes a picked token into the field and closes the list. The new draft is reported as a real `input` event, the
-       * same one typing produces: the composer records the draft on that path alone, so a pick cannot land after the send
-       * it raced and put the sent token back in the field.
+       * Writes a picked token into the field at the caret, keeps what followed it, and closes the list. The new draft is
+       * reported as a real `input` event, the same one typing produces: the composer records the draft on that path alone,
+       * so a pick cannot land after the send it raced and put the sent token back in the field.
        */
-      const take = (value: string) => {
-        field.value = value
-        field.dispatchEvent(new Event('input', { bubbles: true }))
+      const take = (head: string) => {
+        const placed = MentionCompletion.placed({ value: field.value, caret: field.selectionEnd, head })
         field.focus()
+        field.placeDraft(placed)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
         close()
       }
 
@@ -489,13 +516,13 @@ export const compose = (host: Host) =>
           // A read answers for the generation it was started for and the thread it read: a draft that moved on, or a
           // thread the person switched to, is a list this answer cannot speak for.
           if (event.generation !== generation || event.threadId !== (mode.dataset.thread ?? '')) continue
-          const next = MentionCompletion.arrived({ draft: field.value, answer: event.answer, browse })
+          const next = MentionCompletion.arrived({ draft: typed(), answer: event.answer, browse })
           if (next === null) {
             close()
             continue
           }
           list = next
-          speaking = field.value
+          speaking = typed()
           paint(next, generation)
           continue
         }
@@ -505,7 +532,7 @@ export const compose = (host: Host) =>
           if (event.generation !== generation || list === null) continue
           yield* chose(
             list.rows.find(row => row.key === event.row),
-            MentionCompletion.chosen({ draft: field.value, list, key: event.row }),
+            MentionCompletion.chosen({ draft: typed(), list, key: event.row }),
           )
           continue
         }
@@ -519,7 +546,7 @@ export const compose = (host: Host) =>
             paint(list, generation)
             continue
           }
-          yield* chose(current.rows[current.active], MentionCompletion.picked({ draft: field.value, list: current, index: current.active }))
+          yield* chose(current.rows[current.active], MentionCompletion.picked({ draft: typed(), list: current, index: current.active }))
           continue
         }
         if (event._tag === 'RunFailed') {
@@ -532,12 +559,12 @@ export const compose = (host: Host) =>
           if (lookup !== null) yield* Fiber.interrupt(lookup)
           generation += 1
           browse = true
-          speaking = field.value
           field.focus()
+          speaking = typed()
           const threadId = mode.dataset.thread ?? ''
           // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in
           const answered = generation
-          lookup = yield* read(field.value, true).pipe(
+          lookup = yield* read(speaking, true).pipe(
             Effect.flatMap(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
             Effect.asVoid,
             Effect.forkScoped,
@@ -547,7 +574,7 @@ export const compose = (host: Host) =>
         // Drafted: the field holds a draft no read has answered yet, so the read still out is interrupted and its rows
         // are retired by the generation bump — a tap on them inserts nothing. Those rows stay on screen, marked busy, for
         // as long as the draft still asks for a mention: the list must not flicker shut and open on every keystroke.
-        const draft = field.value
+        const draft = typed()
         if (draft === speaking) continue
         // Typing leaves the `+` menu: the draft decides again whether a mention or a slash is asked for.
         browse = false
