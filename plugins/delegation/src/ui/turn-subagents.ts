@@ -63,6 +63,7 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   RetryFailed: { id: Schema.String, message: Schema.String },
   /** A failed CLI subagent's Copy failure details: what it was asked, its last steps and its error, for the turn. */
   PressedCopy: { id: Schema.String },
+  PressedCall: { id: Schema.String },
   Copied: { ok: Schema.Boolean },
 })
 
@@ -350,7 +351,7 @@ const styles = {
     display: 'grid',
     flex: 1,
     // The model takes what its name needs (right-aligned, so models still end on one x): the rest goes to the name.
-    gridTemplateColumns: '14px minmax(0, 1fr) fit-content(9rem) 3.5rem 14px',
+    gridTemplateColumns: '14px minmax(0, 1fr) fit-content(14rem) 3.5rem 14px',
     gridTemplateAreas: '"glyph title model time chevron"',
     alignItems: 'center',
     columnGap: 1.5,
@@ -418,6 +419,9 @@ const styles = {
     alignItems: 'center',
     gap: 0.75,
     minWidth: 0,
+    // Wider than its column (a long model and login), it is cut here, never spilled over the outcome beside it.
+    maxWidth: '100%',
+    overflow: 'hidden',
     color: 'fg-muted',
     fontSize: 'xs',
     '&:empty': { visibility: 'hidden' },
@@ -751,7 +755,7 @@ const runningPreview = Def.fragment((h, model: Model) => {
 
 /** An opened row's detail: its whole task, its steps, its closing message and its actions. */
 const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: number) => {
-  const goLabel = SubagentLabels.panelOf(row, '') === null ? 'Show its call' : row.threadId === null ? 'Open in a tab' : 'Open thread'
+  const goLabel = row.threadId === null ? 'Show its call' : 'Open in a tab'
   return h.div
     .attr('id', `turn-subagent-body-${row.id}`)
     .class(styles.body)
@@ -808,7 +812,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   const duration = TurnSubagentRows.duration(row, model.now)
   const open = model.open.includes(row.id)
   const bodyId = `turn-subagent-body-${row.id}`
-  const goLabel = SubagentLabels.panelOf(row, '') === null ? 'Show its call' : row.threadId === null ? 'Open in a tab' : 'Open thread'
+  const goLabel = row.threadId === null ? 'Show its call' : 'Open in a tab'
   const children = childrenOf(model.rows, row.id)
   const nested = children.length === 0 ? null : TextKit.plural({ count: children.length, one: 'subagent' })
   return h.li.key(row.id).children(
@@ -854,7 +858,19 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
           .attr('aria-label', `${goLabel}: ${row.name}`)
           .attr('data-tip', goLabel)
           .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
-          .children(h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
+          .children(h.span.class(classes(row.threadId === null ? iconMasks.target : stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
+        // The call that started it, in this thread (the ↗ opens its own thread instead): a target, not a second arrow.
+        row.threadId !== null &&
+          row.callId !== null &&
+          h.button
+            .attr('type', 'button')
+            .class(styles.go)
+            .attr('data-part', 'call')
+            .attr('data-turn-subagent-call', row.id)
+            .attr('aria-label', `Show the call that started it: ${row.name}`)
+            .attr('data-tip', 'Show the call that started it')
+            .on('click', TurnSubagentsMessage.PressedCall({ id: row.id }))
+            .children(h.span.class(classes(iconMasks.target, styles.openIcon)).attr('aria-hidden', 'true')),
       ),
     // Its own subagents right under it, one level in (GitHub's sub-issues), then its own detail, both on one guide.
     !open
@@ -948,11 +964,16 @@ export const TurnSubagentsNoDeps = Def.make({
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined) return $
-      // Its own tab, or the one already open on it (owner 2026-12-13): a delegation's thread, a CLI subagent's transcript.
-      const panel = SubagentLabels.panelOf(row, $.model.threadId)
+      // Its thread in a tab, or the one already open on it (owner 2026-12-14): as any other thread opens.
+      const panel = SubagentLabels.panelOf(row)
       if (panel !== null) return $.emit(IslandEvents.OpenPanel(panel))
-      // A row too old to name its turn: the thread opens the call, and the closed fold that holds it, then scrolls to it.
+      // A row with no thread of its own: the thread opens the call, and the closed fold that holds it, then scrolls to it.
       if (row.callId === null) return $
+      return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
+    },
+    PressedCall: ($, { id }) => {
+      const row = $.model.rows.find(each => each.id === id)
+      if (row === undefined || row.callId === null) return $
       return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
     },
   },

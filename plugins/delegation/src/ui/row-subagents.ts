@@ -43,7 +43,8 @@ export class LoadRowSubagents extends Command.Service<LoadRowSubagents>()('row-s
       const params = yield* IslandParams
 
       const threadId = params.threadId ?? ''
-      const working = params['working'] === 'true'
+      // A thread whose own turn is idle while its subagents work still lists them (owner 2026-12-14).
+      const working = params['working'] === 'true' || Number(params['subagents'] ?? '0') > 0
       return () =>
         Effect.flatMap(Clock.currentTimeMillis, now =>
           threadId === '' || !working
@@ -148,15 +149,17 @@ export const RowSubagentsNoDeps = Def.make({
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined) return $.evolve({})
-      // Its own tab, or the one already open on it (owner 2026-12-13: pressing a CLI subagent opened the parent thread,
-      // the tab already in front, so nothing seemed to happen); a row too old to name its turn opens the parent thread.
-      const panel = SubagentLabels.panelOf(row, $.model.threadId) ?? { kind: 'thread', params: { threadId: $.model.threadId } }
+      // Its own thread in a tab, or the one already open on it (owner 2026-12-14: as any other thread); a row with no thread
+      // of its own opens the parent thread.
+      const panel = SubagentLabels.panelOf(row) ?? { kind: 'thread', params: { threadId: $.model.threadId } }
       return $.emit(IslandEvents.OpenPanel(panel))
     },
   },
   subscriptions: ({ model }) => [
+    // A row mounted idle learned of a subagent a minute late, once the list drew it again (owner 2026-12-14): the list now
+    // mounts it again as soon as the thread works or has a subagent, and it then follows every message of the thread.
     model.working && model.threadId !== '' ? Subscription.make('thread', model.threadId, watchThread) : false,
-    model.working && model.rows.some(row => row.state === 'running') ? Subscription.make('poll', polls) : false,
+    model.rows.some(row => row.state === 'running') ? Subscription.make('poll', polls) : false,
     model.rows.some(row => row.state === 'running') ? Subscription.make('tick', ticks) : false,
   ],
   view: (h, model) => {

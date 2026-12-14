@@ -340,13 +340,15 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  // Owner 2026-12-13: a row's ↗ opens the subagent in a tab of its own, or focuses the one already open on it.
-  it.effect("a CLI subagent that names its turn opens in its own tab from its row's ↗", () =>
+  // Owner 2026-12-14: a row's ↗ opens the subagent's own thread as any other thread; a target beside it shows its call.
+  it.effect("a CLI subagent with a thread of its own opens it from its row's ↗, and its call from the target", () =>
     Effect.gen(function* () {
-      const s = yield* loaded([{ ...cli, turnRunId: 'turn-1' }])
+      const s = yield* loaded([{ ...cli, turnRunId: 'turn-1', threadId: 'sub-1' }])
       s.expect(Locator.attr('data-turn-subagent-go', 'toolu_1')).toHaveAttribute('data-tip', 'Open in a tab')
-      s.click(Locator.attr('data-turn-subagent-go', 'toolu_1')).emitted(
-        IslandEvents.OpenPanel({ kind: 'delegation.subagent', params: { threadId: 'parent', runId: 'turn-1', callId: 'toolu_1' } }),
+      s.click(Locator.attr('data-turn-subagent-go', 'toolu_1')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'sub-1' } }))
+      s.expect(Locator.attr('data-turn-subagent-call', 'toolu_1')).toHaveAttribute('data-tip', 'Show the call that started it')
+      s.click(Locator.attr('data-turn-subagent-call', 'toolu_1')).emitted(
+        IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }),
       )
     }),
   )

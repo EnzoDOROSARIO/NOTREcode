@@ -24,24 +24,6 @@ export const subagentsPanel = {
 } satisfies UiContribution
 
 /**
- * One CLI subagent in a tab of its own (owner 2026-12-13): a row of the thread list, the context column or a turn's list
- * opens it, keyed by its `Agent` call so a second press focuses the tab already open (`instanceKey`). A delegated child
- * opens its own thread instead.
- */
-export const subagentPanel = {
-  _tag: 'PanelKind',
-  plugin: 'delegation',
-  id: 'delegation.subagent',
-  title: 'Subagent',
-  icon: 'users',
-  multiple: true,
-  params: ['threadId', 'runId', 'callId'],
-  needs: ['threadId', 'runId', 'callId'],
-  instanceKey: 'callId',
-  source: { _tag: 'Island', module: '@notrecode/delegation/ui/subagent' },
-} satisfies UiContribution
-
-/**
  * The stack above the composer's one line for the working subagents ("3 subagents ↗", owner round 6, folded
  * in the subagents round 3): a jump to the list of the turn that delegated them. In `thread.composer.dock` under the
  * thread's processes (110) and above the goal (200).
@@ -148,7 +130,7 @@ export const subagentsCard = {
     since: 'since',
     open: {
       command: 'page.panel.open',
-      input: { kind: '{openKind}', params: { threadId: '{openThreadId}', runId: '{openRunId}', callId: '{id}' } },
+      input: { kind: '{openKind}', params: { threadId: '{openThreadId}' } },
     },
   },
 } satisfies UiContribution

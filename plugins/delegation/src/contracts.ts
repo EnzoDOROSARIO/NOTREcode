@@ -152,7 +152,7 @@ export const TurnChild = Schema.Struct({
   depth: Schema.Int,
   /**
    * The turn that started it (`agent.run` run id), so a view that lists subagents of several turns (the thread list, the
-   * context column) can open one on its own (`delegation.subagent` panel). Absent on rows read before it existed.
+   * context column) can name it. Absent on rows read before it existed.
    */
   turnRunId: Schema.optionalKey(Schema.String),
 })
@@ -201,11 +201,9 @@ export const delegationRunning = defineOperation({
 /** One subagent as the context column's Subagents card lists it: the row, plus what a press opens and what it reads as. */
 const ThreadSubagent = Schema.Struct({
   ...TurnChild.fields,
-  /** The panel a press opens: the delegation's thread, or the CLI subagent's own tab (`delegation.subagent`). */
-  openKind: Schema.Literals(['thread', 'delegation.subagent']),
+  /** The panel a press opens: its own thread (a delegation's, or the one a CLI subagent is mirrored into), as any thread. */
+  openKind: Schema.Literal('thread'),
   openThreadId: Schema.String,
-  /** The turn that started it, `''` when unknown (the subagent tab then names no turn and says so). */
-  openRunId: Schema.String,
   /** Its state as the column's marks name them (`running`, `passed`, `failed`). */
   mark: Schema.Literals(['running', 'passed', 'failed']),
   /** The model without its runtime prefix (`claude-opus-5-5`); null when unknown. */

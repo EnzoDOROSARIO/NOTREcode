@@ -2077,7 +2077,12 @@ const makeThreadList = (compact: boolean) =>
         const state = stateOf(threadId)
         return slotItems(h, {
           slot: 'thread.row.children',
-          params: { threadId, working: String(state === 'working' || state === 'waiting') },
+          // Its subagents count too: a thread whose subagents work while its own turn is idle still lists them.
+          params: {
+            threadId,
+            working: String(state === 'working' || state === 'waiting'),
+            subagents: String((model.facts[threadId]?.subagents ?? 0) + childrenOf(threadId).length),
+          },
           key: `children:${threadId}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
           onEmit: event => (event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined),

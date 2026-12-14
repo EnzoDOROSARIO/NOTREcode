@@ -14,15 +14,10 @@ const elapsed = (row: Pick<TurnChild, 'startedAt' | 'finishedAt'>, now: number):
 }
 
 /**
- * The panel a row opens on its own (owner 2026-12-13): a delegation's thread, else the CLI subagent's own transcript tab,
- * keyed by its thread, turn and call so a second press focuses the tab already open. Null when the row is too old to
- * name its turn.
+ * The tab a row opens (owner 2026-12-14): its thread, a delegation's or the one a CLI subagent is mirrored into, as any
+ * other thread opens, so a second press focuses the tab already open. Null for a row with no thread of its own.
  */
-const panelOf = (row: Pick<TurnChild, 'id' | 'threadId' | 'turnRunId'>, parentThreadId: string) => {
-  if (row.threadId !== null) return { kind: 'thread', params: { threadId: row.threadId } }
-  if (row.turnRunId === undefined) return null
-  return { kind: 'delegation.subagent', params: { threadId: parentThreadId, runId: row.turnRunId, callId: row.id } }
-}
+const panelOf = (row: Pick<TurnChild, 'threadId'>) => (row.threadId === null ? null : { kind: 'thread', params: { threadId: row.threadId } })
 
 export class SubagentLabels {
   static readonly shortModel = shortModel

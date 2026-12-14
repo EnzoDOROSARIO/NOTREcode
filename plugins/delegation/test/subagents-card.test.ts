@@ -30,9 +30,8 @@ const row = (over: Partial<Row>): Row => ({
   parent: null,
   depth: 0,
   turnRunId: 'turn-1',
-  openKind: 'delegation.subagent',
-  openThreadId: 'parent',
-  openRunId: 'turn-1',
+  openKind: 'thread',
+  openThreadId: 'sub-thread-1',
   mark: 'running',
   modelName: 'claude-opus-5-5',
   since: 1_000,
@@ -75,7 +74,7 @@ describe("the context column's Subagents card", () => {
       assert.strictEqual(cli?.detail, 'claude-opus-5-5 · Claude Alex · Run pnpm typecheck')
       assert.deepStrictEqual(cli?.open, {
         command: 'page.panel.open',
-        input: { kind: 'delegation.subagent', params: { threadId: 'parent', runId: 'turn-1', callId: 'toolu_1' } },
+        input: { kind: 'thread', params: { threadId: 'sub-thread-1' } },
       })
       assert.strictEqual(delegated?.detail, 'apples: 3')
       assert.deepInclude(delegated?.open?.input, { kind: 'thread' })

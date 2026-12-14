@@ -40,7 +40,6 @@ import {
   resultsNoticeItem,
   rowSubagentsItem,
   subagentRowsItem,
-  subagentPanel,
   subagentsCard,
   subagentsPanel,
   subagentWorkingItem,
@@ -175,7 +174,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem]
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentPanel, subagentsCard, ...items]
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
@@ -942,9 +941,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               )
               const rows = children.map(child => ({
                 ...child,
-                openKind: child.threadId === null ? ('delegation.subagent' as const) : ('thread' as const),
+                openKind: 'thread' as const,
                 openThreadId: child.threadId ?? input.threadId,
-                openRunId: child.turnRunId ?? '',
                 mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
                 modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
                 since: child.state === 'running' ? child.startedAt : null,

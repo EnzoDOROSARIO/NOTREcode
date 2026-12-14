@@ -81,13 +81,11 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  // Owner 2026-12-13: pressing a CLI subagent opened the parent thread, the tab already in front, so nothing happened.
-  it.effect('a CLI subagent that names its turn opens its own tab, keyed by its call', () =>
+  // Owner 2026-12-14: a CLI subagent opens as any other thread, the one it is mirrored into, never a panel of its own.
+  it.effect('a CLI subagent with a thread of its own opens that thread in a tab', () =>
     Effect.gen(function* () {
-      const s = yield* loaded({ working: true, rows: [child('cli-map', { source: 'cli', threadId: null, callId: 'cli-map', turnRunId: 'turn-1' })] })
-      s.click(row('cli-map')).emitted(
-        IslandEvents.OpenPanel({ kind: 'delegation.subagent', params: { threadId: 'parent', runId: 'turn-1', callId: 'cli-map' } }),
-      )
+      const s = yield* loaded({ working: true, rows: [child('cli-map', { source: 'cli', threadId: 'sub-map', callId: 'cli-map', turnRunId: 'turn-1' })] })
+      s.click(row('cli-map')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'sub-map' } }))
     }),
   )
 

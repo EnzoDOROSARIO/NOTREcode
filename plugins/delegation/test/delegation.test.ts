@@ -674,10 +674,10 @@ describe('the subagents of each running turn', () => {
             // Owner 2026-12-13: the context column's card lists them, each opening its own tab.
             const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
             assert.deepStrictEqual(
-              column.rows.map(row => [row.name, row.mark, row.openKind, row.openRunId, row.modelName]),
+              column.rows.map(row => [row.name, row.mark, row.openKind, row.modelName]),
               [
-                ['line', 'running', 'thread', turn.runId, 'default'],
-                ['Map the plugin', 'running', 'delegation.subagent', turn.runId, 'haiku'],
+                ['line', 'running', 'thread', 'default'],
+                ['Map the plugin', 'running', 'thread', 'haiku'],
               ],
             )
             assert.deepInclude(column, { count: 2, running: 2, runningText: '2 running' })

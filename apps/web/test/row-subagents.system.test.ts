@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { Effect, FileSystem, Option, Path, Schema, Schedule } from 'effect'
+import { fill, notreCli, openSession, openThreads, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A working thread's subagents under its row in the thread list, in the real app at 1280 and 390 px (owner 2026-12-11,
@@ -11,6 +11,7 @@ import { fill, notreCli, openSession, platform, press, seeAttached, seeText, see
  */
 
 const decodeRuns = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String }))))
+const decodeThread = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -66,8 +67,18 @@ describe('web: a working thread lists its subagents under its row', () => {
               Option.map(decodeRuns(runs.trim()), found => found[0]?.runId ?? ''),
               () => '',
             )
-            // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn.
+            // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn, and the
+            // thread its work is mirrored into, linked under the lead's (owner 2026-12-14: it opens as any other thread).
             assert.notStrictEqual(runId, '', `the lead's turn is listed: ${runs}`)
+            // A phone shows one view at a time: the list, before the lead's header turns into its family's breadcrumb.
+            yield* openThreads(page, viewport)
+            const made = yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title: `Map the plugin on ${viewport.name}` }), '--json'])
+            const subThread = Option.getOrElse(
+              Option.map(decodeThread(made.trim()), found => found.id),
+              () => '',
+            )
+            assert.notStrictEqual(subThread, '', `the subagent's thread is made: ${made}`)
+            yield* notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId: subThread, parentId: threadId, kind: 'subagent' })])
             yield* notreCli(home, [
               'ops',
               'run',
@@ -85,12 +96,19 @@ describe('web: a working thread lists its subagents under its row', () => {
                       activity: { _tag: 'Started', background: false, name: 'Map the plugin', task: null, model: 'haiku' },
                     },
                   },
+                  { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: `cli-${viewport.name}`, threadId: subThread } },
                 ],
               }),
             ])
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click())
             yield* seeVisible(page, `[data-row-subagent="cli-${viewport.name}"]`, 30_000)
-            const names = yield* Effect.promise(() => page.locator('[data-row-subagent]').allInnerTexts())
+            // The row mounts again once the subagent's thread is linked under the lead's: read it once it settled.
+            const listed = (texts: ReadonlyArray<string>) =>
+              texts.some(text => text.includes('gated child')) && texts.some(text => text.includes('Map the plugin') && text.includes('haiku'))
+            const names = yield* Effect.promise(() => page.locator('[data-row-subagent]').allInnerTexts()).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: listed }),
+              Effect.timeout('20 seconds'),
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            )
             assert.isTrue(
               names.some(text => text.includes('gated child')) && names.some(text => text.includes('Map the plugin') && text.includes('haiku')),
               `the delegated child and the CLI subagent are listed: ${names.join(' | ')}`,
@@ -102,23 +120,22 @@ describe('web: a working thread lists its subagents under its row', () => {
               yield* seeText(page, '[data-context-card="delegation.subagents"]', 'Map the plugin')
               yield* paths.shoot(page, `row-subagents/${viewport.name}-02-context-card.png`)
             }
-            // A press opens the CLI subagent in its own tab; a second press focuses that tab instead of opening another.
+            // A press opens the subagent's own thread as any other thread; a second press focuses that tab, opening no other.
+            const tabs = () => Effect.promise(() => page.locator('[role="tab"]', { hasText: `Map the plugin on ${viewport.name}` }).count())
             yield* Effect.promise(() => page.locator(`[data-row-subagent="cli-${viewport.name}"]`).click())
-            yield* seeVisible(page, `[data-subagent-panel="cli-${viewport.name}"]`, 30_000)
-            yield* seeText(page, `[data-subagent-panel="cli-${viewport.name}"]`, 'Map the plugin')
+            yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') === subThread, { timeout: 30_000 }))
             yield* paths.shoot(page, `row-subagents/${viewport.name}-03-subagent-tab.png`)
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click())
-            yield* Effect.promise(() => page.locator(`[data-row-subagent="cli-${viewport.name}"]`).click())
-            assert.strictEqual(
-              yield* Effect.promise(() => page.locator(`[data-subagent-panel="cli-${viewport.name}"]`).count()),
-              1,
-              'the second press focuses the tab already open',
-            )
+            // A phone shows the opened thread alone, without the tab strip: only the desktop has a second tab to avoid.
+            if (viewport.touch !== true) {
+              const opened = yield* tabs()
+              yield* Effect.promise(() => page.locator(`[data-row-subagent="cli-${viewport.name}"]`).click())
+              yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') === subThread, { timeout: 30_000 }))
+              assert.strictEqual(yield* tabs(), opened, 'the second press focuses the tab already open')
+            }
 
             yield* fs.writeFileString(gate(viewport), '')
-            // A phone shows one view at a time: the list is back once Threads is.
-            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click())
-            yield* seeAttached(page, '[data-row-subagents="0"]')
+            // A phone left the list for the subagent's thread: the rows settle there whether shown or not.
+            if (viewport.touch !== true) yield* seeAttached(page, '[data-row-subagents="0"]')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
