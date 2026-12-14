@@ -33,6 +33,7 @@ import {
   relayServe,
   relayStatus,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { installationAddress, listenDirect, runRelayHost } from './host.ts'
 import { deviceExposure } from './device-exposure.ts'
 import { PairingLinks } from './link.ts'
@@ -478,6 +479,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         )
 
       return [
+        whenLoaded(exposeTools({ name: 'relay-catalog', defaults: true, entries: catalogRows })),
         contribute(devicesPair).impl({ name: 'sqlite', strength: 'default', run: pair }),
         contribute(devicesList).impl({
           name: 'sqlite',

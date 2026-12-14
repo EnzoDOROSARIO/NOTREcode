@@ -798,7 +798,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
-  { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
   {
     _tag: 'Internal',
     operation: 'agent.external.account',
