@@ -48,8 +48,17 @@ const setupFiles: ReadonlyArray<string> = ['tooling/vitest/reset-url.ts']
 
 const isModule = (path: string): boolean => /\.tsx?$/u.test(path) && !path.endsWith('.d.ts')
 
+/**
+ * Whether a literal `import('./x')` counts as an edge. It is `true` in the guard: an app that boots on a plugin loader table
+ * runs the table, so every module it names can load in a unit file that boots; `verification/bench/fan-in/README.md`
+ * measures that against Vitest's own dependency record, and the eager-only model misses 5,265 of 9,114 real loads.
+ */
+interface GraphOptions {
+  readonly lazy?: boolean | undefined
+}
+
 /** One static value import or re-export a file writes. `import type` and `export type` load nothing and are not edges. */
-const specifiersOf = (file: SourceFile): ReadonlyArray<string> => {
+const specifiersOf = (file: SourceFile, options: { readonly lazy: boolean }): ReadonlyArray<string> => {
   if (!/\b(?:import|export)\b/u.test(file.text)) return []
   const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
   const typeOnly = (start: number, keyword: 'import' | 'export') => new RegExp(`^${keyword}\\s+type\\s`, 'u').test(file.text.slice(start, start + 16))
@@ -58,10 +67,12 @@ const specifiersOf = (file: SourceFile): ReadonlyArray<string> => {
     .filter(entry => !typeOnly(entry.start, 'export'))
     .flatMap(entry => entry.entries.flatMap(exported => (exported.moduleRequest === null ? [] : [exported.moduleRequest.value])))
 
-  const lazy = parsed.module.dynamicImports.flatMap(entry => {
-    const literal = /^\s*['"`]([^'"`$]+)['"`]\s*$/u.exec(file.text.slice(entry.moduleRequest.start, entry.moduleRequest.end))
-    return literal?.[1] === undefined ? [] : [literal[1]]
-  })
+  const lazy = options.lazy
+    ? parsed.module.dynamicImports.flatMap(entry => {
+        const literal = /^\s*['"`]([^'"`$]+)['"`]\s*$/u.exec(file.text.slice(entry.moduleRequest.start, entry.moduleRequest.end))
+        return literal?.[1] === undefined ? [] : [literal[1]]
+      })
+    : []
 
   return [...new Set([...imports, ...reexports, ...lazy])]
 }
@@ -134,14 +145,16 @@ const buildGraph = (options: {
   readonly files: ReadonlyArray<SourceFile>
   readonly packages: ReadonlyArray<WorkspacePackage>
   readonly setup?: ReadonlyArray<string>
+  readonly lazy?: boolean | undefined
 }): ImportGraph => {
   const modules = options.files.map(file => file.path)
   const index = new Map(modules.map((path, at) => [path, at] as const))
   const known = new Set(modules)
   const packages = options.packages.toSorted((left, right) => right.name.length - left.name.length)
+  const lazy = options.lazy ?? true
   const imports = options.files.map(file => [
     ...new Set(
-      specifiersOf(file)
+      specifiersOf(file, { lazy })
         .map(specifier => resolveSpecifier({ from: file.path, specifier, modules: known, packages }))
         .flatMap(target => (target === undefined || target === file.path ? [] : [index.get(target) ?? -1]))
         .filter(at => at >= 0),
@@ -272,14 +285,14 @@ const workspacePackages = Effect.fn('fan-in packages')(function* (root: string) 
 })
 
 /** The graph of the tree under `root`, read from disk now. */
-const treeGraph = Effect.fn('fan-in graph')(function* (root: string) {
+const treeGraph = Effect.fn('fan-in graph')(function* (root: string, options: GraphOptions = {}) {
   const [paths, packages] = yield* Effect.all([
     Effect.forEach(sourceRoots, directory => Tree.files({ root, directory, keep: isModule })),
     workspacePackages(root),
   ])
   const files = yield* Tree.read({ root, paths: paths.flat() })
 
-  return buildGraph({ files, packages })
+  return buildGraph({ files, packages, lazy: options.lazy })
 })
 
 /** Reading the tree as an import graph, and counting what each unit test file loads. */

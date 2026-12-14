@@ -302,3 +302,21 @@ the plugin, its second implementation is configuration, or the parts share one l
    row that names one. A plugin that grows past a threshold without a row fails until it has one.
 3. The interface goes in the plugin's `contracts` subpath so a third-party plugin can implement it, as `@notrecode/models`
    does per provider and `@notrecode/compute` does per machine: the seam a split creates is the seam a contribution fills.
+
+## Test fan-in (G15)
+
+G15 (`tooling/fan-in/`, judged by `node tooling/composition/guards.ts fan-in` and `tooling/composition/test/fan-in.test.ts`)
+counts, per module, the share of the unit test files whose static closure loads it: value imports and re-exports, plus a
+literal `import('./x')`. A module above 37 % of the suite is a hub and is frozen in
+`tooling/composition/test/fan-in.allow.json` with its count; a frozen hub may not grow past its count (scaled to the
+suite, plus two points of drift), and a module off the list may not cross the line. The 37 % line sits in the first
+sparse band above the 25 % plateau the generated loader tables put every builtin plugin module on. Why the literal
+`import()` counts, with the measurements against Vitest's own dependency record: `verification/bench/fan-in/README.md`.
+
+`OPEN` (proposal, 2026-12-14): the board needs a hysteresis band. Today a frozen entry goes stale the moment its share
+falls to the line, so a module resting at 36.9 % (this is what happened to `packages/runtime-contracts/src/usage.ts`, 870
+of 2,359, and `plugins/leftovers/src/reason.ts`, 700) has its row deleted, and the next test file that loads it makes it
+a new hub again: two corrections for no change in the code. The proposal: a module is _new_ only above `hubShare + 2`
+points (39 %) and a frozen entry is _stale_ only under `hubShare - 2` points (35 %), so the frozen row is the memory of a
+module that sits in the band and the guard moves only when the module really leaves it. Fixtures for both edges belong in
+`tooling/fan-in/test/fan-in.test.ts`.
