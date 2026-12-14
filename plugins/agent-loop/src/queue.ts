@@ -83,6 +83,9 @@ const answers = (message: Message, seq: number) => {
 
 const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
+/** The id prefix of a wake run (agent-runtimes `wake-<keeper>-<line>`). */
+const wakeRunPrefix = 'wake-'
+
 interface Row {
   readonly id: string
   readonly thread_id: string
@@ -195,13 +198,18 @@ export const queueContributions = Effect.gen(function* () {
     return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
   })
 
-  /** The thread's most recent turn of any runtime, or none. */
+  /**
+   * The thread's most recent turn of any runtime, or none. A wake run (`wake-…`: a warm session reading its background
+   * output) is not a turn the person's messages wait on: one that hung `running` held the queue for 20 hours (owner
+   * 2026-12-14), so it never stands in for the thread's turn.
+   */
   const lastTurn = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 1 }), { concurrency: 'unbounded' })
+      const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
+      const turns = latest.map(runs => runs.filter(run => !run.runId.startsWith(wakeRunPrefix)).slice(0, 1))
 
-      return Array.reduce(latest.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
+      return Array.reduce(turns.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
         Option.isSome(last) && last.value.updatedAt >= run.updatedAt ? last : Option.some(run),
       )
     })
