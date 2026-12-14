@@ -4,7 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { mcpPlugin } from '@notrecode/mcp/plugin'
 import { mcpServersAdd } from '@notrecode/mcp/contracts'
 import { layerEnvSecrets } from '@notrecode/runtime'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { scratch } from './harness.ts'
 

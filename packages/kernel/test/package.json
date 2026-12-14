@@ -9,11 +9,13 @@
     "./invocation": "./invocation.ts",
     "./child": "./child.ts",
     "./browser-safe": "./browser-safe.ts",
+    "./events": "./events.ts",
     "./repository-root": "./repository-root.ts"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:",

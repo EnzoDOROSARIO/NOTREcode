@@ -4,7 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { relayPlugin } from '@notrecode/relay'
 import { relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 

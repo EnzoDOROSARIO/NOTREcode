@@ -120,11 +120,9 @@
   },
   "devDependencies": {
     "@effect/ui-devtools": "catalog:",
-    "@notrecode/events-bus": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "@playwright/test": "catalog:",

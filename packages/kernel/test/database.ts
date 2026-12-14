@@ -4,6 +4,9 @@ import { Effect, FileSystem, Layer, Path, type PlatformError, type Scope } from 
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 
+/** The SQLite test platform, for a test that opens a specific file instead of the kit's fresh one. */
+export { SqlitePlatform }
+
 /**
  * A fresh SQLite file per test: its filename, inside a temporary directory the test's scope removes. The `.db` name is
  * the only thing a caller chooses, so a change to the scoping or the pragmas lands here instead of in every suite.
