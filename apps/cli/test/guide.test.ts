@@ -31,7 +31,10 @@ describe('notre guide: where to start and how a profile layers', () => {
         const overview = yield* notre('guide')
         assert.isTrue(overview.success, overview.output)
         assert.include(overview.stdout, 'notre guide start')
-        assert.include(overview.stdout, 'Chapters: start overview profiles threads')
+        // Every chapter there is, the ones the plugins declare included (77e2320fe8de made the list grow with them):
+        // the overview names each, so this asks for the four a first reader needs rather than the whole list's order.
+        const chapterLine = overview.stdout.split('\n').find(line => line.startsWith('Chapters:')) ?? ''
+        for (const chapter of ['start', 'overview', 'profiles', 'threads']) assert.include(chapterLine.split(' '), chapter)
       }),
     boots,
   )
