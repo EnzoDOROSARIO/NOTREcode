@@ -56,6 +56,11 @@ export interface QueueConfig {
     readonly filesTtl: number
     /** Seconds between two main-check starts from the consumer loop (`LANDQ_MAIN_CHECK_EVERY`, 300). */
     readonly mainCheckEvery: number
+    /**
+     * Seconds a composition-side read (clone facts, a probe, `ls-remote`, a copy) may hold a consumer turn
+     * (`LANDQ_READ_TIMEOUT`, 60): past it the read answers none and leaves its reason in `land-queue.log`.
+     */
+    readonly readTimeout: number
     readonly fullPattern: string
   }
   readonly guard: {
@@ -250,6 +255,7 @@ export class QueueConfigRules {
         pushWait: positive('LANDQ_PUSH_WAIT', 120),
         filesTtl: positive('LANDQ_LANE_FILES_TTL', 600),
         mainCheckEvery: positive('LANDQ_MAIN_CHECK_EVERY', 300),
+        readTimeout: positive('LANDQ_READ_TIMEOUT', 60),
         fullPattern: Option.getOrElse(value('LANDQ_FULL_RE'), () => '^$'),
       },
       guard: {

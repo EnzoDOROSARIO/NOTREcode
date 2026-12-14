@@ -114,6 +114,7 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
     'LANDQ_PUSH_WAIT',
     'LANDQ_LANE_FILES_TTL',
     'LANDQ_MAIN_CHECK_EVERY',
+    'LANDQ_READ_TIMEOUT',
     'LANDQ_FULL_RE',
     'LANDQ_GUARD',
     'LANDQ_INFRA_RETRIES',

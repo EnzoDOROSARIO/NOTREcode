@@ -4,6 +4,7 @@ import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { choosePass } from './landing-choose.ts'
 import type { QueueConfig, QueueHost } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
+import { backgroundHook, readWithin } from './landing-detach.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { type LanderHost, makeLandingHosts } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
@@ -106,6 +107,21 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
 
   /** `rssh`: one script on a lander, over ssh. */
   const remote = (host: string, script: string) => local(capture('ssh', ['-o', 'ConnectTimeout=8', ...sshOptions, hostOf(host).ssh, script]))
+  /**
+   * A composition-side read (clone facts, a probe, `ls-remote`): abandoned at its window, its reason in `land-queue.log`,
+   * so a stuck host or ssh can never hold the turn that composes the next batch.
+   */
+  const readWithReason = <A>(input: { readonly what: string; readonly effect: Effect.Effect<A> }): Effect.Effect<Option.Option<A>> =>
+    readWithin({ seconds: config.limits.readTimeout, effect: input.effect }).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.as(log(`WARNING read-timeout ${String(config.limits.readTimeout)}s: ${input.what}`), Option.none<A>()),
+          onSome: value => Effect.succeed(Option.some(value)),
+        }),
+      ),
+    )
+  /** The same ssh as `remote`, bounded: none once the read window passes. */
+  const remoteRead = (what: string, host: string, script: string) => readWithReason({ what: `${what} on ${host}`, effect: remote(host, script) })
   /** `rpath`: an scp/rsync/git location on that lander. */
   const rpath = (host: string, file: string) => `${hostOf(host).ssh}:${file}`
   const henv = (host: string, key: string) =>
@@ -130,8 +146,19 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     ttlSeconds: config.limits.probeTtl,
     requirePush: config.requirePush,
     transport: {
-      reachable: target => local(Effect.map(capture('ssh', ['-o', 'ConnectTimeout=5', ...sshOptions, hostOf(target.name).ssh, 'true']), answer => answer.ok)),
-      run: (target, script) => remote(target.name, `bash -lc ${quoted(script)}`),
+      reachable: target =>
+        Effect.map(
+          readWithReason({
+            what: `reachable ${target.name}`,
+            effect: local(capture('ssh', ['-o', 'ConnectTimeout=5', ...sshOptions, hostOf(target.name).ssh, 'true'])),
+          }),
+          answer => Option.exists(answer, said => said.ok),
+        ),
+      run: (target, script) =>
+        Effect.map(
+          readWithReason({ what: `probe ${target.name}`, effect: remote(target.name, `bash -lc ${quoted(script)}`) }),
+          Option.getOrElse(() => ({ ok: false, code: -1, output: '' })),
+        ),
     },
   })
 
@@ -147,7 +174,12 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       fullPattern: config.limits.fullPattern,
       filesTtlSeconds: config.limits.filesTtl,
     },
-    transport: { run: (host, script) => Effect.map(remote(host, script), answer => (answer.ok ? Option.some(answer.output.trim()) : Option.none<string>())) },
+    transport: {
+      run: (host, script) =>
+        Effect.map(remoteRead('clone read', host, script), answer =>
+          Option.flatMap(answer, said => (said.ok ? Option.some(said.output.trim()) : Option.none<string>())),
+        ),
+    },
   })
 
   /** `guard_line_files`: the files a line changes, from the first lander whose last probe passed. */
@@ -177,8 +209,13 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const [stamp = '0', cached = ''] = (yield* read(cache)).trim().split(' ')
     const now = yield* seconds
     if (now - (Number(stamp) || 0) < config.guard.mainEvery) return cached
-    const answer = yield* local(output('git', [`--git-dir=${config.repo}`, 'ls-remote', 'origin', 'refs/heads/main']))
-    const sha = (answer.split(/\s/u)[0] ?? '').slice(0, 12)
+    const answer = yield* readWithReason({
+      what: 'git ls-remote origin main',
+      effect: local(output('git', [`--git-dir=${config.repo}`, 'ls-remote', 'origin', 'refs/heads/main'])),
+    })
+    // A read that timed out keeps the sha it last saw: the guard's answer is stale, never a stalled turn.
+    if (Option.isNone(answer)) return cached
+    const sha = (answer.value.split(/\s/u)[0] ?? '').slice(0, 12)
     yield* fs.writeFileString(`${cache}.tmp`, `${String(now)} ${sha}\n`).pipe(
       Effect.flatMap(() => fs.rename(`${cache}.tmp`, cache)),
       Effect.ignore,
@@ -226,12 +263,15 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       yield* log(`WARNING land-git.sh drift gate off: no ${config.deployLander} (deploy it with ${config.fleet}/lead-tools/deploy-lander.sh)`)
       return none
     }
-    const answer = yield* local(capture('node', [config.deployLander, '--drift'], deployEnv))
-    const drifted = DriftRules.read(answer.output, answer.code)
+    const driftAnswer = Option.getOrElse(
+      yield* readWithReason({ what: 'deploy-lander --drift', effect: local(capture('node', [config.deployLander, '--drift'], deployEnv)) }),
+      () => ({ ok: false, code: -1, output: '' }),
+    )
+    const drifted = DriftRules.read(driftAnswer.output, driftAnswer.code)
     for (const line of drifted.log) yield* log(line)
     if (drifted.broken) {
       yield* log(
-        `WARNING land-git.sh drift gate off: deploy-lander.ts --drift exited ${String(answer.code)}; landing on whatever answers (see ${config.fleet}/lead-tools/deploy-lander.sh --dry-run)`,
+        `WARNING land-git.sh drift gate off: deploy-lander.ts --drift exited ${String(driftAnswer.code)}; landing on whatever answers (see ${config.fleet}/lead-tools/deploy-lander.sh --dry-run)`,
       )
     }
 
@@ -263,8 +303,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         drift: host => Option.filter(Option.fromNullishOr(options.reasons.get(host)), reason => reason !== ''),
         busy: host =>
           Effect.map(
-            remote(host, 'p=$(cat /tmp/land-git.lock/pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo busy'),
-            answer => answer.output.split('\n').at(-1) === 'busy',
+            remoteRead('busy check', host, 'p=$(cat /tmp/land-git.lock/pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo busy'),
+            answer => Option.exists(answer, said => said.output.split('\n').at(-1) === 'busy'),
           ),
         canary: host => guard.canaryOk(host, Effect.map(hosts.probe(landerOf(host), true), Option.isNone)).pipe(Effect.orElseSucceed(() => false)),
         probe: host => hosts.probe(landerOf(host), false),
@@ -283,8 +323,9 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           yield* log(
             `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: no lander runs main@origin's land-git.sh; deploying before batch ${String(seq)}`,
           )
-          const deployed = yield* local(capture('node', [config.deployLander], deployEnv))
-          if (deployed.output !== '') yield* log(deployed.output)
+          const deployed = yield* readWithReason({ what: 'deploy-lander', effect: local(capture('node', [config.deployLander], deployEnv)) })
+          if (Option.isNone(deployed)) yield* log('WARNING deploy-lander did not answer inside the read window')
+          else if (deployed.value.output !== '') yield* log(deployed.value.output)
           seen = yield* drift
           chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: false, quiet: true })
           if (Option.isSome(chosen.lander))
@@ -344,8 +385,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       return yield* effect.pipe(Effect.ensuring(fs.remove(lock, { recursive: true }).pipe(Effect.ignore)))
     })
 
-  const scp = (from: string, to: string) => local(capture('scp', ['-q', '-o', 'ConnectTimeout=8', from, to])).pipe(Effect.asVoid)
-  const rsync = (from: string, to: string) => local(capture('rsync', ['-a', '--timeout=30', `${from}/`, `${to}/`])).pipe(Effect.asVoid)
+  const scp = (from: string, to: string) =>
+    readWithReason({ what: `copy ${to}`, effect: local(capture('scp', ['-q', '-o', 'ConnectTimeout=8', from, to])) }).pipe(Effect.asVoid)
+  const rsync = (from: string, to: string) =>
+    readWithReason({ what: `mirror ${to}`, effect: local(capture('rsync', ['-a', '--timeout=30', `${from}/`, `${to}/`])) }).pipe(Effect.asVoid)
 
   /** `sync_state_from`: the test map from a healthy lander, gate logs, known reds, flakes and gate records from the runner. */
   const syncFrom = (runner: string) =>
@@ -396,8 +439,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     )
 
   /** A hook in the background, from the fleet folder, its output appended to its own log: the landing never waits on it. */
-  const background = (command: string, logName: string) =>
-    local(capture('bash', ['-c', '(cd "$1" && nohup bash -c "$2" >>"$3" 2>&1 </dev/null &)', 'landq-hook', config.fleet, command, logName])).pipe(Effect.asVoid)
+  const background = (command: string, logName: string) => backgroundHook({ fleet: config.fleet, command, logName })
 
   /** The post-record steps: hooks after a push, the lander's reds, flakes and gate records here, then the mirror. */
   const afterRecord = (lander: string, gateOutput: string) =>
