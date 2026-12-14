@@ -145,8 +145,9 @@ describe('claude code stream-json', () => {
         is_backgrounded: true,
         session_id: 's',
       }
+      // Its `task_id` is the agent id a later `SendMessage { to }` names, so that message can say whom it went to.
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, started), [
-        { _tag: 'Subagent', parent, activity: { _tag: 'Started', background: true, name: null, task: null, model: null } },
+        { _tag: 'Subagent', parent, activity: { _tag: 'Started', background: true, name: null, task: null, model: null, agentId: 'a1' } },
       ])
       // A shell task the main agent started is not a subagent.
       assert.deepStrictEqual(eventsOf(claudeCodeProtocol, { ...started, task_type: 'local_bash' }), [{ _tag: 'Session', sessionId: 's' }])

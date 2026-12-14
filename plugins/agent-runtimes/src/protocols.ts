@@ -108,6 +108,7 @@ const ClaudeLine = Schema.Union([
     type: Schema.Literal('system'),
     subtype: Schema.Literal('task_started'),
     tool_use_id: Schema.String,
+    task_id: Schema.optionalKey(Schema.String),
     task_type: Schema.Literal('local_agent'),
     is_backgrounded: Schema.optionalKey(Schema.Boolean),
   }),
@@ -274,7 +275,14 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
         activity:
           value.task_type === 'local_bash'
             ? { _tag: 'Backgrounded' }
-            : { _tag: 'Started', background: value.is_backgrounded ?? false, name: null, task: null, model: null },
+            : {
+                _tag: 'Started',
+                background: value.is_backgrounded ?? false,
+                name: null,
+                task: null,
+                model: null,
+                ...('task_id' in value && value.task_id !== undefined ? { agentId: value.task_id } : {}),
+              },
       },
     ])
   if (value.type === 'system' && 'tool_use_id' in value)

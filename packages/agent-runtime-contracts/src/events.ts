@@ -29,6 +29,8 @@ const SubagentActivity = Schema.Union([
     task: Schema.NullOr(Schema.String),
     /** The model it runs on, when the runtime knows it. */
     model: Schema.NullOr(Schema.String),
+    /** The CLI's own id for it (Claude's `task_id`), which a later message to it names (`SendMessage { to }`). */
+    agentId: Schema.optionalKey(Schema.String),
   }),
   Schema.TaggedStruct('Ended', { state: Schema.Literals(['finished', 'failed', 'cancelled']), text: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct('Backgrounded', {}),
