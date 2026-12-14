@@ -224,6 +224,9 @@ export const panelClasses = {
     maxWidth: '100%',
     boxSizing: 'border-box',
     gap: 0.25,
+    // The track that used to hold the segments made the group 32 px tall, the search field's own height; plain
+    // segments keep it so the filter field and the control beside it stay one height.
+    minHeight: '32px',
   }),
   segment,
   /** A labelled checkbox: the whole row is the target, the box is the preset's (`input[type="checkbox"]`). */
