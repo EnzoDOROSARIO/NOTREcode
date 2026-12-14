@@ -22,6 +22,9 @@ docs/reference/operations.md
 .notrecode/test-remote-files
 # Burst precheck receipts prove one executor's commit and are read by the integrator, never landed.
 .notrecode/burst/
+# A preflight stamp proves one workspace's own run: the gate reads it there, and a committed one sits outside every
+# workspace package, which tsrs refuses in the whole-repository typecheck (l-comp-4f-panel, refused at 1119).
+.notrecode/preflight/
 # The payload bench builds its fixture once and caches it: 9 MB of a generated thread, never checked in.
 verification/bench/payload/.cache/
 # Alchemy writes its bundle, logs and version check next to the stack it deploys (state lives in the account).
