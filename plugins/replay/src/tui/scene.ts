@@ -78,6 +78,8 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['ui.statusItems'], fields: ['threadId'] },
   // The thread cards plugins declare through `ui.contributions`: each query names the open thread, nothing else.
   { operations: ['workstream.board'], fields: ['threadId'] },
+  // The delegation column's rows: the open thread, and nothing else leaves the session.
+  { operations: ['delegation.threadSubagents'], fields: ['threadId'] },
   { operations: ['reviews.waiting'], fields: ['threadId'] },
   { operations: ['todos.get'], fields: ['threadId'] },
   { operations: ['questions.board'], fields: ['threadId'] },
