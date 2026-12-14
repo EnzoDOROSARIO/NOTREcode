@@ -21,7 +21,7 @@ export const checkpointsBuiltin = {
   config: CheckpointsConfig,
   manifest: { area: 'data' as const, tags: ['vcs', 'storage'] as const, requires: { plugins: ['runs', 'threads'] } },
   load: async (config: CheckpointsConfig) => {
-    const { checkpointsPlugin } = await import('./index.ts')
-    return [checkpointsPlugin(config)]
+    const { entryPlugin } = await import('./entry-plugin.ts')
+    return [entryPlugin(config)]
   },
 }
