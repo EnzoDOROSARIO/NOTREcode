@@ -39,7 +39,6 @@
     "plugins/fleet": 1,
     "plugins/fork-sync": 4,
     "plugins/goals": 9,
-    "plugins/host-monitor": 2,
     "plugins/host-open": 4,
     "plugins/inbox": 16,
     "plugins/inspect": 4,
