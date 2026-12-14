@@ -376,7 +376,7 @@ unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its fa
   if $CACHE vitest --project unit --trust signed "$@" >"$G/$n.cache.json" 2>"$G/$n.cache.err"; then cp "$G/$n.cache.json" "$G/$n.log"; return 0; fi
   failed=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).failed.join(" "))}catch{process.exit(1)}' "$G/$n.cache.json") || failed=$*
   [ -z "${failed// /}" ] && failed=$*
-  timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" $failed >"$G/$n.log" 2>&1
+  timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" $failed >"$G/$n.log" 2>&1
 }
 # floor_first <runner>...: runs the floor with `<runner> floor <files>`, never deadline-cut → $G/tests.floor.rc; the files
 # it ran count in $G/tests.ran, and $G/tests.extra.start is the point from which the deadline may end the step.
@@ -396,7 +396,7 @@ extra_done() {
 }
 plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by $RUNTO
   local n=$1; shift
-  timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" "$@" >"$G/$n.log" 2>&1
+  timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" "$@" >"$G/$n.log" 2>&1
 }
 
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
@@ -624,6 +624,21 @@ known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (i
   done <"$G/$n.known"
 }
 
+# F1's decision, shadow only (2026-12-14): the gate's own vitest run and its rerun each leave vitest's JSON report beside
+# their log (`--reporter=json --outputFile.json`), and triage puts that pair to flake-decision-main.ts. The verdict is
+# written down only: the gate's rc, its refusal and its record never read it until the wiring is proven. A run that left
+# no report (sharded across hosts, served from the cache, or rerun alone) says so instead of guessing.
+FLAKE_DECISION=${LAND_FLAKE_DECISION:-plugins/integration-queue/src/flake-decision-main.ts}
+flake_shadow() { # flake_shadow <gate> <first report> [<retry report>] → one line: the verdict, or why there is none
+  local n=$1 first=$2 retry=${3:-} out rc
+  local -a args=(decide --kind "$n" --first "$first")
+  [ -f "$first" ] || { echo "skipped: the $n run wrote no vitest JSON (sharded, served from the cache, or rerun alone)"; return 0; }
+  [ -f "$retry" ] && args+=(--retry "$retry")
+  args+=(--quarantine tooling/quarantine/quarantine.json --platform "$(uname -s | tr '[:upper:]' '[:lower:]')")
+  out=$(timeout 60 node "$FLAKE_DECISION" "${args[@]}" 2>&1); rc=$?
+  printf '%s' "${out:-node exited $rc}" | tr '\n' ' ' | cut -c1-400
+}
+
 triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
@@ -648,7 +663,7 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     if [ "$n" = tests ] && [ -f "$RERUN_ALONE" ]; then
       bash "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1; rr=$?
     else
-      timeout 1800 pnpm exec vitest run --maxWorkers=1 $files >"$G/$n-rerun.log" 2>&1; rr=$?
+      timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1; rr=$?
       echo "RERAN lander" >"$G/$n.rerunwhere"
     fi
     failing_ids "$G/$n-rerun.log" >"$G/$n.rerun"
@@ -662,6 +677,14 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
   # entry older than 14 days).
   while IFS= read -r id; do [ -n "$id" ] && printf '%s line=%s %s\n' "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")" "$id" >>"$FLAKES"; done <"$G/$n.flaky"
+  # F1's shadow: the pair decides per failed test (a flake, a quarantine hit, already red on the base, this line's own
+  # red) and its answer is logged beside the gate's own flaky=N — in this note, in the refusal line and in select.note.
+  local shadow; shadow=$(flake_shadow "$n" "$G/$n.vitest.json" "$G/$n-rerun.vitest.json")
+  if [ -n "$shadow" ]; then
+    TESTNOTE="$TESTNOTE; $n: flake-shadow $shadow"
+    printf '%s\n' "$shadow" >"$G/$n.shadow"
+    printf '%s %s flake-shadow %s\n' "$(date '+%F %T')" "$n" "$shadow" >>"$G/select.note"
+  fi
   old=$(grep -cxF -f "$G/reds.main" "$G/$n.failing"); new=$(wc -l <"$G/$n.new" | tr -d ' '); flaky=$(wc -l <"$G/$n.flaky" | tr -d ' ')
   if [ "$new" = 0 ] && { [ "$old" = 0 ] || [ "${LAND_STRICT_REDS:-0}" != 1 ]; }; then
     echo 0 >"$G/$n.rc"
@@ -872,6 +895,9 @@ red_line() { # red_line <step> → the one line a refusal names that red step by
   case $n in tests|system)  # a test gate's verdict names a failing test id, never a log line
     line=$(failing_ids "$G/$n.log" | head -1 | cut -c1-200)
     [ -s "$G/$n.new" ] && line="reds new=$(wc -l <"$G/$n.new" | tr -d ' ') already-red-on-main=$(grep -cxF -f "$G/reds.main" "$G/$n.failing") flaky=$(wc -l <"$G/$n.flaky" | tr -d ' '); first new: $(head -1 "$G/$n.new" | cut -c1-160); reran alone on $(rerun_where "$n")"
+    # F1's shadow verdict sits beside the gate's own count: the number answers "how many", this line names what the
+    # decision made of each one. It never changes the refusal.
+    [ -s "$G/$n.shadow" ] && line="$line; flake-shadow $(cat "$G/$n.shadow")"
     [ -z "$line" ] && line="vitest exited $(cat "$G/$n.rc") without naming a failing test (gate-logs/$n.log)"
     echo "$line"; return ;;
   esac
@@ -1036,7 +1062,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   if regate_runs features; then gs features node --run features:check; else regate_reuse features; fi
   if regate_runs tests; then gm tests unit_tests; else regate_reuse tests; fi
   if regate_runs system; then
-    gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+    gm system pnpm exec vitest run --project system --maxWorkers=2 --reporter=default --reporter=json "--outputFile.json=$G/system.vitest.json" $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
   else regate_reuse system; fi
   fast_wait
   set +m

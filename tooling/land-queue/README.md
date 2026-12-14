@@ -261,7 +261,11 @@ decides each failed test (the same configuration rerun passed it, a quarantine e
 reproduces it, or it is this line's own red), the shell appends one `waived=<signature>|<test id>` token per acceptance,
 separated by `;;`, and `parseWaived` keeps them in the record's `waived` array. An older line has none, which decodes as
 no waiver. A waiver is a known doubt, not a pass: the escaped-regression metric counts the line if that signature later
-causes a revert.
+causes a revert. Wired shadow first (2026-12-14): `land-git.sh`'s triage has the gate's own run and the rerun write
+vitest's JSON (`--reporter=json --outputFile.json`), puts that pair to the CLI and logs its verdict beside the gate's
+own `flaky=N` (the note, the refusal line and `select.note`); the CLI reads a vitest report directly, so the shell never
+re-implements the failed ids or the frames. Nothing reads the verdict yet: no `waived=` token and no rc. `test/flake-shadow-stub.sh`
+proves the wiring; a run that left no report (sharded, cache-served, rerun alone) says so instead of guessing.
 
 A refusal also carries what a helper needs to fix it without an ssh roundtrip (after land's `repro`): the verdict ends with
 `repro=<sha> <command>`, the staged commit and one command that installs then reruns exactly the red step (the failing test

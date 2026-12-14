@@ -130,6 +130,46 @@ describe('the flake decision CLI', () => {
 
       const usage = yield* call(['decide', '--first', 'first.json'])
       assert.strictEqual(usage.exitCode, 64, 'a call with no quarantine file is a usage error, never a silent pass')
+
+      // The gate shell writes vitest's own JSON report (`--reporter=json --outputFile.json`), not this tool's run shape:
+      // one input contract, so the shell never re-implements the failed ids, the first assertion or the frames.
+      yield* write('vitest-first.json', {
+        testResults: [
+          {
+            name: '/tmp/land-wt/apps/tui/test/pairing.test.ts',
+            status: 'failed',
+            assertionResults: [
+              {
+                ancestorTitles: ['the terminal pairing'],
+                title: 'shows its lease in the status line',
+                fullName: 'the terminal pairing shows its lease in the status line',
+                status: 'failed',
+                failureMessages: ['AssertionError: expected 2 to be 1\n    at apps/tui/test/pairing.test.ts:12:7'],
+              },
+            ],
+          },
+        ],
+      })
+      yield* write('vitest-retry.json', {
+        testResults: [{ name: '/tmp/land-wt/apps/tui/test/pairing.test.ts', status: 'passed', assertionResults: [] }],
+      })
+      const report = yield* call([
+        'decide',
+        '--first',
+        'vitest-first.json',
+        '--retry',
+        'vitest-retry.json',
+        '--quarantine',
+        'quarantine-empty.json',
+        '--platform',
+        'darwin',
+        '--now',
+        '2026-12-14',
+      ])
+      assert.strictEqual(report.exitCode, 0, 'a vitest report is read as the run it printed')
+      assert.match(report.out, /^waived-rerun [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > the terminal pairing > shows its lease in the status line$/mu)
+      const noPlatform = yield* call(['decide', '--first', 'vitest-first.json', '--quarantine', 'quarantine-empty.json', '--now', '2026-12-14'])
+      assert.strictEqual(noPlatform.exitCode, 64, 'a vitest report without a platform is a usage error, never a guess')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

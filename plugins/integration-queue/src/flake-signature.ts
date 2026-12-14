@@ -1,4 +1,5 @@
 import { ContentHash } from '@notrecode/kernel/hash'
+import { Schema } from 'effect'
 
 /**
  * F1, the flaky half: a failed test shard is rerun once in *exactly* the configuration that failed it (same command,
@@ -297,7 +298,80 @@ const qualify = (input: {
 }
 
 /**
+ * vitest's `--reporter=json` report (`--outputFile.json`), as the gate's own shell writes it beside a run's log. The gate
+ * never re-implements failed ids, the first assertion or the frames: this one decoder turns the report into a
+ * `FailureRun`. `testResults` only, the fields the decision reads; a newer vitest keeps them (a report this cannot read is
+ * a usage error, never a silent pass).
+ */
+export const VitestReport = Schema.Struct({
+  testResults: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      status: Schema.String,
+      assertionResults: Schema.Array(
+        Schema.Struct({
+          ancestorTitles: Schema.Array(Schema.String),
+          title: Schema.String,
+          fullName: Schema.String,
+          status: Schema.String,
+          failureMessages: Schema.optional(Schema.Array(Schema.String)),
+        }),
+      ),
+    }),
+  ),
+})
+export type VitestReport = typeof VitestReport.Type
+
+/** A report's test file as the repo names it: vitest writes absolute paths from whichever worktree ran it. */
+const reportPath = (file: string) => {
+  const roots = sourceRoots.map(root => file.indexOf(`/${root}`)).filter(index => index >= 0)
+
+  return roots.length === 0 ? file : file.slice(Math.min(...roots) + 1)
+}
+
+/**
+ * One vitest report as the failure run the decision reads: the failed test ids (`path > describe > it`), each one's first
+ * assertion message and its stack frames. A file that failed without a failed assertion (an import that throws) is one
+ * failed test named by its path, with no message: it is still a red the rerun must answer.
+ */
+const fromVitest = (input: { readonly report: VitestReport; readonly kind: FailureRun['kind']; readonly platform: string }): FailureRun => {
+  const failed: Array<string> = []
+  const messages: Record<string, string> = {}
+  const frames: Record<string, ReadonlyArray<string>> = {}
+  for (const file of input.report.testResults) {
+    const path = reportPath(file.name)
+    const assertions = file.assertionResults.filter(assertion => assertion.status === 'failed')
+    if (assertions.length === 0) {
+      if (file.status === 'passed') continue
+      failed.push(path)
+      continue
+    }
+    for (const assertion of assertions) {
+      // vitest's `fullName` joins the titles with spaces; the gate's ids use `path > describe > it`, as its FAIL lines do.
+      const id = [path, ...assertion.ancestorTitles, assertion.title].join(' > ')
+      failed.push(id)
+      const text = (assertion.failureMessages ?? []).join('\n')
+      messages[id] = text.split('\n').find(line => line.trim() !== '') ?? ''
+      frames[id] = text.split('\n').filter(line => line.includes('/'))
+    }
+  }
+
+  return { kind: input.kind, failed, messages, frames, platform: input.platform }
+}
+
+/**
  * F1's decision, one export so the gate, the CLI and the quarantine rules read one implementation: signatures from what
  * the runner printed, the retry decision, the batch tolerance, and whether a quarantine entry covers a signature.
  */
-export const Flakes = { tolerance, normalizeMessage, normalizeFrame, signatureOf, signaturesOf, decide, qualify, removable, waivable } as const
+export const Flakes = {
+  tolerance,
+  normalizeMessage,
+  normalizeFrame,
+  signatureOf,
+  signaturesOf,
+  decide,
+  qualify,
+  removable,
+  waivable,
+  fromVitest,
+} as const
