@@ -1,4 +1,5 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { entries as catalogRows } from './exposures.ts'
 import { backlogMentions } from './mentions.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
@@ -215,6 +216,8 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
       const mentions = yield* backlogMentions(id => backlog.get(id))
 
       return [
+        // The harness catalog's rows moved here (composition wave 6c): `defaults: true` keeps `mcp.defaultExposures: false` dropping them.
+        whenLoaded(exposeTools({ name: 'backlog-catalog', defaults: true, entries: catalogRows })),
         DecisionCallers.declare({
           plugin: 'backlog',
           callers: [
