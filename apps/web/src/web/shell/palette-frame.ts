@@ -87,6 +87,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   object: inputs.palette.object,
                   objectOnly: inputs.palette.objectOnly,
                   sheet: inputs.palette.objectOnly && inputs.phone,
+                  capture: inputs.palette.capture,
                 },
                 onEmit: event =>
                   Match.typeTags<typeof event, M>()({

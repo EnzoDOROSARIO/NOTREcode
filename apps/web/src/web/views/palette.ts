@@ -59,6 +59,17 @@ export const PaletteAction = Schema.Union([
   }),
   /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */
   Schema.TaggedStruct('Page', { name: Schema.String, input: Schema.Json }),
+  /**
+   * A scope's create row (`PaletteScope.capture`): the operation the typed text becomes, with its input built, so the
+   * palette runs it and keeps the rows on screen to confirm what it made.
+   */
+  Schema.TaggedStruct('Capture', {
+    scope: Schema.String,
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    /** The answer's items at a path (default: the answer itself), as the scope's declaration names it. */
+    list: Schema.optionalKey(Schema.String),
+  }),
 ])
 export type PaletteAction = typeof PaletteAction.Type
 
@@ -77,10 +88,28 @@ export const PaletteState = Schema.Struct({
   object: Schema.NullOr(RowObject),
   /** The object's actions are the whole list (Mod+.), rather than Everything's first group (⌘K on its row). */
   objectOnly: Schema.Boolean,
+  /** A scope's create the next body runs at once (`PaletteAction.Capture`), or null. */
+  capture: Schema.NullOr(
+    Schema.Struct({
+      scope: Schema.String,
+      operation: Schema.String,
+      input: Schema.Record(Schema.String, Schema.Json),
+      list: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 export type PaletteState = typeof PaletteState.Type
 
-export const paletteInitial: PaletteState = { open: false, query: '', tool: '', error: '', revision: 0, object: null, objectOnly: false }
+export const paletteInitial: PaletteState = {
+  open: false,
+  query: '',
+  tool: '',
+  error: '',
+  revision: 0,
+  object: null,
+  objectOnly: false,
+  capture: null,
+}
 
 /** What the shell reads for the palette's rows: the thread it acts on and what that thread can do now. */
 export const PaletteContext = Schema.Struct({
@@ -138,7 +167,14 @@ export class Palette {
   /** Opens the palette, or reseeds the open one: a new revision is a fresh body with this seed. */
   static seeded(
     state: PaletteState,
-    seed: { readonly query?: string; readonly tool?: string; readonly error?: string; readonly object?: RowObject | null; readonly objectOnly?: boolean },
+    seed: {
+      readonly query?: string
+      readonly tool?: string
+      readonly error?: string
+      readonly object?: RowObject | null
+      readonly objectOnly?: boolean
+      readonly capture?: PaletteState['capture']
+    },
   ): PaletteState {
     // A reseed (a typed query, a form, a refusal) keeps the row it opened on, so the form's Back returns to its actions.
     return {
@@ -149,6 +185,7 @@ export class Palette {
       revision: state.revision + 1,
       object: seed.object === undefined ? state.object : seed.object,
       objectOnly: seed.objectOnly ?? state.objectOnly,
+      capture: seed.capture ?? null,
     }
   }
 }

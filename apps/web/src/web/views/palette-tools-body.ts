@@ -339,6 +339,8 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     OpenTool: notRunHere,
     Page: notRunHere,
     SwitchThread: notRunHere,
+    // The palette body runs a scope's create itself, so it stays open to confirm what it made (`CaptureTo`).
+    Capture: notRunHere,
   })
 
 /** The generated actions: their fields, the input a form stands for, the call and its answer. */

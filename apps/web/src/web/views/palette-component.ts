@@ -12,7 +12,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { loadedShellActions, loadShellActions, PaletteContext } from './palette.ts'
-import { commandsOnly, everything, objectPage, PaletteRows } from './palette-rows.ts'
+import { commandsOnly, everything, objectPage, capturePage, PaletteRows } from './palette-rows.ts'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
 import { RowObject } from './row-object.ts'
 import { rowActions } from './row-actions.ts'
@@ -23,6 +23,7 @@ import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { PickOption, ToolCatalog } from './palette-tool-catalog.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 import { descriptionNodes, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
+import { captureItems } from './palette-capture.ts'
 
 /**
  * The command palette's body as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the query, the rows and the
@@ -45,6 +46,15 @@ export const PaletteProps = Schema.Struct({
   objectOnly: Schema.Boolean,
   /** Drawn as a phone's bottom sheet: the rows are the choices, so the query field waits for a tap instead of opening the keyboard. */
   sheet: Schema.Boolean,
+  /** A scope's create to run at once (`PaletteAction.Capture`), with the text still in the field; null otherwise. */
+  capture: Schema.NullOr(
+    Schema.Struct({
+      scope: Schema.String,
+      operation: Schema.String,
+      input: Schema.Record(Schema.String, Schema.Json),
+      list: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 export type PaletteProps = typeof PaletteProps.Type
 
@@ -60,6 +70,8 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   /** A row that opens a nested page (`Change theme…`): its rows alone, under its title, with an empty field. */
   PageOpened: { page: Schema.String, title: Schema.String },
   ScopesFound: { query: Schema.String, read: ScopesRead },
+  /** A scope's create answered: the items it made, drawn in place to open each (`PaletteScope.capture`). */
+  Captured: { scope: Schema.String, items: Schema.Array(Schema.Json) },
   ToolsLoaded: { tools: Schema.Array(PaletteTool) },
   ActionsLoaded: {},
   RowsRead: { name: Schema.String, answer: Schema.Json },
@@ -214,6 +226,43 @@ export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
               : PaletteMessage.ToolFailed({ message: answer._tag === 'Failed' ? answer.message : answer.state }),
           ),
           Effect.catch(error => Effect.succeed(PaletteMessage.ToolFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * A scope's create (`PaletteScope.capture`): the operation its row named, run with the input the declaration built — the
+ * typed title and, from a column's row, its status — answered as the items it made, so the palette confirms them in place
+ * rather than closing on a write nobody sees (`PaletteAction.Capture`).
+ */
+export class CaptureTo extends Command.Service<CaptureTo>()('palette/CaptureTo', {
+  args: {
+    scope: Schema.String,
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    list: Schema.optionalKey(Schema.String),
+  },
+  success: PaletteMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({
+        scope,
+        operation,
+        input,
+        list,
+      }: {
+        readonly scope: string
+        readonly operation: string
+        readonly input: Record.ReadonlyRecord<string, Schema.Json>
+        readonly list?: string
+      }) =>
+        captureItems({ client, operation, input, list }).pipe(
+          Effect.map(items => PaletteMessage.Captured({ scope, items })),
+          Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )
@@ -503,6 +552,8 @@ const PaletteModel = Schema.Struct({
   picks: Schema.Record(Schema.String, Schema.Array(PickOption)),
   result: Schema.NullOr(ToolResult),
   running: Schema.Boolean,
+  /** What a scope's create made at this open, and the scope it belongs to; `null` until one runs. */
+  captured: Schema.NullOr(Schema.Struct({ scope: Schema.String, items: Schema.Array(Schema.Json) })),
 })
 type PaletteModel = typeof PaletteModel.Type
 
@@ -549,6 +600,7 @@ export const paletteRows = (model: PaletteModel, context: PaletteContext, object
       scoped: model.scopedQuery === model.query.trim() ? model.scoped : { scopes: model.scoped.scopes, rows: {} },
       scope: model.scope,
       object: objectRowsOf(model, object),
+      ...(model.captured === null ? {} : { captured: model.captured }),
     }),
   )
 
@@ -600,10 +652,27 @@ export const PaletteNoDeps = PaletteDef.make({
       picks: {},
       result: null,
       running: false,
+      captured: null,
     })
     const rows = rowReads(seeded.model, $.props.context)
     const opened = seeded.evolve({ asked: rows.asked })
-    const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : []), ...rows.commands]
+    const capture = $.props.capture
+    const reads = [
+      LoadTools.make(),
+      ...(loadedShellActions() === undefined ? [LoadActions.make()] : []),
+      ...rows.commands,
+      // A scope's create the shell seeded (`PaletteAction.Capture`): its rows confirm what it made in place.
+      ...(capture === null
+        ? []
+        : [
+            CaptureTo.make({
+              scope: capture.scope,
+              operation: capture.operation,
+              input: capture.input,
+              ...(capture.list === undefined ? {} : { list: capture.list }),
+            }),
+          ]),
+    ]
     const search = [ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId })]
     // A form opened by a command takes its own focus as it mounts; the rows start in the query field, except on a sheet.
     return $.props.tool === '' && !$.props.sheet
@@ -629,6 +698,13 @@ export const PaletteNoDeps = PaletteDef.make({
     PrefixPicked: ($, { prefix }) => $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Typed({ value: prefix }))),
     PageOpened: ($, { page, title }) =>
       $.evolve({ scope: page, pageTitle: title, query: '', active: '' }).run(
+        ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
+        HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+      ),
+    // A scope's create answered: the field clears, and the items it made lead the rows to open each; a refusal keeps the
+    // text where it was, so it can be fixed and sent again.
+    Captured: ($, { scope, items }) =>
+      $.evolve({ captured: { scope, items }, scope: everything, pageTitle: '', query: '', active: '', loading: false, error: '' }).run(
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
@@ -670,7 +746,10 @@ export const PaletteNoDeps = PaletteDef.make({
           $.model.scope === everything ||
           $.model.scope === commandsOnly ||
           $.model.scope.startsWith('page:') ||
-          read.scopes.some(scope => scope.id === $.model.scope)
+          // A quick add stays open while its scope is still on offer: its plugin turned off falls back to Everything.
+          read.scopes.some(scope =>
+            $.model.scope.startsWith('capture:') ? scope.capture !== undefined && capturePage(scope.id) === $.model.scope : scope.id === $.model.scope,
+          )
             ? $.model.scope
             : everything,
       })
@@ -842,8 +921,13 @@ export const PaletteNoDeps = PaletteDef.make({
           ]
 
     const rowView = (row: BoundPaletteRow) => {
-      // A row's own keys (a focused row's primary and secondary action) before the page-wide key of its command.
-      const shortcut = row.keys === undefined || row.keys.length === 0 ? shortcutFor(row.command.id) : { keys: row.keys, action: row.label, commands: [] }
+      // A row that opens a nested page runs nothing itself, so it prints no key: the chevron says what it does.
+      const shortcut =
+        row.opens !== undefined
+          ? undefined
+          : row.keys === undefined || row.keys.length === 0
+            ? shortcutFor(row.command.id)
+            : { keys: row.keys, action: row.label, commands: [] }
       return h.button
         .key(row.key)
         .attr('type', 'button')
@@ -875,8 +959,13 @@ export const PaletteNoDeps = PaletteDef.make({
 
     const scopes = model.scoped.scopes
     const chosenScope = scopes.find(scope => scope.id === model.scope)
+    /** The quick add of a scope's `capture` this body shows, while `scope` is its page (`capture:<scope id>`). */
+    const captureScope = scopes.find(scope => scope.capture !== undefined && capturePage(scope.id) === model.scope)
+    const capture = captureScope?.capture
     const emptyText = () => {
       if (model.loading) return 'Searching…'
+      // The quick add says what to type in its placeholder: an empty line under it would say it twice.
+      if (capture !== undefined) return ''
       if (chosenScope !== undefined && typed === '') return `Type to search ${chosenScope.title.toLowerCase()}.`
       return chosenScope === undefined ? 'No commands or threads match.' : `No ${chosenScope.title.toLowerCase()} match.`
     }
@@ -892,12 +981,13 @@ export const PaletteNoDeps = PaletteDef.make({
             h.p.class(overlayStyles.heading).children(section.heading),
             h.div.class(overlayStyles.group).children(...section.rows.map(rowView)),
           ]),
-          ...(rows.length === 0 ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())] : []),
+          ...(rows.length === 0 && emptyText() !== '' ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())] : []),
         )
 
     const tabId = (id: string) => {
       if (id === everything) return 'everything'
       if (id === commandsOnly) return 'commands'
+      if (id.startsWith('capture:')) return 'capture'
       return id.startsWith('page:') ? 'page' : id.replace(/[^A-Za-z0-9_-]/gu, '-')
     }
 
@@ -925,6 +1015,7 @@ export const PaletteNoDeps = PaletteDef.make({
             ...scopes.map(scope => tab(scope.id, scope.title, scope.prefix === undefined ? undefined : `${scope.prefix}:`)),
             ...(model.scope === commandsOnly ? [tab(commandsOnly, 'Commands', commandsOnly)] : []),
             ...(model.scope.startsWith('page:') ? [tab(model.scope, model.pageTitle)] : []),
+            ...(captureScope === undefined ? [] : [tab(model.scope, capture?.title ?? model.pageTitle)]),
           ),
         h.button
           .attr('type', 'button')
@@ -961,7 +1052,7 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('aria-hidden', 'true')
         .children(
           h.span.class(styles.hint).children(h.kbd.class(styles.key).children('↑'), h.kbd.class(styles.key).children('↓'), 'Navigate'),
-          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : 'Open'),
+          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : capture === undefined ? 'Open' : 'Add'),
           ...(onObject
             ? [h.span.class(styles.hint).children(h.kbd.class(styles.key).children(keyLabel('Mod', apple)), h.kbd.class(styles.key).children('↵'), 'Secondary')]
             : []),
@@ -1143,12 +1234,26 @@ export const PaletteNoDeps = PaletteDef.make({
               .attr('id', 'palette-input')
               .class(styles.input)
               .attr('type', 'text')
-              .attr('aria-label', chosenScope === undefined ? 'Search commands and threads' : `Search ${chosenScope.title.toLowerCase()}`)
+              .attr(
+                'aria-label',
+                capture === undefined
+                  ? chosenScope === undefined
+                    ? 'Search commands and threads'
+                    : `Search ${chosenScope.title.toLowerCase()}`
+                  : capture.title,
+              )
               .attr('role', 'combobox')
               .attr('aria-expanded', 'true')
               .attr('aria-controls', 'palette-list')
               .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
-              .attr('placeholder', chosenScope === undefined ? 'Search threads, messages and commands…' : `Search ${chosenScope.title.toLowerCase()}…`)
+              .attr(
+                'placeholder',
+                capture !== undefined
+                  ? capture.hint
+                  : chosenScope === undefined
+                    ? 'Search threads, messages and commands…'
+                    : `Search ${chosenScope.title.toLowerCase()}…`,
+              )
               .value(model.query)
               .on('input', ({ value }) => PaletteMessage.Typed({ value }))
               .on(
@@ -1190,5 +1295,5 @@ export const PaletteNoDeps = PaletteDef.make({
 
 /** The palette on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
 export const PaletteBody = PaletteNoDeps.pipe(
-  Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer, ReadPicks.layer]),
+  Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer, ReadPicks.layer, CaptureTo.layer]),
 )

@@ -2840,6 +2840,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.OpenedPalette({ from: '' }), call.m.PaletteRan({ action: { _tag: 'OpenTool', operation: call.input.operation } })],
   }),
   action({
+    name: 'palette.capture',
+    affects: ['kernel'],
+    // The rows that create are the scope's own (`PaletteScope.capture`, a plugin's data): the palette offers no create
+    // for a tab that declares none, and the backlog tab's rows send this verb with the input its declaration built.
+    paletteless: "a scope's own create row runs it, with the operation its declaration names",
+    title: 'Add to a plugin from the palette',
+    description:
+      "Runs the operation a palette scope's capture declares (`PaletteScope.capture`) on the typed text, and keeps the palette open to confirm what it made. A plugin's tab declares its own create row, so call that row's command with its `scope`, `operation` and `input`. Runs only when the user asked.",
+    input: Schema.Struct({
+      scope: Schema.String.check(Schema.isNonEmpty()),
+      operation: Schema.String.check(Schema.isNonEmpty()),
+      input: Schema.Record(Schema.String, Schema.Json),
+    }),
+    run: call => [call.m.PaletteRan({ action: { _tag: 'Capture', scope: call.input.scope, operation: call.input.operation, input: call.input.input } })],
+  }),
+  action({
     name: 'overlays.dismiss',
     affects: [WebPaths.overlays],
     when: snapshot => snapshot.overlays.length > 0,

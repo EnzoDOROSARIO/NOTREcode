@@ -75,6 +75,11 @@ const rowBindings = {
   Reject: () => ({ id: WebCommands.id('approval.reject'), input: {} }),
   Interrupt: () => ({ id: WebCommands.id('run.interrupt'), input: {} }),
   OpenTool: (action: Extract<PaletteAction, { _tag: 'OpenTool' }>) => ({ id: WebCommands.id('palette.tool'), input: { operation: action.operation } }),
+  // A scope's create row names the one verb that runs it, with the input the scope's declaration built for this text.
+  Capture: (action: Extract<PaletteAction, { _tag: 'Capture' }>) => ({
+    id: WebCommands.id('palette.capture'),
+    input: { scope: action.scope, operation: action.operation, input: action.input },
+  }),
   RunTool: () => 'A tool form runs its operation itself; `page.palette.tool` is what opens that form, from its operation id.',
   Operation: () => 'A plugin page command runs its operation itself; its palette row names that command (`page.<plugin>.<name>`).',
 } satisfies { readonly [Tag in PaletteAction['_tag']]: (action: Extract<PaletteAction, { _tag: Tag }>) => PaletteCommand | string }

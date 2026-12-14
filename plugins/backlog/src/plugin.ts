@@ -41,7 +41,7 @@ import {
   operations,
 } from './contracts.ts'
 import { makeBacklog } from './service.ts'
-import { BacklogSettings } from './settings.ts'
+import { BacklogSettings, defaultColumns } from './settings.ts'
 import { backlogDispatchOrder, executorDispatchContributions } from './executor-dispatch.ts'
 import { makeStore, migrations } from './store.ts'
 import { syncSource } from './sync.ts'
@@ -363,7 +363,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
             boardPanel,
             boardLauncher,
             backlogMentionSource,
-            backlogPaletteScope,
+            backlogPaletteScope(settings.columns ?? defaultColumns),
             backlogItemRowKind,
             addCommand,
             addMessageMenuItem,

@@ -3,6 +3,7 @@ import { Record, type Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
+import { MentionTemplating } from './mention-templates.ts'
 import { PaletteScopes, type ScopeRow } from './palette-scopes.ts'
 import { ToolCatalog } from './palette-tool-catalog.ts'
 import type { PaletteTool } from './palette-tools.ts'
@@ -212,9 +213,16 @@ const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boo
   return rows.filter(row => wordsStart(normalized, row.description))
 }
 
+/** A JSON object: the targets a command's nested input (a panel's params) fills. */
+const isJsonObject = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A target in a command's input: a string that holds `{target}` yields it, and an object's values fill the same way. */
+const openValue = (value: Schema.Json, target: string): Schema.Json =>
+  typeof value === 'string' ? value.replaceAll('{target}', target) : isJsonObject(value) ? Record.map(value, nested => openValue(nested, target)) : value
+
 /** A scope's `open` input with `{target}` filled in its strings: the page command a pick runs. */
-const openInput = (input: Record.ReadonlyRecord<string, Schema.Json>, target: string): Schema.Json =>
-  Record.map(input, value => (typeof value === 'string' ? value.replaceAll('{target}', target) : value))
+const openInput = (input: Record.ReadonlyRecord<string, Schema.Json>, target: string): Schema.Json => Record.map(input, value => openValue(value, target))
 
 const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: string): ReadonlyArray<PaletteRow> =>
   rows.map(row => ({
@@ -257,6 +265,122 @@ const operationsRow = (query: string, count: number): ReadonlyArray<PaletteRow> 
 
 /** The nested page of one row's actions (Mod+.): a page, so the tabs, Backspace and Esc treat it as one. */
 export const objectPage = 'page:object'
+
+/** The quick-add page of one scope's `capture` (`PaletteScope.capture`): its columns, and the title typed so far. */
+export const capturePage = (scope: string) => `capture:${scope}`
+
+/** A letter or a digit: a query with none (`/`, `@`) names no word to create from. */
+const namesWords = (query: string) => /[\p{L}\p{N}]/u.test(query)
+
+/** Nothing the query names exactly: the words of a row that would be a create's duplicate are the same text. */
+const exactMatch = (rows: ReadonlyArray<{ readonly label: string }>, query: string) => {
+  const needle = query.trim().toLowerCase()
+  return rows.some(row => row.label.trim().toLowerCase() === needle)
+}
+
+/** What one `capture.input` holds for a typed text: `text` always, `status` from a column's row. */
+const captureInput = (
+  input: Record.ReadonlyRecord<string, Schema.Json>,
+  text: string,
+  status: string | undefined,
+): Record.ReadonlyRecord<string, Schema.Json> => ({ ...input, text, ...(status === undefined ? {} : { status }) })
+
+/**
+ * The row that turns the typed text into an item (`PaletteScope.capture`), or none: the scope declares no create, the
+ * field is empty, the query names no word, or a row already answers it exactly (typing a title that exists opens it).
+ */
+const createRows = (input: {
+  readonly scope: PaletteScope
+  readonly query: string
+  readonly group: string
+  /** The rows the query already lists: a create appears only when none names the text exactly. */
+  readonly listed: ReadonlyArray<{ readonly label: string }>
+}): ReadonlyArray<PaletteRow> => {
+  const capture = input.scope.capture
+  const query = input.query.trim()
+  if (capture === undefined || query === '' || !namesWords(query) || exactMatch(input.listed, query)) return []
+  const label = MentionTemplating.filled(capture.label, { row: { query }, now: 0 })[0]
+  if (label === undefined) return []
+  return [
+    {
+      key: `capture:${input.scope.id}`,
+      label,
+      description: '',
+      keywords: '',
+      action: {
+        _tag: 'Capture',
+        scope: input.scope.id,
+        operation: capture.operation,
+        input: captureInput(capture.input, query, undefined),
+        ...(capture.list === undefined ? {} : { list: capture.list }),
+      },
+      group: input.group,
+    },
+  ]
+}
+
+/** The quick add's columns, one row each (`New backlog item`): the title typed is in the field above them. */
+const columnRows = (scope: PaletteScope, query: string): ReadonlyArray<PaletteRow> => {
+  const capture = scope.capture
+  const title = query.trim()
+  if (capture === undefined || title === '') return []
+  return capture.statuses.map(status => ({
+    key: `${capturePage(scope.id)}:${status.value}`,
+    label: status.label,
+    description: '',
+    keywords: '',
+    action: {
+      _tag: 'Capture' as const,
+      scope: scope.id,
+      operation: capture.operation,
+      input: captureInput(capture.input, title, status.value),
+      ...(capture.list === undefined ? {} : { list: capture.list }),
+    },
+    group: capture.title,
+  }))
+}
+
+/** The row that announces one made item, opening it: the scope's `open` on the item's `search.target` field. */
+const madeRows = (scope: PaletteScope, items: ReadonlyArray<Schema.Json>): ReadonlyArray<PaletteRow> => {
+  const capture = scope.capture
+  if (capture === undefined) return []
+  const targetPath = scope.search.target ?? 'id'
+  return items.flatMap(item => {
+    const label = MentionTemplating.filled(capture.made.label, { row: item, now: 0 })[0]
+    const target = MentionTemplating.textOf(MentionTemplating.fieldOf(item, targetPath))
+    if (label === undefined || target === '') return []
+    return [
+      {
+        key: `capture:${scope.id}:made:${target}`,
+        label,
+        description: MentionTemplating.filled(capture.made.detail, { row: item, now: 0 }).join(' · '),
+        keywords: '',
+        action: { _tag: 'Page' as const, name: scope.open.command.replace(/^page\./u, ''), input: openInput(scope.open.input, target) },
+        group: scope.title,
+        state: 'done',
+      },
+    ]
+  })
+}
+
+/** The row under Actions that opens a capture's quick add, for a query whose words start its title. */
+const captureActions = (scopes: ReadonlyArray<PaletteScope>, query: string): ReadonlyArray<PaletteRow> =>
+  scopes.flatMap(scope => {
+    const capture = scope.capture
+    if (capture === undefined) return []
+    if (query !== '' && !wordsStart(query, `${capture.title} ${scope.title}`)) return []
+    return [
+      {
+        key: `capture:${scope.id}:page`,
+        label: capture.title,
+        description: '',
+        keywords: `${scope.title} add create capture new`,
+        action: { _tag: 'Page' as const, name: 'palette.open', input: { query: '' } },
+        group: groups.actions,
+        opens: capturePage(scope.id),
+      },
+    ]
+  })
 
 /** The keys a row's first two actions answer, Raycast's: Enter the primary, Mod+Enter the secondary. */
 const objectKeys: ReadonlyArray<ReadonlyArray<string>> = [['Enter'], ['Mod', 'Enter']]
@@ -323,6 +447,8 @@ export class PaletteRows {
     readonly scope?: string
     /** The focused row's actions (`objectRows`), when the palette opened on one. */
     readonly object?: ReadonlyArray<PaletteRow>
+    /** What a scope's create made at this open (`PaletteAction.Capture`): its rows confirm and open each item. */
+    readonly captured?: { readonly scope: string; readonly items: ReadonlyArray<Schema.Json> }
   }): ReadonlyArray<PaletteRow> => {
     const query = input.query.trim()
     const tab = input.scope ?? everything
@@ -332,7 +458,13 @@ export class PaletteRows {
       return scopeRows(scope, rows, query === '' ? (scope.recent?.title ?? scope.title) : scope.title)
     }
     const chosen = scoped.scopes.find(scope => scope.id === tab)
-    if (chosen !== undefined) return listed(chosen, Number.POSITIVE_INFINITY)
+    // A scope's tab lists its rows, then the row that creates from what is typed when no row answers it exactly.
+    if (chosen !== undefined)
+      return [...listed(chosen, Number.POSITIVE_INFINITY), ...createRows({ scope: chosen, query, group: chosen.title, listed: scoped.rows[chosen.id] ?? [] })]
+    if (tab.startsWith('capture:')) {
+      const scope = scoped.scopes.find(scope => capturePage(scope.id) === tab)
+      return scope === undefined ? [] : columnRows(scope, query)
+    }
     if (tab === everything && query === PaletteScopes.help) return prefixRows(scoped.scopes)
     const actionsOf = (page?: string) =>
       rankRows(actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }), query)
@@ -361,9 +493,17 @@ export class PaletteRows {
       return [...scopeRows(namer, [named], namer.title), ...leading, ...actions, ...tools, ...rest]
     }
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
-    if (query !== '') return [...leading, ...actions, ...scopes, ...operationsRow(query, tools.length)]
+    const capturedScope = input.captured === undefined ? undefined : scoped.scopes.find(scope => scope.id === input.captured?.scope)
+    const capturedRows = capturedScope === undefined || input.captured === undefined ? [] : madeRows(capturedScope, input.captured.items)
+    if (query !== '') {
+      // Every scope that can create from the typed text, when nothing already answers it: the last way out of a query no
+      // row names, as Raycast's and Linear's palettes end with the create they offer.
+      const known = [...actions, ...tools, ...scoped.scopes.flatMap(scope => scoped.rows[scope.id] ?? [])]
+      const creates = scoped.scopes.flatMap(scope => createRows({ scope, query, group: scope.title, listed: known }))
+      return [...leading, ...actions, ...captureActions(scoped.scopes, query), ...scopes, ...operationsRow(query, tools.length), ...creates]
+    }
     const context = actions.filter(row => row.group === groups.context)
-    return [...leading, ...context, ...scopes, ...actions.filter(row => row.group !== groups.context)]
+    return [...capturedRows, ...leading, ...context, ...scopes, ...actions.filter(row => row.group !== groups.context), ...captureActions(scoped.scopes, query)]
   }
 
   static readonly objectRows = objectRows

@@ -1272,6 +1272,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return Match.valueTags(action, {
       OpenTool: toolForm,
       RunTool: toolForm,
+      // A scope's create (`PaletteScope.capture`): the body runs it and stays open, confirming what it made; the typed
+      // text stays in the field, so a refusal leaves it there to fix and send again.
+      Capture: (action): ShellStep =>
+        step({
+          ...model,
+          palette: Palette.seeded(model.palette, {
+            capture: action,
+            query: typeof action.input.text === 'string' ? action.input.text : '',
+          }),
+        }),
       Page: (action): ShellStep =>
         step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
       Approve: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),

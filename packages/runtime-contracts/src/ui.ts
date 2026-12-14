@@ -388,6 +388,32 @@ const PaletteScopeRows = Schema.Struct({
 /** A list of rows that need no query, under its own heading: what a scope shows before anything is typed. */
 const PaletteScopeRecent = Schema.Struct({ ...PaletteScopeRows.fields, title: Schema.NonEmptyString })
 
+/**
+ * What a scope's tab can create (`PaletteScope.capture`), as data: a typed text becomes one item of the plugin's own
+ * domain, with the quick add's columns beside it. The page knows no plugin, so a scope without `capture` offers no create
+ * row and no quick add.
+ */
+const PaletteScopeCapture = Schema.Struct({
+  /** The operation the typed title becomes: `input` plus `text` (what was typed) and, from a column row, `status`. */
+  operation: Schema.NonEmptyString,
+  input: JsonObject,
+  /** The answer's items at a path (default: the answer itself). */
+  list: Schema.optionalKey(FieldPath),
+  /** The row that turns the typed text into an item, beside the scope's rows: its first template that fills is the label. */
+  label: Schema.NonEmptyArray(Schema.String),
+  /** The row under Actions that opens the quick add, and the quick-add page's title. */
+  title: Schema.NonEmptyString,
+  /** The quick add's columns, one row each, the first the default: `value` is the `status` its row sends. */
+  statuses: Schema.NonEmptyArray(Schema.Struct({ value: Schema.String, label: Schema.NonEmptyString })),
+  /** What the quick-add page says while its title is empty. */
+  hint: Schema.NonEmptyString,
+  /**
+   * One made item's row, under the scope's title: its first template that fills over the item is the label, every `detail`
+   * template that fills the line beside it. The row opens the scope's `open` on the item's `search.target` field.
+   */
+  made: Schema.Struct({ label: Schema.NonEmptyArray(Schema.String), detail: Schema.optionalKey(MentionTemplates) }),
+})
+
 /** A letter a typed `<prefix>:` narrows the palette with; `>` is the palette's own (commands only). */
 const PaletteScopePrefix = Schema.String.check(Schema.isPattern(/^[a-z]$/))
 
@@ -399,7 +425,8 @@ const PaletteScopePrefix = Schema.String.check(Schema.isPattern(/^[a-z]$/))
  * answer whose `match` field is the target under the row's `facts`; the first `state` template that fills is the word
  * the row's mark draws (`working`, `waiting`, `failed`, `done`, `idle`). A pick runs the page command `open`, whose
  * string values `{target}` are the row's target. `prefix` (`t` for `t:`) opens the tab from the query. `needsThread`:
- * listed only while a thread tab is focused, as a file search that reads that thread's workspace.
+ * listed only while a thread tab is focused, as a file search that reads that thread's workspace. `capture` lets the tab
+ * create: a typed text becomes an item of the plugin's own domain, and its title row opens a quick add over its columns.
  */
 export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   plugin: Schema.NonEmptyString,
@@ -415,6 +442,7 @@ export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   state: Schema.optionalKey(MentionTemplates),
   open: Schema.Struct({ command: CommandSource.fields.command, input: JsonObject }),
   needsThread: Schema.optionalKey(Schema.Boolean),
+  capture: Schema.optionalKey(PaletteScopeCapture),
 })
 
 const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))

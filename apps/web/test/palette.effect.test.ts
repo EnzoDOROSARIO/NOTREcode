@@ -51,6 +51,7 @@ const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
   object: null,
   objectOnly: false,
   sheet: false,
+  capture: null,
   ...seed,
 })
 
@@ -121,6 +122,7 @@ const restingRows = () =>
       picks: {},
       result: null,
       running: false,
+      captured: null,
     },
     context,
   )
@@ -377,6 +379,7 @@ describe("the palette's prefixes, from the scopes plugins contribute", () => {
           picks: {},
           result: null,
           running: false,
+          captured: null,
         },
         context,
       )
