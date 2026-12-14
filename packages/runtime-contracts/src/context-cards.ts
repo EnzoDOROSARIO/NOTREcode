@@ -431,9 +431,12 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
  * too — a thread without a workspace is a normal state (`workspace.root` refuses it with a recovery hint), and a decorative
  * column must never banner the screen it sits under.
  */
+/** How long one card's query may take before the card is left out: a hung plugin never holds the whole column. */
+const defaultCardTimeoutMillis = 5_000
+
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: { readonly threadId: string; readonly since: number | null },
+  options: { readonly threadId: string; readonly since: number | null; readonly timeoutMillis?: number | undefined },
 ): Effect.Effect<ReadonlyArray<ContextCardView>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
@@ -442,9 +445,11 @@ const read = <E>(
       Effect.forEach(
         cards,
         card =>
-          invoke(card.query.operation, input({ card, ...options })).pipe(
+          invoke(card.query.operation, input({ card, threadId: options.threadId, since: options.since })).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
-            Effect.map(answer => view({ card, answer, ...options, now })),
+            Effect.map(answer => view({ card, answer, threadId: options.threadId, since: options.since, now })),
+            Effect.timeoutOption(options.timeoutMillis ?? defaultCardTimeoutMillis),
+            Effect.map(Option.getOrNull),
             Effect.catchCause(() => Effect.succeed(null)),
             Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
           ),

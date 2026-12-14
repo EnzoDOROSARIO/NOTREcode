@@ -408,6 +408,38 @@ describe('reading the context cards', () => {
     }).pipe(Effect.scoped),
   )
 
+  const hang = defineOperation({
+    id: 'demo.hang',
+    kind: 'query',
+    description: 'A card query that never answers.',
+    input: Schema.Struct({}),
+    output: Schema.String,
+  })
+  const hanging = definePlugin({
+    id: 'demo-hang',
+    version: '1.0.0',
+    operations: [hang],
+    setup: Effect.succeed([
+      contributeUi({
+        plugin: 'demo-hang',
+        entries: [{ _tag: 'ContextCard', plugin: 'demo-hang', id: 'hang', title: 'Hang', query: { operation: 'demo.hang' }, summary: ['never'] }],
+      }),
+      contribute(hang).impl({ name: 'demo-hang', run: () => Effect.never }),
+    ]),
+  })
+
+  // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card.
+  it.live('leaves out a card whose query never answers, so the column still loads', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
+      const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 50 })
+      assert.deepStrictEqual(
+        read.map(card => card.id),
+        ['demo.plan', 'demo.where'],
+      )
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('drops a card whose query dies instead of failing the whole column', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, crashing])

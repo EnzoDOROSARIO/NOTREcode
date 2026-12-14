@@ -10,12 +10,15 @@ import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
-import { Effect, Schema, Stream } from 'effect'
+import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
+import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { isNotExposed } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from '@notrecode/web-plugin/parts'
 
 /**
@@ -57,6 +60,9 @@ const ContextColumnProps = Schema.Struct({
 
 export const ContextColumnMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, cards: Cards },
+  /** The read failed or ran past `readBudget`: before any card answered, the column says why and offers Retry. */
+  LoadFailed: { threadId: Schema.String, message: Schema.String },
+  PressedRetry: {},
   Received: { cards: Cards },
   Refresh: {},
   /** The run card started or stopped answering a question in place (the `answering` prop). */
@@ -93,6 +99,11 @@ const ContextColumnModel = Schema.Struct({
   cards: Cards,
   /** Whether a read answered yet: before it the column draws its frame with its cards loading, never nothing at all. */
   loaded: Schema.Boolean,
+  /** A read is out: another ask waits for it (`stale`) instead of cutting it, so a busy run cannot starve the column. */
+  reading: Schema.Boolean,
+  stale: Schema.Boolean,
+  /** Why the last read failed, `''` when it answered: drawn only while no card was ever drawn. */
+  failure: Schema.String,
   /** Card ids in the order first seen: a card that needs you later is marked, never moved, until the panel opens again. */
   order: Schema.Array(Schema.String),
   now: Schema.Number,
@@ -114,6 +125,9 @@ type ContextColumnModel = typeof ContextColumnModel.Type
 export const StripButton = Html.ref('ContextColumnStrip', 'button')
 export const SheetCloseButton = Html.ref('ContextColumnSheetClose', 'button')
 
+/** How long one read of the cards may take before the column says so instead of loading on (a card that hangs, a busy server). */
+const readBudget = Duration.seconds(15)
+
 export class LoadCards extends Command.Service<LoadCards>()('context-column/LoadCards', {
   args: { threadId: Schema.String, since: Schema.NullOr(Schema.Number) },
   success: ContextColumnMessage,
@@ -125,9 +139,21 @@ export class LoadCards extends Command.Service<LoadCards>()('context-column/Load
 
       return ({ threadId, since }) =>
         client.invoke(uiContextCards, since === null ? { threadId } : { threadId, since }).pipe(
+          Effect.timeout(readBudget),
           Effect.map(cards => ContextColumnMessage.Loaded({ threadId, cards })),
-          // A server without the layout's read draws no column: it is never worth an error line beside the thread.
-          Effect.orElseSucceed(() => ContextColumnMessage.Loaded({ threadId, cards: [] })),
+          Effect.catch(error =>
+            Effect.succeed(
+              // A server without the layout's read draws no column: it is never worth an error line beside the thread.
+              Predicate.isTagged(error, 'ResolutionError') || isNotExposed(error)
+                ? ContextColumnMessage.Loaded({ threadId, cards: [] })
+                : ContextColumnMessage.LoadFailed({
+                    threadId,
+                    message: Predicate.isTagged(error, 'TimeoutError')
+                      ? `the server did not answer within ${Duration.format(readBudget)}`
+                      : describeError(error),
+                  }),
+            ),
+          ),
         )
     }),
   )
@@ -246,6 +272,7 @@ const columnBase = {
 
 const styles = {
   column: css.class(columnBase, { position: 'relative', height: '100%' }),
+  failed: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   headTitle: css.class({ flex: 1, minWidth: 0 }),
   iconButton: css.class({
@@ -1249,6 +1276,22 @@ const loadingView = (h: H) =>
     .class(Ui.skeletonStack)
     .children(...Ui.skeletonWidths.map(width => h.div.class(classes(Ui.skeletonBar, width))))
 
+/** A read that failed before any card answered: why, and Retry, in the frame the skeleton held. */
+const failedView = (h: H, failure: string) =>
+  h.div
+    .attr('data-part', 'context-failed')
+    .attr('role', 'status')
+    .class(styles.failed)
+    .children(
+      h.p.class(Ui.stateText).children(`Could not read the thread context: ${failure}`),
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', 'context-retry')
+        .class(buttonClasses.ghostSm)
+        .on('click', ContextColumnMessage.PressedRetry())
+        .children('Retry'),
+    )
+
 /** A thread no card has anything to say about keeps the frame its measure already took, and says why it is empty. */
 const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-empty').children('Nothing to show for this thread yet.')
 
@@ -1379,7 +1422,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
         ? cards.length === 0
           ? [emptyView(h)]
           : cardsView(h, model, { id, folded: foldedOf(model, props), phone: props.phone, answering: props.answering })
-        : [loadingView(h)]),
+        : [model.failure === '' || model.reading ? loadingView(h) : failedView(h, model.failure)]),
     )
 }
 
@@ -1489,11 +1532,41 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
 
 const focusSheet = (open: boolean) => HtmlCommand.focus(open ? SheetCloseButton : StripButton, () => ContextColumnMessage.Focused())
 
-const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => ({ ...model, cards, loaded: true, order: orderOf(model.order, cards) })
+const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => ({
+  ...model,
+  cards,
+  loaded: true,
+  failure: '',
+  order: orderOf(model.order, cards),
+})
+
+type Update = Component.Update<ContextColumnModel, ContextColumnMessage, typeof ContextColumnEvents.Type, Props>
+
+/** One read at a time: an ask while one is out marks it stale, and the answer starts the next read. */
+const read = ($: Update, model: ContextColumnModel) =>
+  model.reading
+    ? $.set({ ...model, stale: true })
+    : $.set({ ...model, reading: true, stale: false }).run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since }))
+
+const settled = ($: Update, model: ContextColumnModel) => (model.stale ? read($, { ...model, reading: false }) : $.set({ ...model, reading: false }))
 
 export const ContextColumnNoDeps = ContextColumnDef.make({
   init: $ => {
-    const empty = { cards: [], loaded: false, order: [], now: 0, sheet: false, sheetTall: false, placing: '', copied: '', answeredInPlace: false, peek: '' }
+    const empty = {
+      cards: [],
+      loaded: false,
+      reading: false,
+      stale: false,
+      failure: '',
+      order: [],
+      now: 0,
+      sheet: false,
+      sheetTall: false,
+      placing: '',
+      copied: '',
+      answeredInPlace: false,
+      peek: '',
+    }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
       return $.set(known === null ? empty : withCards(empty, known))
@@ -1528,18 +1601,21 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
   },
   update: {
     Loaded: ($, { threadId, cards }) => {
-      if (threadId !== $.props.threadId) return $
+      // An answer for the thread the column showed before: the current one is read now.
+      if (threadId !== $.props.threadId) return settled($, { ...$.model, stale: true })
       cardChannels.of($.props.panel).publish(cards)
-      return $.set(withCards($.model, cards))
+      return settled($, withCards($.model, cards))
     },
+    LoadFailed: ($, { threadId, message }) => settled($, { ...$.model, stale: $.model.stale || threadId !== $.props.threadId, failure: message }),
+    PressedRetry: $ => read($, { ...$.model, failure: '' }),
     Received: ($, { cards }) => $.set(withCards($.model, cards)),
-    Refresh: $ => $.run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since })),
+    Refresh: $ => read($, $.model),
     // Codex-ask12: the card stopped answering in place because the question was answered; the folded card still held
     // "1 waiting" from its last read until the next tool call or the 30 s tick.
     AnsweringChanged: ($, { answering }) => {
       if (answering) return $.evolve({ answeredInPlace: true })
       if (!$.model.answeredInPlace) return $.evolve({})
-      return $.evolve({ answeredInPlace: false }).run(LoadCards.make({ threadId: $.props.threadId, since: $.props.since }))
+      return read($, { ...$.model, answeredInPlace: false })
     },
     Ticked: ($, { now }) => $.evolve({ now }),
     PressedToggle: ($, { open }) => $.emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open } })),

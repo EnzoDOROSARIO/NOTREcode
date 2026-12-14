@@ -1212,12 +1212,13 @@ export const uiContextCards = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. Read-only.",
+    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. `timeoutMillis` (default 5000) is how long one card's query may take before the card is left out, so one slow plugin never holds the column. Read-only.",
   input: Schema.Struct({
     threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     since: Schema.optionalKey(
       Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
     ),
+    timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   }),
   output: Schema.Array(ContextCardView),
 })

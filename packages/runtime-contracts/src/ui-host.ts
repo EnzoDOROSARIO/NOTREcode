@@ -180,7 +180,11 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.flatMap(Kernel, kernel =>
-              ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), { threadId: input.threadId, since: input.since ?? null }),
+              ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), {
+                threadId: input.threadId,
+                since: input.since ?? null,
+                timeoutMillis: input.timeoutMillis,
+              }),
             ),
         }),
         contribute(uiModule).impl({ name: 'plugin-folder', strength: 'default', run: input => read(folders[input.plugin], input) }),

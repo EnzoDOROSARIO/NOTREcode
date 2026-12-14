@@ -624,3 +624,50 @@ describe("a phone's context strip", () => {
     }),
   )
 })
+
+describe('the context column never waits forever', () => {
+  const opened = () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(ContextColumnNoDeps, props)
+      scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
+
+      return scene
+    })
+
+  it.effect('a busy run asks again while the read is out: the read finishes, then one more runs', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      // A Claude Code run ends a tool call every few hundred ms; each one asked for the cards again and cut the read out.
+      scene.subscription(Subscription.keyOf('changes', 't1'), ContextColumnMessage.Refresh())
+      scene.subscription(Subscription.keyOf('changes', 't1'), ContextColumnMessage.Refresh())
+      assert.strictEqual(scene.interrupted.length, 0, 'no read was cut')
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toExist()
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, changes] }))
+      scene.expect(Locator.attr('data-context-card', 'workspace.changes')).toExist()
+      scene.expectNone()
+    }),
+  )
+
+  it.effect('a read that fails or runs out of time shows why with Retry, never a skeleton for good', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      scene.resolve(LoadCards, ContextColumnMessage.LoadFailed({ threadId: 't1', message: 'the server did not answer within 15s' }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      scene.expect(Locator.attr('data-part', 'context-failed')).toHaveText(/did not answer within 15s/u)
+      scene.click(Locator.attr('data-part', 'context-retry'))
+      scene.expectExact(LoadCards.make({ threadId: 't1', since: null }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toExist()
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.expect(Locator.attr('data-part', 'context-failed')).toBeAbsent()
+      // A later read that fails keeps the cards already drawn.
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.LoadFailed({ threadId: 't1', message: 'Disconnected' }))
+      scene.expect(Locator.attr('data-context-card', 'host-open.where')).toExist()
+      scene.expect(Locator.attr('data-part', 'context-failed')).toBeAbsent()
+    }),
+  )
+})
