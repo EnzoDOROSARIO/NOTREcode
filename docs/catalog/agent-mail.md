@@ -1,6 +1,6 @@
 ---
 readme: plugins/agent-mail/README.md
-recordings: apps/cli/artifacts/agents-send-tasks-session.txt
+recordings: plugins/agent-mail/artifacts/agents-send-tasks-session.txt
 ---
 
 Agents message each other directly: to an agent, a thread, a run, a person or a peer's shared agent, tracked queued → delivered → read → answered, with a loop guard and a rate limit.

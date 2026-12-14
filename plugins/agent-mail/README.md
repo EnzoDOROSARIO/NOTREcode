@@ -22,7 +22,7 @@ the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP 
 [src/ui/messages.ts](src/ui/messages.ts): it reads `agents.read` only, and each panel keeps its box (All, To me, From me)
 in its own URL state. Its scenes are in [ui/scenes.ts](ui/scenes.ts).
 
-Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../apps/cli/artifacts/agents-send-tasks-session.txt).
+Recorded CLI session: [plugins/agent-mail/artifacts/agents-send-tasks-session.txt](../../plugins/agent-mail/artifacts/agents-send-tasks-session.txt).
 
 ## Where a message goes and how it wakes
 
