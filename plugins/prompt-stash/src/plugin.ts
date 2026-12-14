@@ -1,9 +1,12 @@
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave, PromptStashOptions } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { makeLibrary } from './library.ts'
 import { migrations } from './store.ts'
 import { promptsPanel, savedPromptsCommand } from './ui-metadata.ts'
@@ -31,6 +34,7 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
       })
 
       return [
+        whenLoaded(exposeTools({ name: 'prompt-stash-catalog', defaults: true, entries: catalogRows })),
         contribute(promptsList).impl({ name: 'sqlite', strength: 'default', run: input => library.list(input) }),
         contribute(promptsSave).impl({ name: 'sqlite', strength: 'default', run: input => library.save(input) }),
         contribute(promptsRemove).impl({ name: 'sqlite', strength: 'default', run: input => library.remove(input) }),
