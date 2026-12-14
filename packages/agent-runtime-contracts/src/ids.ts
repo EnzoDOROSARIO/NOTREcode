@@ -40,3 +40,8 @@ export const sessionSpentKind = 'agent.external.spent'
 
 /** The thread message part a CLI subagent's activity is posted as: `{ parent, activity }`, `parent` the starting call's id. */
 export const subagentPartKind = 'agent.subagent'
+/**
+ * The thread a CLI's own subagent is mirrored into, carried by the parent message that first reports it:
+ * `{ parent: <the call that launched it>, threadId }`. A subagent reads as any other thread (owner 2026-12-14).
+ */
+export const subagentThreadPartKind = 'agent.subagent-thread'

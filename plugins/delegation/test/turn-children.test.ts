@@ -94,6 +94,23 @@ describe('the CLI subagents of a turn', () => {
     }),
   )
 
+  // Owner 2026-12-14: a CLI subagent opens as any other thread, the one the runtime mirrored it into.
+  it.effect('a CLI subagent names the thread it is mirrored into, from the part the runtime posted with it', () =>
+    Effect.sync(() => {
+      const mirrored = [...messages, step('run-1', 5, 450, [{ _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'd', threadId: 'sub-d' } }])]
+      const rows = cliTurnChildren({ messages: mirrored, runId: 'run-1', turnSettled: false })
+      assert.deepStrictEqual(
+        rows.map(row => [row.id, row.threadId]),
+        [
+          ['a', null],
+          ['b', null],
+          ['c', null],
+          ['d', 'sub-d'],
+        ],
+      )
+    }),
+  )
+
   // Owner 2026-12-11: the subagent rows showed no model: a Claude Code `Agent` call rarely names one, and its subagent
   // runs on the turn's own model, which every message of the turn is stamped with.
   it.effect("names the model a subagent runs on: the call's own, else the turn's the call message was stamped with", () =>

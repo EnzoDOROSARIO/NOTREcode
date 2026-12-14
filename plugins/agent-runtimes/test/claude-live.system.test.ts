@@ -332,15 +332,27 @@ describe('background tasks of a warm Claude Code session', () => {
           // While the task ran the thread had a run of its own saying so; the task's end settled it.
           const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id })
 
+          // Owner 2026-12-14: the subagent opens as any other thread, the one its work is mirrored into, linked under this one.
+          const mirrored = (yield* messagesOf(thread.id))
+            .flatMap(message => message.parts)
+            .flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.subagent-thread' ? [part.data] : []))
+          const ownThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))(mirrored[0])
+          const ownMessages = Option.isSome(ownThread) ? yield* messagesOf(ownThread.value.threadId) : []
+          const posted = JSON.stringify(yield* messagesOf(thread.id))
+
           // The subagent's answer is the `Agent` call's tool result, posted by the wake run.
           return {
-            posted: JSON.stringify(yield* messagesOf(thread.id)),
+            posted,
             wakeEntry: record.entries.find(entry => entry.name === 'external-wake'),
             background: background.map(run => run.state),
+            mirrored: mirrored.length,
+            ownMessages: ownMessages.length,
           }
         }),
       )
       assert.include(outcome.posted, 'subagent finished its task', "the subagent's late result is on the thread")
+      assert.strictEqual(outcome.mirrored, 1, 'the subagent got one thread of its own')
+      assert.isAbove(outcome.ownMessages, 0, 'its work reads in its own thread')
       // The wake turn says what started it, so the timeline draws it apart from the turn before (owner 2026-12-13).
       assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"subagent finished its task"}')
       assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['a882e6aa1e60086d9'] })

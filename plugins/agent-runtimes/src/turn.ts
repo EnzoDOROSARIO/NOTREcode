@@ -15,7 +15,9 @@ import {
   type ModelRef,
   messagesSend,
   remoteStallPartKind,
+  threadsCreate,
   threadsGet,
+  threadsLink,
   threadsModel,
 } from '@notrecode/threads/contracts'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
@@ -33,7 +35,14 @@ import {
   ExternalAccountUnavailable,
 } from '@notrecode/agent-runtime-contracts/accounts'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
-import { codexProtocolId, sessionMarkerKind, sessionSpentKind, subagentPartKind, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import {
+  codexProtocolId,
+  sessionMarkerKind,
+  sessionSpentKind,
+  subagentPartKind,
+  subagentThreadPartKind,
+  vibeProtocolId,
+} from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalImage, ExternalProtocol, ExternalProtocolReport, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, ExternalProcessResult, type ExternalSpent, type ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import {
@@ -47,6 +56,7 @@ import {
   warmStep,
 } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { type SubagentJson, SubagentThreads } from './subagent-threads.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
@@ -664,6 +674,48 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     })
 
     /**
+     * Each CLI subagent this thread launched, mirrored into a thread of its own linked under this one (owner 2026-12-14: a
+     * subagent opens as any other thread, not a panel of its own). The launch call names it; a `SendMessage` resume is
+     * that launch at work again, found through the agent id its launch answered with.
+     */
+    const subagentThreads = new Map<string, string>()
+    const toolInputs = new Map<string, { readonly tool: string; readonly input: SubagentJson }>()
+    const launchByAgent = new Map<string, string>()
+    const noteCall = (callId: string, tool: string, value: SubagentJson) => toolInputs.set(callId, { tool, input: value })
+    const noteResult = (callId: string, output: SubagentJson) => {
+      const agentId = /agentId: ([\w-]+)/u.exec(JSON.stringify(output) ?? '')?.[1]
+      if (agentId !== undefined) launchByAgent.set(agentId, callId)
+    }
+    for (const message of history)
+      for (const part of message.parts) {
+        if (part._tag === 'ToolCall') noteCall(part.callId, part.tool, part.input)
+        if (part._tag === 'ToolResult') noteResult(part.callId, part.output)
+        if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
+          const data = SubagentThreads.decode(part.data)
+          if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+        }
+      }
+    /** The call that launched the subagent an event belongs to: itself, or the launch a `SendMessage` resumes. */
+    const launchOf = (parent: string) => {
+      const call = toolInputs.get(parent)
+      if (call === undefined || call.tool !== 'SendMessage') return parent
+      const to = SubagentThreads.resumedAgent(call.input)
+      return to === undefined ? parent : (launchByAgent.get(to) ?? parent)
+    }
+    /** The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. */
+    const subagentThread = (launch: string, name: string | null) =>
+      Effect.gen(function* () {
+        const known = subagentThreads.get(launch)
+        if (known !== undefined) return { threadId: known, made: false }
+        const title = SubagentThreads.title(name ?? SubagentThreads.nameOf(toolInputs.get(launch)?.input))
+        const made = yield* kernel.invoke(threadsCreate, input.project === undefined ? { title } : { title, project: input.project }).pipe(withInvocation(as))
+        yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
+        subagentThreads.set(launch, made.id)
+
+        return { threadId: made.id, made: true }
+      })
+
+    /**
      * Posts one message of the turn. `key` makes it once: a keeper line applied again after a crash, before the keeper
      * received its acknowledgement, finds the message it already posted under that key instead of posting it twice.
      */
@@ -818,8 +870,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
+          if (event._tag === 'ToolCall') noteCall(event.callId, event.tool, event.input)
+          if (event._tag === 'ToolResult') noteResult(event.callId, event.output)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }
+        // Each subagent's own thread: made the first time it reports (this message names it), then given what it did.
+        const mirrored = new Map<string, Array<MessagePart>>()
+        if (live)
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const event of events) {
+            if (event._tag !== 'Subagent') continue
+            const launch = launchOf(event.parent)
+            const child = yield* subagentThread(launch, event.activity._tag === 'Started' ? event.activity.name : null).pipe(
+              Effect.catchCause(cause => Effect.as(Effect.logWarning('a subagent could not get a thread of its own', { cause }), null)),
+            )
+            if (child === null) continue
+            if (child.made) parts.push({ _tag: 'Extension', kind: subagentThreadPartKind, data: { parent: launch, threadId: child.threadId } })
+            const own = SubagentThreads.partsOf(event.activity, toolInputs.get(launch)?.input)
+            if (own.length > 0) mirrored.set(child.threadId, [...(mirrored.get(child.threadId) ?? []), ...own])
+          }
         if (parts.length > 0) {
           yield* Ref.update(produced, count => count + 1)
           const change = yield* modelChange
@@ -833,6 +902,24 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           parts.unshift(...(change === undefined ? [stamp] : [stamp, { _tag: 'Extension' as const, kind: modelChangePartKind, data: change }]))
         }
         yield* effect(postKeyed(parts))
+        let mirroredPosts = 0
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+        for (const [threadId, own] of mirrored) {
+          const [first, ...rest] = own
+          if (first === undefined) continue
+          mirroredPosts += 1
+          const send =
+            key === undefined
+              ? kernel.invoke(messagesSend, { thread: threadId, parts: [first, ...rest] }).pipe(withInvocation(as))
+              : postOnce({ threadId, parts: [first, ...rest], key: `${runId}:${key}/subagent/${String(mirroredPosts)}`, as }).pipe(
+                  withInvocation(as),
+                  Effect.provideService(Kernel, kernel),
+                )
+          yield* send.pipe(
+            Effect.asVoid,
+            Effect.catchCause(cause => Effect.logWarning('a subagent step could not reach its own thread', { cause })),
+          )
+        }
       })
     const onEvents = (events: ReadonlyArray<ExternalEvent>, key?: string) => applyEvents(events, true, key)
     const onReplayed = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, false)
