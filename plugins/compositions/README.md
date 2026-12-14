@@ -2,7 +2,7 @@
 
 Configuring how operations compose is itself an operation (plan 01 §Product consequences 3, plan 08 floor 6): enable or disable a contribution, move it (band, `before`, `after`), change an implementation's strength, `overrides` or scope, and set per-operation options, all as data validated against the live registry. Compositions are versioned (history, diff, rollback), can be written as JSON/YAML files, and agents propose them for a person to approve.
 
-Recorded CLI sessions: [`compositions-configure.txt`](../../apps/cli/artifacts/compositions-configure.txt), [`compositions-configure-invalid.txt`](../../apps/cli/artifacts/compositions-configure-invalid.txt), [`compositions-history.txt`](../../apps/cli/artifacts/compositions-history.txt), [`compositions-diff.txt`](../../apps/cli/artifacts/compositions-diff.txt), [`compositions-resolve.txt`](../../apps/cli/artifacts/compositions-resolve.txt), [`compositions-proposals.txt`](../../apps/cli/artifacts/compositions-proposals.txt), [`compositions-approve.txt`](../../apps/cli/artifacts/compositions-approve.txt), [`compositions-rollback.txt`](../../apps/cli/artifacts/compositions-rollback.txt).
+Recorded CLI sessions: [`compositions-configure.txt`](../../plugins/compositions/artifacts/compositions-configure.txt), [`compositions-configure-invalid.txt`](../../plugins/compositions/artifacts/compositions-configure-invalid.txt), [`compositions-history.txt`](../../plugins/compositions/artifacts/compositions-history.txt), [`compositions-diff.txt`](../../plugins/compositions/artifacts/compositions-diff.txt), [`compositions-resolve.txt`](../../plugins/compositions/artifacts/compositions-resolve.txt), [`compositions-proposals.txt`](../../plugins/compositions/artifacts/compositions-proposals.txt), [`compositions-approve.txt`](../../plugins/compositions/artifacts/compositions-approve.txt), [`compositions-rollback.txt`](../../plugins/compositions/artifacts/compositions-rollback.txt).
 
 ```console
 $ notre operations configure --changes '[{"contribution":"reviews/review-comments","band":"policy"},{"contribution":"inbox/mentions","enabled":false,"reason":"quiet week"}]'
@@ -93,7 +93,7 @@ the frame, which has no address bar of its own.
 
 The Operations panel, opened from the group menu (`page.layout.open`, the agent's own path) at 1280 and 390:
 
-| ![](../../apps/web/artifacts/compositions-desktop-01-operations.png) | ![](../../apps/web/artifacts/compositions-phone-01-operations.png) |
+| ![](../../plugins/compositions/artifacts/compositions-desktop-01-operations.png) | ![](../../plugins/compositions/artifacts/compositions-phone-01-operations.png) |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------ |
 
 The panel is an Effect UI island (`src/ui/operations.ts`) that reads the live registry through `operations.list` and,

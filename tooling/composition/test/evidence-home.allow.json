@@ -21,7 +21,6 @@
     "plugins/cli-chat": 2,
     "plugins/cli-headless": 3,
     "plugins/comments": 14,
-    "plugins/compositions": 14,
     "plugins/compute": 6,
     "plugins/compute-docker": 2,
     "plugins/compute-local": 2,
