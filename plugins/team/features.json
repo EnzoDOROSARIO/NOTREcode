@@ -32,7 +32,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-team.test.ts",
+          "file": "plugins/team/test/screen-team.test.ts",
           "test": "draws the roster and the feed of a team created on a real repository, and opens a feed row"
         },
         {

@@ -366,7 +366,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/timeline.test.ts",
+          "file": "plugins/threads/test/tui-timeline.test.ts",
           "test": "draws a model change as a notice row, old → new with the reason"
         },
         {

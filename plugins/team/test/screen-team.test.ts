@@ -1,19 +1,26 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
 import { teamCreate, teamVisibility } from '@notrecode/team/contracts'
 import teamScreen from '@notrecode/team/tui/team'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, Fiber, FileSystem, Stream, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { TuiModel, type Model, type Msg } from '../src/app/model.ts'
-import { ScreenRegistry } from '../src/app/screens/index.ts'
-import { Slash } from '../src/app/slash.ts'
-import { Update } from '../src/app/update.ts'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import {
+  TuiModel,
+  type Model,
+  type Msg,
+  ScreenRegistry,
+  Slash,
+  Update,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  type Seen,
+  frameMatching,
+  localConnection,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Team screen (`plans/04-federation-multiplayer.md`, chunk F): `team.list` fills the roster section, `team.feed` the feed section,

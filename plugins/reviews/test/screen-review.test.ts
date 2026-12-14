@@ -3,13 +3,10 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
-import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Review screen: every changed file of a thread's workspace against the base it branched from, grouped by the

@@ -106,6 +106,7 @@
     "xstate": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },

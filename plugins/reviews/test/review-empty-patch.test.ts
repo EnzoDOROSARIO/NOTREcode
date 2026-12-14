@@ -3,7 +3,6 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { type ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
 import reviewScreen from '@notrecode/reviews/tui/review'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
@@ -11,12 +10,19 @@ import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
-import { darkTheme } from '../src/app/theme.ts'
-import { view } from '../src/app/view.ts'
-import { Paint } from '../src/render/paint.ts'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching, settledFrame } from './screen-frames.ts'
+import {
+  darkTheme,
+  view,
+  Paint,
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  frameMatching,
+  settledFrame,
+  localConnection,
+  type Seen,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * An empty Review screen says which empty it is. `reviews.threadDiff` answers `files: []` for two different facts — the

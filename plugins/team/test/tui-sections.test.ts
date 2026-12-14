@@ -8,7 +8,7 @@ import teamScreen from '../src/tui/team.ts'
  * The team space in the TUI: an installation in several teams gets one section per team, on the roster and on the feed,
  * because a flat `roster`/`feed` pair cannot say which team a row belongs to and Tab cannot reach one team.
  * `/team` keeps its two sections, byte for byte, when the installation is in one team (the frames in
- * `apps/tui/test/screen-team.test.ts` are that case).
+ * `plugins/team/test/screen-team.test.ts` are that case).
  */
 
 const threadOf = (owner: string, id: string) => `notre://${owner}/thread/${id}`

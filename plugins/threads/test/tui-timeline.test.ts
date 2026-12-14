@@ -1,8 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message } from '@notrecode/threads/contracts'
-import { TuiModel, type Model } from '../src/app/model.ts'
-import { darkTheme } from '../src/app/theme.ts'
-import { emptyLive, type Item, Timeline, timelineItems, type TimelineInput } from '../src/app/timeline.ts'
+import { TuiModel, type Model, darkTheme, emptyLive, type Item, Timeline, timelineItems, type TimelineInput } from '@notrecode/cli-plugin/testing/tui'
 
 const message = (author: Message['author'], text: string): Message => ({
   id: `m-${author.id}-${text}`,

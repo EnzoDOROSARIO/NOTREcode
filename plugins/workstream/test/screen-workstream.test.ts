@@ -1,11 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { atScratch, frameMatching } from './screen-frames.ts'
+import {
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  type Seen,
+  atScratch,
+  frameMatching,
+  localConnection,
+  type Connection,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Workstream screen (owner 2026-12-08): the board the CLI prints and the web panel draws, with the same filters.

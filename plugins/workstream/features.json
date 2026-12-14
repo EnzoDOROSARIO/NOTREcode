@@ -162,7 +162,10 @@
         },
         "tui": {
           "scenes": ["workstream-work-populated"],
-          "screenshots": ["apps/tui/test/__screens__/flow-workstream-board-120x40.txt", "apps/tui/test/__screens__/flow-workstream-needs-you-120x40.txt"],
+          "screenshots": [
+            "plugins/workstream/test/__screens__/flow-workstream-board-120x40.txt",
+            "plugins/workstream/test/__screens__/flow-workstream-needs-you-120x40.txt"
+          ],
           "recordings": []
         }
       },
@@ -185,7 +188,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-workstream.test.ts",
+          "file": "plugins/workstream/test/screen-workstream.test.ts",
           "test": "lists the board by stage with what the person owes first, filters it through the board input, and opens the decision form"
         },
         {

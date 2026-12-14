@@ -160,7 +160,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-review.test.ts",
+          "file": "plugins/reviews/test/screen-review.test.ts",
           "test": "lists the changed files by directory and opens the whole change set in the diff pager"
         },
         {

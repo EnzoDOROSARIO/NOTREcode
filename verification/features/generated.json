@@ -2289,8 +2289,8 @@
     "reviews/thread-diff": {
       "tui": {
         "files": [
-          "apps/tui/test/__screens__/flow-review-80x24.txt",
-          "apps/tui/test/__screens__/flow-review-empty-omitted-120x40.txt"
+          "plugins/reviews/test/__screens__/flow-review-80x24.txt",
+          "plugins/reviews/test/__screens__/flow-review-empty-omitted-120x40.txt"
         ],
         "from": [
           "snapshot:flow-review-80x24",
