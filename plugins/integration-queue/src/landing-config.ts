@@ -44,6 +44,8 @@ export interface QueueConfig {
     readonly grace: number
     readonly poll: number
     readonly batch: number
+    /** Predicted seconds one batch's lines may take together (`LANDQ_BATCH_SECONDS`, 900); lines over it go alone. */
+    readonly batchSeconds: number
     readonly lanes: number
     readonly laneMinPending: number
     readonly laneScan: number
@@ -238,6 +240,7 @@ export class QueueConfigRules {
         grace: positive('LANDQ_GRACE', 60),
         poll: positive('LANDQ_POLL', 30),
         batch: positive('LANDQ_BATCH', 8),
+        batchSeconds: positive('LANDQ_BATCH_SECONDS', 900),
         lanes: positive('LANDQ_LANES', 2),
         laneMinPending: count('LANDQ_LANE_MIN_PENDING', 1),
         laneScan: positive('LANDQ_LANE_SCAN', 16),

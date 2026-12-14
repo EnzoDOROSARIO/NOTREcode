@@ -1,4 +1,5 @@
 import { Array, Clock, Effect, FileSystem, Option, Path } from 'effect'
+import { GateFitRules, GateFits, type GateFit } from './landing-fit.ts'
 import { LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 
 /**
@@ -18,6 +19,8 @@ interface LaneTransport {
 
 interface LaneSettings {
   readonly batch: number
+  /** What the lines of one batch may take together, predicted from the gate records (`LANDQ_BATCH_SECONDS`, 900). */
+  readonly batchSeconds: number
   readonly scan: number
   readonly heavyChanged: number
   readonly heavySelected: number
@@ -27,10 +30,32 @@ interface LaneSettings {
 }
 
 /** The shell's text rules for dispatch. */
+export interface BatchBudget {
+  /** The last gate time each line took, from the gate records. */
+  readonly seconds: ReadonlyMap<string, number>
+  /** What a line with no record counts as. */
+  readonly fallbackSeconds: number
+  /** Stop adding lines once their predicted total passes this (0: no cap, the count alone decides). */
+  readonly capSeconds: number
+}
+
 export class LaneRules {
   /** `timeouts_of`: how many times this entry's gate went over its budget. */
   static timeouts(rows: ReadonlyArray<LedgerRow>, seq: number) {
     return Array.filter(rows, row => row.seq === seq && row.state === 'host-failed' && row.detail.startsWith('gate over its')).length
+  }
+
+  /** The last gate time this branch took, from `gates.jsonl`'s records (0 when no record names it). */
+  static gateSeconds(records: string, branch: string) {
+    let seconds = 0
+    for (const line of records.split('\n')) {
+      const lines = /"lines":\[[^\]]*\]/u.exec(line)?.[0]
+      if (lines === undefined || !lines.includes(`"${branch}"`)) continue
+      const found = Number(/"gateSeconds":(\d+)/u.exec(line)?.[1] ?? '0')
+      if (found > 0) seconds = found
+    }
+
+    return seconds
   }
 
   /** The gate records' verdict on one branch: the last record naming it that ran full or selected over the cap. */
@@ -47,25 +72,41 @@ export class LaneRules {
     return Option.fromNullishOr(why)
   }
 
-  /** `full_lane`'s reading of `<branch> <changed> <toolchain 0|1>` lines. */
-  static fullLane(answer: string, heavyChanged: number): ReadonlyArray<readonly [string, string]> {
-    return Array.flatMap(answer.split('\n'), (line): ReadonlyArray<readonly [string, string]> => {
+  /** The `full_lane` answer as every branch's changed count and toolchain flag. */
+  static changedLines(answer: string) {
+    const map = new Map<string, { readonly changed: number; readonly toolchain: boolean }>()
+    for (const line of answer.split('\n')) {
       const [branch = '', changed = '0', toolchain = '0'] = line.trim().split(/\s+/u)
-      if (branch === '') return []
-      if (toolchain === '1') return [[branch, 'toolchain files']]
-      return Number(changed) > heavyChanged ? [[branch, `${changed} changed files`]] : []
-    })
+      if (branch === '') continue
+      map.set(branch, { changed: Number(changed) || 0, toolchain: toolchain === '1' })
+    }
+
+    return map
   }
 
-  /** The batch: `full <why>` and the head alone when the head is heavy, else `selected` and the prefix up to a heavy line. */
-  static batch(candidates: ReadonlyArray<string>, heavy: ReadonlyMap<string, string>) {
+  /**
+   * The batch: `full <why>` and the head alone when the head is heavy, else `selected` and the prefix up to a heavy line,
+   * cut where the lines' predicted gate times pass the budget (one line always goes, so an over-budget line still lands).
+   */
+  static batch(candidates: ReadonlyArray<string>, heavy: ReadonlyMap<string, string>, budget: BatchBudget) {
     const head = candidates[0]
     if (head === undefined) return ''
     const branchOf = (line: string) => line.slice(line.indexOf(':') + 1)
     const why = heavy.get(branchOf(head))
     if (why !== undefined) return `full ${why}\n${head}\n`
     const until = candidates.findIndex(line => heavy.has(branchOf(line)))
-    const lines = until === -1 ? candidates : candidates.slice(0, until)
+    let lines = until === -1 ? candidates : candidates.slice(0, until)
+    if (budget.capSeconds > 0) {
+      let total = 0
+      const withinBudget: Array<string> = []
+      for (const line of lines) {
+        const predicted = budget.seconds.get(branchOf(line)) ?? budget.fallbackSeconds
+        if (withinBudget.length > 0 && total + predicted > budget.capSeconds) break
+        total += predicted
+        withinBudget.push(line)
+      }
+      lines = withinBudget
+    }
 
     return `selected\n${lines.map(line => `${line}\n`).join('')}`
   }
@@ -146,7 +187,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     return Option.exists(answer, text => text.trim() === 'related')
   })
 
-  /** `full_lane`: the lines whose own diff trips the toolchain rule or is too big, asked of the first healthy clone. */
+  /** `full_lane`: every picked line's changed count and toolchain flag, asked of the first healthy clone. */
   const fullLane = Effect.fnUntraced(function* (first: Option.Option<string>, branches: ReadonlyArray<string>) {
     for (const host of candidates(first)) {
       if ((yield* down(host)) || !(yield* probeOk(host))) continue
@@ -155,10 +196,10 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       const loop = `for b in ${branches.map(quoted).join(' ')}; do f=$(git diff --name-only origin/main...origin/$b 2>/dev/null); t=0; [ -n "$f" ] && printf '%s\\n' "$f" | grep -qE ${quoted(settings.fullPattern)} && t=1; echo "$b $(printf '%s\\n' "$f" | grep -c .) $t"; done`
       const answer = yield* input.transport.run(host, `cd ${quoted(dir.value)} && ${loop}`)
       if (Option.isNone(answer)) continue
-      return LaneRules.fullLane(answer.value, settings.heavyChanged)
+      return LaneRules.changedLines(answer.value)
     }
 
-    return []
+    return new Map<string, { readonly changed: number; readonly toolchain: boolean }>()
   })
 
   /** `next_batch_filtered`: the batch text the shell prints (`full <why>` / `selected`, then `<seq>:<branch>` lines). */
@@ -220,13 +261,28 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       const branch = line.slice(line.indexOf(':') + 1)
       Option.map(LaneRules.recorded(records, branch, settings.heavySelected), why => note(branch, why))
     }
-    for (const [branch, why] of yield* fullLane(
+    const seconds = new Map<string, number>()
+    const changed = yield* fullLane(
       options.lander,
       picked.map(line => line.slice(line.indexOf(':') + 1)),
-    ))
-      note(branch, why)
+    )
+    for (const [branch, info] of changed) {
+      if (info.toolchain) note(branch, 'toolchain files')
+      else if (info.changed > settings.heavyChanged) note(branch, `${String(info.changed)} changed files`)
+    }
+    // A fresh line has no record of its own: price it from the fitted book, and its own size past what the fit saw.
+    const book = Option.getOrElse(yield* GateFits.load(input.directory), () => ({ at: 0, all: GateFitRules.nothing(), hosts: new Map<string, GateFit>() }))
+    const fit = GateFitRules.pick(book, options.lander)
+    for (const line of picked) {
+      const branch = line.slice(line.indexOf(':') + 1)
+      seconds.set(branch, GateFitRules.price(fit, changed.get(branch)?.changed ?? 0, LaneRules.gateSeconds(records, branch)))
+    }
 
-    return LaneRules.batch(picked, heavy)
+    return LaneRules.batch(picked, heavy, {
+      seconds,
+      fallbackSeconds: GateFitRules.price(GateFitRules.nothing(), 0),
+      capSeconds: settings.batchSeconds,
+    })
   })
 
   return { next, running, lineFiles }

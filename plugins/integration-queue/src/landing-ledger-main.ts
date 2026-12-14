@@ -1,8 +1,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Config, Console, Effect, FileSystem, Option, Runtime, Schema, Stdio } from 'effect'
+import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer } from './landing-consumer.ts'
+import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 
@@ -41,6 +42,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
   landq.sh landers                            probe each candidate and print whether it can land, and why not
+  landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.sh)`
 
 const usageHint = 'Run `landq.sh` with no arguments for the commands and the arguments each takes.'
@@ -123,6 +125,7 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
     'LANDQ_REQUIRE_PUSH',
     'LANDQ_REGATE_AFFINITY',
     'LANDQ_HOLD_MAX',
+    'LANDQ_BATCH_SECONDS',
   ]
   const found = yield* Config.all(names.map(name => Config.String(name).pipe(Config.option)))
   names.forEach((name, index) => Option.map(found[index] ?? Option.none(), value => env.set(name, value)))
@@ -225,6 +228,42 @@ const program = Effect.gen(function* () {
     yield* Console.log('landq: unlocked')
     return
   }
+  if (command === 'fit') {
+    // Every record's commit is still in the queue repo: its changed count comes from there, cached by sha (LANDQ_FIT_CACHE).
+    const path = yield* Path.Path
+    const read = (name: string) => fs.readFileString(path.join(config.directory, name)).pipe(Effect.option)
+    const records = GateFitRules.records(Option.getOrElse(yield* read('gates.jsonl'), () => ''))
+    const rows = GateFitRules.hosts(Option.getOrElse(yield* read('ledger.tsv'), () => ''))
+    const cacheFile = path.join(config.directory, 'batch-cost.json')
+    const cache = new Map<string, number>(
+      Object.entries(
+        Option.match(yield* read('batch-cost.json'), {
+          onNone: (): Record<string, number> => ({}),
+          onSome: text => Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number)))(text), () => ({})),
+        }),
+      ),
+    )
+    yield* Effect.forEach(
+      Array.filter(Array.dedupe(Array.map(records, record => record.sha)), sha => !cache.has(sha)),
+      sha =>
+        Effect.gen(function* () {
+          const answer = yield* capture('git', ['-C', config.repo, 'diff', '--shortstat', `${sha}^`, sha])
+          cache.set(sha, Number(/(\d+) files? changed/u.exec(answer.output)?.[1] ?? '0'))
+        }),
+      { concurrency: 4, discard: true },
+    )
+    yield* fs.writeFileString(cacheFile, `${JSON.stringify(Object.fromEntries(cache))}\n`).pipe(Effect.ignore)
+    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+    const book = GateFitRules.book({ records, changedOf: sha => cache.get(sha) ?? 0, hostOf: record => GateFitRules.hostOf(rows, record), now })
+    yield* GateFits.save(config.directory, book)
+    const line = (name: string, fit: GateFit) =>
+      `${name}: gateSeconds = ${fit.intercept.toFixed(1)} + ${fit.slope.toFixed(3)} x changed files (${String(fit.samples)} sample(s), mean error ${fit.error.toFixed(1)} s, up to ${String(fit.maxChanged)} changed files)`
+    yield* Console.log(`${String(records.length)} record(s) in ${config.directory}/gates.jsonl, ${String(book.all.samples)} with a changed count`)
+    yield* Console.log(line('all lines', book.all))
+    for (const [host, fit] of book.hosts) yield* Console.log(line(host, fit))
+    return
+  }
+
   if (command === 'landers') {
     yield* Console.log((yield* steps.landers).join('\n'))
     return

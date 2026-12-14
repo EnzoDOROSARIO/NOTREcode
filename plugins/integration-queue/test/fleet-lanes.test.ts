@@ -8,7 +8,7 @@ import { LedgerFormat } from '../src/landing-ledger.ts'
  * Dispatch, batch composition (integration-queue-step2 S8a): the batch `next_batch_filtered` prints, from a scratch
  * queue folder and a fake lander clone.
  */
-const settings = { batch: 8, scan: 16, heavyChanged: 150, heavySelected: 1000, fullPattern: '^package\\.json$', filesTtlSeconds: 600 }
+const settings = { batch: 8, batchSeconds: 900, scan: 16, heavyChanged: 150, heavySelected: 1000, fullPattern: '^package\\.json$', filesTtlSeconds: 600 }
 
 const fixture = (answers: { related?: ReadonlyArray<string>; full?: string; files?: Record<string, string>; landers?: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
@@ -47,21 +47,48 @@ const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path
 const none = Option.none<string>()
 
 describe('fleet lanes', () => {
+  const noCap = { seconds: new Map<string, number>(), fallbackSeconds: 0, capSeconds: 0 }
+
   it('ends the prefix at a heavy line and gates a heavy head alone', () => {
     const heavy = new Map([['c', 'toolchain files']])
-    assert.strictEqual(LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy), 'selected\n1:a\n2:b\n')
-    assert.strictEqual(LaneRules.batch(['3:c', '4:d'], heavy), 'full toolchain files\n3:c\n')
-    assert.strictEqual(LaneRules.batch([], heavy), '')
-    assert.deepStrictEqual(LaneRules.fullLane('a 3 0\nb 200 0\nc 1 1\n', 150), [
-      ['b', '200 changed files'],
-      ['c', 'toolchain files'],
-    ])
+    assert.strictEqual(LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy, noCap), 'selected\n1:a\n2:b\n')
+    assert.strictEqual(LaneRules.batch(['3:c', '4:d'], heavy, noCap), 'full toolchain files\n3:c\n')
+    assert.strictEqual(LaneRules.batch([], heavy, noCap), '')
+    assert.deepStrictEqual(
+      [...LaneRules.changedLines('a 3 0\nb 200 0\nc 1 1\n')],
+      [
+        ['a', { changed: 3, toolchain: false }],
+        ['b', { changed: 200, toolchain: false }],
+        ['c', { changed: 1, toolchain: true }],
+      ],
+    )
     const records = '{"lines":["a"],"mode":"selected","selectedFiles":1200}\n{"lines":["b","x"],"mode":"full"}\n'
     assert.deepStrictEqual(LaneRules.recorded(records, 'a', 1000), Option.some('an earlier gate selected 1200 files'))
     assert.deepStrictEqual(LaneRules.recorded(records, 'b', 1000), Option.some('an earlier gate ran the whole project'))
     assert.isTrue(Option.isNone(LaneRules.recorded(records, 'x2', 1000)))
     const rows = LedgerFormat.rows('5\t2026-12-13 10:00:00\td\thost-failed\tgate over its 900 s budget\n')
     assert.strictEqual(LaneRules.timeouts(rows, 5), 1)
+  })
+
+  it('sizes a batch by the gate time its lines last took, one line always going', () => {
+    const heavy = new Map<string, string>()
+    const seconds = new Map([
+      ['a', 300],
+      ['b', 300],
+      ['c', 300],
+      ['d', 300],
+    ])
+    // 300 + 300 + 300 fits 900 s; the fourth would make 1 200.
+    assert.strictEqual(LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy, { seconds, fallbackSeconds: 120, capSeconds: 900 }), 'selected\n1:a\n2:b\n3:c\n')
+    // A line with no record counts as the default; a line over the cap alone still goes.
+    assert.strictEqual(
+      LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy, { seconds: new Map(), fallbackSeconds: 120, capSeconds: 900 }),
+      'selected\n1:a\n2:b\n3:c\n4:d\n',
+    )
+    assert.strictEqual(LaneRules.batch(['9:z', '1:a'], heavy, { seconds: new Map([['z', 4_000]]), fallbackSeconds: 120, capSeconds: 900 }), 'selected\n9:z\n')
+    const records = '{"lines":["a"],"gateSeconds":217}\n{"lines":["a"],"gateSeconds":64}\n{"lines":["b"],"gateSeconds":88}'
+    assert.strictEqual(LaneRules.gateSeconds(records, 'a'), 64)
+    assert.strictEqual(LaneRules.gateSeconds(records, 'nothing'), 0)
   })
 
   it.effect('skips a running or related line and stops before one that timed out', () =>

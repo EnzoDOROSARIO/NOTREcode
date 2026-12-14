@@ -140,6 +140,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     landers: config.landers,
     settings: {
       batch: config.limits.batch,
+      batchSeconds: config.limits.batchSeconds,
       scan: config.limits.laneScan,
       heavyChanged: config.limits.heavyChanged,
       heavySelected: config.limits.heavySelected,

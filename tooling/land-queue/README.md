@@ -33,8 +33,9 @@ verdict or sat in its own wait.
    the batch is `host-failed` and requeued alone; a line's second timeout is `refused` with "too big for the gate: split
    it or verify with test:remote and direct-push" (2026-12-13: l-research-fold and l-web-testing each ran past the gate
    alone, then again inside a batch, 50 min and four small lines lost).
-3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 4),
-   without waiting to fill it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
+3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 8)
+   and up to `LANDQ_BATCH_SECONDS` of predicted gate time (default 900 s, 0 turns the cap off), without waiting to fill
+   it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
    clone and proves it can push (`git push --dry-run` through its own ssh alias). A candidate it skips is named in the
    ledger, so a host never runs a gate it cannot land; a host under `never` never lands main (a spare box that crashes and runs one suite at a time)
    and stays a test shard. The lander stacks the lines, gates the tip once and bisects a red batch so a line is refused
@@ -44,6 +45,18 @@ verdict or sat in its own wait.
    `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
    2026-12-13) or the whole project, or it timed out before. Its gate passes `LAND_SHARD_ABOVE=0`, so land-git shards
    every unit file it selects over the fleet (`tooling/land-shard/shard-unit.sh`).
+   _How a batch is priced:_ a line the records name costs its own last gate (`gateSeconds` in `gates.jsonl`); a fresh
+   line costs `120 + 2 x changed files` seconds (the selector reaches roughly two test files per changed file through
+   importers), or the fit `gateSeconds = intercept + slope x changed files` once that fit shows a real size effect (a
+   slope over 0.05 s per file) and the line is inside the range it saw. `landq.sh fit` rebuilds the book: for every
+   record it reads the commit's changed count from the queue repo (`git diff --shortstat <sha>^ <sha>`, cached per sha
+   in `<queue>/batch-cost.json`), joins the record to the lander that ran it through the ledger's `batch of N on <host>`
+   rows, and writes `<queue>/gate-fit.json`, which the composer reads once per batch. Measured 2026-12-14 04:43 over 435
+   records (406 with a changed count, 2-335 changed files): all lines `186.0 + 0.000 x files` (mean error 96.9 s),
+   m1-perso `144.2 + 0.000 x files` (316 samples, mean error 55.1 s) - the slope is zero, so today lines are priced by
+   their size and the fit takes over only once the records carry a size effect. The same numbers say gate time is flat
+   in changed files (slope 0, ~144-186 s): what actually pushes a gate over its budget is how many lines ride together,
+   so the batch size is what the budget limits. One line always goes, so a line over the whole budget still lands alone.
    Policy from a two-provider council on 2026-12-07 (GPT Sol, DeepSeek Flash; GitHub merge queue, bors-ng, Mergify,
    Zuul, Graphite and SubmitQueue as references).
 4. **The queue host pushes, never the lander** (owner: "we should be able to swap the lander at any time"). The lander
@@ -121,7 +134,8 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_CONFIG`        | the queue config, default `landq.conf` beside `landq.sh`                 |
 | `NOTRECODE_FLEET_DIR` | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                  |
 | `LANDQ_DIR`           | the queue's state; default `<fleet>/landq`                               |
-| `LANDQ_BATCH`         | lines per batch, default 4; 1 lands one line at a time                   |
+| `LANDQ_BATCH`         | lines per batch, default 8; 1 lands one line at a time                   |
+| `LANDQ_BATCH_SECONDS` | predicted gate seconds one batch may add up to, default 900              |
 | `LANDQ_LANDERS`       | overrides the host lines (tests); its hosts use the two variables below  |
 | `LANDQ_LANDER_CONFIG` | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER` |
 | `LANDQ_LAND_CMD`      | the land command for those hosts                                         |
