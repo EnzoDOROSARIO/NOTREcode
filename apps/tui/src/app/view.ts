@@ -596,7 +596,9 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       // A failure's recovery path is a hint, and a hint is longer than the footer: it wraps over the rows above the keys
       // instead of being cut mid-command (a command a person cannot read is a dead end). The list leaves it that room.
       const errorRows = overlay.error === '' ? [] : Text.wrap(` ! ${overlay.error}`, inner.width)
-      const rowsTop = inner.height - errorRows.length
+      // A screen that filters spends its first inner row on the query line: the list gets what is left, or its last row
+      // draws one row below the box and a reader who pressed down to the end sees nothing move.
+      const rowsTop = inner.height - (filter === undefined ? 0 : 1) - errorRows.length
       // An empty list says what fills it: the screen's own sentence names the key or command, where a kept query that
       // matched nothing keeps the list's own line instead of promising that nothing exists yet.
       const narrowed = overlay.query.text.trim() !== ''
