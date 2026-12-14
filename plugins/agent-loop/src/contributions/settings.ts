@@ -1,0 +1,103 @@
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { messagesSend, type ThreadArchived, threadsGet, type ThreadNotFound, type ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { Effect, Option } from 'effect'
+import { AgentLoopFailure, agentRun } from '../contracts.ts'
+import { Conversation } from '../history.ts'
+import { threadMessages } from '../context.ts'
+import { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from '../mode-contracts.ts'
+import { ThreadSettings } from '../thread-settings.ts'
+import { runErrorTags, runsFailure } from './run-common.ts'
+import type { ContributionDomain } from './sources.ts'
+import { Turns } from './turns.ts'
+
+/** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
+const planApprovedPreface = 'The plan below is approved. Switch to building: implement it now, step by step, and verify it.'
+
+const threadErrorTags: ReadonlyArray<string> = ['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure']
+/** Thread errors pass through as the contract declares them; anything else a dependency adds becomes an `AgentLoopFailure`. */
+const isThreadError = <E extends { readonly _tag: string }>(error: E): error is Extract<E, ThreadNotFound | ThreadArchived | ThreadsStorageFailure> =>
+  threadErrorTags.includes(error._tag)
+
+/** A thread's mode is its `agent-loop.mode` setting, written like `notre config set --thread` does. */
+const setThreadMode = Effect.fnUntraced(function* (threadId: string, mode: 'build' | 'plan') {
+  const kernel = yield* Kernel
+  const hint = 'Load the config built-in (it serves config.set), or run `notre config set agent-loop.mode <build|plan> --thread <id>`.'
+  if (Option.isNone(yield* Effect.option(kernel.operation('config.set'))))
+    return yield* new AgentLoopFailure({ message: 'config.set is not loaded, so the thread mode cannot be saved', hint })
+  yield* kernel
+    .invokeEncoded('config.set', { key: 'agent-loop.mode', value: mode, scope: 'thread', thread: threadId })
+    .pipe(Effect.mapError(error => new AgentLoopFailure({ message: `saving the thread mode failed: ${error._tag}`, hint })))
+})
+
+/**
+ * A thread's mode (`agent.mode`) and its plan's approval (`agent.plan.approve`): both write the same `agent-loop.mode`
+ * setting, and the approval posts the plan as the person's instruction to build.
+ */
+export const settingsDomain: ContributionDomain = {
+  file: 'settings.ts',
+  order: 16,
+  build: sources =>
+    Effect.succeed([
+      contribute(agentMode).impl({
+        name: 'thread-setting',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(threadsGet, { thread: input.threadId })
+            const previous = ThreadSettings.modeFor(sources.settings, yield* ThreadSettings.overrides(input.threadId))
+            const mode = input.mode === 'toggle' ? (previous === 'plan' ? 'build' : 'plan') : input.mode
+            if (mode === undefined || mode === previous) return { threadId: input.threadId, mode: previous, previous }
+            yield* setThreadMode(input.threadId, mode)
+
+            return { threadId: input.threadId, mode, previous }
+          }),
+      }),
+      contribute(agentPlanApprove).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(threadsGet, { thread: input.threadId })
+            const overrides = yield* ThreadSettings.overrides(input.threadId)
+            const agent = yield* sources.settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+            const running = yield* Turns.runningTurn(sources, input.threadId)
+            if (Option.isSome(running))
+              return yield* new TurnActive({
+                thread: input.threadId,
+                runId: running.value.runId,
+                hint: 'The planning turn is still running: wait for its plan (agent.events), or stop it with agent.interrupt, then approve.',
+              })
+            const plan = Conversation.latestText(yield* threadMessages(input.threadId), agent.participantId)
+            if (plan === undefined)
+              return yield* new PlanNotFound({
+                thread: input.threadId,
+                hint: `Agent ${agent.id} has not answered on this thread yet: ask for a plan in plan mode (agent.mode { mode: "plan" }, then agent.run).`,
+              })
+            if (ThreadSettings.modeFor(sources.settings, overrides) !== 'build') yield* setThreadMode(input.threadId, 'build')
+            const message = yield* kernel
+              .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: `${planApprovedPreface}\n\n${plan.text}` }] })
+              .pipe(
+                Effect.mapError(error =>
+                  isThreadError(error)
+                    ? error
+                    : new AgentLoopFailure({
+                        message: `messages.send failed: ${error._tag}: ${error.message}`,
+                        hint: 'Check the plugin that provides messages.send, then retry.',
+                      }),
+                ),
+              )
+            if (input.run === false) return { threadId: input.threadId, mode: 'build' as const, planSeq: plan.seq, messageSeq: message.seq, runId: null }
+            const started = yield* kernel.invoke(agentRun, {
+              threadId: input.threadId,
+              agent: agent.id,
+              ...(input.model === undefined ? {} : { model: input.model }),
+            })
+
+            return { threadId: input.threadId, mode: 'build' as const, planSeq: plan.seq, messageSeq: message.seq, runId: started.runId }
+          }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
+      }),
+    ]),
+}

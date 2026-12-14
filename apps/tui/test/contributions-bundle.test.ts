@@ -5,15 +5,16 @@ import type { RolldownOutput } from 'rolldown'
 import { bundleTui } from '../bench/bundle.ts'
 
 /**
- * D2 splits one runtime's registry into `plugins/agent-runtimes/src/contributions/`, composed by a static import list in
- * `plugin.ts` instead of a directory read: a release bundle can only follow static import edges, so a runtime that read
- * its own directory at boot would ship none of its contributions. This proves the trade the split made is real — every
- * domain module is a module of the shipped bundles, inlined from the list, not left to a path that a bundle does not have.
+ * D2 splits the two hot registries, `plugins/agent-runtimes/src/plugin.ts` and `plugins/agent-loop/src/plugin.ts`, into
+ * `src/contributions/` modules composed by a static import list in `plugin.ts` instead of a directory read: a release
+ * bundle can only follow static import edges, so a plugin that read its own directory at boot would ship none of its
+ * contributions. This proves the trade the split made is real — every domain module is a module of the shipped bundle,
+ * inlined from the list, not left to a path that a bundle does not have.
  */
 
 const moduleIds = (output: RolldownOutput): ReadonlyArray<string> => output.output.flatMap(item => (item.type === 'chunk' ? item.moduleIds : []))
 
-/** The modules a bundle is expected to carry: the registry and each domain of `contributions/`. */
+/** The modules a bundle is expected to carry: each registry and each domain of its `contributions/`. */
 const composedModules = (project: string): ReadonlyArray<string> =>
   [
     'plugins/agent-runtimes/src/plugin.ts',
@@ -26,9 +27,30 @@ const composedModules = (project: string): ReadonlyArray<string> =>
     'plugins/agent-runtimes/src/contributions/steering.ts',
     'plugins/agent-runtimes/src/contributions/runs-control.ts',
     'plugins/agent-runtimes/src/contributions/warm.ts',
+    'plugins/agent-loop/src/plugin.ts',
+    'plugins/agent-loop/src/contributions/run-common.ts',
+    'plugins/agent-loop/src/contributions/turn-summary.ts',
+    'plugins/agent-loop/src/contributions/views.ts',
+    'plugins/agent-loop/src/contributions/questions.ts',
+    'plugins/agent-loop/src/contributions/queue.ts',
+    'plugins/agent-loop/src/contributions/threads.ts',
+    'plugins/agent-loop/src/contributions/composer.ts',
+    'plugins/agent-loop/src/contributions/turns.ts',
+    'plugins/agent-loop/src/contributions/steering.ts',
+    'plugins/agent-loop/src/contributions/agents.ts',
+    'plugins/agent-loop/src/contributions/context.ts',
+    'plugins/agent-loop/src/contributions/seams.ts',
+    'plugins/agent-loop/src/contributions/agents-detail.ts',
+    'plugins/agent-loop/src/contributions/context-report.ts',
+    'plugins/agent-loop/src/contributions/tools.ts',
+    'plugins/agent-loop/src/contributions/compaction.ts',
+    'plugins/agent-loop/src/contributions/settings.ts',
+    'plugins/agent-loop/src/contributions/exposure.ts',
+    'plugins/agent-loop/src/contributions/events.ts',
+    'plugins/agent-loop/src/contributions/approval.ts',
   ].map(relative => `${project}/${relative}`)
 
-describe('the shipped bundle carries every contribution domain of agent-runtimes', () => {
+describe('the shipped bundle carries every contribution domain of agent-runtimes and agent-loop', () => {
   it.live(
     'the TUI bundle inlines the registry and its domains, so no boot reads a directory',
     () =>
