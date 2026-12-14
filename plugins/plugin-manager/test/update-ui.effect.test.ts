@@ -4,6 +4,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCheckout } from '../src/contracts.ts'
@@ -20,12 +21,12 @@ import scenes from '../ui/scenes.ts'
 /** Booting the runtime loads every built-in and writes a fresh home; the default 10 s is for a unit of code, not a boot. */
 const boots = 30_000
 
-const revision = (short: string, subject: string, author: string): IncomingRevision => ({
+const revision = (short: string, subject: string, author: string, at: number): IncomingRevision => ({
   commit: `${short}${'0'.repeat(32)}`,
   short,
   subject,
   author,
-  at: 1_764_000_000_000,
+  at,
 })
 
 const now = 1_764_800_000_000
@@ -60,11 +61,16 @@ const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
 
 const behind = status({
   behind: 2,
-  incoming: [revision('yxvllqnt', 'fix(ui): align the backdrop fade', 'neolectron'), revision('tnwrytty', 'feat(ui): add the Koi Pond theme', 'Josselin')],
+  incoming: [
+    revision('yxvllqnt', 'fix(ui): align the backdrop fade', 'neolectron', now - 3 * 60 * 60_000),
+    revision('tnwrytty', 'feat(ui): add the Koi Pond theme', 'Josselin', now - 2 * 24 * 60 * 60_000),
+  ],
   files: 14,
   installs: true,
   canApply: true,
 })
+
+const ageOf = (at: number) => TextKit.age({ now, at, style: 'row' })
 
 const chip = Locator.attr('data-notrecode-update', 'chip')
 
@@ -137,6 +143,9 @@ describe('Update NOTREcode', () => {
         .toHaveText('2 new revisions')
         .expect(Locator.inside(popover('incoming'), Locator.tag('li')))
         .toHaveCount(2)
+        // The popover's list carries the same dates the panel's does.
+        .expect(Locator.inside(popover('incoming'), Locator.text(ageOf(now - 3 * 60 * 60_000), { exact: true })))
+        .toExist()
         .click(popover('check'))
         .expectExact(CheckSummary.make())
         .resolve(CheckSummary, UpdateChipMessage.Summary({ status: behind, now }))
@@ -157,7 +166,14 @@ describe('Update NOTREcode', () => {
         .expect(Locator.attr('id', 'update-facts'))
         .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4· fetched 3h ago')
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
-        .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
+        .toHaveText(`yxvllqntfix(ui): align the backdrop fadeneolectron${ageOf(now - 3 * 60 * 60_000)}`)
+        // The age counts from the answer's clock; its tooltip is the whole local stamp.
+        .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), Locator.attr('data-part', 'revision-age')))
+        .toHaveText(ageOf(now - 3 * 60 * 60_000))
+        .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), Locator.attr('data-part', 'revision-age')))
+        .toHaveAttribute('data-tip', TextKit.fullDate({ at: now - 3 * 60 * 60_000 }))
+        .expect(Locator.inside(Locator.attr('data-revision', 'tnwrytty'), Locator.attr('data-part', 'revision-age')))
+        .toHaveText(ageOf(now - 2 * 24 * 60 * 60_000))
         // The id is the way to the revision itself, on the remote this checkout follows.
         .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), HtmlLocator.role('link', { name: 'yxvllqnt' })))
         .toHaveAttribute('href', commitPage('yxvllqnt'))
@@ -277,7 +293,7 @@ describe('Update NOTREcode', () => {
         .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), HtmlLocator.role('link')))
         .toBeAbsent()
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
-        .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
+        .toHaveText(`yxvllqntfix(ui): align the backdrop fadeneolectron${ageOf(now - 3 * 60 * 60_000)}`)
     }),
   )
 

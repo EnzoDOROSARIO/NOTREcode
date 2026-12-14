@@ -74,6 +74,7 @@ import { FirstTask } from './first-task.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
 import { Store } from './store.ts'
+import { installationUpdatesRender } from './exposures.ts'
 import {
   discoverPanel,
   packsPanel,
@@ -403,17 +404,7 @@ const exposures = exposeTools({
     ...[installationUpdates, installationFetchUpdates].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
-      render: {
-        _tag: 'Text' as const,
-        lines: [
-          { when: '{checkout|present:x}', lines: ['{checkout.directory} ({checkout.vcs}) at {checkout.head}, following {checkout.remote}/{checkout.branch}'] },
-          { when: '{unavailable|present:x}', lines: ['{unavailable}'] },
-          { when: '{checkout|present:x}', lines: ['{behind} new revision(s)[[ · {files} files changed]][[ · fetched {fetchedAt|time}]]'] },
-          { each: 'incoming', lines: ['  {short} {subject|brief:72} — {author}'] },
-          { when: '{blocked|present:x}', lines: ['{blocked}'] },
-          { when: '{canApply|yes:x}', lines: ['`notre installation update --confirm` brings the checkout onto them.'] },
-        ],
-      },
+      render: installationUpdatesRender,
     })),
     {
       _tag: 'Tool' as const,

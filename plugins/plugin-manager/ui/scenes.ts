@@ -86,16 +86,23 @@ const upToDate: UpdateStatus = {
   unavailable: null,
 }
 
-const revision = (short: string, subject: string, author: string) => ({ commit: `${short}${'0'.repeat(32)}`, short, subject, author, at: 1_764_000_000_000 })
+const revision = (short: string, subject: string, author: string, hoursAgo: number) => ({
+  commit: `${short}${'0'.repeat(32)}`,
+  short,
+  subject,
+  author,
+  // Fixed, so the scene index regenerates the same data: a day and a year fall out of the age the viewer renders.
+  at: 1_797_200_000_000 - hoursAgo * 60 * 60_000,
+})
 
 const behind: UpdateStatus = {
   ...upToDate,
   behind: 4,
   incoming: [
-    revision('yxvllqnt', 'feat(portals): list listening ports with Share instead of a raw port form', 'pat'),
-    revision('tnwrytty', 'fix(ui): align the backdrop fade', 'neolectron'),
-    revision('kqzmpors', 'feat(agent-browser): draw the page as a browser window', 'pat'),
-    revision('wlxnvuts', 'docs(research): panel audit re-score', 'Josselin'),
+    revision('yxvllqnt', 'feat(portals): list listening ports with Share instead of a raw port form', 'pat', 3),
+    revision('tnwrytty', 'fix(ui): align the backdrop fade', 'neolectron', 26),
+    revision('kqzmpors', 'feat(agent-browser): draw the page as a browser window', 'pat', 50),
+    revision('wlxnvuts', 'docs(research): panel audit re-score', 'Josselin', 200),
   ],
   files: 23,
   installs: true,

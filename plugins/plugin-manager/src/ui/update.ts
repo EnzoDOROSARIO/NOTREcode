@@ -236,7 +236,17 @@ const styles = {
   id: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-muted' }),
   idLink: css.class({ flex: 'none', fontFamily: 'mono', color: 'accent-ink', textUnderlineOffset: '2px' }),
   subject: css.class({ flex: '1 1 auto', minWidth: 0 }),
-  author: css.class({ flex: 'none', color: 'fg-muted', phone: { display: 'none' } }),
+  author: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis',
+    color: 'fg-muted',
+    phone: { display: 'none' },
+  }),
+  // The row's date sits at its right end and gives way to nothing: the subject, then the author, truncate before it.
+  age: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', cursor: 'default' }),
   // A pair list like DSH's update card; a sidebar-wide pane stacks each pair, or the label column leaves the value 18 ch.
   impact: css.class({
     display: 'grid',
@@ -318,7 +328,7 @@ const blockedOf = (status: UpdateStatus): string | null => {
 }
 
 /** The incoming revisions, newest first, then what taking them changes. */
-const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateStatus) => {
+const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
   // Each id opens the revision on the remote this checkout follows; another remote's page is nobody's to guess.
   const repository = status.checkout?.repositoryUrl ?? null
   const idOf = (revision: IncomingRevision) =>
@@ -345,7 +355,15 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
             .children(
               idOf(revision),
               h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
-              h.span.class(styles.author).children(revision.author),
+              h.span.class(styles.author).attr('data-tip', revision.author).attr('data-tip-when', 'cut').children(revision.author),
+              // `now` is the answer's clock, so every row reads its age against the same moment, and the tip is the whole local stamp.
+              h.time
+                .attr('datetime', new Date(revision.at).toISOString())
+                .attr('data-part', 'revision-age')
+                .attr('data-tip', TextKit.fullDate({ at: revision.at }))
+                .attr('aria-label', TextKit.fullDate({ at: revision.at }))
+                .class(styles.age)
+                .children(TextKit.age({ now: model.now, at: revision.at, style: 'row' })),
             ),
         ),
       ),

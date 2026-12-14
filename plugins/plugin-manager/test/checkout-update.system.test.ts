@@ -79,6 +79,18 @@ describe('Update notrecode: the checkout it runs from', () => {
             ['feat: one', 'Ada'],
           ],
         )
+        // Every row carries its commit time (`%ct`, epoch ms), newest first: the panel and the CLI print that date.
+        const commitTimes = yield* Effect.forEach(fetched.incoming, revision =>
+          Effect.map(git(checkout, 'log', '-1', '--format=%ct', revision.commit), seconds => Number(seconds) * 1000),
+        )
+        assert.deepStrictEqual(
+          fetched.incoming.map(revision => revision.at),
+          commitTimes,
+        )
+        assert.deepStrictEqual(
+          fetched.incoming.map(revision => revision.at),
+          fetched.incoming.map(revision => revision.at).sort((left, right) => right - left),
+        )
         assert.strictEqual(fetched.files, 3)
         assert.isFalse(fetched.installs)
         assert.isTrue(fetched.canApply)

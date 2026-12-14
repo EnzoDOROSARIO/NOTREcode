@@ -10322,7 +10322,7 @@
               "output": {
                 "hosts": [
                   {
-                    "name": "CachyOS tower",
+                    "name": "Linux tower",
                     "connected": true,
                     "status": "busy",
                     "firstSeenAt": 1795885200000,
@@ -10339,7 +10339,7 @@
                     "paused": false,
                     "pausedUntil": null,
                     "note": "",
-                    "id": "cachyos"
+                    "id": "linux-tower"
                   },
                   {
                     "name": "",
@@ -10409,7 +10409,7 @@
               "output": {
                 "hosts": [
                   {
-                    "name": "CachyOS tower",
+                    "name": "Linux tower",
                     "connected": true,
                     "status": "busy",
                     "firstSeenAt": 1795885200000,
@@ -10426,7 +10426,7 @@
                     "paused": false,
                     "pausedUntil": null,
                     "note": "",
-                    "id": "cachyos"
+                    "id": "linux-tower"
                   },
                   {
                     "name": "",
@@ -15533,28 +15533,28 @@
                     "short": "yxvllqnt",
                     "subject": "feat(portals): list listening ports with Share instead of a raw port form",
                     "author": "pat",
-                    "at": 1764000000000
+                    "at": 1797189200000
                   },
                   {
                     "commit": "tnwrytty00000000000000000000000000000000",
                     "short": "tnwrytty",
                     "subject": "fix(ui): align the backdrop fade",
                     "author": "neolectron",
-                    "at": 1764000000000
+                    "at": 1797106400000
                   },
                   {
                     "commit": "kqzmpors00000000000000000000000000000000",
                     "short": "kqzmpors",
                     "subject": "feat(agent-browser): draw the page as a browser window",
                     "author": "pat",
-                    "at": 1764000000000
+                    "at": 1797020000000
                   },
                   {
                     "commit": "wlxnvuts00000000000000000000000000000000",
                     "short": "wlxnvuts",
                     "subject": "docs(research): panel audit re-score",
                     "author": "Josselin",
-                    "at": 1764000000000
+                    "at": 1796480000000
                   }
                 ],
                 "files": 23,
@@ -15609,28 +15609,28 @@
                     "short": "yxvllqnt",
                     "subject": "feat(portals): list listening ports with Share instead of a raw port form",
                     "author": "pat",
-                    "at": 1764000000000
+                    "at": 1797189200000
                   },
                   {
                     "commit": "tnwrytty00000000000000000000000000000000",
                     "short": "tnwrytty",
                     "subject": "fix(ui): align the backdrop fade",
                     "author": "neolectron",
-                    "at": 1764000000000
+                    "at": 1797106400000
                   },
                   {
                     "commit": "kqzmpors00000000000000000000000000000000",
                     "short": "kqzmpors",
                     "subject": "feat(agent-browser): draw the page as a browser window",
                     "author": "pat",
-                    "at": 1764000000000
+                    "at": 1797020000000
                   },
                   {
                     "commit": "wlxnvuts00000000000000000000000000000000",
                     "short": "wlxnvuts",
                     "subject": "docs(research): panel audit re-score",
                     "author": "Josselin",
-                    "at": 1764000000000
+                    "at": 1796480000000
                   }
                 ],
                 "files": 23,
