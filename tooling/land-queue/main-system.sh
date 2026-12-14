@@ -52,8 +52,9 @@ sed 's/^  \[std\(out\|err\)\] //; s/^\[[^]]*\] //' "$OUT/raw.log" >"$OUT/plain.l
 shards=$(sed -n 's/^\[remote\] system: \([0-9][0-9]*\) shards on .*/\1/p' "$OUT/raw.log" | tail -1)
 # What each shard actually took: the suite's real size, and the reason a run that never finished was too big for its wall.
 shardSeconds=$(sed -nE 's/^\[remote\] shard [0-9]+\/[0-9]+ on ([^:]+): (exit [0-9]+|timed out) in ([0-9.]+)s$/\1 \3s/p' "$OUT/raw.log" | tr '\n' ';' | sed 's/;$//')
-# One vitest summary per shard, each under its worker's own prefix (one shard per worker).
-summaries=$(grep -E '^\[[^]]+\] +Tests ' "$OUT/raw.log" | grep -v '^\[remote\]' | cut -d']' -f1 | sort -u | wc -l | tr -d ' ')
+# One vitest summary per shard, each under its worker's own prefix; two slots on one worker share that prefix, so a
+# shard is a summary line, not a distinct prefix.
+summaries=$(grep -E '^\[[^]]+\] +Tests ' "$OUT/raw.log" | grep -v '^\[remote\]' | wc -l | tr -d ' ')
 total=$(grep -E '^\[[^]]+\] +Tests ' "$OUT/raw.log" | grep -v '^\[remote\]' | sed -E 's/^[^]]*\] +Tests +//' | tr '\n' ';')
 if [ "$rc" = 124 ] || [ -z "$shards" ] || ! grep -q '^\[remote\] verdict for system' "$OUT/raw.log" || grep -q '^\[remote\]   .*unplaced' "$OUT/raw.log" \
   || [ "$summaries" -lt "$shards" ]; then

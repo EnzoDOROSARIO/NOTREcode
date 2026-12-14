@@ -23,6 +23,21 @@ case \$(cat "$T/scenario") in
     '[w1]       Tests  1 failed | 9 passed (10)' '[w2]  FAIL  |system| apps/tui/test/boot.system.test.ts > boots [ apps/tui/test/boot.system.test.ts ]' \
     '[w2]       Tests  1 failed | 9 passed (10)' '[remote] system: 2 shards on w1, w2' '[remote] verdict for system:' '[remote]   1/2  w1  red' '[remote]   2/2  w2  red'; exit 1 ;;
   half) printf '%s\n' '[w1]       Tests  10 passed (10)' '[remote] system: 2 shards on w1, w2' '[remote] verdict for system:'; exit 1 ;;
+  slots) printf '%s\n' '[emi]  FAIL  |system| apps/web/test/onboarding.system.test.ts > onboarding > opens the wizard 812ms' \
+    '[emi]  FAIL  |system| apps/web/test/instant-fs.system.test.ts > instant: the browser FileSystem layer 29463ms' \
+    '[emi]  Test Files  47 failed | 143 passed | 2 skipped (192)' '[emi]       Tests  61 failed | 351 passed | 5 skipped (417)' \
+    '[emi]  FAIL  |system| apps/tui/test/boot.system.test.ts > boots 12ms' \
+    '[emi]  FAIL  |system| verification/test/plugin-off.system.test.ts > every surface of each row works 108506ms' \
+    '[emi]  Test Files  37 failed | 153 passed | 2 skipped (192)' '[emi]       Tests  43 failed | 384 passed | 15 skipped (442)' \
+    '[m1]  FAIL  |system| packages/host/test/host.system.test.ts > nodeHost across processes 467ms' \
+    '[m1]  FAIL  |system| apps/web/test/appearance-repaint.system.test.ts > Light and Dark repaint the page 43753ms' \
+    '[m1]  Test Files  47 failed | 140 passed | 5 skipped (192)' '[m1]       Tests  58 failed | 408 passed | 11 skipped (477)' \
+    '[m1]  FAIL  |system| apps/web/test/plugin-page-r35.system.test.ts > Policies opens on its pitch 49542ms' \
+    '[m1]  FAIL  |system| packages/plugin-host/test/network-refusal-hint.system.test.ts > refused wrapper names the sysctl 381ms' \
+    '[m1]  Test Files  41 failed | 148 passed | 3 skipped (192)' '[m1]       Tests  50 failed | 448 passed | 12 skipped (510)' \
+    '[remote] system: 4 shards on emi, m1' '[remote] verdict for system:' \
+    '[remote]   1/4    emi     -           exit 1' '[remote]   2/4    emi     -           exit 1' \
+    '[remote]   3/4    m1      -           exit 1' '[remote]   4/4    m1      -           exit 1'; exit 1 ;;
 esac
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$T/bin/pnpm"
@@ -38,6 +53,7 @@ run() { (cd "$T" && PATH="$T/bin:$PATH" LANDQ_CONFIG=${1-$T/landq.conf} bash "$M
 run ""
 check "no landq.conf: exit 78 naming setup-lander" '[ "$(cat "$T/rc")" = 78 ] && grep -q "setup-lander.sh --queue" "$T/out"'
 bash "$SETUPDIR/setup-lander.sh" --queue --config "$T/landq.conf" --fleet "$T/fleet" --state "$T/state" --repo "$T/push.git" \
+  --checkout "$T/src" \
   --main-check-leads lead-session --main-check-notify "$T/notify.log" \
   --host "l1,ssh=a1,config=$T/l1.conf" --host "l2,config=$T/l2.conf" --host "l3,config=$T/l3.conf,when=unreachable" >/dev/null
 echo red >"$T/scenario"; run
@@ -53,6 +69,9 @@ check "the same main is not run twice" '[ "$(cat "$T/rc")" = 0 ] && grep -q "alr
 cp "$T/kr-l2" "$T/kr-l2.before"; echo half >"$T/scenario"; : >"$T/calls"
 (cd "$T" && PATH="$T/bin:$PATH" LANDQ_CONFIG=$T/landq.conf MAIN_SYSTEM_FORCE=1 bash "$MS" >"$T/out" 2>&1; echo $? >"$T/rc")
 check "an incomplete run (1 of 2 shard summaries) changes nothing and says so" '[ "$(cat "$T/rc")" = 1 ] && grep -q "INCOMPLETE (rc=1, 1 of 2" "$T/out" && cmp -s "$T/kr-l2" "$T/kr-l2.before" && grep -c . "$T/fleet/main-system/reds.txt" | grep -qx 2'
+cp "$T/fleet/main-system/reds.txt" "$T/reds.before"; echo slots >"$T/scenario"
+(cd "$T" && PATH="$T/bin:$PATH" LANDQ_CONFIG=$T/landq.conf MAIN_SYSTEM_FORCE=1 bash "$MS" >"$T/out" 2>&1; echo $? >"$T/rc")
+check "two slots on each of 2 workers: 4 summaries of 4 shards complete and write reds.txt" '[ "$(cat "$T/rc")" = 0 ] && ! grep -q INCOMPLETE "$T/out" && [ "$(grep -c . "$T/fleet/main-system/reds.txt")" = 8 ] && grep -qxF "apps/web/test/onboarding.system.test.ts > onboarding > opens the wizard" "$T/fleet/main-system/reds.txt"'
 check "the lock is released" '[ ! -d "$T/fleet/main-system/.lock" ]'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/calls"; }
 echo "pass=$pass fail=$fail"
