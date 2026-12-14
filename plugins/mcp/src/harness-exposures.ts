@@ -551,25 +551,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'checkpoints.rewind', destructive: true },
-  // A terminal panel's shell: owner only (the plugin refuses anyone else).
-  {
-    _tag: 'Tool',
-    operation: 'terminal.list',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: ['{name}\t{status}\t{pid|default:-}\t{cwd}'],
-          empty: 'no terminals yet; open one from the palette (Terminal) or `notre terminal open`.',
-        },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'terminal.open', render: { _tag: 'Text', lines: ['{name}\t{status}\t{pid|default:-}\t{cwd}'] } },
-  { _tag: 'Tool', operation: 'terminal.input', cli: { positional: ['name', 'data'] } },
-  { _tag: 'Tool', operation: 'terminal.resize', cli: { positional: ['name'] } },
-  { _tag: 'Tool', operation: 'terminal.close', cli: { positional: ['name'] }, render: { _tag: 'Text', lines: ['{name}\t{status}'] } },
   {
     _tag: 'Tool',
     operation: 'code.diagnostics',
@@ -709,7 +690,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
-  { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
   {
     _tag: 'Internal',
     operation: 'agent.external.account',

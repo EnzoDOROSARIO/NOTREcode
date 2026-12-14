@@ -3,8 +3,10 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { CallerSession, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type Process, processesInput, processesList, processesLogs, processesResize, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { readLogFrom } from '@notrecode/processes/log'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type Cause, Clock, Config, Duration, Effect, FileSystem, Option, Queue, Stream } from 'effect'
@@ -22,6 +24,7 @@ import {
   terminalOperations,
   terminalResize,
 } from './contracts.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { foregroundCommands } from './foreground.ts'
 import { runCodeBlock, runInTerminalCommand, terminalPanel } from './ui-metadata.ts'
 
@@ -153,6 +156,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
         ).pipe(Stream.scoped)
 
       return [
+        whenLoaded(exposeTools({ name: 'terminal-catalog', defaults: true, entries: catalogRows })),
         contribute(terminalOpen).impl({
           name: 'processes',
           strength: 'default',

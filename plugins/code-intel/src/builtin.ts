@@ -8,7 +8,7 @@ export const codeIntelBuiltin = {
   config: CodeIntelSettings,
   manifest: { area: 'advanced' as const, tags: ['agents'] as const, requires: { plugins: ['tools'] }, capabilities: { operations: ['code.*'] } },
   load: async (config: CodeIntelSettings) => {
-    const { codeIntelPlugin } = await import('./index.ts')
-    return [codeIntelPlugin(config)]
+    const { codeIntelEntryPlugin } = await import('./entry-plugin.ts')
+    return [codeIntelEntryPlugin(config)]
   },
 }

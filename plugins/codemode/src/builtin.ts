@@ -18,13 +18,13 @@ export const codemodeBuiltin = {
     capabilities: { operations: ['codemode.*'] },
   },
   load: async (config: CodemodeSettings) => {
-    const [{ codemodePlugin, codemodeToolModePlugin }, { resolveSetting }, { ToolMode }] = await Promise.all([
-      import('./plugin.ts'),
+    const [{ codemodeEntryPlugin, codemodeToolModePlugin }, { resolveSetting }, { ToolMode }] = await Promise.all([
+      import('./entry-plugin.ts'),
       import('@notrecode/runtime-contracts/config-resolve'),
       import('./contracts.ts'),
     ])
     return [
-      codemodePlugin(config),
+      codemodeEntryPlugin(config),
       codemodeToolModePlugin(config, {
         threadMode: thread => resolveSetting({ key: 'codemode.toolMode', threadId: thread, schema: ToolMode, threadOnly: true }),
       }),
