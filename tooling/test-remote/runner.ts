@@ -1,7 +1,7 @@
 import { type FleetExecInput, fleetExec } from '../../plugins/fleet/src/index.ts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Deferred, Duration, Effect, Schema, Stream } from 'effect'
-import { shardStartedMarker, type ShardTranscript } from './shards.ts'
+import { hasSummaryLine, redIdOfLine, shardBusyMarker, shardStartedMarker, type ShardTranscript } from './shards.ts'
 
 export class RemoteTestFailure extends Schema.TaggedError<RemoteTestFailure>()('RemoteTestFailure', {
   message: Schema.String,
@@ -20,6 +20,26 @@ const tailLines = (text: string) =>
     .slice(-transcriptLines)
     .map(line => line.slice(0, 240))
 
+/** Emits complete lines from a chunked stream; the caller flushes a partial tail when the stream ends. */
+const lineScanner = (onLine: (line: string) => void) => {
+  let pending = ''
+  return {
+    feed: (text: string) => {
+      pending += text
+      const cut = pending.lastIndexOf('\n')
+      if (cut === -1) return
+      const complete = pending.slice(0, cut).split('\n')
+      pending = pending.slice(cut + 1)
+      for (const line of complete) onLine(line)
+    },
+    flush: () => {
+      if (pending === '') return
+      onLine(pending)
+      pending = ''
+    },
+  }
+}
+
 export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(input: {
   readonly kernel: KernelShape
   readonly command: FleetExecInput
@@ -34,16 +54,33 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
 }) {
   let stdout = ''
   let stderr = ''
+  let hasSummary = false
+  let busy = false
+  const reds = new Set<string>()
+  const scan = lineScanner(line => {
+    if (hasSummaryLine(line)) hasSummary = true
+    const red = redIdOfLine(line)
+    if (red !== undefined) reds.add(red)
+  })
+  const scanner = {
+    feed: (text: string) => {
+      if (text.includes(shardBusyMarker)) busy = true
+      scan.feed(text)
+    },
+    flush: () => scan.flush(),
+  }
   // `worker.sh` writes the marker once it holds its slot lock: the wall starts there, never at the queue.
   const started = yield* Deferred.make<void>()
   const frames = input.kernel.stream(fleetExec, input.command).pipe(
     Stream.tap(event => {
       if (event._tag === 'Stdout') {
         stdout = (stdout + event.text).slice(-transcriptTail)
+        scanner.feed(event.text)
         return input.stdout(event.text)
       }
       if (event._tag === 'Stderr') {
         stderr = (stderr + event.text).slice(-transcriptTail)
+        scanner.feed(event.text)
         if (event.text.includes(shardStartedMarker)) return Deferred.succeed(started, undefined).pipe(Effect.andThen(input.stderr(event.text)), Effect.asVoid)
         return input.stderr(event.text)
       }
@@ -71,6 +108,7 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
         ),
         ahead,
       )
+  scanner.flush()
   const transcript: ShardTranscript = { stdout: tailLines(stdout), stderr: tailLines(stderr) }
   if (exit === 'timedOut')
     return {
@@ -78,6 +116,9 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
       worker: input.command.workerId,
       timedOut: true,
       transcript,
+      reds: [...reds].sort(),
+      hasSummary,
+      busy: false,
       summary: [
         ...transcript.stderr,
         ...transcript.stdout,
@@ -93,6 +134,9 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
     worker: status.ranOn,
     timedOut: status.timedOut,
     transcript,
+    reds: [...reds].sort(),
+    hasSummary,
+    busy: busy || status.exitCode === 75,
     summary: [...transcript.stderr, ...transcript.stdout].slice(-5),
   }
 })

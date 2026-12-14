@@ -7,25 +7,25 @@ export interface Shard {
   readonly total: number
 }
 
-export interface ShardAssignment {
-  readonly workerId: string
-  readonly shard: Shard
-}
-
 /**
- * One shard per worker SLOT, not per worker: a host that advertises `--slots 2` runs two shards at once (`worker.sh`
- * holds one of its slot locks per run), so half a host's capacity does not sit idle. Vitest derives each chunk from the
- * file list its own filters produced, so the split needs no inventory of this repository and stays correct when a run is
- * narrowed with file filters. Measured 2026-12-14: two workers, one shard each, still ran after 91 minutes on half the
- * system project; the same work over four shards fits the wall.
+ * The shards a run queues: by default one per worker slot (the old split), or `--shards N` many small shards, or only
+ * the `--only` indexes a resumed baseline still needs. Vitest derives each chunk from the file list its own filters
+ * produced, so the split needs no inventory of this repository and stays correct when a run is narrowed with file
+ * filters. The queue assigns shards to whichever worker slot frees up; nothing here binds a shard to a worker.
  */
-export const planShards = (workers: ReadonlyArray<Pick<RemoteWorker, 'workerId' | 'slots'>>): ReadonlyArray<ShardAssignment> => {
-  const total = workers.reduce((count, worker) => count + Math.max(1, worker.slots), 0)
-  let index = 0
+export const planShards = (input: {
+  readonly workers: ReadonlyArray<Pick<RemoteWorker, 'workerId' | 'slots'>>
+  readonly shards?: number | undefined
+  readonly only?: ReadonlyArray<number> | undefined
+}): ReadonlyArray<Shard> => {
+  const fallback = input.workers.reduce((count, worker) => count + Math.max(1, worker.slots), 0)
+  const total = input.shards !== undefined && Number.isInteger(input.shards) && input.shards > 0 ? input.shards : Math.max(1, fallback)
+  const indexes =
+    input.only === undefined
+      ? Array.from({ length: total }, (_, index) => index + 1)
+      : [...new Set(input.only)].filter(index => Number.isInteger(index) && index >= 1 && index <= total).sort((left, right) => left - right)
 
-  return workers.flatMap(worker =>
-    Array.from({ length: Math.max(1, worker.slots) }, () => ({ workerId: worker.workerId, shard: { index: (index += 1), total } })),
-  )
+  return indexes.map(index => ({ index, total }))
 }
 
 /**
@@ -61,6 +61,9 @@ export const shardTimeoutSeconds = (raw: string | undefined): number | undefined
 /** The line `worker.sh` writes once it holds a slot lock and is about to run the shard, not when the run is queued. */
 export const shardStartedMarker = '[remote] started'
 
+/** What `worker.sh` writes when `NOTRECODE_TEST_REMOTE_TRY_SLOT=1` finds no free slot on its host (exit 75). */
+export const shardBusyMarker = '[remote] busy'
+
 export interface ShardTranscript {
   readonly stdout: ReadonlyArray<string>
   readonly stderr: ReadonlyArray<string>
@@ -73,9 +76,31 @@ export interface ShardRun {
   readonly timedOut: boolean
   readonly seconds: number
   readonly transcript: ShardTranscript
-  /** The worker this shard was planned for, when a connection failure moved it to another one. */
+  /** The red test ids the finished shard reported, as the baseline's partial result carries them. */
+  readonly reds?: ReadonlyArray<string> | undefined
+  /** Whether the shard printed Vitest's summary: a shard without one is not finished and resumes next tick. */
+  readonly hasSummary?: boolean | undefined
+  /** The worker this shard was planned for, when a wall or host failure moved it to another one. */
   readonly reroutedFrom?: string | undefined
 }
+
+// oxlint-disable-next-line eslint/no-control-regex -- ANSI colour escape that Vitest prints around every report line
+const ansiPattern = /\x1b\[[0-9;]*m/gu
+
+/** One ` FAIL  <project>  <file> > <test>` line as the red test id main-system records, or none for any other line. */
+export const redIdOfLine = (raw: string): string | undefined => {
+  const line = raw.replace(ansiPattern, '')
+  const found = /^\s*FAIL\s+(.+?)\s*$/u.exec(line)
+  if (found === null) return undefined
+  const rest = (found[1] ?? '')
+    .replace(/^\|?[a-z]+\|?\s+/u, '')
+    .replace(/\s+\[[^\]]*\]$/u, '')
+    .replace(/\s+[0-9]+ms$/u, '')
+  return /^[^\s]+\.test\.[cm]?[jt]sx?( > |$)/u.test(rest) ? rest : undefined
+}
+
+/** Whether one line is Vitest's `Tests  N passed | M failed (...)` summary: the mark of a finished shard. */
+export const hasSummaryLine = (raw: string): boolean => /^\s*Tests\s+[0-9]/u.test(raw.replace(ansiPattern, ''))
 
 /** A shard no worker could take: every candidate failed to hold the connection. */
 export interface ShardFailure {
@@ -125,7 +150,12 @@ interface Coverage {
  * An empty Vitest selection inside a real shard is not a missing execution: `--passWithNoTests` makes that chunk exit 0
  * on purpose, so it stays a green row here and no transcript is read.
  */
-const coverageOf = (input: { readonly project: string; readonly runs: ReadonlyArray<ShardRun>; readonly failures: ReadonlyArray<ShardFailure> }): Coverage => {
+const coverageOf = (input: {
+  readonly project: string
+  readonly runs: ReadonlyArray<ShardRun>
+  readonly failures: ReadonlyArray<ShardFailure>
+  readonly expected?: ReadonlyArray<Shard> | undefined
+}): Coverage => {
   const rows: ReadonlyArray<{ readonly shard: Shard; readonly run?: ShardRun; readonly failure?: ShardFailure }> = [
     ...input.runs.map(run => ({ shard: run.shard, run })),
     ...input.failures.map(failure => ({ shard: failure.shard, failure })),
@@ -152,9 +182,10 @@ const coverageOf = (input: { readonly project: string; readonly runs: ReadonlyAr
   const outside = [...new Set(rows.map(row => row.shard.index))].filter(index => index < 1 || index > total).sort((left, right) => left - right)
   if (outside.length > 0)
     problems.push(`[remote] coverage: shard ${outside.map(index => `${index}/${total}`).join(', ')} is outside 1..${total}; the plan never had it`)
+  const expected = input.expected ?? Array.from({ length: total }, (_, index) => ({ index: index + 1, total }))
   const verdicts: Array<ShardVerdict> = []
-  for (let index = 1; index <= total; index++) {
-    const shard: Shard = { index, total }
+  for (const shard of expected) {
+    const index = shard.index
     const at = rows.filter(row => row.shard.index === index)
     if (at.length === 0) {
       problems.push(`[remote] coverage: shard ${index}/${total} has no result: no worker reported it`)
@@ -219,6 +250,8 @@ export const mergeShardRuns = (input: {
   readonly runs: ReadonlyArray<ShardRun>
   readonly failures?: ReadonlyArray<ShardFailure>
   readonly unconnected?: ReadonlyArray<UnconnectedWorker>
+  /** The shards this run was asked for: a resumed baseline expects only the missing ones, not 1..total. */
+  readonly expected?: ReadonlyArray<Shard> | undefined
 }): MergedShards => {
   const failures = input.failures ?? []
   const unconnected = input.unconnected ?? []
@@ -235,7 +268,7 @@ export const mergeShardRuns = (input: {
     lines.push(...indent(run.transcript.stderr, '[stderr]'))
   }
   for (const failure of failures) lines.push(`[remote] shard ${failure.shard.index}/${failure.shard.total} unplaced on ${failure.workerId}: ${failure.message}`)
-  const coverage = coverageOf({ project: input.project, runs: input.runs, failures })
+  const coverage = coverageOf({ project: input.project, runs: input.runs, failures, expected: input.expected })
   lines.push(...coverage.problems)
   const red = coverage.verdicts.filter(verdict => verdict._tag !== 'green')
   if (coverage.verdicts.length > 0) lines.push(...verdictTable({ project: input.project, verdicts: coverage.verdicts }))

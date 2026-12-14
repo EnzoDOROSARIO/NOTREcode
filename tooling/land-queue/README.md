@@ -153,10 +153,16 @@ flags, or from an explicit variable. A missing file or key is an error that name
    A worktree that exists but is not a usable git checkout (the clone pruned its registration and left the directory: `fatal: gitfile does not point to a valid repository`) is removed and added again, never trusted, and the shard's previous `tests.log` is deleted first so a run that died before the shard can never install another run's record; the failure names the step that ended it (`rc=128 reason=…`) and the record stays as it was.
    `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
    `main-system.sh` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
-   runs `node --run test:remote -- system` on main's tip from its own worktree of `repo=` (optional
-   `--main-system-workers <test-workers.json>`), writes the reds to `<fleet>/main-system/reds.txt`, merges them into
-   every lander's known reds so a gate counts them as already red on main, and names new ones to the main-check leads
-   and notify log; main-check carries the file into each rebuild. An incomplete run changes nothing.
+   runs `node --run test:remote -- system --shards auto --state <fleet>/main-system/partial.txt` on main's tip from its
+   own worktree of `repo=` (optional `--main-system-workers <test-workers.json>`), sizes each shard to about 15 minutes
+   from the recorded durations it keeps in `main-system/durations.tsv` (file count when none), writes the reds to
+   `<fleet>/main-system/reds.txt` only once every shard has a summary, merges them into every lander's known reds so a
+   gate counts them as already red on main, and names new ones to the main-check leads and notify log; main-check carries
+   the file into each rebuild. There is no outer all-or-nothing timeout: each shard has its own wall from its started
+   frame, a wall/host failure retries once on another worker, and a run that leaves shards without a summary writes the
+   PARTIAL result (`partial.txt`: the finished shards' reds and the missing shard indexes) and exits 1. The next tick
+   resumes only those missing shards at the same sha while main moved at most `MAIN_SYSTEM_RESUME_LINES` (20) commits
+   past it; further movement drops the partial result and runs a fresh plan at main's tip.
    With `main_system_workers=` in `landq.conf` (the opt-in), the consumer's tick also starts `landq.sh system-run` when
    that baseline is missing, older than `LANDQ_MAIN_SYSTEM_EVERY` (6 h), or main moved `LANDQ_MAIN_SYSTEM_LINES` (20)
    commits past `main-system/last-sha`; the run self-guards on its own `.lock` and `last-sha`, and a baseline that is still

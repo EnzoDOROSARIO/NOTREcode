@@ -22,34 +22,39 @@ const run = (input: {
 })
 
 describe('the split across workers', () => {
-  it('gives every worker its own shard of the same count', () => {
-    const shards = planShards([
+  it('plans one shard per slot by default, or --shards N many, or only the missing --only indexes', () => {
+    const workers = [
       { workerId: 'worker-a', slots: 1 },
       { workerId: 'worker-b', slots: 1 },
       { workerId: 'worker-c', slots: 1 },
+    ]
+    assert.deepEqual(planShards({ workers }), [
+      { index: 1, total: 3 },
+      { index: 2, total: 3 },
+      { index: 3, total: 3 },
     ])
-    assert.deepEqual(shards, [
-      { workerId: 'worker-a', shard: { index: 1, total: 3 } },
-      { workerId: 'worker-b', shard: { index: 2, total: 3 } },
-      { workerId: 'worker-c', shard: { index: 3, total: 3 } },
-    ])
-    // One shard per SLOT: half a host's capacity never sits idle while the other half runs the same project.
     assert.deepEqual(
-      planShards([
-        { workerId: 'worker-a', slots: 2 },
-        { workerId: 'worker-b', slots: 3 },
-      ]),
+      planShards({
+        workers: [
+          { workerId: 'worker-a', slots: 2 },
+          { workerId: 'worker-b', slots: 3 },
+        ],
+      }),
       [
-        { workerId: 'worker-a', shard: { index: 1, total: 5 } },
-        { workerId: 'worker-a', shard: { index: 2, total: 5 } },
-        { workerId: 'worker-b', shard: { index: 3, total: 5 } },
-        { workerId: 'worker-b', shard: { index: 4, total: 5 } },
-        { workerId: 'worker-b', shard: { index: 5, total: 5 } },
+        { index: 1, total: 5 },
+        { index: 2, total: 5 },
+        { index: 3, total: 5 },
+        { index: 4, total: 5 },
+        { index: 5, total: 5 },
       ],
     )
-    assert.deepEqual(planShards([{ workerId: 'worker-a', slots: 2 }]), [
-      { workerId: 'worker-a', shard: { index: 1, total: 2 } },
-      { workerId: 'worker-a', shard: { index: 2, total: 2 } },
+    assert.deepEqual(planShards({ workers, shards: 2 }), [
+      { index: 1, total: 2 },
+      { index: 2, total: 2 },
+    ])
+    assert.deepEqual(planShards({ workers, shards: 6, only: [5, 2, 5, 9] }), [
+      { index: 2, total: 6 },
+      { index: 5, total: 6 },
     ])
   })
 

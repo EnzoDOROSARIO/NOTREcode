@@ -10,13 +10,17 @@ import type { RemoteWorker } from './worker.ts'
  */
 
 export const usage = [
-  'Usage: node --run test:remote -- <unit|system|acceptance> [--typecheck] [file filters]',
+  'Usage: node --run test:remote -- <unit|system|acceptance> [--typecheck] [--shards N|auto] [--state <file>] [file filters]',
   '       node --run test:remote -- unit --changed [--typecheck]',
   '       node --run test:remote -- typecheck',
   '       node --run test:remote -- preflight',
   '',
   '--changed    the unit files checks.select picks for the stack since fork_point(@ | main@origin)',
   '--typecheck  the whole-repository typecheck too, beside the tests',
+  '--shards N   plan N small shards pulled from one work queue as worker slots free up (`auto` sizes the baseline)',
+  '--state <f>  write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
+  '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
+  '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
   "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
   '             (checks.select files and every tree guard) sharded; green writes .notrecode/preflight/<merged tree>.json,',
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
@@ -30,6 +34,14 @@ export interface TestRequest {
   readonly project: Project
   readonly typecheck: boolean
   readonly files: ReadonlyArray<string>
+  /** `--shards N|auto`: many small shards pulled from the queue instead of one per worker slot. */
+  readonly shards?: number | 'auto' | undefined
+  /** `--state <file>`: write the partial result here and resume only the shards it lists as missing. */
+  readonly stateFile?: string | undefined
+  /** `--durations <file>`: recorded per-file times that size `--shards auto`. */
+  readonly durations?: string | undefined
+  /** `--yield-lane <file>`: pause a worker whose host a lander lane file marks busy. */
+  readonly yieldLane?: string | undefined
 }
 
 type Parsed = TestRequest & { readonly changed: boolean }
@@ -44,18 +56,50 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   if (first === 'typecheck' && rest.length === 0) return { _tag: 'Request', project: 'none', typecheck: true, changed: false, files: [] }
   if (first === 'preflight' && Array.isReadonlyArrayEmpty(rest)) return { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [] }
   if (first === undefined || !projects.has(first)) return { _tag: 'Usage', message: 'choose unit, system, acceptance, typecheck or preflight' }
-  const flag = rest.find(arg => arg.startsWith('-') && arg !== '--typecheck' && arg !== '--changed')
-  if (flag !== undefined) return { _tag: 'Usage', message: `unknown flag ${flag}: pass only --typecheck, --changed and file filters` }
-  const changed = rest.includes('--changed')
-  const files = rest.filter(arg => arg !== '--typecheck' && arg !== '--changed')
+  const files: Array<string> = []
+  let changed = false
+  let typecheck = false
+  let shards: number | 'auto' | undefined
+  let stateFile: string | undefined
+  let durations: string | undefined
+  let yieldLane: string | undefined
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index] ?? ''
+    if (arg === '--typecheck') typecheck = true
+    else if (arg === '--changed') changed = true
+    else if (arg === '--shards') {
+      const value = rest[index + 1]
+      if (value === undefined) return { _tag: 'Usage', message: '--shards needs a count or `auto`' }
+      if (value === 'auto') shards = 'auto'
+      else {
+        const count = Number(value)
+        if (!Number.isInteger(count) || count < 1) return { _tag: 'Usage', message: `--shards ${value} is not a positive whole count or auto` }
+        shards = count
+      }
+      index += 1
+    } else if (arg === '--state' || arg === '--durations' || arg === '--yield-lane') {
+      const value = rest[index + 1]
+      if (value === undefined) return { _tag: 'Usage', message: `${arg} needs a file path` }
+      if (arg === '--state') stateFile = value
+      else if (arg === '--durations') durations = value
+      else yieldLane = value
+      index += 1
+    } else if (arg.startsWith('-'))
+      return { _tag: 'Usage', message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane and file filters` }
+    else files.push(arg)
+  }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
   return {
     _tag: 'Request',
     project: first === 'unit' ? 'unit' : first === 'system' ? 'system' : 'acceptance',
-    typecheck: rest.includes('--typecheck'),
+    typecheck,
     changed,
     files,
+    ...(shards === undefined ? {} : { shards }),
+    ...(stateFile === undefined ? {} : { stateFile }),
+    ...(durations === undefined ? {} : { durations }),
+    ...(yieldLane === undefined ? {} : { yieldLane }),
   }
 }
 

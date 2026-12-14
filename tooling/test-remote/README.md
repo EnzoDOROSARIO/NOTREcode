@@ -12,11 +12,14 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 
 | File           | What it owns                                                                                                                                                                                                                                                                     |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.ts`      | the run: inventory the workspace, enroll each configured worker, plan one shard per worker, stream every shard, merge one report, exit with the first failure                                                                                                                    |
+| `main.ts`      | the run: inventory the workspace, enroll each configured worker, queue the planned shards (and typecheck/preflight job), stream every attempt, merge one report, write the partial state, exit with the first failure                                                            |
 | `bootstrap.ts` | the script ssh runs on a worker: it unpacks the fleet worker bundle and stops that worker when the sender's stdin closes                                                                                                                                                         |
 | `route.ts`     | what a run asks for (`unit --changed` through `checks.select`, `--typecheck`), and where it runs when no worker answers: a unit batch and the typecheck here, `system`/`acceptance` never                                                                                        |
 | `worker.ts`    | the worker list from `NOTRECODE_TEST_REMOTE_WORKERS`, `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, or the untracked `.notrecode/test-workers.json`; no machine is named in the repository                                                                       |
 | `shards.ts`    | the split (`--shard=i/n`), the line prefixer and the merged report shape                                                                                                                                                                                                         |
+| `plan.ts`      | `--shards auto` sizing (recorded durations, else file count; about 15 minutes of wall per shard) and the duration parser                                                                                                                                                         |
+| `queue.ts`     | the shared shard work queue: workers' slots pull shards as they free up, a busy worker cools, a wall/host failure retries once on another worker                                                                                                                                 |
+| `state.ts`     | the baseline partial result (`total`, `missing`, `red`): only the missing shards resume next tick, and reds.txt waits for every shard's summary                                                                                                                                  |
 | `runner.ts`    | one shard on one worker through `fleet.exec`, keeping the tail of each channel                                                                                                                                                                                                   |
 | `snapshot.ts`  | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH bootstrap                                                                                                                                                             |
 | `worker.sh`    | what runs on the worker: its `node_modules` cache keyed by lockfile, toolchain and manifests, one scratch commit of the snapshot (so a test that reads the VCS has a repository), then one vitest shard (or the typecheck) in one of the host's slots, under its sleep inhibitor |
@@ -37,11 +40,15 @@ stderr and still runs the shard: the report carries the line, and only the VCS-r
 
 ## A shard's wall clock
 
-A run plans one shard per worker **slot**, not per worker (`planShards`, from the slots a worker advertises), so a host
-that takes two runs at once does not leave half of itself idle behind one shard. Each shard's wall starts at the
-`[remote] started` line `worker.sh` writes once it holds its slot lock, never when the run was queued: a shard that spent
-31 minutes waiting behind another on its host used to spend its whole wall waiting. The worker's own kill is only a
-backstop an hour past that wall.
+By default a run plans one shard per worker **slot**; `--shards N` plans many small shards and `--shards auto` sizes
+them to about 15 minutes of wall each from recorded durations (a Vitest results.json or `path<TAB>ms` lines), the file
+count when none are recorded. Shards are pulled from one shared work queue as worker slots free up, so a busy host takes
+fewer; `worker.sh` answers `[remote] busy` (exit 75) instead of waiting when `NOTRECODE_TEST_REMOTE_TRY_SLOT=1` and its
+host has no free slot. Each shard's wall starts at the `[remote] started` line `worker.sh` writes once it holds its slot
+lock, never when the run was queued: a shard that spent 31 minutes waiting behind another on its host used to spend its
+whole wall waiting. A wall or host failure is retried once on another worker. With `--state <file>`, the run writes the
+partial result (reds of finished shards, shards not run) and the next tick runs only the missing shards. The worker's
+own kill is only a backstop an hour past that wall.
 
 `unit` and `typecheck` shards are killed after 30 minutes; `system` and `acceptance` get 90 minutes, because they drive
 real browsers, served processes and CLIs (2026-12-14: both `system` shards of the baseline run were killed at 30, then the

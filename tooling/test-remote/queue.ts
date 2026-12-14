@@ -1,0 +1,164 @@
+import { Cause, Clock, Duration, Effect, Queue, Ref } from 'effect'
+import type { Shard } from './shards.ts'
+
+/** One worker and the number of runs its host accepts at once. */
+export interface QueueWorker {
+  readonly workerId: string
+  readonly slots: number
+}
+
+/** One unit of work: a shard of a labeled run (the test project, or a single typecheck/preflight job). */
+export interface QueueTask {
+  readonly label: string
+  readonly shard: Shard
+}
+
+export type QueueAttemptOutcome<T> =
+  | { readonly _tag: 'done'; readonly value: T }
+  | { readonly _tag: 'retry'; readonly message: string; readonly value?: T }
+  | { readonly _tag: 'busy' }
+
+interface QueueCompleted<T> {
+  readonly task: QueueTask
+  readonly workerId: string
+  readonly value: T
+  readonly attempt: number
+  readonly movedFrom?: string | undefined
+}
+
+interface QueueMissing {
+  readonly task: QueueTask
+  readonly workerId: string
+  readonly message: string
+  readonly attempts: number
+}
+
+export interface QueueResult<T> {
+  readonly runs: ReadonlyArray<QueueCompleted<T>>
+  readonly missing: ReadonlyArray<QueueMissing>
+}
+
+interface Pending {
+  readonly task: QueueTask
+  readonly retries: number
+  readonly avoid?: string | undefined
+  readonly movedFrom?: string | undefined
+}
+
+interface Completion<T> {
+  readonly item: Pending
+  readonly workerId: string
+  readonly outcome: QueueAttemptOutcome<T>
+}
+
+/**
+ * Drains a shard work queue over the workers' slots. Shards are not bound to a worker up front: whatever slot frees up
+ * pulls the next shard. A wall or host failure (`retry`) gets one more attempt, on another worker when one exists; a
+ * busy worker (no free slot on its host) is left cooling and the shard goes back to the queue without spending its
+ * retry. `unavailable` lets the caller pause a worker (the baseline yields a host while the lander holds its lane).
+ */
+export const runShardQueue = <T>(input: {
+  readonly workers: ReadonlyArray<QueueWorker>
+  readonly tasks: ReadonlyArray<QueueTask>
+  readonly attempt: (input: { readonly task: QueueTask; readonly workerId: string; readonly attempt: number }) => Effect.Effect<QueueAttemptOutcome<T>, never>
+  readonly busyBackoffMs?: number | undefined
+  readonly unavailable?: ((workerId: string) => Effect.Effect<boolean, never>) | undefined
+}): Effect.Effect<QueueResult<T>, never> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const workers = input.workers
+      const backoff = input.busyBackoffMs ?? 15_000
+      const pendingRef = yield* Ref.make<Array<Pending>>(input.tasks.map(task => ({ task, retries: 0 })))
+      const activeRef = yield* Ref.make<Map<string, number>>(new Map(workers.map(worker => [worker.workerId, 0])))
+      const coolingRef = yield* Ref.make<Map<string, number>>(new Map())
+      const resultsRef = yield* Ref.make<Array<QueueCompleted<T>>>([])
+      const missingRef = yield* Ref.make<Array<QueueMissing>>([])
+      const completions = yield* Queue.unbounded<Completion<T>>()
+
+      const dispatch = Effect.gen(function* () {
+        while (true) {
+          const now = yield* Clock.currentTimeMillis
+          const pending = yield* Ref.get(pendingRef)
+          const active = yield* Ref.get(activeRef)
+          const cooling = yield* Ref.get(coolingRef)
+          let picked: { readonly item: Pending; readonly workerId: string } | undefined
+          for (const item of pending) {
+            const free = workers
+              .filter(worker => (active.get(worker.workerId) ?? 0) < worker.slots && (cooling.get(worker.workerId) ?? 0) <= now)
+              .sort((left, right) => (active.get(left.workerId) ?? 0) / left.slots - (active.get(right.workerId) ?? 0) / right.slots)
+            let candidates = free.filter(worker => worker.workerId !== item.avoid)
+            if (candidates.length === 0 && workers.length === 1) candidates = free
+            if (candidates.length === 0) continue
+            let blocked = false
+            for (const worker of candidates) {
+              if (input.unavailable !== undefined && (yield* input.unavailable(worker.workerId))) {
+                yield* Ref.update(coolingRef, map => new Map([...map, [worker.workerId, now + backoff]]))
+                blocked = true
+                continue
+              }
+              picked = { item, workerId: worker.workerId }
+              break
+            }
+            if (picked !== undefined) break
+            if (blocked) continue
+          }
+          if (picked === undefined) return
+          // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot of the narrowed selection for the forked attempt
+          const selected = picked
+          yield* Ref.update(pendingRef, list => list.filter(entry => entry !== selected.item))
+          yield* Ref.update(activeRef, map => new Map([...map, [selected.workerId, (map.get(selected.workerId) ?? 0) + 1]]))
+          yield* Effect.forkScoped(
+            Effect.gen(function* () {
+              const outcome = yield* input
+                .attempt({ task: selected.item.task, workerId: selected.workerId, attempt: selected.item.retries + 1 })
+                .pipe(Effect.catchCause(cause => Effect.succeed<QueueAttemptOutcome<T>>({ _tag: 'retry', message: Cause.pretty(cause) })))
+              yield* Queue.offer(completions, { item: selected.item, workerId: selected.workerId, outcome })
+            }).pipe(Effect.ensuring(Effect.void)),
+          )
+        }
+      })
+
+      const totalActive = (active: Map<string, number>) => [...active.values()].reduce((sum, count) => sum + count, 0)
+      while (true) {
+        yield* dispatch
+        const pending = yield* Ref.get(pendingRef)
+        const active = yield* Ref.get(activeRef)
+        const activeCount = totalActive(active)
+        if (pending.length === 0 && activeCount === 0) break
+        if (activeCount > 0) {
+          const completion = yield* Queue.take(completions)
+          const { item, workerId, outcome } = completion
+          yield* Ref.update(activeRef, map => new Map([...map, [workerId, Math.max(0, (map.get(workerId) ?? 0) - 1)]]))
+          if (outcome._tag === 'done') {
+            yield* Ref.update(resultsRef, runs => [
+              ...runs,
+              {
+                task: item.task,
+                workerId,
+                value: outcome.value,
+                attempt: item.retries + 1,
+                movedFrom: item.movedFrom,
+              },
+            ])
+          } else if (outcome._tag === 'busy') {
+            const now = yield* Clock.currentTimeMillis
+            yield* Ref.update(coolingRef, map => new Map([...map, [workerId, now + backoff]]))
+            yield* Ref.update(pendingRef, list => [...list, item])
+          } else if (item.retries === 0) {
+            yield* Ref.update(pendingRef, list => [...list, { task: item.task, retries: 1, avoid: workerId, movedFrom: workerId }])
+          } else {
+            yield* Ref.update(missingRef, missing => [...missing, { task: item.task, workerId, message: outcome.message, attempts: 2 }])
+          }
+        } else {
+          const now = yield* Clock.currentTimeMillis
+          const cooling = yield* Ref.get(coolingRef)
+          const wake = Math.min(...workers.map(worker => cooling.get(worker.workerId) ?? now))
+          yield* Effect.sleep(Duration.millis(Math.max(1, wake - now)))
+        }
+      }
+      const runs = yield* Ref.get(resultsRef)
+      const missing = yield* Ref.get(missingRef)
+
+      return { runs, missing }
+    }),
+  )
