@@ -16,7 +16,7 @@ import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { frameMatching, settledFrame } from './screen-frames.ts'
 
 /**
  * An empty Review screen says which empty it is. `reviews.threadDiff` answers `files: []` for two different facts — the
@@ -253,7 +253,7 @@ describe('the Review screen on a real workspace', () => {
 
         yield* term.type('/review')
         yield* term.press('return')
-        const clean = yield* frameMatching(frames, seen => seen.text.includes('○ no changed files'), 'the clean row')
+        const clean = yield* settledFrame(frames, seen => seen.text.includes('○ no changed files'), 'the clean row')
         assert.notInclude(clean.text, 'nothing yet', 'the generic empty line is gone')
         yield* record('review-clean', clean)
         yield* snapshot('review-empty-clean', clean)
@@ -263,14 +263,14 @@ describe('the Review screen on a real workspace', () => {
         yield* term.press('escape')
         yield* term.type('/review')
         yield* term.press('return')
-        const omitted = yield* frameMatching(frames, seen => seen.text.includes('○ patch omitted'), 'the omitted patch row')
+        const omitted = yield* settledFrame(frames, seen => seen.text.includes('○ patch omitted'), 'the omitted patch row')
         assert.notInclude(omitted.text, 'no changed files', 'an omitted patch is never shown as a clean tree')
         yield* record('review-omitted', omitted)
         yield* snapshot('review-empty-omitted', omitted)
 
         // `d` reads the same fact again: a pager wraps, so there the command is readable in full.
         yield* term.type('d')
-        const read = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
+        const read = yield* settledFrame(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('omitted'), 'the d read')
         assert.include(oneLine(read.text), `notre threads changes ${thread.id} --max-bytes <bytes>`, 'the read names the inspection path')
         assert.notInclude(read.text, '+++', 'and prints no patch it does not have')
         yield* record('review-omitted-read', read)
@@ -284,7 +284,7 @@ describe('the Review screen on a real workspace', () => {
         yield* frameMatching(frames, seen => seen.model.width === 120 && settled(seen), 'the wide terminal')
         yield* term.type('/review')
         yield* term.press('return')
-        const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
+        const wide = yield* settledFrame(frames, seen => seen.model.width === 120 && seen.text.includes('○ patch omitted'), 'the wide omitted row')
         // A row is one clipped line at either width: it carries the command and the start of this thread's id, and the pager
         // above is where the whole id is readable.
         assert.include(wide.text, `notre threads changes ${thread.id.slice(0, 8)}`, 'at 120 columns the row names the inspection path and this thread')

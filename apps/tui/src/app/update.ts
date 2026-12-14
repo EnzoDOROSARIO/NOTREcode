@@ -171,6 +171,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     focus,
     context: null,
     cards: null,
+    cardsRead: false,
   }
   if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
@@ -1838,9 +1839,11 @@ const update = (model: Model, msg: Msg): Next => {
     ToolsLoaded: (msg): Next =>
       stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands }),
     // Two reads can cross (thread opened, an action ran): only the open thread's cards are kept.
-    CardsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards } } : model),
+    CardsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards }, cardsRead: true } : model),
+    // A read that did not answer draws no cards, but it is over: the composer stops waiting for it (and the banner names why).
+    CardsRead: (msg): Next => stay(msg.thread === model.selected ? { ...model, cardsRead: true } : model),
     // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
-    SuggestionsLoaded: (msg): Next => stay({ ...model, suggestions: msg.rows }),
+    SuggestionsLoaded: (msg): Next => stay({ ...model, suggestions: msg.rows, suggestionsLoaded: true }),
     // A read answers for the query it was asked for: a newer query never shows an older read's paths.
     MentionsLoaded: (msg): Next =>
       stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model),

@@ -143,18 +143,23 @@ describe('suggested rows on the empty thread', () => {
     assert.isNull(Layout.of(open).above, 'no block in the layout either')
   })
 
-  it('a missing declared operation hides the rows silently; any other failure keeps the banner', () => {
+  it('a missing declared operation offers no rows and no banner; any other failure keeps the banner', () => {
+    // The read still answers (`SuggestionsLoaded` with nothing), because the composer's layout depends on knowing it
+    // landed: what a missing plugin must never do is paint a banner.
+    const noRows = (messages: ReadonlyArray<Msg>) => messages.flatMap(message => (message._tag === 'SuggestionsLoaded' ? message.rows : []))
     const missing = loadSuggestions(
       fakeConnection(() =>
         Effect.fail(resolutionError({ operationId: 'starters.list', kind: 'UnknownOperation', involved: [], message: 'no plugin defines starters.list' })),
       ),
     )
-    assert.deepStrictEqual(missing, [], 'a missing plugin is silent, exactly as the other feature reads are')
+    assert.deepStrictEqual(noRows(missing), [], 'a missing plugin offers nothing to suggest')
+    assert.notInclude(screen(draft(80, 24, { suggestions: noRows(missing) })).join('\n'), '! ', 'and paints no banner')
 
     const unexposed = loadSuggestions(
       fakeConnection(() => Effect.fail(new OperationDenied({ operationId: 'starters.list', reason: 'not in server.expose', by: 'transport', hint: '' }))),
     )
-    assert.deepStrictEqual(unexposed, [], 'an operation the server does not expose is hidden, not a banner')
+    assert.deepStrictEqual(noRows(unexposed), [], 'an operation the server does not expose offers nothing either')
+    assert.notInclude(screen(draft(80, 24, { suggestions: noRows(unexposed) })).join('\n'), '! ', 'and paints no banner')
 
     const broken = loadSuggestions(fakeConnection(() => Effect.fail(new Error('boom'))))
     assert.strictEqual(broken[0]?._tag, 'Failed', 'an unexpected failure keeps the banner convention')
@@ -179,11 +184,15 @@ describe('suggested rows on the empty thread', () => {
     assert.deepStrictEqual(first?._tag === 'SuggestionsLoaded' ? first.rows : [], suggested)
   })
 
-  it('a server whose plugins declare no suggestion reads nothing else', () => {
+  it('a server whose plugins declare no suggestion reads nothing else, and still says the read landed', () => {
     const messages: Array<Msg> = []
     const none: Connection = { ...fakeConnection(() => Effect.die(new Error('no query is read'))), invokeEncoded: () => Effect.succeed([]) }
     Effect.runSync(runCommand(none, { _tag: 'LoadSuggestions' }, message => Effect.sync(() => void messages.push(message))))
-    assert.deepStrictEqual(messages, [])
+    // One answer, with no rows: the composer's layout waits for it, and nothing else was read (no query ran above).
+    assert.deepStrictEqual(
+      messages.map(message => (message._tag === 'SuggestionsLoaded' ? [message._tag, message.rows] : [message._tag])),
+      [['SuggestionsLoaded', []]],
+    )
   })
 
   it('the draft’s composer stays whole at 60×20, the smaller frame the TUI must survive', () => {

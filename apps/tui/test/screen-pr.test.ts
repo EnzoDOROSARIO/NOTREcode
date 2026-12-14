@@ -10,7 +10,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { frameMatching, settledFrame } from './screen-frames.ts'
 
 /**
  * The Pull requests screen (`/pr`): a thread workspace's pull requests from `thread.pullRequest.list`, Enter on one to
@@ -23,12 +23,19 @@ import { frameMatching } from './screen-frames.ts'
  * turns publishing on instead of leaving an empty frame.
  */
 
-/** Thread ids and the workspace folder they name are minted per run: the snapshots keep the frame's shape. */
+/**
+ * Thread ids and the workspace folder they name are minted per run: the snapshots keep the frame's shape. The context
+ * column names that folder too (`Where · <machine> · notrecode-pr-…`): `maskFrameText` masks the machine and the run's
+ * folder id, this masks what is left of the frame's own numbers.
+ */
 const clean = (text: string) =>
   text
     .replace(/●/gu, ' ')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     .replace(/thread-[0-9a-f-]+/gu, 'thread-<id>')
+    // The context share is another plugin's live number, read asynchronously: the frame's shape is what this records.
+    .replace(/ctx \d+% · cache \d+%/gu, 'ctx <n>% · cache <n>%')
+    .replace(/ctx \d+%/gu, 'ctx <n>%')
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -158,7 +165,7 @@ const startedThread = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>
     yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('no threads yet'), 'the ready runtime')
     yield* term.type('the parser drops the last line')
     yield* term.press('return')
-    const created = yield* frameMatching(
+    const created = yield* settledFrame(
       frames,
       // `run` is also null before the turn starts: the scripted answer drawn is what says the turn finished.
       seen => seen.model.selected !== null && settled(seen) && seen.model.run === null && seen.text.includes('noted'),
@@ -175,7 +182,7 @@ const opened = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>, frame
     // The list needs the exposed operations, which arrive after the first frame: type, then press once it shows.
     yield* frameMatching(frames, seen => seen.text.includes('/pr') && seen.model.focus === 'composer', 'the slash row')
     yield* term.press('return')
-    return yield* frameMatching(frames, inScreen, what)
+    return yield* settledFrame(frames, inScreen, what)
   })
 
 describe('the pull requests screen', () => {
@@ -226,13 +233,13 @@ describe('the pull requests screen', () => {
 
         // One press arms the action and publishes nothing; the second press publishes exactly once.
         yield* term.type('o')
-        const armed = yield* frameMatching(frames, seen => seen.text.includes('any other key cancels'), 'the open confirmation')
+        const armed = yield* settledFrame(frames, seen => seen.text.includes('any other key cancels'), 'the open confirmation')
         assert.include(armed.text, 'press o again', 'the second press is what runs it')
         assert.strictEqual(forge.posts(), 0, 'the first press published nothing')
         yield* snapshot('pr-armed', armed)
 
         yield* term.type('o')
-        const openedPull = yield* frameMatching(frames, seen => shows(seen, 'thread.pullRequest.open'), 'the open result')
+        const openedPull = yield* settledFrame(frames, seen => shows(seen, 'thread.pullRequest.open'), 'the open result')
         assert.include(openedPull.text, '#8 open · the parser drops the last')
         assert.include(openedPull.text, 'https://github.com/example/project/pull/8')
         assert.strictEqual(forge.posts(), 1, 'the second press published one pull request')
@@ -244,14 +251,14 @@ describe('the pull requests screen', () => {
 
         // Back on the screen, the reload lists what the forge now holds.
         yield* term.press('escape')
-        const listed = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('#8 open'), 'the row the open added')
+        const listed = yield* settledFrame(frames, seen => inScreen(seen) && seen.text.includes('#8 open'), 'the row the open added')
         assert.include(listed.text, '#8 open · the parser drops the last')
         assert.include(listed.text, 'topic → main · github')
         yield* snapshot('pr-row', listed)
 
         // Enter on the row reads the branch through `thread.pullRequest.list` again and shows the URL to open.
         yield* term.press('return')
-        const url = yield* frameMatching(frames, seen => shows(seen, 'thread.pullRequest.list'), 'the URL of the row')
+        const url = yield* settledFrame(frames, seen => shows(seen, 'thread.pullRequest.list'), 'the URL of the row')
         assert.include(url.text, 'https://github.com/example/project/pull/8')
         yield* snapshot('pr-url', url)
 
@@ -259,7 +266,7 @@ describe('the pull requests screen', () => {
         yield* term.press('escape')
         yield* frameMatching(frames, inScreen, 'the screen after the result')
         yield* term.resize(120, 40)
-        const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
+        const wide = yield* settledFrame(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
         yield* snapshot('pr-wide', wide)
 
         yield* term.press('escape', 'ctrl+q')

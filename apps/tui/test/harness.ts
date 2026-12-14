@@ -107,8 +107,16 @@ const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(
 const frameWaitMs = 20_000
 
 /**
- * The model with the first answer's receipt naming `<machine>`: the host's name is folded before layout, where its length
- * can no longer move a wrap or what an overlay leaves showing, so a frame is the same text on every machine.
+ * A test home's temporary folder carries the run's own id (`notrecode-review-empty-repo-9pHq2X`): folded before layout,
+ * because a wider or narrower machine name would otherwise cut it at a different character and the frames would differ.
+ */
+const foldTempFolder = (text: string): string =>
+  text.replace(/notrecode-[a-z][a-z-]*-[A-Za-z0-9]{4,}/gu, token => `${token.slice(0, token.lastIndexOf('-'))}-<id>`)
+
+/**
+ * The model with the first answer's receipt naming `<machine>`, and the context column's Where card too: the host's name
+ * is folded before layout, where its length can no longer move a wrap, truncate the folder beside it or what an overlay
+ * leaves showing, so a frame is the same text on every machine.
  */
 export const foldMachine = (model: Model): Model | undefined => {
   let folded = false
@@ -122,7 +130,24 @@ export const foldMachine = (model: Model): Model | undefined => {
       return { ...part, data: { ...change, via: { ...change.via, machine: '<machine>' } } }
     }),
   }))
-  return folded ? { ...model, messages } : undefined
+  const cards =
+    model.cards === null
+      ? null
+      : {
+          ...model.cards,
+          views: model.cards.views.map(card => {
+            const machine = card.facts.find(fact => fact.label === 'Machine')?.value
+            const named = machine !== undefined && machine !== '<machine>'
+            if (!named) return card
+            folded = true
+            return {
+              ...card,
+              summary: card.summary === null ? null : foldTempFolder(card.summary).replace(machine, '<machine>'),
+              facts: card.facts.map(fact => ({ ...fact, value: foldTempFolder(fact.value).replace(machine, '<machine>') })),
+            }
+          }),
+        }
+  return folded ? { ...model, messages, cards } : undefined
 }
 
 /** The frames the TUI drew, as a ref a test waits on: `until` resolves with the first frame (current included) that matches. */

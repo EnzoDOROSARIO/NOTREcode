@@ -8,7 +8,7 @@ import { Effect, Fiber, FileSystem, Layer, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { frameMatching, settledFrame } from './screen-frames.ts'
 
 /**
  * The Problems screen (work order S14, the TUI half of code-intel's panel): the language servers' answers about the files
@@ -112,7 +112,7 @@ describe('the problems screen', () => {
         yield* term.type('/problems')
         yield* frameMatching(frames, seen => seen.text.includes('/problems') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
-        const shown = yield* frameMatching(frames, inScreen, 'the problems screen')
+        const shown = yield* settledFrame(frames, inScreen, 'the problems screen')
         assert.match(shown.text, /Problems · src\/app\.ts · 3/u, 'the screen names the file it is on and counts the problems the servers found')
         assert.include(shown.text, 'src/app.ts', 'a file groups its own problems')
         assert.include(shown.text, 'src/lib/util.ts', 'and so does the second one')
@@ -126,7 +126,7 @@ describe('the problems screen', () => {
         yield* term.type('/')
         yield* frameMatching(frames, seen => seen.text.includes('/') && seen.model.focus === 'composer', 'the filter line')
         yield* term.type('src/app.ts')
-        const narrowed = yield* frameMatching(
+        const narrowed = yield* settledFrame(
           frames,
           seen =>
             seen.model.overlay._tag === 'Screen' &&
@@ -146,7 +146,7 @@ describe('the problems screen', () => {
         yield* term.press('return')
         yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Screen' && !seen.model.overlay.filtering, 'the query kept')
         yield* term.press('return')
-        const read = yield* frameMatching(frames, seen => shows(seen, 'code.diagnostics'), 'the live read of one file')
+        const read = yield* settledFrame(frames, seen => shows(seen, 'code.diagnostics'), 'the live read of one file')
         assert.include(read.text, 'src/app.ts:1:1 error boom here', 'the message is whole, with its file and position')
         assert.include(read.text, 'src/app.ts:2:3 warning warning here', 'and so is the second one')
         yield* snapshot('problems-read', read)
@@ -155,7 +155,7 @@ describe('the problems screen', () => {
         yield* term.press('escape')
         yield* frameMatching(frames, inScreen, 'the screen after the result')
         yield* term.resize(120, 40)
-        const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
+        const wide = yield* settledFrame(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
         yield* snapshot('problems-wide', wide)
 
         yield* term.press('escape', 'ctrl+q')
@@ -199,14 +199,14 @@ describe('the problems screen', () => {
         yield* term.type('/problems')
         yield* frameMatching(frames, seen => seen.text.includes('/problems') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
-        const shown = yield* frameMatching(frames, inScreen, 'the problems screen')
+        const shown = yield* settledFrame(frames, inScreen, 'the problems screen')
         assert.include(shown.text, 'no problems', 'an empty list says so')
         assert.include(shown.text, 'servers found none', 'and what the servers answered')
         yield* snapshot('problems-empty', shown)
 
         // A key on that row refuses in a sentence instead of reading a file nothing named.
         yield* term.press('return')
-        const refused = yield* frameMatching(frames, seen => seen.text.includes('nothing to read yet'), 'the refusal')
+        const refused = yield* settledFrame(frames, seen => seen.text.includes('nothing to read yet'), 'the refusal')
         assert.include(refused.text, 'notre code diagnostics', 'the refusal names the next step')
         yield* snapshot('problems-empty-key', refused)
 

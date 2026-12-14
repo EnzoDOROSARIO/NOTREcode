@@ -283,8 +283,19 @@ export interface Model {
   readonly tuiCommands: ReadonlyArray<TuiCommand>
   /** The open thread's context cards with something to say (`ContextCard`): the thread card and the lines above the composer. */
   readonly cards: { readonly thread: string; readonly views: ReadonlyArray<ContextCardView> } | null
+  /**
+   * Whether the cards read for the open thread answered (`CardsLoaded`, or `CardsRead` when it failed): the context box is
+   * only drawn once `cards` is set, so a frame taken before this one moves every pane below it by a row.
+   */
+  readonly cardsRead: boolean
   /** The rows plugins suggest for the new-thread draft (`DraftSuggestion` in `ui.contributions`), shown only there. */
   readonly suggestions: ReadonlyArray<DraftSuggestionRow>
+  /**
+   * Whether the draft's suggestion read landed (`SuggestionsLoaded`): the composer draws a different block when it has
+   * rows, so a frame taken before the read settles puts the panes elsewhere. `suggestions` alone cannot say: an empty
+   * list is both "nothing to suggest" and "not read yet" (golden rule 19).
+   */
+  readonly suggestionsLoaded: boolean
   /**
    * The plugins' status items (`StatusItem`) with a text now for the open thread, in their declared order: drawn among the
    * status line's numbers (the budget, the context share).
@@ -353,7 +364,9 @@ const initialModel = (options: {
   approvalViews: [],
   tuiCommands: [],
   cards: null,
+  cardsRead: false,
   suggestions: [],
+  suggestionsLoaded: false,
   statusItems: [],
   context: null,
   overlay: { _tag: 'None' },
@@ -408,6 +421,8 @@ export type Msg =
       readonly tuiCommands: ReadonlyArray<TuiCommand>
     }
   | { readonly _tag: 'CardsLoaded'; readonly thread: string; readonly cards: ReadonlyArray<ContextCardView> }
+  /** The cards read for `thread` did not answer: nothing to draw, but the composer stops waiting for it. */
+  | { readonly _tag: 'CardsRead'; readonly thread: string }
   /** The draft's suggested rows; empty when no plugin declares any, or none has rows to offer. */
   | { readonly _tag: 'SuggestionsLoaded'; readonly rows: ReadonlyArray<DraftSuggestionRow> }
   /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */

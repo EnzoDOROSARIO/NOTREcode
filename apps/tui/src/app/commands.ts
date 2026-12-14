@@ -122,6 +122,10 @@ const readCards = (connection: Connection, emit: Emit, thread: string) =>
   Effect.flatMap(
     ContextCards.read((operation, input) => connection.invokeEncoded(operation, input), { threadId: thread, since: null }),
     cards => emit({ _tag: 'CardsLoaded', thread, cards }),
+  ).pipe(
+    // A read that dies still says it landed: the composer's layout waits for one of the two answers, and the cause travels
+    // on to the banner exactly as before.
+    Effect.tapCause(() => emit({ _tag: 'CardsRead', thread })),
   )
 /** What `ui.statusItems` answers, decoded once per answer with a Schema hoisted here. */
 const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText))
@@ -250,14 +254,16 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       }),
     LoadSuggestions: (): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        // A server without the UI registry (or one that does not expose it) has no suggestions: the draft simply has none.
+        // Every path answers, even with nothing to suggest: the composer's layout depends on knowing this read landed, and
+        // a read that stays silent would leave it waiting for a frame that never comes.
         const declared = yield* connection.invokeEncoded('ui.contributions', {}).pipe(Effect.result)
+        // A server without the UI registry (or one that does not expose it) has no suggestions: the draft simply has none.
         if (declared._tag === 'Failure') {
-          if (isMissing(declared.failure)) return
+          if (isMissing(declared.failure)) return yield* emit({ _tag: 'SuggestionsLoaded', rows: [] })
           return yield* Effect.fail(declared.failure)
         }
         const suggestions = DraftSuggestions.of(Array.isArray(declared.success) ? declared.success : [])
-        if (suggestions.length === 0) return
+        if (suggestions.length === 0) return yield* emit({ _tag: 'SuggestionsLoaded', rows: [] })
         const rows = yield* Effect.forEach(suggestions, suggestion =>
           Effect.gen(function* () {
             const result = yield* connection.invokeEncoded(suggestion.query.operation, suggestion.query.input ?? {}).pipe(Effect.result)

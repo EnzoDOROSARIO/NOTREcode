@@ -45,6 +45,18 @@ export const liveFrameMatching = (frames: Frames, predicate: (seen: Seen) => boo
   )
 
 /**
+ * The frame a snapshot may record: the screen's own reads landed. A screen opens before the composer's reads answer, and
+ * the drafts' suggestions block or the context box either exists or not — a frame taken between the two puts every pane
+ * on a different row, which is how one machine recorded a frame another could not match. No clock is waited on: each
+ * read's own answer sets the flag this predicate reads.
+ */
+const readsLanded = (model: Seen['model']): boolean => model.suggestionsLoaded && model.cardsRead
+
+/** Waits for a frame whose screen reads landed, so a snapshot of it is the same on every machine. */
+export const settledFrame = (frames: Frames, predicate: (seen: Seen) => boolean, what: string): Effect.Effect<Seen> =>
+  frameMatching(frames, seen => predicate(seen) && readsLanded(seen.model), what)
+
+/**
  * Waits for a frame matching `predicate` by reading the newest one, and dies with the last frame drawn after ten seconds.
  * `frames.until` subscribes to the frame ref instead, and a subscription that cannot be interrupted never times out: a
  * failing wait then hangs until the test's own timeout, without the frame that would explain it.
