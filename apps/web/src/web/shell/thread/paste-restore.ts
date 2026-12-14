@@ -2,7 +2,7 @@ import { artifactsGet } from '@notrecode/artifacts/contracts'
 import type { CopiedFile } from '@notrecode/web-plugin/clipboard'
 import { Effect } from 'effect'
 import type { KernelClient } from '../../kernel-client.ts'
-import { maxBytes, type Pending } from '../../views/attachments.ts'
+import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
 
 /**
  * Putting back the files a message carried (owner 2026-12-12: Copy carries a message's attachments and annotations, and

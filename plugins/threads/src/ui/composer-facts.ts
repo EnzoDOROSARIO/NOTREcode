@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
-import { Pending } from './attachments.ts'
-import { DraftCaret } from './image-draft.ts'
+import { Pending } from '@notrecode/threads/web/attachments'
+import { DraftCaret } from '@notrecode/threads/web/image-draft'
 
 /**
  * What the thread view tells its composer (`composer-component.ts`) on every draw: the thread view keeps the draft, the

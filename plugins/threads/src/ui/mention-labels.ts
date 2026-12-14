@@ -9,12 +9,12 @@
  */
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
 import { type MentionChip, type MentionSource, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { AgentTones } from '@notrecode/agents/agent-glyphs'
+import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { Clock, Effect, Record, type Schema } from 'effect'
-import { KernelClient } from '../kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
-import { type MentionLabel, type MentionLabels, MentionChips } from './mention-chips.ts'
-import { MentionTemplating } from './mention-templates.ts'
+import { type MentionLabel, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
+import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
 
 const learned = new Map<string, MentionLabel>()
 

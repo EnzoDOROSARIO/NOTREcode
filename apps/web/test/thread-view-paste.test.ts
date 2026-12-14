@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Command } from '@effect/ui'
 import { ThreadViewMessage, ThreadViewPart, openThread } from '../src/web/shell/thread/thread-view-part.ts'
-import { maxPending } from '../src/web/views/attachments.ts'
+import { maxPending } from '@notrecode/threads/web/attachments'
 
 /**
  * Owner 2026-12-12: a message copied with its attachments and annotations, pasted back into the composer, puts its files in

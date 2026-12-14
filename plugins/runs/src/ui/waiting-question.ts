@@ -2,7 +2,7 @@ import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { Effect, Option, Schema } from 'effect'
-import type { WaitingQuestion } from './run-control-facts.ts'
+import type { WaitingQuestion } from '@notrecode/web-plugin/run-control'
 
 /**
  * Reading the open question a run waits on, and answering it. Loaded with the first question wait, so the page's initial

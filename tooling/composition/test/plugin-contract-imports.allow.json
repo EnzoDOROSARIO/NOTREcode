@@ -225,7 +225,6 @@
     "plugins/workstream-github/src/backend.ts → @notrecode/backlog/trackers/github",
     "plugins/workstream-github/src/plugin.ts → @notrecode/workstream",
     "plugins/workstream/src/plugin.ts → @notrecode/agent-loop/question-board",
-    "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring",
-    "plugins/workstream/src/ui/work.ts → @notrecode/agents/agent-glyphs"
+    "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring"
   ]
 }

@@ -6,10 +6,10 @@
  */
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { Effect, Queue } from 'effect'
-import type { ComposerEditor } from './composer-editor.ts'
-import { bindMentionCards } from './mention-card.ts'
-import { chipStyles, type MentionLabels, MentionChips } from './mention-chips.ts'
-import { MentionLabelReads } from './mention-labels.ts'
+import type { ComposerEditor } from '@notrecode/threads/web/composer-editor'
+import { bindMentionCards } from '@notrecode/threads/web/mention-card'
+import { chipStyles, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
+import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 
 /** One reference's node in the editor: its face, its kind, state, card and click as the card module reads them. */
 const referenceNode = (span: MentionSpan, labels: MentionLabels): Node | null => {

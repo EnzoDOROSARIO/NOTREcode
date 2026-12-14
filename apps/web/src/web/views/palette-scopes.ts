@@ -7,8 +7,8 @@ import { PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { MentionTemplating } from './mention-templates.ts'
-import { SourceReads } from './source-reads.ts'
+import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
+import { SourceReads } from '@notrecode/threads/web/source-reads'
 
 /** One row a scope listed, drawn from its templates: what a pick opens (`target`), its lines and its state's word. */
 export const ScopeRow = Schema.Struct({

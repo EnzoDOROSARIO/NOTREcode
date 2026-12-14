@@ -17,9 +17,9 @@ import { Effect, Option, Schema } from 'effect'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
-import { mentionClose, mentionOpen } from './composer-field.ts'
+import { mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
-import { ChipAction } from './mention-chips.ts'
+import { ChipAction } from '@notrecode/threads/web/mention-chips'
 
 const styles = {
   card: css.class({

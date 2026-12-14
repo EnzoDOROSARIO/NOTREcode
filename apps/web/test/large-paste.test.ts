@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Attachments } from '../src/web/views/attachments.ts'
+import { Attachments } from '@notrecode/threads/web/attachments'
 
 /** Ported from dshfiles' rich composer (`large-paste.ts`): a paste of 32 KiB or 100 lines or more goes in as a text file. */
 describe('a large text paste', () => {

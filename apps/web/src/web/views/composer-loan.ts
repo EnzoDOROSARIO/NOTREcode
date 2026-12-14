@@ -10,7 +10,7 @@ export const lendComposer = () =>
   PluginComposer.lend({
     complete: element =>
       Stream.unwrap(
-        Effect.promise(() => Promise.all([import('./composer-editor.ts'), import('./mention-composer.ts')])).pipe(
+        Effect.promise(() => Promise.all([import('@notrecode/threads/web/composer-editor'), import('@notrecode/threads/web/mention-composer')])).pipe(
           Effect.map(([editor, mentions]) => {
             editor.defineComposerEditor()
             return mentions.compose({ element })

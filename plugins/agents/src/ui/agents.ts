@@ -34,7 +34,7 @@ import {
   AgentThread,
   builtInHandle,
 } from '../contracts.ts'
-import { AgentTones, chromeMasks } from './agent-glyphs.ts'
+import { AgentTones, chromeMasks } from '@notrecode/web-plugin/agent-glyphs'
 import { agentTile } from '@notrecode/web-plugin/agent-tile'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 

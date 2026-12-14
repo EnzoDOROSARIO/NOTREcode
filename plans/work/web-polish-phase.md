@@ -255,7 +255,7 @@ From the DSH-gap ranking (plans/22, still to cherry-pick, row 4) (DSH's `html_re
 
 ### PP12 — ↑ recalls earlier messages
 
-In the composer (`apps/web/src/web/views/composer-editor.ts`), ↑ on an empty draft (or with the caret on the first line
+In the composer (`plugins/threads/src/ui/composer-editor.ts`), ↑ on an empty draft (or with the caret on the first line
 and no change since recall) fills the previous message you sent in this thread; repeated ↑ walks back, ↓ walks forward to
 the draft you had. Like a shell / Slack's "edit last" but as recall, not edit. Per thread, from the thread's own user
 messages (no new storage). Mentions recalled as references. Scene test + one browser test.

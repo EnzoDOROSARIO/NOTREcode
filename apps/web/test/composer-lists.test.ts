@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { ComposerEditor, defineComposerEditor } from '../src/web/views/composer-editor.ts'
-import { MarkdownLists } from '../src/web/views/markdown-lists.ts'
+import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
+import { MarkdownLists } from '@notrecode/threads/web/markdown-lists'
 
 /**
  * Shift+Enter inside a Markdown list item continues the list (dshfiles' composer, Slack): the same marker on the next

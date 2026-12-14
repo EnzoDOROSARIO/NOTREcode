@@ -8,7 +8,7 @@ import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
-import { Drafts } from '../src/web/views/draft-store.ts'
+import { Drafts } from '@notrecode/threads/web/draft-store'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { appeared } from './fixtures/appeared.ts'
 

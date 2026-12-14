@@ -9512,9 +9512,6 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
-      '@notrecode/agents':
-        specifier: workspace:*
-        version: link:../agents
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin

@@ -57,15 +57,15 @@ import {
 } from '@notrecode/threads/timeline'
 import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
-import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
-import type { ComposerEvents } from '../../views/composer-component.ts'
-import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
-import { composerChannels } from '../../views/composer-facts.ts'
+import { Attachments, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
+import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
+import { composerChannels } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
-import { composerFieldIn } from '../../views/composer-field.ts'
-import { DraftCaret, DraftSelection, ImageDraft } from '../../views/image-draft.ts'
-import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-recall.ts'
-import { Drafts } from '../../views/draft-store.ts'
+import { composerFieldIn } from '@notrecode/threads/web/composer-field'
+import { DraftCaret, DraftSelection, ImageDraft } from '@notrecode/threads/web/image-draft'
+import { ComposerRecall, PromptRecall, RecallStep } from '@notrecode/threads/web/composer-recall'
+import { Drafts } from '@notrecode/threads/web/draft-store'
 import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
 import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-app/add-machine-draft'
 import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
@@ -82,8 +82,8 @@ import { onServerMachine } from '@notrecode/web-plugin/viewer'
 const routeSetting = 'agent-loop.modelRoute'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
-const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
-const ComposerTray = Component.lazy('ComposerTray', () => import('../../views/composer-tray-component.ts').then(module => module.ComposerTray))
+const Composer = Component.lazy('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
+const ComposerTray = Component.lazy('ComposerTray', () => import('@notrecode/threads/web/composer-tray-component').then(module => module.ComposerTray))
 const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
 const SettingsFix = Component.lazy('SettingsFix', () => import('../../views/settings-fix-component.ts').then(module => module.SettingsFix))

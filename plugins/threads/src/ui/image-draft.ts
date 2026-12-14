@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { Attachments, maxPending, type Pending } from './attachments.ts'
+import { Attachments, maxPending, type Pending } from '@notrecode/threads/web/attachments'
 
 export const DraftSelection = Schema.Struct({ value: Schema.String, start: Schema.Number, end: Schema.Number })
 export const DraftCaret = Schema.Struct({ value: Schema.String, offset: Schema.Number })

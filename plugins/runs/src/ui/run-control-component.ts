@@ -14,7 +14,7 @@ import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { type PreviewLine, ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { pageSlots, pageToolViews } from '@notrecode/web-plugin/page-sources'
 import { registryVersions } from '@notrecode/web-plugin/slot-items'
-import { RunControlFacts, runControlChannels, type WaitingQuestion } from './run-control-facts.ts'
+import { RunControlFacts, runControlChannels, type WaitingQuestion } from '@notrecode/web-plugin/run-control'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 

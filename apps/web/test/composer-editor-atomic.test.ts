@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { ComposerEditor, defineComposerEditor } from '../src/web/views/composer-editor.ts'
+import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 
 /**
  * Owner 2026-12-11: typing right next to an `@Image1` chip turned it back into text (`@Image1x` is no token), and the

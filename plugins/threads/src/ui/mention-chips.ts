@@ -8,7 +8,7 @@
  * The wire format stays the token in the text (`@notrecode/runtime-contracts/mention-tokens`), so agents, the CLI and the
  * terminal read what they always read; this module only decides how a token looks.
  */
-import { AgentTones } from '@notrecode/agents/agent-glyphs'
+import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import type { Mention, MentionKind } from '@notrecode/runtime-contracts/mention-tokens'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'

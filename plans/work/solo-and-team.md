@@ -13,7 +13,7 @@ switch between the two is config editing. Multiplayer features themselves: [mult
 | - | ------------ | ------- | -------- |
 | 1 | Multiplayer plugins are on by default: members, invites, web-auth, drafts, collab, comments (Opus, Flash) | ✓ | `packages/runtime/src/members-builtin.ts:19`, `invites-builtin.ts:17`, `web-auth-builtin.ts:22`, `drafts-builtin.ts:18`, `collab-builtin.ts:63,76`, `plugins/comments/src/builtin.ts:13` |
 | 2 | Members argue zero solo cost until `orgs.create`; nobody measured it (Flash) | ✓ | `members-builtin.ts:10-11` states it; no bench or test measures it |
-| 3 | The web composer polls presence for a second person even alone (Sol) | ✓ | `apps/web/src/web/views/composer-presence.ts:36-48` `waitForCompany` loops on `readPresence` at the heartbeat cadence (min 500 ms) for as long as the composer is mounted; Yjs loads only once company arrives (:112) |
+| 3 | The web composer polls presence for a second person even alone (Sol) | ✓ | `plugins/drafts/src/ui/composer-presence.ts:36-48` `waitForCompany` loops on `readPresence` at the heartbeat cadence (min 500 ms) for as long as the composer is mounted; Yjs loads only once company arrives (:112) |
 | 4 | Presets name plugins only; `daily` equals `essentials` (Opus) | ✓ | `plugins/plugin-manager/src/preset-document.ts:9,66-100`: `coding = [{ id: 'agent-loop' }]`, so both are `agent-loop` alone |
 | 5 | The `team` preset switches on agent loop, threads, runs and inbox, nothing about sharing (Sol) | ✓ | `preset-document.ts:11,80-84` |
 | 6 | `minimal` user profile says "defaults only" while multiplayer plugins are default-on (Flash) | ✓ | `packages/runtime/src/user-profiles.ts:76-80` |
@@ -58,7 +58,7 @@ switch between the two is config editing. Multiplayer features themselves: [mult
 | M5 | Indicator and switch on web, TUI, CLI | a web scene (desktop and phone) and `apps/cli/test/profiles-use.test.ts` | M1, M3 | open |
 | M8 | `daily` preset removed | `plugins/plugin-manager/test/presets.test.ts` | — | open (`daily` still in `preset-document.ts`) |
 
-Resume here (checked on main `ruxnxxtu`, 2026-12-06): nothing built (`composer-presence.ts:36` still polls,
+Resume here (checked on main `ruxnxxtu`, 2026-12-06): nothing built (`plugins/drafts/src/ui/composer-presence.ts:36` still polls,
 `preset-document.ts:74` still has `daily`); M7, M4 and M8 are independent and can start now. Slice ids name the decision
 they build (the council slices below were renumbered from M9–M12 to the decisions M11–M14 they carry).
 

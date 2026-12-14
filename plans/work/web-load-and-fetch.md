@@ -129,10 +129,10 @@ Files: `apps/web/src/vite-config.ts`, `apps/web/src/web/entry.ts`, `apps/web/src
 
 ### L2 — One follower for the page's `web.*` settings (done)
 
-Done as `apps/web/src/web/web-settings.ts` (`followWebSettings`): a refcount over a `SubscriptionRef` per connection,
+Done as `plugins/threads/src/ui/web-settings.ts` (`followWebSettings`): a refcount over a `SubscriptionRef` per connection,
 not `Stream.share`, which cost the initial chunks 2.5 kB gz. Test: `apps/web/test/web-settings.test.ts`.
 
-Files: new `apps/web/src/web/web-settings.ts`; `shell/shell-subscriptions.ts`, `shell/theme-part.ts`,
+Files: new `plugins/threads/src/ui/web-settings.ts`; `shell/shell-subscriptions.ts`, `shell/theme-part.ts`,
 `shell/thread/thread-view-part.ts` (the `preferences` stream only).
 
 1. One `config.get { plugin: 'web' }` and one `config.changes` stream, shared by the page (`Stream.share` with a

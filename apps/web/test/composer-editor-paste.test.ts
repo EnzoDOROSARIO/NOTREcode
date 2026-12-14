@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { copiedMessageWebMime, CopiedMessages } from '@notrecode/web-plugin/clipboard'
-import { ComposerEditor, defineComposerEditor } from '../src/web/views/composer-editor.ts'
+import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 
 /**
  * Owner 2026-12-12: a message copied from this app carries its attachments and annotations beside its text. Pasted back into

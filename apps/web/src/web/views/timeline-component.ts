@@ -22,9 +22,9 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
-import { Attachments } from './attachments.ts'
-import { chipStyles, MentionChips, MentionLabels } from './mention-chips.ts'
-import { MentionLabelReads } from './mention-labels.ts'
+import { Attachments } from '@notrecode/threads/web/attachments'
+import { chipStyles, MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
+import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import type { Embed } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -248,7 +248,9 @@ export const HistoryReserve = Mount.makeStream(
 /** The references' hover cards and clicks (`mention-card.ts`), loaded with the first timeline and bound on its root. */
 export const MentionCards = Mount.makeStream('TimelineMentionCards', { args: {} }, (root: Element) =>
   root instanceof HTMLElement
-    ? Stream.fromEffect(Effect.scoped(Effect.promise(() => import('./mention-card.ts')).pipe(Effect.flatMap(cards => cards.bindMentionCards({ root })))))
+    ? Stream.fromEffect(
+        Effect.scoped(Effect.promise(() => import('@notrecode/threads/web/mention-card')).pipe(Effect.flatMap(cards => cards.bindMentionCards({ root })))),
+      )
     : Stream.empty,
 )
 

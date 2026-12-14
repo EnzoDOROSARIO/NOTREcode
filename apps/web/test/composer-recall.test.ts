@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message } from '@notrecode/threads/contracts'
-import { type ComposerRecall, PromptRecall, type RecallStep } from '../src/web/views/composer-recall.ts'
+import { type ComposerRecall, PromptRecall, type RecallStep } from '@notrecode/threads/web/composer-recall'
 
 /**
  * ↑ in an empty message box recalls the thread's own earlier messages, as DSH's rich composer, a shell and Claude Code

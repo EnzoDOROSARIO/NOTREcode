@@ -12,7 +12,7 @@ import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { threadCoreItems } from '../src/web/shell/thread/thread-regions.ts'
 import { ThreadAccess } from '../src/web/shell/thread/thread-rights.ts'
 import { RunControl } from '@notrecode/runs/web/run-control-component'
-import { type RunControlFacts, runControlChannels } from '@notrecode/runs/web/run-control-facts'
+import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { beforeAll } from 'vitest'
 import { registerCoreToolViews } from './fixtures/core-tool-views.ts'
 

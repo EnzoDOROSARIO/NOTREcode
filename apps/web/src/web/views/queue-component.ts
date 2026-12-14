@@ -10,7 +10,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { QueueChange } from './queue-change.ts'
+import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
 
 /**

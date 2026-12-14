@@ -3,8 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Attachments, type Pending } from './attachments.ts'
-import { ComposerFacts, composerChannels } from './composer-facts.ts'
+import { Attachments, type Pending } from '@notrecode/threads/web/attachments'
+import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 
 /**
  * The composer's files as DSH's attachment gallery (`@dshfiles/attachment-gallery`, MIT: `ComposerAttachments` and its

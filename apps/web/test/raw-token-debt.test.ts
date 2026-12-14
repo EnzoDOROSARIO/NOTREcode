@@ -315,7 +315,13 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(var(--notre-conversation-text, 14px), 15px)',
     count: 1,
   },
-  { file: 'src/web/views/composer-component.ts', recipe: 'styles.input', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/composer-component.ts',
+    recipe: 'styles.input',
+    property: 'fontSize',
+    value: 'var(--notre-conversation-text, 14px)',
+    count: 1,
+  },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {
     file: 'src/web/shell/settings-dialog.ts',

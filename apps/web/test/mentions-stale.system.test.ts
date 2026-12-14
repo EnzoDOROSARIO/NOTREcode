@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { MentionCompletion } from '../src/web/views/mention-composer.ts'
+import { MentionCompletion } from '@notrecode/threads/web/mention-composer'
 import { composerValue, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**

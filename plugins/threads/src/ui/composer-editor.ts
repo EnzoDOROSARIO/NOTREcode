@@ -23,9 +23,9 @@
  */
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
-import { Attachments } from './attachments.ts'
-import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from './composer-field.ts'
-import { type DraftCaret, ImageDraft } from './image-draft.ts'
+import { Attachments } from '@notrecode/threads/web/attachments'
+import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
+import { type DraftCaret, ImageDraft } from '@notrecode/threads/web/image-draft'
 import { type ListEdit, MarkdownLists } from './markdown-lists.ts'
 
 /** How one token reads: its face's nodes, or `null` when its kind stays text. */

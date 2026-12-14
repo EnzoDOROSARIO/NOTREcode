@@ -18,7 +18,6 @@
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/runs": "./src/ui/runs.ts",
     "./web/run-control-component": "./src/ui/run-control-component.ts",
-    "./web/run-control-facts": "./src/ui/run-control-facts.ts",
     "./web/run-control-part": "./src/ui/run-control-part.ts",
     "./tui/runs": "./src/tui/runs.ts",
     "./tui/elsewhere": "./src/tui/elsewhere.ts"

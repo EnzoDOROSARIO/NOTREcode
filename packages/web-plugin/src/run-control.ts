@@ -1,56 +1,89 @@
-import { PendingApproval, PendingWait } from '../contracts.ts'
 import { Schema } from 'effect'
-import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
+import { makePanelChannels } from './panel-channel.ts'
 
 /**
- * What the run control tells its card (`run-control-component.ts`) on every draw. The thread panel keeps the run's
- * state, because the page's commands (`page.run.approve`, `page.run.reject`) and the ui-control snapshot read it; the
- * card draws it and reports which answer the person chose.
+ * The page's contract for a thread tab's run control: the facts the panel publishes, read by the card that draws the
+ * approval (`runs`) and by the composer (`threads`) that shows the same parked call. Owned here, beside the other page
+ * channels, because both plugins read it and neither may depend on the other (`runs → threads` is a documented edge).
+ *
+ * The shapes are the page's, decoded where a run's model crosses into a draw (`run-control-part.ts` publishes through
+ * `Schema.decodeUnknownSync`), so the page carries no plugin type and no plugin module: `runs` keeps the authoritative
+ * `PendingApproval`/`PendingWait` in its own contracts, and this module states the card's fields alone.
  */
-/**
- * Who answered the run's approval, drawn where the buttons were: its kind and the name it resolved to. `race`: this page
- * pressed too and lost ("Already approved by"); otherwise it is everyone's receipt ("Approved by").
- */
-/**
- * Who answered the wait the run rested on: an approval approved or rejected, or a question answered (where it was asked)
- * or skipped. `name` is `''` when the answer came from the question itself rather than from a person's press here.
- */
+
+/** The tool call an approval wait was asked for: what the card shows above the answers, and what an approve carries back. */
+const RunApprovalRequest = Schema.Struct({
+  tool: Schema.String,
+  agent: Schema.NullOr(Schema.String),
+  cwd: Schema.NullOr(Schema.String),
+  digest: Schema.String,
+})
+type RunApprovalRequest = typeof RunApprovalRequest.Type
+
+/** The approval a run waits on: its key and reason, how a rejection behaves, and the call it was asked for. */
+const RunApproval = Schema.Struct({
+  key: Schema.String,
+  reason: Schema.String,
+  /** `return` resumes the body on a rejection; absent fails the run. */
+  onReject: Schema.optionalKey(Schema.Literals(['fail', 'return'])),
+  request: Schema.optionalKey(RunApprovalRequest),
+  /** The body waits inside its own drive, holding the process that asked: an answer is handed to that drive. */
+  live: Schema.optionalKey(Schema.Literal(true)),
+})
+type RunApproval = typeof RunApproval.Type
+
+/** Why a run waits, in a person's words: the line every surface draws, what happened, and the way out. */
+const RunWaitReason = Schema.Struct({
+  label: Schema.String,
+  detail: Schema.NullOr(Schema.String),
+  hint: Schema.NullOr(Schema.String),
+  attempt: Schema.NullOr(Schema.Int),
+  attempts: Schema.NullOr(Schema.Int),
+  retryNow: Schema.NullOr(Schema.String),
+})
+type RunWaitReason = typeof RunWaitReason.Type
+
+/** A durable wait that is not a human decision: a timer, a named event, or a child run. */
+const RunWait = Schema.Struct({
+  key: Schema.String,
+  kind: Schema.Literals(['timer', 'event', 'child']),
+  until: Schema.NullOr(Schema.Number),
+  event: Schema.NullOr(Schema.String),
+  reason: Schema.optionalKey(RunWaitReason),
+})
+type RunWait = typeof RunWait.Type
+
+/** Who answered the run's approval or question: its kind, the name resolved for it, and when the run heard it. */
 export const Decided = Schema.NullOr(
   Schema.Struct({
     kind: Schema.Literals(['approve', 'reject', 'answer', 'skip']),
     name: Schema.String,
+    /** This page pressed too and lost ("Already approved by"), not everyone's receipt. */
     race: Schema.Boolean,
-    /** A question wait's question ("Which style should the docs use?"), drawn muted above its record; absent otherwise. */
     question: Schema.optionalKey(Schema.String),
-    /** Who asked it ("codex"), named before the question ("codex asked: …"); absent or `''` when unknown. */
     asker: Schema.optionalKey(Schema.String),
-    /** The answer this page sent ("Concise"); `''` when it was answered elsewhere. */
     answer: Schema.optionalKey(Schema.String),
-    /** When the run heard the answer, epoch milliseconds: the record's age ("now", "4m"). */
     at: Schema.optionalKey(Schema.Number),
   }),
 )
+export type Decided = typeof Decided.Type
 
 /** The call the run is parked on, read from the thread view. */
 export const RunControlCall = Schema.Struct({
   tool: Schema.String,
   summary: Schema.String,
-  /** The call's main target (its command, its file) from the tool's declared view; absent when it declares none. */
   target: Schema.optionalKey(Schema.String),
-  /** The operation id (`fs.write`) and the arguments as the timeline holds them, for the card's preview; a redacted call (D24) holds the marker. */
+  /** The operation id and the arguments as the timeline holds them, for the card's preview (a redacted call holds the marker). */
   operation: Schema.optionalKey(Schema.String),
   input: Schema.optionalKey(Schema.Json),
 })
 export type RunControlCall = typeof RunControlCall.Type
 
-/**
- * The open question a run waits on (`ApprovalView.question`), read with `questions.list` and answered in place with
- * `questions.answer`: its words without the asker's prefix, who asked, and how it may be answered.
- */
+/** The open question a run waits on, read with `questions.list` and answered in place with `questions.answer`. */
 export const WaitingQuestion = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
-  /** The agent that asked ("codex"), from the wait's request; empty when the wait names none. */
+  /** The agent that asked; empty when the wait names none. */
   asker: Schema.String,
   options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),
   multiSelect: Schema.Boolean,
@@ -58,14 +91,15 @@ export const WaitingQuestion = Schema.Struct({
 })
 export type WaitingQuestion = typeof WaitingQuestion.Type
 
+/** What the run control tells its card and the composer on every draw. */
 export const RunControlFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
   state: Schema.String,
   reason: Schema.String,
-  pendingApproval: Schema.NullOr(PendingApproval),
+  pendingApproval: Schema.NullOr(RunApproval),
   /** The explained wait the run rests in: the card's countdown line with Retry now and Stop. */
-  pendingWait: Schema.NullOr(PendingWait),
+  pendingWait: Schema.NullOr(RunWait),
   decided: Decided,
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
   call: Schema.NullOr(RunControlCall),
@@ -76,7 +110,7 @@ export const RunControlFacts = Schema.Struct({
   /** The run and its thread: what a declared answer's `$runId` and `$threadId` fill with. */
   runId: Schema.String,
   threadId: Schema.String,
-  /** The run waits on a question it asked (`ApprovalView.question`): the card says "Needs your answer". */
+  /** The run waits on a question it asked: the card says "Needs your answer". */
   asksQuestion: Schema.Boolean,
   /** That question once read: the card draws its choices; null until `questions.list` answers, or when none matched. */
   question: Schema.NullOr(WaitingQuestion),

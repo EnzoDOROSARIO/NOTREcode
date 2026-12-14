@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { MentionSource } from '@notrecode/runtime-contracts/ui'
-import { MentionCompletion } from '../src/web/views/mention-composer.ts'
-import { MentionRows } from '../src/web/views/mention-rows.ts'
+import { MentionCompletion } from '@notrecode/threads/web/mention-composer'
+import { MentionRows } from '@notrecode/threads/web/mention-rows'
 
 /**
  * VISION 4.14: the thread composer's `@` offers the workspace's files, the other threads and the agents a delegation can

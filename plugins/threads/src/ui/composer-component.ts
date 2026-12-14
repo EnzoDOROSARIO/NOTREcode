@@ -6,13 +6,13 @@ import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@not
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { ComposerEditor, defineComposerEditor } from './composer-editor.ts'
-import { ComposerFacts, composerChannels } from './composer-facts.ts'
+import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
+import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
-import { RecallStep } from './composer-recall.ts'
-import { RunControlFacts, runControlChannels } from '@notrecode/runs/web/run-control-facts'
-import { adoptDrawn } from './echoes.ts'
-import { DraftCaret } from './image-draft.ts'
+import { RecallStep } from '@notrecode/threads/web/composer-recall'
+import { RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
+import { adoptDrawn } from '@notrecode/threads/web/echoes'
+import { DraftCaret } from '@notrecode/threads/web/image-draft'
 
 /**
  * A thread tab's composer field as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the growing draft and its

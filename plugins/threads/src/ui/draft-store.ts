@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect'
-import { Pending } from './attachments.ts'
-import { ImageDraft } from './image-draft.ts'
+import { Pending } from '@notrecode/threads/web/attachments'
+import { ImageDraft } from '@notrecode/threads/web/image-draft'
 
 /**
  * A thread's unsent draft and attached files, kept in this browser (DSH: a draft survives a thread switch and a reload).

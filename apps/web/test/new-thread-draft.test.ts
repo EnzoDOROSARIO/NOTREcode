@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { openThread, ThreadViewMessage, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
-import { Drafts } from '../src/web/views/draft-store.ts'
+import { Drafts } from '@notrecode/threads/web/draft-store'
 
 /**
  * QA 2026-12-11 row 5: after a thread's first message was answered, a reload and "New thread" showed that first prompt

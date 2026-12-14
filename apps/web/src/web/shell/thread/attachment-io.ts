@@ -5,7 +5,7 @@ import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
 import { KernelClient } from '../../kernel-client.ts'
-import { maxBytes, type Pending } from '../../views/attachments.ts'
+import { maxBytes, type Pending } from '@notrecode/threads/web/attachments'
 
 /**
  * Loaded on first use (reading a picked, dropped or pasted file, or a thumbnail to draw), so the shell's chunk carries

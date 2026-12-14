@@ -8,7 +8,7 @@ import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
 import type { RunControlEvents } from './run-control-component.ts'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
-import { Decided, type RunControlCall, runControlChannels, WaitingQuestion } from './run-control-facts.ts'
+import { Decided, type RunControlCall, runControlChannels, RunControlFacts, WaitingQuestion } from '@notrecode/web-plugin/run-control'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 
@@ -527,22 +527,24 @@ const answerOf = (event: typeof RunControlEvents.Type, threadId: string): RunCon
 
 /** The card's host: this draw's run, published on the tab's channel the card reads (`run-control-facts.ts`). */
 const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<M>) => {
-  runControlChannels.of(inputs.panel).publish({
-    scope: scopedId('').replace(/^--/u, ''),
-    state: model.state,
-    reason: model.reason,
-    pendingApproval: model.pendingApproval,
-    pendingWait: model.pendingWait,
-    decided: model.decided,
-    call: inputs.call,
-    answering: model.answering,
-    error: model.error,
-    mayDecide: inputs.mayDecide,
-    runId: model.runId,
-    threadId: inputs.threadId,
-    asksQuestion: parkedOnQuestion(model),
-    question: model.question,
-  })
+  runControlChannels.of(inputs.panel).publish(
+    Schema.decodeUnknownSync(RunControlFacts)({
+      scope: scopedId('').replace(/^--/u, ''),
+      state: model.state,
+      reason: model.reason,
+      pendingApproval: model.pendingApproval,
+      pendingWait: model.pendingWait,
+      decided: model.decided,
+      call: inputs.call,
+      answering: model.answering,
+      error: model.error,
+      mayDecide: inputs.mayDecide,
+      runId: model.runId,
+      threadId: inputs.threadId,
+      asksQuestion: parkedOnQuestion(model),
+      question: model.question,
+    }),
+  )
   return h.div
     .key(`run-control:${inputs.panel}`)
     .attr('data-run-control-island', '')

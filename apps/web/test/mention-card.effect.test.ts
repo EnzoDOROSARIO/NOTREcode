@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Stream } from 'effect'
 import { composerRequests } from '@notrecode/web-plugin/composer-requests'
-import { bindMentionCards } from '../src/web/views/mention-card.ts'
+import { bindMentionCards } from '@notrecode/threads/web/mention-card'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

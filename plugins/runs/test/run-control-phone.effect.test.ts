@@ -9,7 +9,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
 import { createCssExtractionService } from 'yumcss/vite/css-extract'
 import { RunControl } from '../src/ui/run-control-component.ts'
-import { type RunControlFacts, runControlChannels } from '../src/ui/run-control-facts.ts'
+import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { beforeAll } from 'vitest'
 import { registerCoreToolViews } from './core-tool-views.ts'
 

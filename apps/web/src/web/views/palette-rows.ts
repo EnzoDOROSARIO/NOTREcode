@@ -1,6 +1,6 @@
 import type { PaletteScope, RowKind } from '@notrecode/runtime-contracts/ui'
 import { Record, type Schema } from 'effect'
-import { fuzzyRank } from '../fuzzy.ts'
+import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
 import { MentionTemplating } from './mention-templates.ts'

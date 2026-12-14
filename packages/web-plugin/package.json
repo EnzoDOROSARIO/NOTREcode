@@ -96,7 +96,9 @@
     "./parts": "./src/parts.ts",
     "./page-route": "./src/page-route.ts",
     "./page-theme": "./src/page-theme.ts",
-    "./page/gallery": "./src/gallery/route.ts"
+    "./page/gallery": "./src/gallery/route.ts",
+    "./agent-glyphs": "./src/agent-glyphs.ts",
+    "./run-control": "./src/run-control.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

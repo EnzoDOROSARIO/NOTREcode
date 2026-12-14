@@ -17,11 +17,11 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { isMask } from '@notrecode/web-plugin/icons'
 import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
-import { describeError } from '../errors.ts'
-import { fuzzyRank } from '../fuzzy.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { MentionTemplating } from './mention-templates.ts'
-import { SourceReads } from './source-reads.ts'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
+import { SourceReads } from '@notrecode/threads/web/source-reads'
 
 /** A row is a mention (its source's kind), a folder the `@` list steps into, or a command or a skill the slash menu offers. */
 type RowKind = string

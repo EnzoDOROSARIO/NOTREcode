@@ -2,10 +2,10 @@ import { agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from
 import type { MessagePart } from '@notrecode/threads/contracts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { Effect, Match } from 'effect'
-import type { Pending } from '../../views/attachments.ts'
+import type { Pending } from '@notrecode/threads/web/attachments'
 import { describeError } from '../../errors.ts'
 import type { KernelClient } from '../../kernel-client.ts'
-import type { QueueChange } from '../../views/queue-change.ts'
+import type { QueueChange } from '@notrecode/threads/web/queue-change'
 import { restoredFiles } from './paste-restore.ts'
 
 /** What an edit took out of the queue, for the composer: its words and its files. */
