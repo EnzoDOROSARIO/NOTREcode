@@ -14,11 +14,19 @@ import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 const update = shellUpdate()
 
-/** The shell with one tab on `threadId` (`''`: the New thread page). */
+/** The shell with one tab on `threadId` (`''`: the New thread page), its context read as the shell reads it on open. */
 const page = (threadId: string): ShellModel => {
   const shell = bootModel()
   const panel = showThread(ThreadPanelPart.init().model, { threadId, title: 'Fix the watcher', choice: undefined, runId: '' })
-  return { ...shell, currentPanel: 'p1', threads: { p1: panel } }
+  // The shell reads the thread's context before anyone picks: the agent id it names is the default profile, the `''` role.
+  const withContext = {
+    ...panel,
+    threadView: ThreadViewPart.update(
+      panel.threadView,
+      ThreadViewMessage.ReceivedContext({ me: 'u', agentId: 'notrecode', model: '', agents: {}, profiles: ['notrecode', 'reviewer'] }),
+    ).model,
+  }
+  return { ...shell, currentPanel: 'p1', threads: { p1: withContext } }
 }
 
 const view = (model: ShellModel) => {

@@ -1005,8 +1005,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const view = item.threadView
         const threadId = view.threadId
         const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
-        // The agent select names the default profile `''` (agent-presets): the page keeps what it was given.
-        const role = message.agent
+        // The agent select names the default profile `''` (agent-presets): a profile id that is the thread's own default is that
+        // same pick in the page's words, so the one representation is `''`.
+        const role = message.agent === view.defaultAgent.id ? '' : message.agent
         const { [roleSetting]: _replaced, ...others } = view.drafted
         const drafted = threadId !== '' ? view.drafted : role === '' ? others : { ...others, [roleSetting]: role }
         const choice = { id: view.agent.id, model: view.agent.model, effort: view.effort, route: view.route, accountName: view.accountName, role }
