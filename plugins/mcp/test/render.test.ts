@@ -1,6 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { ToolExposure } from '@notrecode/runtime-contracts/exposure'
+import { entries as backlogRows } from '../../backlog/src/exposures.ts'
+import { entries as inboxRows } from '../../inbox/src/exposures.ts'
+import { entries as memoryRows } from '../../memory/src/exposures.ts'
 import { harnessExposures } from '../src/harness-exposures.ts'
 import { type RenderSpec, renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 
@@ -8,6 +11,9 @@ const text = (spec: RenderSpec, output: Schema.Json, input?: Schema.Json) =>
   (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
 
 /** Terminal columns a line takes: the wide (CJK) characters below are two columns each, everything else one. */
+/** Every row a plugin moved out of the mcp catalog (composition wave 6c), beside what is still there. */
+const catalog = [...harnessExposures, ...backlogRows, ...inboxRows, ...memoryRows]
+
 const columnsOf = (line: string) => [...line].reduce((sum, char) => sum + ((char.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1), 0)
 
 describe('render specs', () => {
@@ -172,7 +178,7 @@ describe('render specs', () => {
 
   it('backlog create and start read as one item line and the next step, not the whole item as JSON (dogfooding)', () => {
     const specOf = (operation: string) => {
-      const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === operation)
+      const entry = catalog.find(each => each._tag === 'Tool' && each.operation === operation)
       return entry?._tag === 'Tool' ? entry.render : undefined
     }
     const created = specOf('backlog.create')
@@ -199,7 +205,7 @@ describe('render specs', () => {
   })
 
   it('plugins history keeps the reason short and puts the recovery after every row, once per status', () => {
-    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'plugins.history')
+    const entry = catalog.find(each => each._tag === 'Tool' && each.operation === 'plugins.history')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
     if (spec === undefined) return assert.fail('plugins.history declares a render spec')
     const reason = `installed-hello/hello.plugin.ts: IsolatedPluginFault: isolated plugin hello: its process exited with code 1: ${'at node:internal/main/run_main_module '.repeat(8)}code: 'MODULE_NOT_FOUND'`
@@ -238,7 +244,7 @@ describe('render specs', () => {
   })
 
   it('plugins revert names the version that serves now, and says what kept serving when the version did not load', () => {
-    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'plugins.revert')
+    const entry = catalog.find(each => each._tag === 'Tool' && each.operation === 'plugins.revert')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
     if (spec === undefined) return assert.fail('plugins.revert declares a render spec')
     assert.deepStrictEqual(
@@ -253,7 +259,7 @@ describe('render specs', () => {
   })
 
   it('decisions print the verdict label with its reason, and say so when nothing was recorded', () => {
-    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'decisions.recent')
+    const entry = catalog.find(each => each._tag === 'Tool' && each.operation === 'decisions.recent')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
     if (spec === undefined) return assert.fail('decisions.recent declares a render spec')
     const row = { sequence: 1, at: 0, operationId: 'fs.write', contribution: 'approvals', correlationId: 'c1' }
@@ -267,7 +273,7 @@ describe('render specs', () => {
   })
 
   it('secrets backends keeps a gap between the id and the writes column, however long the id is', () => {
-    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'secrets.backends')
+    const entry = catalog.find(each => each._tag === 'Tool' && each.operation === 'secrets.backends')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
     if (spec === undefined) return assert.fail('secrets.backends declares a render spec')
     const row = (id: string, next: string | null = null) => ({
@@ -301,9 +307,9 @@ describe('render specs', () => {
   })
 
   it('every built-in exposure entry decodes, and an operation is never both a tool and internal', () => {
-    for (const entry of harnessExposures) if (entry._tag === 'Tool') Schema.decodeUnknownSync(ToolExposure)(entry)
-    const tools = new Set(harnessExposures.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
-    const internal = harnessExposures.flatMap(entry => (entry._tag === 'Internal' ? [entry.operation] : []))
+    for (const entry of catalog) if (entry._tag === 'Tool') Schema.decodeUnknownSync(ToolExposure)(entry)
+    const tools = new Set(catalog.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
+    const internal = catalog.flatMap(entry => (entry._tag === 'Internal' ? [entry.operation] : []))
     assert.deepStrictEqual(
       internal.filter(id => tools.has(id)),
       [],

@@ -2,9 +2,12 @@ import { contribute, type EachContribution } from '@notrecode/kernel/contributio
 import { CallerGrant, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { reportHealth } from '@notrecode/observability/health'
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
 import { migrate } from '@notrecode/storage'
@@ -1015,6 +1018,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       }
 
       return [
+        // The harness catalog's rows moved here (composition wave 6c): `defaults: true` keeps `mcp.defaultExposures: false` dropping them.
+        whenLoaded(exposeTools({ name: 'inbox-catalog', defaults: true, entries: catalogRows })),
         contribute(inboxAct).impl({
           name: 'sqlite',
           strength: 'default',
