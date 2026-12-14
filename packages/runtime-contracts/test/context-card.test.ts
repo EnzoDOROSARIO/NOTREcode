@@ -364,6 +364,36 @@ describe('reading the context cards', () => {
     ]),
   })
 
+  const crash = defineOperation({
+    id: 'demo.crash',
+    kind: 'query',
+    description: 'A card query that dies.',
+    input: Schema.Struct({ threadId: Schema.String }),
+    output: Schema.String,
+  })
+  const crashing = definePlugin({
+    id: 'demo-crash',
+    version: '1.0.0',
+    operations: [crash],
+    setup: Effect.succeed([
+      contributeUi({
+        plugin: 'demo-crash',
+        entries: [
+          {
+            _tag: 'ContextCard',
+            plugin: 'demo-crash',
+            id: 'crash',
+            title: 'Crash',
+            query: { operation: 'demo.crash', input: { threadId: '{threadId}' } },
+            summary: ['never'],
+          },
+        ],
+      }),
+      // A thread without a workspace is a normal state: `workspace.root` refuses it, and the card layer must not raise it.
+      contribute(crash).impl({ name: 'demo-crash', run: () => Effect.die(new Error('workspace.root: no workspace for this thread')) }),
+    ]),
+  })
+
   it.effect('puts the cards that need the person first, then by rank, and drops an empty answer and a query nobody serves', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo])
@@ -374,6 +404,18 @@ describe('reading the context cards', () => {
           ['demo.plan', 'Blocked: Step 2 of 3', 'Step 2 of 3'],
           ['demo.where', null, 't9'],
         ],
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('drops a card whose query dies instead of failing the whole column', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, crashing])
+      const read = yield* kernel.invoke(uiContextCards, { threadId: 't9' })
+      assert.deepStrictEqual(
+        read.map(card => card.id),
+        ['demo.plan', 'demo.where'],
+        'the cards that answered are drawn, and the one that died is left out',
       )
     }).pipe(Effect.scoped),
   )

@@ -427,7 +427,9 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
 
 /**
  * Every card of a thread with something to say now, through `invoke` (an operation by id): `ui.contributions`, then each
- * card's query. A card whose query fails is left out: the column is never worth an error.
+ * card's query. A card whose query fails is left out: the column is never worth an error. A query that *dies* is left out
+ * too — a thread without a workspace is a normal state (`workspace.root` refuses it with a recovery hint), and a decorative
+ * column must never banner the screen it sits under.
  */
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
@@ -443,14 +445,14 @@ const read = <E>(
           invoke(card.query.operation, input({ card, ...options })).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => view({ card, answer, ...options, now })),
-            Effect.orElseSucceed(() => null),
+            Effect.catchCause(() => Effect.succeed(null)),
             Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
           ),
         { concurrency: 'unbounded' },
       ),
     ),
     Effect.map(views => ordered(views.flat())),
-    Effect.orElseSucceed(() => []),
+    Effect.catchCause(() => Effect.succeed([])),
   )
 
 /** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */

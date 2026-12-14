@@ -1,5 +1,5 @@
 ┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
-│/┌─ bestof.get ─────────────────────────────────────────────────────────────┐o│
+│/┌─ bestof.get ─────────────────────────────────────────────────────────────┐ │
 │ │ Fix the failing parser test. · <id> · open                           │ │
 │ │ started <at> on thread <id>  │ │
 │●│ · base shared: every attempt works in the coordinator’s workspace        │ │

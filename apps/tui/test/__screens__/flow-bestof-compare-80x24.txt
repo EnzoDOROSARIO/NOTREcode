@@ -1,5 +1,5 @@
 ┌─ threads 3 ──────────┐┌─ the parser drops the last line ─────────────────────┐
-│/┌─ bestof.compare ─────────────────────────────────────────────────────────┐o│
+│/┌─ bestof.compare ─────────────────────────────────────────────────────────┐ │
 │ │ Fix the failing parser test. · 2 attempts · ranked, nothing decided      │ │
 │ │ 1. candidate 1 · completed · no diffstat · checks not run                │ │
 │●│ 2. candidate 2 · completed · no diffstat · checks not run                │ │
