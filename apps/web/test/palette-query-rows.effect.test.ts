@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -8,7 +7,16 @@ import { fleetSwitchCommand } from '@notrecode/config/ui-metadata'
 import { type PageCommand, UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { LoadTools, PaletteEvents, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadRows, ReadScopes } from '../src/web/views/palette-component.ts'
+import {
+  FocusInput,
+  LoadTools,
+  PaletteEvents,
+  PaletteMessage,
+  PaletteNoDeps,
+  type PaletteProps,
+  ReadRows,
+  ReadScopes,
+} from '../src/web/views/palette-component.ts'
 import { loadedShellActions, loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
 
@@ -83,7 +91,7 @@ const answer = {
   ],
 }
 
-const noHits = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '' } })
+const noHits = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '', failures: {} } })
 
 const pendingReads = (pending: ReadonlyArray<{ readonly command: { readonly name: string } }>) =>
   pending.filter(entry => entry.command.name === 'palette/ReadRows').length
@@ -94,7 +102,7 @@ const opened = (seed: Partial<PaletteProps> = {}) =>
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
 
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
-      .resolve(HtmlCommand.Focus, { found: true })
+      .resolve(FocusInput, PaletteMessage.Focused())
       .resolve(ReadScopes, noHits(seed.query ?? ''))
     return s
   })
@@ -135,8 +143,8 @@ describe('query-driven palette rows', () => {
         s.expectHas(ReadRows.make({ name: 'fixture.deploy', operation: 'fixture.workspaces', input: { all: true } }))
         s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer }))
         // `beta` is not ready and the second `alpha` runs the same input: two rows.
-        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}')).toHaveText('Deploy alpha')
-        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"gamma"}')).toHaveText('Deploy gamma')
+        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}')).toHaveText('Deploy alphaCommand')
+        s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"gamma"}')).toHaveText('Deploy gammaCommand')
         s.expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"beta"}')).toBeAbsent()
         // Narrowing the query reads nothing again and keeps the row whose words it starts.
         s.type(input, 'deploy gam')
@@ -162,7 +170,7 @@ describe('query-driven palette rows', () => {
             .expectHas(ReadRows.make({ name: 'fixture.deploy', operation: 'fixture.workspaces', input: { all: true } }))
             .resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer }))
             .expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}'))
-            .toHaveText('Deploy alpha')
+            .toHaveText('Deploy alphaCommand')
             .resolve(ReadScopes, noHits('')),
         ),
       )
@@ -200,7 +208,7 @@ describe("budgets' rows", () => {
             ],
           }),
         )
-        s.expect(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"daily"}')).toHaveText('Resume runs held by daily')
+        s.expect(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"daily"}')).toHaveText('Resume runs held by dailyCommand')
         s.expect(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"weekly"}')).toBeAbsent()
         s.click(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"daily"}')).emitted(
           PaletteEvents.Ran({ command: { id: 'page.budgets.resume', input: { budgetId: 'daily' } } }),
@@ -223,7 +231,7 @@ describe('the Fleet switch (dogfood 2026-12-05 evening #8)', () => {
         s.type(Locator.attr('id', 'palette-input'), 'fleet')
         s.expectHas(ReadRows.make({ name: 'config.fleeton', operation: 'config.get', input: { key: 'fleet.enabled' } }))
         s.resolve(ReadRows, fleet(false))
-        s.expect(Locator.attr('data-value', 'action:config.fleeton:row:{}')).toHaveText('Turn on Fleet')
+        s.expect(Locator.attr('data-value', 'action:config.fleeton:row:{}')).toHaveText('Turn on FleetCommand')
         s.click(Locator.attr('data-value', 'action:config.fleeton:row:{}')).emitted(PaletteEvents.Ran({ command: { id: 'page.config.fleeton', input: {} } }))
         s.resolve(ReadScopes, noHits(''))
       }),

@@ -38,7 +38,7 @@ export const workOpenCommand = {
   authority: 'any',
   readOnly: true,
   run: { _tag: 'OpenPanel', kind: 'workstream.work', params: {} },
-  palette: [{ label: 'Open Workstreams', keywords: 'work workstream asks items plans stage board changelog landed queue needs you', input: {} }],
+  palette: [{ label: 'Open Workstreams', icon: 'plan', keywords: 'work workstream asks items plans stage board changelog landed queue needs you', input: {} }],
 } satisfies UiContribution
 
 /**

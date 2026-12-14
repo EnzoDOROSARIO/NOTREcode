@@ -78,6 +78,10 @@ export interface PaletteEntry<Input> {
    * picker paints the editor as the arrows move). `ShellAction.preview` says what a preview of the action is.
    */
   readonly previews?: boolean
+  /** The glyph in the row's plate (`clock`), an `iconMasks` name; absent: the generic command glyph. */
+  readonly icon?: string
+  /** The word at the row's right edge (`Command`, `Setting`); absent: `Command`. */
+  readonly kind?: string
 }
 
 /** The palette's view of the page when it lists actions: its context and the query typed. */
@@ -344,13 +348,23 @@ const contributedThemeRows = (answer: Schema.Json | undefined): ReadonlyArray<Pa
  * choice previews on the page as the arrows move over it, so a person sees a theme before they keep it.
  */
 const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes)[number]; readonly name?: string }>> = [
-  { key: 'pick', page: 'Change theme…', pageParent: true, label: 'Change theme…', keywords: `${themeWords} look`, input: {}, onQuery: true },
-  { key: 'appearance', page: 'Change theme…', pageParent: true, label: 'Appearance', keywords: `${themeWords} look switch`, input: {}, onQuery: true },
+  { key: 'pick', page: 'Change theme…', pageParent: true, label: 'Change theme…', icon: 'palette', keywords: `${themeWords} look`, input: {}, onQuery: true },
+  {
+    key: 'appearance',
+    page: 'Change theme…',
+    pageParent: true,
+    label: 'Appearance',
+    icon: 'palette',
+    keywords: `${themeWords} look switch`,
+    input: {},
+    onQuery: true,
+  },
   {
     key: 'light',
     page: 'Change theme…',
     previews: true,
     label: 'Theme: light',
+    icon: 'sun',
     keywords: 'appearance color scheme day',
     input: { mode: 'light' },
     onQuery: true,
@@ -360,6 +374,7 @@ const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes
     page: 'Change theme…',
     previews: true,
     label: 'Theme: dark',
+    icon: 'moon',
     keywords: 'appearance color scheme night',
     input: { mode: 'dark' },
     onQuery: true,
@@ -369,6 +384,7 @@ const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes
     page: 'Change theme…',
     previews: true,
     label: 'Theme: follow the system',
+    icon: 'monitor',
     keywords: 'appearance color scheme auto os',
     input: { mode: 'system' },
     onQuery: true,
@@ -378,16 +394,27 @@ const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes
     page: 'Change theme…',
     previews: true,
     label: 'Theme: graphite',
+    icon: 'palette',
     keywords: 'appearance default palette',
     input: { name: 'default' },
     onQuery: true,
   },
-  { key: 'warm', page: 'Change theme…', previews: true, label: 'Theme: warm', keywords: 'appearance palette stone', input: { name: 'warm' }, onQuery: true },
+  {
+    key: 'warm',
+    page: 'Change theme…',
+    previews: true,
+    label: 'Theme: warm',
+    icon: 'palette',
+    keywords: 'appearance palette stone',
+    input: { name: 'warm' },
+    onQuery: true,
+  },
   {
     key: 'contrast',
     page: 'Change theme…',
     previews: true,
     label: 'Theme: high contrast',
+    icon: 'palette',
     keywords: 'appearance accessibility palette',
     input: { name: 'contrast' },
     onQuery: true,
@@ -642,7 +669,7 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
           description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
           input: noInput,
           run: call => openPanel(call, islandOpening(entry), {}),
-          palette: () => [{ label: `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
+          palette: () => [{ label: `Open ${entry.label}`, icon: entry.icon, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({
           name: `island.${entry.id}`,
@@ -656,7 +683,7 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
               message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }),
             }),
           ],
-          palette: () => [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
+          palette: () => [{ label: `Settings: ${entry.label}`, icon: entry.icon, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
         }),
   )
 
@@ -721,6 +748,8 @@ export const panelOpenAction = action({
               label,
               keywords: `${kind.id} ${kind.plugin ?? ''} ${kind.keywords ?? ''} panel view`,
               input: { kind: kind.id },
+              // The view declares its own glyph: a panel row keeps the identity its rail item has.
+              ...(kind.icon === undefined ? {} : { icon: kind.icon }),
             },
           ]
     })
@@ -779,6 +808,7 @@ const panelActionAction = action({
                 keywords: `${kind.id} ${kind.keywords ?? ''} ${declared.title}`,
                 input: { kind: kind.id, action: declared.id },
                 onQuery: true,
+                ...(declared.icon === undefined ? {} : { icon: declared.icon }),
               },
             ],
       ),
@@ -920,6 +950,8 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
                   input: row.input,
                   onQuery: row.onQuery ?? false,
                   contextual: actsOnThread(command),
+                  ...(row.icon === undefined ? {} : { icon: row.icon }),
+                  ...(row.kind === undefined ? {} : { kind: row.kind }),
                 })),
         })
         return command.rows === undefined ? built : { ...built, rows: queriedRows(command, command.rows) }
@@ -985,7 +1017,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         }),
       ]
     },
-    palette: () => (viewer.guest() ? [] : [{ label: 'New thread', keywords: 'create compose conversation', input: empty }]),
+    palette: () => (viewer.guest() ? [] : [{ label: 'New thread', icon: 'pen', keywords: 'create compose conversation', input: empty }]),
   }),
   action({
     name: 'tab.new',
@@ -1023,7 +1055,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: "Opens the picker of the focused thread's agent and model; the choice itself is the user's.",
     input: noInput,
     run: call => [call.m.PaletteRan({ action: { _tag: 'ChangeModel' } })],
-    palette: () => [{ label: 'Change agent or model', keywords: 'model agent picker switch', input: empty }],
+    palette: () => [{ label: 'Change agent or model', icon: 'bot', keywords: 'model agent picker switch', input: empty }],
   }),
   action({
     name: 'composer.popover',
@@ -1083,7 +1115,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Opens the Settings dialog on its current tab and reads its sections again.',
     input: noInput,
     run: call => [call.m.OpenedSettings()],
-    palette: () => [{ label: 'Open settings', keywords: 'plugins usage preferences', input: empty }],
+    palette: () => [{ label: 'Open settings', icon: 'settings', keywords: 'plugins usage preferences', input: empty }],
   }),
   action({
     name: 'app.install',
@@ -1105,7 +1137,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Shows this tab's WebMCP pairing, as the rail's Pair WebMCP button does: an agent holding its pairing id drives the page through the page tools. Run only when the user asked.",
     input: noInput,
     run: call => (pluginOff(webmcp, call.model) ? refusal(webmcp) : [call.m.WebMcpPairRequested()]),
-    palette: query => (pluginOff(webmcp, query) ? [] : [{ label: 'Pair WebMCP', keywords: 'agent driver browser tools pairing', input: empty, onQuery: true }]),
+    palette: query =>
+      pluginOff(webmcp, query) ? [] : [{ label: 'Pair WebMCP', icon: 'qr', keywords: 'agent driver browser tools pairing', input: empty, onQuery: true }],
   }),
   action({
     name: 'approval.approve',
@@ -1132,7 +1165,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       ]
     },
     palette: query =>
-      query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', keywords: 'allow accept', input: empty, contextual: true }],
+      query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', icon: 'check', keywords: 'allow accept', input: empty, contextual: true }],
   }),
   action({
     name: 'approval.remember',
@@ -1163,7 +1196,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: query =>
       query.pendingApproval === null
         ? []
-        : [{ label: 'Allow pending tool for this thread', keywords: 'approve always remember', input: empty, contextual: true }],
+        : [{ label: 'Allow pending tool for this thread', icon: 'shield', keywords: 'approve always remember', input: empty, contextual: true }],
   }),
   action({
     name: 'approval.reject',
@@ -1180,7 +1213,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
       return [call.m.PaletteRan({ action: { _tag: 'Reject', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
     },
-    palette: query => (query.pendingApproval === null ? [] : [{ label: 'Reject pending tool call', keywords: 'deny decline', input: empty, contextual: true }]),
+    palette: query =>
+      query.pendingApproval === null ? [] : [{ label: 'Reject pending tool call', icon: 'close', keywords: 'deny decline', input: empty, contextual: true }],
   }),
   action({
     name: 'composer.type',
@@ -1215,7 +1249,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: last })])
     },
     palette: query =>
-      query.threadId === '' ? [] : [{ label: 'Reuse your last message', keywords: 'reuse repeat previous message again edit', input: empty, onQuery: true }],
+      query.threadId === ''
+        ? []
+        : [{ label: 'Reuse your last message', icon: 'history', keywords: 'reuse repeat previous message again edit', input: empty, onQuery: true }],
   }),
   action({
     name: 'composer.recall',
@@ -1315,9 +1351,16 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: query =>
       query.threadId === ''
         ? [
-            { label: 'Work in the folder', keywords: 'checkout local in place where new thread', input: { mode: 'folder' as const }, onQuery: true },
+            {
+              label: 'Work in the folder',
+              icon: 'folder',
+              keywords: 'checkout local in place where new thread',
+              input: { mode: 'folder' as const },
+              onQuery: true,
+            },
             {
               label: 'Work in a new workspace',
+              icon: 'branch',
               keywords: 'worktree workspace isolated where new thread',
               input: { mode: 'workspace' as const },
               onQuery: true,
@@ -1359,7 +1402,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'clone', source: call.input.source ?? '', parent: '~' })])
     },
     palette: query =>
-      query.threadId === '' ? [{ label: 'Clone a repository…', keywords: 'git clone github url remote project add new', input: {}, onQuery: true }] : [],
+      query.threadId === ''
+        ? [{ label: 'Clone a repository…', icon: 'download', keywords: 'git clone github url remote project add new', input: {}, onQuery: true }]
+        : [],
   }),
   action({
     name: 'composer.machine.add',
@@ -1380,7 +1425,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return toThreadView(call, [ThreadViewMessage.OpenedAdd({ flow: 'machine', source: call.input.url ?? '', parent: '' })])
     },
     palette: query =>
-      query.threadId === '' ? [{ label: 'Add a machine…', keywords: 'pair server remote host runs on notre serve', input: {}, onQuery: true }] : [],
+      query.threadId === ''
+        ? [{ label: 'Add a machine…', icon: 'monitor', keywords: 'pair server remote host runs on notre serve', input: {}, onQuery: true }]
+        : [],
   }),
   action({
     name: 'composer.send',
@@ -1400,7 +1447,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         ThreadViewMessage.Submitted(correlation(call)),
       ])
     },
-    palette: query => (query.canSend ? [{ label: 'Send the message', keywords: 'submit post reply', input: empty, contextual: true }] : []),
+    palette: query => (query.canSend ? [{ label: 'Send the message', icon: 'send', keywords: 'submit post reply', input: empty, contextual: true }] : []),
   }),
   action({
     name: 'composer.answering.close',
@@ -1462,7 +1509,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       ])
     },
     palette: query =>
-      query.canSend && query.busy ? [{ label: 'Queue the message for after this turn', keywords: 'queue later next turn', input: {}, contextual: true }] : [],
+      query.canSend && query.busy
+        ? [{ label: 'Queue the message for after this turn', icon: 'queue', keywords: 'queue later next turn', input: {}, contextual: true }]
+        : [],
   }),
   action({
     name: 'composer.pickfiles',
@@ -1475,7 +1524,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const thread = currentThread(call.model)
       return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.PickFiles()])
     },
-    palette: query => (query.canAttach ? [{ label: 'Attach files', keywords: 'upload image file picture', input: empty, onQuery: true }] : []),
+    palette: query => (query.canAttach ? [{ label: 'Attach files', icon: 'attach', keywords: 'upload image file picture', input: empty, onQuery: true }] : []),
   }),
   action({
     name: 'composer.attach',
@@ -1694,7 +1743,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return toThreadView(call, [ThreadViewMessage.Replay({ event: ThreadReplayEvent.Opened({ at: call.input.at ?? '' }) })])
     },
     palette: query =>
-      query.threadId === '' ? [] : query.replaying === true ? [] : [{ label: 'Replay this thread', keywords: 'replay history timeline', input: {} }],
+      query.threadId === ''
+        ? []
+        : query.replaying === true
+          ? []
+          : [{ label: 'Replay this thread', icon: 'play', keywords: 'replay history timeline', input: {} }],
   }),
   action({
     name: 'thread.find',
@@ -1715,7 +1768,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (call.input.kinds !== undefined) opened.kinds = call.input.kinds
       return toThreadView(call, [ThreadViewMessage.FindOpened(opened)])
     },
-    palette: query => (query.threadId === '' ? [] : [{ label: 'Find in thread', keywords: 'find search thread message history text tool output', input: {} }]),
+    palette: query =>
+      query.threadId === '' ? [] : [{ label: 'Find in thread', icon: 'search', keywords: 'find search thread message history text tool output', input: {} }],
   }),
   action({
     name: 'replay.seek',
@@ -1760,7 +1814,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: "Leaves the focused thread's Replay mode: the live thread and its message box come back, as Escape and Back to live do.",
     input: noInput,
     run: call => replayTo(call, ScrubberEvents.Closed()),
-    palette: query => (query.replaying === true ? [{ label: 'Back to live', keywords: 'replay live exit leave stop', input: empty }] : []),
+    palette: query => (query.replaying === true ? [{ label: 'Back to live', icon: 'play', keywords: 'replay live exit leave stop', input: empty }] : []),
   }),
   action({
     name: 'replay.play',
@@ -1908,6 +1962,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
               key: 'wide',
               page: 'Change conversation width…',
               label: 'Wider conversation',
+              icon: 'expand',
               keywords: 'width column resize wide',
               input: { width: 1200 },
               onQuery: true,
@@ -1916,6 +1971,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
               key: 'default',
               page: 'Change conversation width…',
               label: 'Default conversation width',
+              icon: 'compact',
               keywords: 'width column resize reset',
               input: { width: 'default' as const },
               onQuery: true,
@@ -1954,7 +2010,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (!thread.threadView.busy || thread.runControl.runId === '') return 'The focused thread runs no turn.'
       return [call.m.PaletteRan({ action: { _tag: 'Interrupt', runId: thread.runControl.runId, ...correlation(call) } })]
     },
-    palette: query => (query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', keywords: 'stop cancel', input: empty, contextual: true }] : []),
+    palette: query =>
+      query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', icon: 'stop', keywords: 'stop cancel', input: empty, contextual: true }] : [],
   }),
   action({
     name: 'run.retry',
@@ -1975,7 +2032,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         }),
       ]
     },
-    palette: query => (query.runFailed ? [{ label: 'Retry failed turn', keywords: 'again rerun error', input: empty, contextual: true }] : []),
+    palette: query => (query.runFailed ? [{ label: 'Retry failed turn', icon: 'refresh', keywords: 'again rerun error', input: empty, contextual: true }] : []),
   }),
   action({
     name: 'run.resume',
@@ -2072,6 +2129,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       ...shellSections.map(section => ({
         key: section.value,
         label: `Settings: ${section.label}`,
+        icon: 'settings',
         keywords: `${section.keywords} settings`,
         input: { section: section.value },
         onQuery: true,
@@ -2086,6 +2144,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
                 keywords: `${section.id} ${section.plugin ?? ''} ${section.keywords ?? ''} settings preferences`,
                 input: { section: `plugin:${section.id}` },
                 onQuery: true,
+                // A section may declare its glyph (`SettingsSection.icon`): a plugin's own page keeps its mark.
+                ...(section.icon === undefined ? {} : { icon: section.icon }),
               },
             ],
       ),
@@ -2100,7 +2160,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Opens Settings as a tab of the main area, where it splits, moves and docks like any other tab: out of its dialog, or as a second instance when one is open already (a Settings the sidebar shows stays there, each panel keeping its own section list width).',
     input: noInput,
     run: call => [call.m.OpenedSettingsTab()],
-    palette: () => [{ label: 'Open settings as a tab', keywords: 'settings panel tab dock new instance', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Open settings as a tab', icon: 'settings', keywords: 'settings panel tab dock new instance', input: empty, onQuery: true }],
   }),
   action({
     name: 'settings.expand',
@@ -2127,7 +2187,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Shows the focused thread alone, without sidebars or other panels; run it again (or Escape) to restore the layout as it was.',
     input: noInput,
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'zen' }) })],
-    palette: () => [{ label: 'Zen mode', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Zen mode', icon: 'expand', keywords: 'zen focus distraction free fullscreen', input: empty, onQuery: true }],
   }),
   // Named layouts (owner round 33 #19), as VS Code's and JetBrains' layout commands are palette rows.
   {
@@ -2186,7 +2246,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Puts back the named layout shown as it was last saved, dropping the changes made since (switching away would have kept them). Does nothing while no named layout is shown. Runs only when the user asked.',
     input: Schema.Struct({}),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.RevertedPreset() })],
-    palette: () => [{ label: 'Revert layout to saved', keywords: `revert undo discard ${layoutWords}`, input: {}, onQuery: true }],
+    palette: () => [{ label: 'Revert layout to saved', icon: 'history', keywords: `revert undo discard ${layoutWords}`, input: {}, onQuery: true }],
   }),
   action({
     name: 'layout.preset.rename',
@@ -2220,7 +2280,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Replaces the arrangement with the default one: every panel but the default closes. Named layouts are not touched (nothing is saved into one). Destructive: call it only when the user asked, with `confirm: true`.',
     input: Schema.Struct({ confirm: Schema.Literal(true) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ResetLayout() })],
-    palette: () => [{ label: 'Reset layout to default', keywords: `reset restore default ${layoutWords}`, input: { confirm: true }, onQuery: true }],
+    palette: () => [
+      { label: 'Reset layout to default', icon: 'refresh', keywords: `reset restore default ${layoutWords}`, input: { confirm: true }, onQuery: true },
+    ],
   }),
   action({
     name: 'presence.follow',
@@ -2302,7 +2364,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Pins a tab (`pinned: true`) or unpins it (`false`; left out, it flips): a pinned tab leads its strip, shows a pin instead of its close button, and Close other tabs / Close tabs to the right keep it.',
     input: Schema.Struct({ ...tabInput.fields, pinned: Schema.optionalKey(Schema.Boolean) }),
     run: call => onTab(call, call.input.panel, tab => [LayoutMessage.PinnedTab({ panel: tab.id, pinned: call.input.pinned ?? tab.pinned !== true })]),
-    palette: () => [{ label: 'Pin or unpin the tab', keywords: 'pin tab keep sticky', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Pin or unpin the tab', icon: 'pin', keywords: 'pin tab keep sticky', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.close',
@@ -2312,7 +2374,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Closes one tab, pinned or not, as its close button does. A thread is not archived: it only leaves the layout.',
     input: tabInput,
     run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ClosedTab({ panel: tab.id })]),
-    palette: () => [{ label: 'Close tab', keywords: 'close tab panel', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Close tab', icon: 'close', keywords: 'close tab panel', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.closeothers',
@@ -2322,7 +2384,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: "Closes every tab of a tab's group but that one and the pinned ones, and shows it. Threads are not archived.",
     input: tabInput,
     run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ClosedTabs({ panel: tab.id, which: 'others' })]),
-    palette: () => [{ label: 'Close other tabs', keywords: 'close others tabs all but', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Close other tabs', icon: 'close', keywords: 'close others tabs all but', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.closeright',
@@ -2332,7 +2394,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Closes the tabs after a tab in its strip, except the pinned ones. Threads are not archived.',
     input: tabInput,
     run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ClosedTabs({ panel: tab.id, which: 'right' })]),
-    palette: () => [{ label: 'Close tabs to the right', keywords: 'close right tabs after', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Close tabs to the right', icon: 'close', keywords: 'close right tabs after', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.rename',
@@ -2356,7 +2418,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         return 'A sidebar tab shows no title to edit: move it to the main area (page.tab.layout with toMain), or run page.thread.rename.'
       return [call.m.BeganTabTitle({ panel: tab.id })]
     },
-    palette: () => [{ label: 'Edit tab title', keywords: 'rename title tab thread', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Edit tab title', icon: 'pencil', keywords: 'rename title tab thread', input: empty, onQuery: true }],
   }),
   action({
     name: 'tab.layout',
@@ -2384,7 +2446,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Opens Organize rail in the main area: every view of the left sidebar's rail and its folders, to reorder, show or hide, group into folders, rename and reset (each edit is its own page.rail.* command).",
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
-    palette: () => [{ label: 'Organize rail…', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true }],
+    palette: () => [
+      { label: 'Organize rail…', icon: 'sidebar', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
+    ],
   }),
   action({
     name: 'rail.add',
@@ -2426,7 +2490,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const panels = call.input.panels
       return railEdit(call, panels === undefined ? { _tag: 'CreateFolder', side, name } : { _tag: 'CreateFolder', side, name, panels })
     },
-    palette: () => [{ label: 'New sidebar folder', keywords: 'rail folder group create new', input: empty, onQuery: true }],
+    palette: () => [{ label: 'New sidebar folder', icon: 'folder', keywords: 'rail folder group create new', input: empty, onQuery: true }],
   }),
   action({
     name: 'rail.folder.rename',
@@ -2581,7 +2645,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const edit: RailEdit = { _tag: 'Reset', side: call.input.side ?? 'left' }
       return Rails.apply(call.model.panels.layout, edit) === call.model.panels.layout ? [] : railEdit(call, edit)
     },
-    palette: () => [{ label: 'Reset rail', keywords: 'rail folders hidden default reset sidebar', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Reset rail', icon: 'refresh', keywords: 'rail folders hidden default reset sidebar', input: empty, onQuery: true }],
   }),
   action({
     name: 'status.menu',
@@ -2594,7 +2658,13 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
     run: call => [call.m.ToggledStatusMenu({ open: call.input.open ?? !call.model.statusMenu })],
     palette: () => [
-      { label: 'Status bar items…', keywords: 'status bar items chips add remove hide show host cpu memory disk', input: { open: true }, onQuery: true },
+      {
+        label: 'Status bar items…',
+        icon: 'panel',
+        keywords: 'status bar items chips add remove hide show host cpu memory disk',
+        input: { open: true },
+        onQuery: true,
+      },
     ],
   }),
   action({
@@ -2632,6 +2702,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [
       {
         label: 'Show or fold the context column',
+        icon: 'sidebar',
         keywords: 'context column cards side panel changes subagents plan checks where machine',
         input: empty,
         onQuery: true,
@@ -2734,7 +2805,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Goes back to the thread or view the page showed before, as the browser Back does (DSH’s ← in the sidebar head).',
     input: noInput,
     run: call => [call.m.SteppedHistory({ delta: -1 })],
-    palette: () => [{ label: 'Go back', keywords: 'back previous history navigate', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Go back', icon: 'arrowLeft', keywords: 'back previous history navigate', input: empty, onQuery: true }],
   }),
   action({
     name: 'history.forward',
@@ -2744,7 +2815,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Goes forward again after Go back, as the browser Forward does (DSH’s → in the sidebar head).',
     input: noInput,
     run: call => [call.m.SteppedHistory({ delta: 1 })],
-    palette: () => [{ label: 'Go forward', keywords: 'forward next history navigate', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Go forward', icon: 'arrowRight', keywords: 'forward next history navigate', input: empty, onQuery: true }],
   }),
   action({
     name: 'thread.next',
@@ -2755,7 +2826,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Shows the thread below the current one in the thread list, in the order the list draws it (folded sections skipped), as Alt+↓ does; from the new-thread page it shows the first. At the end of the list nothing changes.',
     input: noInput,
     run: call => steppedThread(call, 1),
-    palette: () => [{ label: 'Next thread', keywords: 'next thread down list switch', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Next thread', icon: 'arrowDown', keywords: 'next thread down list switch', input: empty, onQuery: true }],
   }),
   action({
     name: 'thread.previous',
@@ -2766,7 +2837,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Shows the thread above the current one in the thread list, as Alt+↑ does; from the new-thread page it shows the last. At the top of the list nothing changes.',
     input: noInput,
     run: call => steppedThread(call, -1),
-    palette: () => [{ label: 'Previous thread', keywords: 'previous thread up list switch', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Previous thread', icon: 'arrowLeft', keywords: 'previous thread up list switch', input: empty, onQuery: true }],
   }),
   action({
     name: 'threads.search.focus',
@@ -2784,7 +2855,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const opened = openPanel(call, kind, {})
       return typeof opened === 'string' ? opened : [...opened, call.m.FocusedThreadSearch()]
     },
-    palette: () => [{ label: 'Search threads', keywords: 'find thread search filter list', input: empty, onQuery: true }],
+    palette: () => [{ label: 'Search threads', icon: 'search', keywords: 'find thread search filter list', input: empty, onQuery: true }],
   }),
   action({
     name: 'ui.locate',
@@ -2893,7 +2964,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: 'Opens the keyboard shortcuts sheet, as ? does: every key the shell answers, grouped by where it applies, with a filter.',
     input: noInput,
     run: call => [call.m.GotShortcutsMessage({ message: ShortcutsMessage.Opened() })],
-    palette: () => [{ label: 'Keyboard shortcuts', keywords: 'keys help sheet bindings ?', input: empty }],
+    palette: () => [{ label: 'Keyboard shortcuts', icon: 'key', keywords: 'keys help sheet bindings ?', input: empty }],
   }),
   action({
     name: 'connection.retry',

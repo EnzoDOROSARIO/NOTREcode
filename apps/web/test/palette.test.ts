@@ -21,6 +21,10 @@ const threadsScope: PaletteScope = {
   title: 'Threads',
   prefix: 't',
   rank: 10,
+  icon: 'chat',
+  kind: 'Thread',
+  tone: 'thread',
+  rowKind: 'thread',
   search: { operation: 'threads.search', input: { query: '{query}' }, list: 'hits', target: 'thread.id', label: ['{thread.title}'] },
   recent: { title: 'Recent threads', operation: 'threads.list', input: {}, list: 'threads', target: 'id', label: ['{title}'] },
   open: { command: 'page.thread.open', input: { threadId: '{target}' } },
@@ -56,11 +60,12 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(
       rows.map(row => [row.group, row.key]),
       [
+        // At rest the scopes' recent rows lead under Recent, then every verb under Commands (council 2026-12-14).
+        ['Recent', 'scope:threads.threads:t2'],
         ['This thread', 'action:approval.approve'],
         ['This thread', 'action:approval.remember'],
         ['This thread', 'action:approval.reject'],
         ['This thread', 'action:run.interrupt'],
-        ['Recent threads', 'scope:threads.threads:t2'],
         ['Actions', 'action:thread.new'],
         ['Actions', 'action:picker.open'],
         ['Actions', 'action:settings.open'],
@@ -375,6 +380,35 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2' } })
   })
 
+  // Council 2026-12-14: the row's noun, glyph and plate tone are the contributing scope's, and a command's are the command's
+  // own; the page draws them without knowing which plugin is which.
+  it('draws each row with the identity its contributor declares: a scope’s noun, glyph and tone, a command’s neutral plate', () => {
+    const scoped = rowsOf({ query: 'other thread', scoped: threadRow('t2', 'Other thread'), context })
+    const thread = scoped.find(row => row.key === 'scope:threads.threads:t2')
+    assert.deepStrictEqual([thread?.kind, thread?.icon, thread?.tone], ['Thread', 'chat', 'thread'])
+    const command = rowsOf({ query: '', context }).find(row => row.key === 'action:thread.new')
+    assert.deepStrictEqual([command?.kind, command?.icon, command?.tone], ['Command', 'pen', ''], 'a verb has no identity, but it names its glyph')
+    // A page command that declares its own glyph and noun reaches the row with them.
+    const remove = pageRegistry.registerPageCommand({
+      _tag: 'PageCommand',
+      plugin: 'threads',
+      id: 'page.threads.checkpoint',
+      title: 'Checkpoint',
+      description: 'Records a checkpoint of the focused thread.',
+      input: { type: 'object', properties: {} },
+      authority: 'any',
+      needsThread: true,
+      run: { _tag: 'OpenPanel', kind: 'threads.holds', params: { threadId: '{threadId}' } },
+      palette: [{ label: 'Checkpoint', keywords: 'checkpoint save', input: {}, icon: 'bookmark', kind: 'Setting' }],
+    })
+    try {
+      const declared = PaletteRows.rows({ query: 'checkpoint', context, actions: pageActions() }).find(row => row.label === 'Checkpoint')
+      assert.deepStrictEqual([declared?.kind, declared?.icon], ['Setting', 'bookmark'])
+    } finally {
+      remove()
+    }
+  })
+
   it('puts the row a pasted id or link names first, as Linear’s ⌘K jumps to a pasted issue (watchtower gap 8)', () => {
     // An id that also spells Approve pending tool call: the named thread still leads, ready for Enter.
     const byId = rowsOf({ query: 'approve', scoped: threadRow('approve', 'Fix login'), context })
@@ -516,20 +550,17 @@ describe('generated palette actions', () => {
     tool('notes.remove', { type: 'object', required: ['id', 'confirm'], properties: { id: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } } }),
   ]
 
-  it('Everything opens no operation form: a query naming operations gets one row that opens them under `>` (owner round 28 #14)', () => {
+  it('Everything opens no operation form and no count row: the `>` prefix lists them (owner round 28 #14, council r3)', () => {
     const notes = rowsOf({ query: 'notes', scoped: threadRow('t9', 'notes'), context, tools })
     assert.deepStrictEqual(
       notes.filter(row => !row.key.startsWith('action:')).map(row => [row.key, row.label]),
-      [
-        ['scope:threads.threads:t9', 'notes'],
-        ['operations', '2 operations match “notes”'],
-      ],
+      [['scope:threads.threads:t9', 'notes']],
     )
-    assert.strictEqual(notes.at(-1)?.fills, '>notes', 'a pick types the commands prefix before the query')
+    // The count was a selectable row that ran nothing: a query naming operations lists none of them in Everything.
     assert.notInclude(
-      rowsOf({ query: 'zzz', context, tools }).map(row => row.key),
+      notes.map(row => row.key),
       'operations',
-      'no row when no operation matches',
+      'no count row, even when operations match',
     )
     const commands = rowsOf({ query: 'notes', context, tools, scope: commandsOnly })
     assert.deepStrictEqual(

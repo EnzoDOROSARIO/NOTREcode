@@ -99,6 +99,9 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // Its command palette tabs: Threads and Messages.
         'threads.threads',
         'threads.messages',
+        // Its no-match fallbacks (council 2026-12-14): draft the dead query in a new thread, or search the messages for it.
+        'threads.draft',
+        'threads.search-messages',
         'runs',
         'elsewhere',
         // The runs plugin's row kind, for run rows.

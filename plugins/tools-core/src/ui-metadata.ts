@@ -106,7 +106,9 @@ export const filesGoToFileCommand = {
   readOnly: true,
   needsThread: true,
   keys: ['Mod+P'],
-  palette: [{ label: 'Go to file', keywords: 'file files path quick open jump goto find browse home volume drive absolute markdown', input: {} }],
+  palette: [
+    { label: 'Go to file', icon: 'search', keywords: 'file files path quick open jump goto find browse home volume drive absolute markdown', input: {} },
+  ],
   run: { _tag: 'OpenPanel', kind: 'files', params: { goto: 'file' } },
 } satisfies UiContribution
 
@@ -150,7 +152,48 @@ export const filesPaletteScope = {
   prefix: 'f',
   rank: 30,
   icon: 'file',
+  kind: 'File',
+  tone: 'file',
   search: { operation: 'fs.mentions', input: { query: '{query}', limit: '{limit}' }, list: 'paths' },
   open: { command: 'page.composer.type', input: { text: ' @file:{target} ', append: true } },
   needsThread: true,
+} satisfies UiContribution
+
+/** A query nothing matched, searched in the focused thread's files (the Files scope, `f:`). */
+export const searchFilesFallback = {
+  _tag: 'PaletteFallback',
+  plugin: 'tools-core',
+  id: 'tools-core.search-files',
+  rank: 40,
+  when: 'noMatches',
+  label: ['Search files'],
+  icon: 'search',
+  tone: 'file',
+  keywords: 'search files path find folder workspace',
+  // The Files scope searches the focused thread's workspace: with no thread the row would lead nowhere.
+  needsThread: true,
+  command: 'page.palette.open',
+  input: { query: 'f:{query}' },
+} satisfies UiContribution
+
+/**
+ * A query that spells a path, opened as one (council 2026-12-14): the Files panel of the focused thread shows the file,
+ * a folder browses there. The pattern is what "looks like a path" means: a separator, a home marker, or a dotted
+ * extension, and the row is listed last, after what could be made or searched.
+ */
+export const openPathFallback = {
+  _tag: 'PaletteFallback',
+  plugin: 'tools-core',
+  id: 'tools-core.open-path',
+  rank: 50,
+  when: 'path',
+  pattern: '[/\\\\~]|\\.[A-Za-z0-9]+$',
+  label: ['Open {query}'],
+  icon: 'file',
+  tone: 'file',
+  keywords: 'open path file folder browse editor',
+  // A path opens in the focused thread's Files panel.
+  needsThread: true,
+  command: 'page.toolscore.files.open',
+  input: { path: '{query}' },
 } satisfies UiContribution

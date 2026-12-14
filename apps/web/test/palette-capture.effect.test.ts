@@ -22,6 +22,7 @@ import {
   type PaletteProps,
   paletteRows,
   ReadScopes,
+  FocusInput,
 } from '../src/web/views/palette-component.ts'
 import { loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
 import { loadPaletteTools } from '../src/web/views/palette-tools.ts'
@@ -89,7 +90,7 @@ const madeItem = { id: 'i-7', title: 'Fix login', status: 'inbox' }
 const found = (query: string, rows: ReadonlyArray<{ readonly target: string; readonly label: string }> = []) =>
   PaletteMessage.ScopesFound({
     query,
-    read: { scopes: [backlogScope], rows: { [backlogScope.id]: rows.map(row => ({ ...row, detail: `b:${row.target}`, state: '' })) }, error: '' },
+    read: { scopes: [backlogScope], rows: { [backlogScope.id]: rows.map(row => ({ ...row, detail: `b:${row.target}`, state: '' })) }, error: '', failures: {} },
   })
 
 const input = Locator.attr('id', 'palette-input')
@@ -102,7 +103,7 @@ const opened = (read: PaletteMessage = found(''), seed: Partial<PaletteProps> = 
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
       .resolve(ReadScopes, read)
-      .resolve(HtmlCommand.Focus, { found: true })
+      .resolve(FocusInput, PaletteMessage.Focused())
 
     return s
   })
@@ -115,7 +116,7 @@ describe('quick add from the palette', () => {
       s.expectExact(ReadScopes.make({ query: 'fix login', threadId: 't1' }))
       s.resolve(ReadScopes, found('fix login'))
       s.expect(Locator.attr('data-value', 'capture:backlog.items')).toExist()
-      s.expect(Locator.attr('data-value', 'capture:backlog.items')).toHaveText('Add “fix login” to backlog')
+      s.expect(Locator.attr('data-value', 'capture:backlog.items')).toHaveText('Add “fix login” to backlogCommand')
       s.keydown(input, 'Enter').emitted(
         PaletteEvents.Ran({
           command: { id: 'page.palette.capture', input: { scope: 'backlog.items', operation: 'backlog.capture', input: { text: 'fix login' } } },
@@ -143,7 +144,7 @@ describe('quick add from the palette', () => {
       s.expect(Locator.attr('data-value', 'capture:backlog.items:page')).toHaveText(/New backlog item/u)
       s.click(Locator.attr('data-value', 'capture:backlog.items:page')).resolve(HtmlCommand.Focus, { found: true })
       s.resolve(ReadScopes, found(''))
-      s.expect(Locator.attr('id', 'palette-tab-capture')).toHaveText('New backlog item')
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('New backlog item')
       s.expect(input).toHaveAttribute('placeholder', 'Type a title, then pick a column.')
       s.type(input, 'fix login')
       s.resolve(ReadScopes, found('fix login'))
@@ -170,7 +171,10 @@ describe('quick add from the palette', () => {
           query: 'new backlog',
           active: '',
           scope: '',
-          scoped: { scopes: [backlogScope], rows: {}, error: '' },
+          scoped: { scopes: [backlogScope], rows: {}, error: '', failures: {} },
+          menu: false,
+          object: null,
+          before: null,
           scopedQuery: 'new backlog',
           pageTitle: '',
           loading: false,
@@ -193,7 +197,7 @@ describe('quick add from the palette', () => {
       s.expect(Locator.attr('data-value', 'capture:backlog.items:page')).toHaveAttribute('aria-selected', 'true')
       s.keydown(input, 'Enter').resolve(HtmlCommand.Focus, { found: true })
       s.resolve(ReadScopes, found(''))
-      s.expect(Locator.attr('id', 'palette-tab-capture')).toExist()
+      s.expect(Locator.attr('id', 'palette-scope')).toHaveText('New backlog item')
     }),
   )
 

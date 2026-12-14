@@ -92,7 +92,7 @@ export const pageCommands = [
     destructive: true,
     needsThread: true,
     run: { _tag: 'Operation', operation: 'annotations.remove', input: { ...thread, id: '{input.id}', confirm: true } },
-    palette: [{ label: 'Delete all annotations', keywords: 'annotations quotes clear', input: {}, onQuery: true }],
+    palette: [{ label: 'Delete all annotations', icon: 'trash', keywords: 'annotations quotes clear', input: {}, onQuery: true }],
   },
   {
     _tag: 'PageCommand',

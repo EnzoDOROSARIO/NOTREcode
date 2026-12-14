@@ -42,6 +42,7 @@ export const runRowKind = {
   id: 'runs.run',
   kind: 'run',
   title: 'Run',
+  icon: 'play',
   attribute: 'data-run',
   fields: ['runId'],
   rowActions: ['runs.cancel', 'runs.retry', 'runs.pause', 'runs.resume', 'runs.get', 'runs.timeline', 'runs.fork'],

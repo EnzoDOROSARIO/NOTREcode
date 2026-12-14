@@ -88,7 +88,7 @@ export const allMediaCommand = {
   authority: 'any',
   readOnly: true,
   run: { _tag: 'OpenPanel', kind: 'media', params: { threadId: '' } },
-  palette: [{ label: 'Open all media', keywords: 'gallery photos screenshots images pictures files every thread', input: {} }],
+  palette: [{ label: 'Open all media', icon: 'image', keywords: 'gallery photos screenshots images pictures files every thread', input: {} }],
 } satisfies UiContribution
 
 /** Media… as an entry of a thread tab's menu and the thread's ⋯ (a tab that is not a thread leaves it out). */

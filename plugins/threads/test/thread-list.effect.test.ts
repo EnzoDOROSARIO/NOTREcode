@@ -172,16 +172,22 @@ describe('the thread list pages and searches', () => {
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('c', 1)], next: 'cursor-2', append: true, empty: [] }))
         .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
-        .check(current => assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['b', 'a', 'c']))
+        .check(current =>
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['b', 'a', 'c'],
+          ),
+        )
         .send(ThreadListMessage.Refresh())
         .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('b', 3)], next: 'cursor-1', append: false, empty: [], refresh: true }),
-        )
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 3)], next: 'cursor-1', append: false, empty: [], refresh: true }))
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
         .check(current =>
-          assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['b', 'c'], 'the archived row left, the second page stayed'),
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['b', 'c'],
+            'the archived row left, the second page stayed',
+          ),
         )
     }),
   )

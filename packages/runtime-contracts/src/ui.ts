@@ -341,6 +341,9 @@ const PageCommandRun = Schema.Union([
   }),
 ])
 
+/** An `iconMasks` name (the page's glyph set) or a tone the page cannot draw: both fall back to neutral. */
+const DisplayName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
+
 /** One palette row a page command offers: its words and the input it runs the command with. */
 const PageCommandRow = Schema.Struct({
   label: Schema.NonEmptyString,
@@ -348,6 +351,10 @@ const PageCommandRow = Schema.Struct({
   input: JsonObject,
   /** `true`: listed only while the query's words start the row's, so the resting palette stays short. */
   onQuery: Schema.optionalKey(Schema.Boolean),
+  /** The glyph in the row's plate (`clock`): the page's mask, or none when it does not know the name. */
+  icon: Schema.optionalKey(DisplayName),
+  /** The word at the row's right edge (`Command`, `Setting`); absent: `Command`. */
+  kind: Schema.optionalKey(Schema.NonEmptyString),
 })
 
 /**
@@ -436,6 +443,18 @@ export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   /** Where its tab sits after Everything, and its rows in Everything, lowest first. */
   rank: Schema.Number,
   icon: Schema.optionalKey(Schema.String),
+  /** What its rows are, as the palette's right-hand word (`Thread`, `Message`); absent: its `title`. */
+  kind: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * The identity slot its rows' glyph plates take (`thread`, `message`, `backlog`, `file`): the page's tone table names the
+   * tokens, and a tone it does not know draws the neutral plate. Never an agent's identity.
+   */
+  tone: Schema.optionalKey(DisplayName),
+  /**
+   * The `RowKind.kind` its rows stand for: that kind's curated `rowActions` are the row's ⌘K actions, with the row's
+   * `target` as the object id. Absent: the row has no actions page (a file path).
+   */
+  rowKind: Schema.optionalKey(Schema.NonEmptyString),
   search: PaletteScopeRows,
   recent: Schema.optionalKey(PaletteScopeRecent),
   facts: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: JsonObject, list: Schema.optionalKey(FieldPath), match: FieldPath })),
@@ -444,6 +463,35 @@ export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
   needsThread: Schema.optionalKey(Schema.Boolean),
   capture: Schema.optionalKey(PaletteScopeCapture),
 })
+
+/**
+ * A row the palette lists when a query matches nothing (Raycast's `Use "…" with…`): the label's templates fill with `{query}`,
+ * and a pick runs `command` with `input` (its strings' `{query}` is what was typed). `when`: `noMatches` for a row that uses
+ * the query, `path` for one that opens it as a path, also only while `pattern` matches it. The page draws whatever arrives,
+ * ordered by `rank`; the plugin that is off takes its fallbacks with it.
+ */
+export const PaletteFallback = Schema.TaggedStruct('PaletteFallback', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.NonEmptyString,
+  rank: Schema.Number,
+  when: Schema.Literals(['noMatches', 'path']),
+  /** A regular expression the query must match for a `path` row (a path, a URL, a known file extension). */
+  pattern: Schema.optionalKey(Schema.String),
+  /** The first template that fills is the row's line (`Draft new thread`, `Open {query}`). */
+  label: Schema.NonEmptyArray(Schema.String),
+  icon: Schema.optionalKey(DisplayName),
+  /** The plate's identity slot, from what picking the row acts on (`thread`, `file`); absent: neutral. */
+  tone: Schema.optionalKey(DisplayName),
+  keywords: Schema.optionalKey(Schema.String),
+  /**
+   * The row acts inside a thread (the file search, a path opened in its Files panel): the palette leaves it out while no
+   * thread is focused, so a person never runs a fallback whose surface is not on offer.
+   */
+  needsThread: Schema.optionalKey(Schema.Boolean),
+  command: CommandSource.fields.command,
+  input: JsonObject,
+})
+export type PaletteFallback = typeof PaletteFallback.Type
 
 const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
 
@@ -1035,6 +1083,7 @@ export const UiContribution = Schema.Union([
     ),
   ),
   PaletteScope,
+  PaletteFallback,
   /**
    * One kind of object a list row stands for (a thread, a run, a backlog item), as Raycast's action panel knows the
    * selected item: with such a row focused, Mod+. (or ⌘K's first group) lists the kind's `rowActions` whose input takes
@@ -1051,6 +1100,10 @@ export const UiContribution = Schema.Union([
     /** The `data-part` inside the row that names it for the palette's heading (`row-title`); default: its first line. */
     labelPart: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))),
     fields: Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))),
+    /** The plate's glyph (`chat`), as the object's actions page draws its header; absent: none. */
+    icon: Schema.optionalKey(DisplayName),
+    /** The plate's identity slot (`thread`, `backlog`); absent: neutral. */
+    tone: Schema.optionalKey(DisplayName),
     /**
      * The operations a row of this kind offers, in order (the first two answer Enter and Mod+Enter): a curated list,
      * at most eight, as Raycast's action panel and Linear's context menu keep to what one acts on every day.

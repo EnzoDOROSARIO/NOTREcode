@@ -53,8 +53,8 @@ const modeCommand = {
   authority: 'any',
   run: { _tag: 'Operation', operation: 'config.set', input: { key: 'inspect.outlines', value: '{input.on}' } },
   palette: [
-    { label: 'Inspect UI', keywords: 'inspect why devtools provenance outline plugin', input: { on: true } },
-    { label: 'Stop inspecting UI', keywords: 'inspect why devtools provenance outline plugin', input: { on: false }, onQuery: true },
+    { label: 'Inspect UI', icon: 'eye', keywords: 'inspect why devtools provenance outline plugin', input: { on: true } },
+    { label: 'Stop inspecting UI', icon: 'close', keywords: 'inspect why devtools provenance outline plugin', input: { on: false }, onQuery: true },
   ],
 } satisfies UiContribution
 

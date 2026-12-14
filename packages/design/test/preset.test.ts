@@ -158,6 +158,31 @@ describe('@notrecode/design preset', () => {
     expect(low).toEqual([])
   })
 
+  it('a palette row’s glyph reaches 4.5:1 on its own plate, per object kind, in every theme and scheme', () => {
+    // Council 2026-12-14 (round 2): the plate is the only place an object kind carries colour, so its glyph must read
+    // there — 3:1 was too little once a 1 px stroke is antialiased. The values are the real table, not the doc.
+    const kinds = ['thread', 'message', 'backlog', 'file']
+    const low = variants.flatMap(({ theme, scheme }) =>
+      kinds.flatMap(kind => {
+        const ratio = contrast(color(scheme, `kind-${kind}`, theme), color(scheme, `kind-${kind}-subtle`, theme))
+        return ratio >= 4.5 ? [] : [`${theme} ${scheme} kind-${kind} on kind-${kind}-subtle: ${ratio.toFixed(2)}`]
+      }),
+    )
+    expect(low).toEqual([])
+  })
+
+  it('every palette plate lifts a step above the panel it sits in, so a neutral row does not read as a white blob', () => {
+    // Council 2026-12-14: the plate is a panel-shaped chip 28 px square: under 1.15:1 it disappeared into a light dialog.
+    const kinds = ['thread', 'message', 'backlog', 'file']
+    const flat = variants.flatMap(({ theme, scheme }) =>
+      kinds.flatMap(kind => {
+        const ratio = contrast(color(scheme, `kind-${kind}-subtle`, theme), color(scheme, 'bg-raised', theme))
+        return ratio >= 1.15 ? [] : [`${theme} ${scheme} kind-${kind}-subtle on bg-raised: ${ratio.toFixed(2)}`]
+      }),
+    )
+    expect(flat).toEqual([])
+  })
+
   it('the pane conditions ask a container for its inline size, never the viewport', () => {
     /** Each pane role and the inline size it breaks at, from the design contract's narrow pane. */
     const thresholds = [

@@ -127,21 +127,23 @@ Semantic tokens only (`--notre-color-*`). Light is the base; dark follows `prefe
 scheme (`data-scheme` on `<html>`), and a built-in theme (`data-theme`: `warm`, `contrast`) repaints the same tokens in
 both schemes. The table is the default theme (DSH's tones, `--dshx-tone-N` as sRGB); the others are in "Themes".
 
-| Token                                                 | Light                       | Dark                        | Use                                              |
-| ----------------------------------------------------- | --------------------------- | --------------------------- | ------------------------------------------------ |
-| `bg`                                                  | #fefcfa                     | #15120f                     | page                                             |
-| `bg-sidebar`                                          | #f4f2f0                     | #1e1b19                     | sidebar (DSH's nav tone)                         |
-| `bg-raised`                                           | #fefcfa                     | #23201d                     | cards, popovers, dialog                          |
-| `bg-muted`                                            | #ebe9e7                     | #292623                     | inputs, chips, user bubble                       |
-| `bg-code`                                             | #f4f2f0                     | #1b1815                     | code and diff blocks                             |
-| `bg-hover` / `bg-active`                              | ink 6 / 8 %                 | ink 7 / 10 %                | row hover / pressed or selected                  |
-| `bg-inverse` / `fg-inverse`                           | #312d29 / #fefcfa           | #dad7d3 / #15120f           | primary button                                   |
-| `border` / `border-strong`                            | #dedcda / #d6d4d2           | #2f2c29 / #393633           | hairlines / control outlines                     |
-| `fg` / `fg-muted` / `fg-subtle`                       | #1b1a19 / #646362 / #6a6967 | #eae7e4 / #a7a4a1 / #94928f | three text roles                                 |
-| `accent` (+`-fg`, `-subtle`, `-ink`)                  | #3b5bd4                     | #839ffc                     | focus, selection, unread, links                  |
-| `success` / `warning` / `danger` (+`-subtle`, `-ink`) | #00792f / #805400 / #a83634 | #65c67d / #dca331 / #fa8880 | status                                           |
-| `info` (+`-subtle`, `-ink`)                           | #0a6a82                     | #5cc4dc                     | a note, a hint: neither selection nor an outcome |
-| `focus`                                               | accent                      | accent                      | focus ring                                       |
+| Token                                                                                     | Light                                 | Dark                                  | Use                                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------- | ------------------------------------------------ |
+| `bg`                                                                                      | #fefcfa                               | #15120f                               | page                                             |
+| `bg-sidebar`                                                                              | #f4f2f0                               | #1e1b19                               | sidebar (DSH's nav tone)                         |
+| `bg-raised`                                                                               | #fefcfa                               | #23201d                               | cards, popovers, dialog                          |
+| `bg-muted`                                                                                | #ebe9e7                               | #292623                               | inputs, chips, user bubble                       |
+| `bg-code`                                                                                 | #f4f2f0                               | #1b1815                               | code and diff blocks                             |
+| `bg-hover` / `bg-active`                                                                  | ink 6 / 8 %                           | ink 7 / 10 %                          | row hover / pressed or selected                  |
+| `bg-inverse` / `fg-inverse`                                                               | #312d29 / #fefcfa                     | #dad7d3 / #15120f                     | primary button                                   |
+| `border` / `border-strong`                                                                | #dedcda / #d6d4d2                     | #2f2c29 / #393633                     | hairlines / control outlines                     |
+| `fg` / `fg-muted` / `fg-subtle`                                                           | #1b1a19 / #646362 / #6a6967           | #eae7e4 / #a7a4a1 / #94928f           | three text roles                                 |
+| `accent` (+`-fg`, `-subtle`, `-ink`)                                                      | #3b5bd4                               | #839ffc                               | focus, selection, unread, links                  |
+| `success` / `warning` / `danger` (+`-subtle`, `-ink`)                                     | #00792f / #805400 / #a83634           | #65c67d / #dca331 / #fa8880           | status                                           |
+| `info` (+`-subtle`, `-ink`)                                                               | #0a6a82                               | #5cc4dc                               | a note, a hint: neither selection nor an outcome |
+| `kind-thread` / `kind-message` / `kind-backlog` / `kind-file`                             | #006384 / #664787 / #834510 / #5c5c00 | #7acae9 / #cbafed / #ebaf86 / #c1c37e | a palette row's glyph, one per object kind       |
+| `kind-thread-subtle` / `kind-message-subtle` / `kind-backlog-subtle` / `kind-file-subtle` | #c2dfeb / #ded4ec / #ecd4c4 / #dadcc1 | #143643 / #372c44 / #432b1b / #333417 | the plate under that glyph                       |
+| `focus`                                                                                   | accent                                | accent                                | focus ring                                       |
 
 In light a card or popover is the page's own tone, as in DSH: its hairline and elevation separate it. In dark DSH lifts
 the popover to tone 2, and `bg-muted` takes tone 3 so a chip inside a popover still shows.
@@ -156,12 +158,12 @@ against its painted background, in both schemes.
 Four jobs, one owner each. Accent is not a fifth job: it belongs to focus, selection and "primary next", so it never
 reports an outcome and never marks attention.
 
-| Job       | Shown by                                                                            | Never                                                  |
-| --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| attention | `warning` glyph + word for a run parked on you, a degraded resource, a stale read   | accent, or a tint alone                                |
-| result    | `success` for done, `danger` for failed, `fg-subtle` for cancelled                  | a status the run has not reached yet                   |
-| identity  | a thread's own mark where a view shows one (its initial); no identity hue ships yet | the status color of an unrelated run                   |
-| data      | `fg` / `fg-muted` figures in mono with `tabular-nums`; `bg-code` for a diff         | `success` / `danger` for a number that is not a result |
+| Job       | Shown by                                                                                                                                                                           | Never                                                   |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| attention | `warning` glyph + word for a run parked on you, a degraded resource, a stale read                                                                                                  | accent, or a tint alone                                 |
+| result    | `success` for done, `danger` for failed, `fg-subtle` for cancelled                                                                                                                 | a status the run has not reached yet                    |
+| identity  | the plate of a palette row's glyph, one hue per object kind (`kind-thread`, `kind-message`, `kind-backlog`, `kind-file`); a thread's own mark where a view shows one (its initial) | the status color of an unrelated run, an `agent-*` slot |
+| data      | `fg` / `fg-muted` figures in mono with `tabular-nums`; `bg-code` for a diff                                                                                                        | `success` / `danger` for a number that is not a result  |
 
 `warning` is attention, not selection: a selected row is a wash and an accent edge, never amber, and "needs you" is the
 diamond beside it. `success` / `danger` are outcomes and appear where something ended (a run, a step, a check), not on

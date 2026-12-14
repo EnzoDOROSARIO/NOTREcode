@@ -133,6 +133,7 @@ export const pluginRowKind = {
   id: 'plugins.plugin',
   kind: 'plugin',
   title: 'Plugin',
+  icon: 'package',
   attribute: 'data-plugin',
   fields: ['id'],
   rowActions: ['plugins.info', 'plugins.disable', 'plugins.enable', 'plugins.configure', 'plugins.remove'],

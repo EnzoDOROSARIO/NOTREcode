@@ -93,7 +93,7 @@ export const landCommand = {
   destructive: true,
   needsThread: true,
   run: { _tag: 'Operation', operation: 'workspaces.integrate', input: { thread: '{threadId}' } },
-  palette: [{ label: 'Land this thread into its base', keywords: 'land integrate workspace merge ship', input: {} }],
+  palette: [{ label: 'Land this thread into its base', icon: 'merge', keywords: 'land integrate workspace merge ship', input: {} }],
 } satisfies UiContribution
 
 /**

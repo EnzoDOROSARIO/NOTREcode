@@ -150,6 +150,14 @@ export interface PaletteRow {
   readonly action: PaletteAction
   /** The heading the row sits under: consecutive rows of one group share it. */
   readonly group: string
+  /** The noun at the row's right edge (`Thread`, `Command`), from the row's contributor. */
+  readonly kind: string
+  /** An `iconMasks` name, from the row's contributor; `''` draws the neutral plate's default glyph. */
+  readonly icon: string
+  /** The identity slot of the row's glyph plate (`thread`, `backlog`); `''` draws it neutral. */
+  readonly tone: string
+  /** The object the row stands for, when its scope declares a `rowKind`: ⌘K opens its curated actions. */
+  readonly object?: RowObject
   /** A scope row's state word (`working`, `failed`…), drawn as its mark; `''` for none. */
   readonly state?: string
   /** The nested page this row opens instead of running (`page:<action>`), as Linear's `Change theme…`. */
@@ -160,6 +168,11 @@ export interface PaletteRow {
   readonly fills?: string
   /** The keys that run this row from anywhere in the list (a row's primary and secondary action), in the shell's grammar. */
   readonly keys?: ReadonlyArray<string>
+  /**
+   * A row the palette lists only because nothing matched (`PaletteFallback`, Raycast's `Use "…" with…`): the list draws its
+   * own heading for it, even while a query is typed.
+   */
+  readonly fallback?: boolean
 }
 
 /** The palette's seed: opening it, or reseeding the open one. Its rows are `palette-rows.ts`, in the palette's own chunk. */

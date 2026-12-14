@@ -35,10 +35,20 @@ const styles = {
     transform: 'translateX(-50%)',
     phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: '82dvh', transform: 'none' },
   }),
-  /** A row's actions on a phone: a sheet from the bottom edge, under the thumb that long-pressed the row (iOS's menus). */
+  /**
+   * A phone's palette is a sheet from the bottom edge (council 2026-12-14): the keyboard takes the top half, so an open
+   * at the top would sit under it. A row's actions use the same sheet, one level up.
+   */
   sheet: css.class({ phone: { top: 'auto', bottom: '8px' } }),
   /** The body's host passes the panel's column on, so the rows scroll inside the dialog. */
   host: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }),
+  /**
+   * The body's own chunk is loading (the first ⌘K on a cold page): a strip and bars in the rows' shape, so the dialog is
+   * never an empty box while its code arrives. `palette-component.ts` draws the same shapes once it is here.
+   */
+  fallback: css.class({ display: 'flex', flexDirection: 'column', gap: 1, padding: 0.75 }),
+  fallbackStrip: css.class({ flex: 'none', height: '2px', backgroundColor: 'accent' }),
+  fallbackBar: css.class({ flex: 'none', height: '40px', borderRadius: 'md', backgroundColor: 'bg-muted' }),
 }
 
 export interface PaletteFrameInputs<M, R> {
@@ -68,7 +78,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
       h.div.class(overlayStyles.dimmedBackdrop).attr('aria-hidden', 'true').on('click', inputs.onClose),
       h.div
         .attr('id', 'palette')
-        .class(classes(styles.panel, inputs.palette.objectOnly && styles.sheet))
+        .class(classes(styles.panel, inputs.phone && styles.sheet))
         .attr('role', 'dialog')
         .attr('aria-label', inputs.palette.objectOnly ? 'Row actions' : 'Commands')
         .attr('data-object', inputs.palette.object === null ? undefined : inputs.palette.object.kind)
@@ -86,7 +96,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   context: inputs.context,
                   object: inputs.palette.object,
                   objectOnly: inputs.palette.objectOnly,
-                  sheet: inputs.palette.objectOnly && inputs.phone,
+                  sheet: inputs.phone,
                   capture: inputs.palette.capture,
                 },
                 onEmit: event =>
@@ -96,6 +106,17 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                     Previewed: event => inputs.onPreview(event),
                     Unpreviewed: event => inputs.onPreview(event),
                   })(event),
+                // While the body's chunk loads: the shapes its read draws, never a blank dialog.
+                fallback: result =>
+                  h.div
+                    .attr('id', 'palette-body-loading')
+                    .class(styles.fallback)
+                    .attr('aria-busy', 'true')
+                    .attr('aria-label', result._tag === 'Failure' ? 'The palette could not load' : 'Loading the palette')
+                    .children(
+                      h.div.class(styles.fallbackStrip),
+                      ...Array.from({ length: 3 }, (_, index) => h.div.key(`loading:${index}`).class(styles.fallbackBar)),
+                    ),
               }),
             ),
           inputs.pluginActions,

@@ -189,7 +189,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReceivedPage: {
     threads: Schema.Array(Thread),
     /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
-    firstPage: Schema.Array(Schema.String),
+    firstPage: Schema.optionalKey(Schema.Array(Schema.String)),
     next: Schema.NullOr(Schema.String),
     append: Schema.Boolean,
     empty: Schema.Array(Schema.String),
@@ -1433,7 +1433,7 @@ const ThreadListDef = Html.component({
     startsThreads: Schema.Boolean,
     threads: Schema.Array(Thread),
     /** The ids of the first page as it was last read: what a background refresh replaces, so its rows are never kept. */
-    firstPage: Schema.Array(Schema.String),
+    firstPage: Schema.optionalKey(Schema.Array(Schema.String)),
     next: Schema.NullOr(Schema.String),
     /**
      * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
@@ -1782,12 +1782,8 @@ const makeThreadList = (compact: boolean) =>
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
         return $.evolve({
-          threads: append
-            ? mergePage($.model.threads, threads)
-            : keeps
-              ? refreshedRows($.model.threads, threads, $.model.firstPage)
-              : threads,
-          firstPage: append ? $.model.firstPage : threads.map(thread => thread.id),
+          threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads, $.model.firstPage ?? []) : threads,
+          firstPage: append ? ($.model.firstPage ?? []) : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
           empty: append || keeps ? [...new Set([...$.model.empty, ...empty])] : empty,
           next: keeps ? $.model.next : next,

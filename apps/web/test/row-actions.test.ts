@@ -112,12 +112,14 @@ describe('row actions', () => {
 
   it("under the row's own heading an action reads as its verb, not its plugin's name again", () => {
     const rows = PaletteRows.objectRows({ kind: threadRowKind, object: { kind: 'thread', id: 't1', label: 'Fix login' }, tools })
+    // Council r3: destructive last, never preselected, and a page of verbs is one line each.
     expect(rows.map(row => [row.group, row.label])).toEqual([
-      ['Thread: Fix login', 'Archive'],
       ['Thread: Fix login', 'Fork'],
       ['Thread: Fix login', 'Rename'],
+      ['Thread: Fix login', 'Archive'],
     ])
-    expect(rows[0]?.keywords).toContain('archive')
+    expect(rows.at(-1)?.keywords).toContain('archive')
+    expect(rows.every(row => row.description === '')).toBe(true)
   })
 
   it('a kind no exposed operation takes has no actions', () => {

@@ -6,7 +6,8 @@ import { openSession, openThreads, platform, seeText, type Viewport } from '@not
 /**
  * A row's action panel on the real app (Raycast's ⌘K on a selected item, docs/guide/plugin-author.md): with a
  * thread row focused, Mod+. opens the palette on that thread's actions alone: the threads plugin's curated `rowActions`
- * (eight at most) that take a thread. Archive leads (Enter), Fork follows (Mod+Enter); each opens its own form with the thread
+ * (eight at most) that take a thread. Fork leads and Archive sits last (council r3: destructive last, never preselected);
+ * each opens its own form with the thread
  * filled in, and the form's Run is what writes. Escape goes back one level. ⌘K on the row lists all of them above
  * Everything; a phone's long press opens the same actions as a sheet. Evidence lands under
  * `artifacts/poc-2026-12-05/row-action-panel/` with `NOTRECODE_SCREENSHOTS=1`.
@@ -69,24 +70,25 @@ describe('a row action panel', () => {
           // The actions come from `tools.list`, read as the palette opens.
           yield* wait(page, '[data-value="object:threads.fork"]')
           const listed = yield* optionKeys(page)
-          assert.deepStrictEqual(listed.slice(0, 2), ['object:threads.archive', 'object:threads.fork'], 'Archive leads, Fork follows')
+          assert.deepStrictEqual(listed.slice(0, 2), ['object:threads.fork', 'object:threads.rename'], 'Fork leads, Rename follows')
+          assert.strictEqual(listed.at(-1), 'object:threads.archive', 'Archive is destructive: it sits last, never preselected')
           assert.isTrue(
             listed.every(key => key.startsWith('object:')),
             'only operations that take a thread',
           )
           assert.isAtMost(listed.length, 8, 'a curated list, not every operation that takes a thread')
-          // Every row of the two says its key: Enter the primary, Mod+Enter the secondary.
+          // No positional secondary key on the actions page (council r3): the arrows pick, Enter runs.
           const hints = yield* Effect.promise(() =>
             page
               .locator('#palette-list [role="option"]')
               .evaluateAll(rows => rows.slice(0, 2).map(row => row.querySelector('[aria-label^="Shortcut"]')?.getAttribute('aria-label') ?? '')),
           )
-          assert.deepStrictEqual(hints, ['Shortcut Enter', 'Shortcut Mod Enter'])
+          assert.deepStrictEqual(hints, ['', ''])
           yield* paths.shoot(page, `${shots}/desktop-01-thread-actions.png`)
 
-          // Mod+Enter: Fork's form opens on its last step with the thread already filled in and Run focused; Enter runs it,
-          // a second thread appears.
-          yield* press(page, 'ControlOrMeta+Enter')
+          // Enter on Fork's row (the first): its form opens on its last step with the thread already filled in and Run
+          // focused; Enter runs it, a second thread appears.
+          yield* press(page, 'Enter')
           yield* wait(page, '#tool-form[data-operation="threads.fork"]')
           yield* focused(page, 'tool-run')
           yield* paths.shoot(page, `${shots}/desktop-02-fork-form.png`)
@@ -95,12 +97,13 @@ describe('a row action panel', () => {
           yield* Effect.promise(() => page.waitForFunction(() => document.querySelectorAll('#threads [data-thread]').length === 2, null, { timeout: 10_000 }))
           yield* paths.shoot(page, `${shots}/desktop-03-forked.png`)
 
-          // Escape goes back one level, to the actions; Enter there is Archive, on the same thread.
+          // Escape goes back one level, to the actions; Archive is the last row, so ArrowUp from the first lands on it.
           yield* focused(page, 'tool-run')
           yield* press(page, 'Escape')
           yield* wait(page, '#tool-form', 'detached')
           yield* wait(page, '[data-value="object:threads.archive"]')
           yield* focused(page, 'palette-input')
+          yield* press(page, 'ArrowUp')
           yield* press(page, 'Enter')
           yield* wait(page, '#tool-form[data-operation="threads.archive"]')
           yield* focused(page, 'tool-run')
@@ -116,7 +119,8 @@ describe('a row action panel', () => {
           yield* wait(page, '[data-value="object:threads.archive"]')
           yield* focused(page, 'palette-input')
           yield* press(page, 'Escape')
-          yield* wait(page, '#palette-tab-everything[aria-selected="true"]')
+          yield* wait(page, '#palette-scope')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-scope').textContent()), 'Everything')
           yield* focused(page, 'palette-input')
           yield* press(page, 'Escape')
           yield* wait(page, '#palette', 'detached')
@@ -134,7 +138,7 @@ describe('a row action panel', () => {
           )
           assert.deepStrictEqual(leading, listed, 'the same curated actions Mod+. listed, all of them on top')
           assert.isTrue(everythingKeys.slice(leading.length).every(key => !key.startsWith('object:')))
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-tab-everything').getAttribute('aria-selected')), 'true')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-scope').textContent()), 'Everything')
           yield* paths.shoot(page, `${shots}/desktop-04-palette-on-row.png`)
           yield* press(page, 'Escape')
           yield* wait(page, '#palette', 'detached')
@@ -151,7 +155,9 @@ describe('a row action panel', () => {
           yield* wait(mobile, '[data-value="object:threads.archive"]')
           const sheet = yield* Effect.promise(() => mobile.locator('#palette').boundingBox())
           assert.isTrue((sheet?.y ?? 0) + (sheet?.height ?? 0) >= phone.height - 16, 'the sheet sits on the bottom edge')
-          assert.strictEqual((yield* optionKeys(mobile))[0], 'object:threads.archive')
+          const phoneKeys = yield* optionKeys(mobile)
+          assert.strictEqual(phoneKeys[0], 'object:threads.fork', 'Fork leads on a phone too')
+          assert.strictEqual(phoneKeys.at(-1), 'object:threads.archive', 'and Archive stays last')
           yield* paths.shoot(mobile, `${shots}/phone-01-long-press-sheet.png`)
 
           yield* Effect.promise(() => mobile.close())

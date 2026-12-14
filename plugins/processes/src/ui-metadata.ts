@@ -93,7 +93,7 @@ export const previewCommands = [
     input: PageCommands.input(Schema.Struct({ url: Schema.optionalKey(Schema.String) })),
     authority: 'any',
     run: { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}', url: '{input.url}' } },
-    palette: [{ label: 'Open preview', keywords: 'browser web page dev server localhost', input: {} }],
+    palette: [{ label: 'Open preview', icon: 'monitor', keywords: 'browser web page dev server localhost', input: {} }],
   },
   {
     _tag: 'PageCommand',
@@ -104,7 +104,7 @@ export const previewCommands = [
     input: PageCommands.input(Schema.Struct({})),
     authority: 'any',
     run: { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}' } },
-    palette: [{ label: 'Reload preview', keywords: 'browser refresh web page', input: {}, onQuery: true }],
+    palette: [{ label: 'Reload preview', icon: 'refresh', keywords: 'browser refresh web page', input: {}, onQuery: true }],
   },
 ] satisfies ReadonlyArray<UiContribution>
 

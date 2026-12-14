@@ -1,7 +1,9 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
+  draftThreadFallback,
   messagesPaletteScope,
   phoneLandingThreads,
+  searchMessagesFallback,
   threadBreadcrumb,
   threadHoldsCommand,
   threadHoldsPanel,
@@ -244,6 +246,9 @@ export const makePortableThreadsPlugin = (
             threadHoldsCommand,
             threadsPaletteScope,
             messagesPaletteScope,
+            // A query nothing matched: draft it in a new thread, or search the messages for it.
+            draftThreadFallback,
+            searchMessagesFallback,
             // The composer's `@t:` lists the other threads by title, with their project and age.
             {
               _tag: 'MentionSource',

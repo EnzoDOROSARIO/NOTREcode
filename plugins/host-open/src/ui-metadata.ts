@@ -134,5 +134,5 @@ export const copyFolderCommand = {
   readOnly: true,
   needsThread: true,
   run: { _tag: 'Copy', operation: 'host.where', input: { thread: '{threadId}' }, field: 'folder' },
-  palette: [{ label: "Copy the thread's folder path", keywords: 'path folder workspace directory copy', input: {} }],
+  palette: [{ label: "Copy the thread's folder path", icon: 'copy', keywords: 'path folder workspace directory copy', input: {} }],
 } satisfies UiContribution

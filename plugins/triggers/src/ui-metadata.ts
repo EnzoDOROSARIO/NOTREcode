@@ -21,9 +21,9 @@ export const remindCommand = {
   needsThread: true,
   run: { _tag: 'Operation', operation: 'wake.me', input: { threadId: '{threadId}', on: 'timer', target: '{input.after}' } },
   palette: [
-    { label: 'Remind me in 30 minutes', keywords: 'wake reminder timer later', input: { after: '30m' }, onQuery: true },
-    { label: 'Remind me in 2 hours', keywords: 'wake reminder timer later', input: { after: '2h' }, onQuery: true },
-    { label: 'Remind me tomorrow', keywords: 'wake reminder timer later day', input: { after: '1d' }, onQuery: true },
+    { label: 'Remind me in 30 minutes', icon: 'clock', keywords: 'wake reminder timer later', input: { after: '30m' }, onQuery: true },
+    { label: 'Remind me in 2 hours', icon: 'clock', keywords: 'wake reminder timer later', input: { after: '2h' }, onQuery: true },
+    { label: 'Remind me tomorrow', icon: 'clock', keywords: 'wake reminder timer later day', input: { after: '1d' }, onQuery: true },
   ],
 } satisfies UiContribution
 

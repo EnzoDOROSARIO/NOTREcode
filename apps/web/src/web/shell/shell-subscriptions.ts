@@ -32,6 +32,7 @@ import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from './thread/thread-panel-part.ts'
+import { PaletteChild } from './children.ts'
 
 const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ShellMessage.ConnectionTicked({ now }))))
 
@@ -609,7 +610,15 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         )
       }),
       // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
-      Subscription.make('shell-actions', Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions())))),
+      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K. The palette's
+      // own body loads with it: a lazy child that loads on the first open painted an empty dialog for the seconds a dev
+      // server (or a cold chunk) takes, which is the "palette opens empty right after a turn" a person sees.
+      Subscription.make(
+        'shell-actions',
+        Stream.fromEffect(
+          options.shellActions.load.pipe(Effect.andThen(Effect.promise(() => PaletteChild.preload())), Effect.as(ShellMessage.LoadedShellActions())),
+        ),
+      ),
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),

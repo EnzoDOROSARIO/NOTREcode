@@ -8,7 +8,9 @@ import {
   filesPaletteScope,
   filesPanel,
   filesPathOpener,
+  openPathFallback,
   revealPageCommand,
+  searchFilesFallback,
 } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
@@ -163,6 +165,9 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
             filesPathOpener,
             filesMentionSource,
             filesPaletteScope,
+            // A query nothing matched: search the files for it, or open it when it spells a path.
+            searchFilesFallback,
+            openPathFallback,
             revealPageCommand,
           ],
         }),

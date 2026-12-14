@@ -148,6 +148,10 @@ export const backlogPaletteScope = (columns: ReadonlyArray<Column>) =>
     prefix: 'b',
     rank: 40,
     icon: 'kanban',
+    // Council r3: a backlog row wears its own noun and plate, and its capture row ("Add … to backlog") the same.
+    kind: 'Backlog',
+    tone: 'backlog',
+    rowKind: 'backlog-item',
     search: {
       operation: 'backlog.list',
       input: { search: '{query}', limit: '{limit}' },

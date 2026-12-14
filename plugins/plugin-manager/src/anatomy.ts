@@ -15,6 +15,7 @@ const uiKinds = {
   ComposerCommand: 'composer-command',
   MentionSource: 'mention',
   PaletteScope: 'palette-scope',
+  PaletteFallback: 'palette-fallback',
   PageCommand: 'page-command',
   SettingControl: 'setting-control',
   RowKind: 'row-kind',
@@ -33,6 +34,7 @@ const titleOf = (contribution: UiContribution): string =>
     Match.tag('ToolView', view => view.label),
     Match.tag('ApprovalView', view => view.actions.map(action => action.label).join(' · ')),
     Match.tag('SlotItem', 'SettingControl', item => item.title ?? item.id),
+    Match.tag('PaletteFallback', fallback => fallback.label[0] ?? fallback.id),
     Match.orElse(other => other.title),
   )
 

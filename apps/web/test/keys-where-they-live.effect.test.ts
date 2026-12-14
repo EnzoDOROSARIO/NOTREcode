@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { WebKeys } from '../src/web/ui-control/key-bindings.ts'
-import { LoadTools, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadScopes } from '../src/web/views/palette-component.ts'
+import { FocusInput, LoadTools, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadScopes } from '../src/web/views/palette-component.ts'
 import { loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
 import { loadPaletteTools } from '../src/web/views/palette-tools.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -52,8 +51,8 @@ describe('keys where the action lives', () => {
       yield* loadPaletteTools
       const s = yield* HtmlScene.make(PaletteNoDeps, props)
       s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
-      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '' } }))
-      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '', failures: {} } }))
+      s.resolve(FocusInput, PaletteMessage.Focused())
       s.expect(Locator.attr('data-row-keys', 'G N'))
         .toHaveText('GthenN')
         .expect(Locator.attr('data-row-keys', '?'))

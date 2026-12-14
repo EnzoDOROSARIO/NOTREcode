@@ -93,6 +93,25 @@ export const colorTokens = {
   '$graph-pink': '#d6407e',
   '$graph-olive': '#b8960c',
   '$graph-green': '#2f9e44',
+  // Palette row plates (council 2026-12-05..14): one OKLCH lightness and chroma, hue rotated per object kind, so the four
+  // tints read at the same weight. Ink L 0.46 / C 0.105 (light), L 0.80 / C 0.09 (dark); plates L 0.885 / C 0.035 and
+  // L 0.315 / C 0.045. The glyph reaches 4.8:1 or better on its plate and every plate sits 1.23:1 or more above the page.
+  '$kind-hue-thread': '#006384',
+  '$kind-hue-thread-dark': '#7acae9',
+  '$kind-plate-thread': '#c2dfeb',
+  '$kind-plate-thread-dark': '#143643',
+  '$kind-hue-message': '#664787',
+  '$kind-hue-message-dark': '#cbafed',
+  '$kind-plate-message': '#ded4ec',
+  '$kind-plate-message-dark': '#372c44',
+  '$kind-hue-backlog': '#834510',
+  '$kind-hue-backlog-dark': '#ebaf86',
+  '$kind-plate-backlog': '#ecd4c4',
+  '$kind-plate-backlog-dark': '#432b1b',
+  '$kind-hue-file': '#5c5c00',
+  '$kind-hue-file-dark': '#c1c37e',
+  '$kind-plate-file': '#dadcc1',
+  '$kind-plate-file-dark': '#333417',
   // Agent identity slots, DSH's six "balanced" identity tones (oklch L 0.5 / C 0.11 light, L 0.78 / C 0.1 dark; hues 225,
   // 110, 55, 305, 340, 195): azure, olive, copper, violet, magenta, teal.
   '$agent-azure': '#006f92',
@@ -269,6 +288,17 @@ const defaultColors = {
   'agent-4-subtle': ['colors.$agent-violet-subtle', 'colors.$agent-violet-subtle-dark'],
   'agent-5-subtle': ['colors.$agent-magenta-subtle', 'colors.$agent-magenta-subtle-dark'],
   'agent-6-subtle': ['colors.$agent-teal-subtle', 'colors.$agent-teal-subtle-dark'],
+  // What a palette row's glyph plate is, one slot per object kind (council 2026-12-14): the identity job at one size,
+  // its own ramp so agent identity stays a separate thing. The ink reaches 4.5:1 on its own plate and every plate lifts
+  // a step above the panel in both schemes (`preset.test.ts` measures every one, not a copy of the table).
+  'kind-thread': ['colors.$kind-hue-thread', 'colors.$kind-hue-thread-dark'],
+  'kind-thread-subtle': ['colors.$kind-plate-thread', 'colors.$kind-plate-thread-dark'],
+  'kind-message': ['colors.$kind-hue-message', 'colors.$kind-hue-message-dark'],
+  'kind-message-subtle': ['colors.$kind-plate-message', 'colors.$kind-plate-message-dark'],
+  'kind-backlog': ['colors.$kind-hue-backlog', 'colors.$kind-hue-backlog-dark'],
+  'kind-backlog-subtle': ['colors.$kind-plate-backlog', 'colors.$kind-plate-backlog-dark'],
+  'kind-file': ['colors.$kind-hue-file', 'colors.$kind-hue-file-dark'],
+  'kind-file-subtle': ['colors.$kind-plate-file', 'colors.$kind-plate-file-dark'],
 } as const
 
 type SemanticColorName = keyof typeof defaultColors
@@ -423,6 +453,14 @@ export const opaqueSemanticColorNames = [
   'agent-4-subtle',
   'agent-5-subtle',
   'agent-6-subtle',
+  'kind-thread',
+  'kind-thread-subtle',
+  'kind-message',
+  'kind-message-subtle',
+  'kind-backlog',
+  'kind-backlog-subtle',
+  'kind-file',
+  'kind-file-subtle',
 ] as const
 export type OpaqueSemanticColor = (typeof opaqueSemanticColorNames)[number]
 
