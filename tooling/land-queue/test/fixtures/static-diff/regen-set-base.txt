@@ -1,0 +1,2 @@
+packages/sdk: current
+stale: packages/sdk/src/generated/operations.ts, apps/cli/src/exposed/builtin-operations.gen.ts

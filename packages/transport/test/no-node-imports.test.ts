@@ -142,6 +142,9 @@ const processReaders = [
   // `tooling/test-remote/worker.sh` spawns this child once per shard to build the argv vitest runs under, before any Effect
   // runtime exists: it reads the found tool paths from argv, prints the words NUL-separated and the shard report's note on stderr.
   'tooling/test-remote/worker.ts',
+  // `node tooling/land-queue/static-diff-main.ts` is the gate's M3 static decision, run by path from the gated tree: its argv
+  // names the step, the base and the state folder, and Effect has no service that reads a process's own arguments.
+  'tooling/land-queue/static-diff-main.ts',
   // The x64 fallback check hands `node -p process.arch` to the x64 child it spawns: the arch it prints is the child's,
   // and this source reads no `process` global of its own.
   'verification/src/checks/assist-x64.ts',

@@ -1,0 +1,3 @@
+typecheck: whole repository (affected packages)
+apps/web/src/web/views/palette-rows.ts(3,12): error TS2307: Cannot find module './mention-templates.ts' or its corresponding type declarations.
+apps/web/src/web/views/palette-capture.ts(9,44): error TS2307: Cannot find module './mention-templates.ts' or its corresponding type declarations.

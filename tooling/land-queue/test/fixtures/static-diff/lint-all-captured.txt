@@ -1,0 +1,9 @@
+Found 0 warnings and 0 errors.
+Finished in 40.6s on 6753 files with 149 rules using 10 threads.
+No dependency cycle and no unused workspace dependency across 248 workspace packages.
+over cap: apps/cli exports 1 > 0
+  apps/cli/test/distributed-operations.ts:18 unused exports distributedOperations
+over cap: packages/runtime exports 1 > 0
+  packages/runtime/test/distributed-operations.ts:16 unused exports distributedOperations
+Delete the unused file, export, type or dependency listed above (each names its file and line), or declare the file as an entry in knip.jsonc when something launches it by path. Never raise a cap to pass: lower it with `node tooling/knip/main.ts --write` after removing findings.
+lint: 1 of 7 steps red: unused. Each red step's own findings are above; fix them all before landing.

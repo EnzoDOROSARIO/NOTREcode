@@ -354,6 +354,48 @@ interventions per landed line** with a 1h29m median repair, and 150 of 418 origi
 The 25 reds a snapshot carries with no refusal in the window are named; the incidents without a snapshot are `two-lines`
 and their first red sha stays unknown.
 
+## A static step refuses only on a new diagnostic (M3)
+
+A red static step does not by itself mean the line broke it: main may already be red in the same file (26 of the gate
+refusals in the 3-day sample were lint, 8 fmt, 5 typecheck, 5 features). `static-diff` compares the step's findings on the
+staged tree with the base's set and refuses only on a finding the base does not show.
+
+The key is `(path, rule, normalized message, symbol)`, never a line or column: a diagnostic that moved because the line
+added code above it is the same diagnostic. Each path is rewritten against the checkout root (`<ws>/tooling/x.ts`, so a
+lander's absolute path and the repo-relative one are one finding), line and column numbers leave the message, whitespace
+runs collapse, rows under `node_modules/`, `dist/` and `.tmp/` are not findings, and both sides sort by code point. A
+multiset, so a finding the line repeats twice where the base has it once is one new finding.
+
+| base's set for the step                                               | the step's scan                 | decision     | what the gate does                                  |
+| --------------------------------------------------------------------- | ------------------------------- | ------------ | --------------------------------------------------- |
+| known                                                                 | whole                           | new findings | `refuse`, naming each `path rule message`           |
+| known                                                                 | whole                           | none         | `pass`; base-only findings are listed as `resolved` |
+| known                                                                 | incomplete                      | —            | `unknown`                                           |
+| not known (no record, or a record holding no diagnostic for the step) | any                             | —            | `unknown`                                           |
+| any                                                                   | red but names no parsed finding | —            | `unknown`                                           |
+
+`unknown` is never a pass: the caller keeps today's verdict (refuse on the step's red) and the printed `shadow:` line says
+so next to the gate's verdict, which is what a shadow rollout measures before it enforces. Exit codes: `0` pass, `1`
+refuse, `3` unknown (keep today's behaviour), `2` usage.
+
+The base's set comes from the per-sha base-status record (C1, `plugins/integration-queue/src/base-status.ts`) or from a
+captured base output when a preview or a lander kept the base's run. A record that holds no diagnostic for the step never
+proves the step ran on that sha, so the decision is `unknown`, never green — the safe direction. A writer stores what
+`--emit text` prints (one `step<TAB>path<TAB>rule<TAB>message` line each, so a record merged from several steps stays
+attributable); the flat `file rule message` form a writer already holds is read too, its rule token selecting the step.
+
+```sh
+node tooling/land-queue/static-diff-main.ts --step lint --output "$G/lint.log" --base "$main" --state "$LANDQ_STATE" --root "$W"
+node tooling/land-queue/static-diff-main.ts --step typecheck --output "$G/typecheck.log" --base-output "$G/typecheck-base.log" --root "$W" --emit json
+```
+
+The parsers read what the steps print: oxlint's human and `--format=json` findings (antislop rules are oxlint rules), the
+knip `over cap:` blocks of `lint`, `tsrs`/`tsc` `path(line,col): error TSxxxx: message`, `oxfmt --check`'s file list,
+`regen --check`'s `stale:` list, the feature map's `✗ <kind>:` findings and `features:check`'s `✗ broken|cap` rows. The
+gate's result-cache wrapper (`{task, key, ok, detail}`) is unwrapped; `detail: "stored"` keeps its findings in the result
+store, so it is `unknown`. The tested fixture set is `tooling/land-queue/test/fixtures/static-diff/` (one real capture per
+step, then a base/line pair per falsifiable case), driven by `test/static-diff.test.ts`.
+
 ## Why a landing stays near three minutes
 
 The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour

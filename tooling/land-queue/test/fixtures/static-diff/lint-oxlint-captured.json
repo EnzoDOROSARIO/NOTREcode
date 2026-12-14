@@ -1,0 +1,15 @@
+{
+  "diagnostics": [
+    {
+      "message": "Parameter `input` leaves input unparsed. Accept a named domain type; run the expected schema or parser at the I/O boundary before calling this function.",
+      "code": "antislop(no-unknown-parameters)",
+      "severity": "error",
+      "filename": ".tmp/static-capture/slop.ts",
+      "labels": [{ "span": { "offset": 59, "length": 7, "line": 2, "column": 28 } }]
+    }
+  ],
+  "number_of_files": 1,
+  "number_of_rules": 149,
+  "threads_count": 10,
+  "start_time": 0.11181475
+}
