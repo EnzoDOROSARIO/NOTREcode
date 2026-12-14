@@ -82,7 +82,7 @@ const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: s
 /**
  * Leftover state as one preview and one removal: `leftovers.list` fans out over the configured kinds, and
  * `leftovers.remove` groups ids by kind and reaps each kind through the owner's own operations, so nothing here signals a
- * pid or deletes a folder unless the record proves what it owns. Each owner (processes, workspace-jj, runs, artifacts)
+ * pid or deletes a folder unless the record proves what it owns. Each owner (processes, workspace, runs, artifacts)
  * contributes an impl of the two halves matched on its kind key; a kind with no owner is reported `unavailable` and
  * hides no other kind.
  *

@@ -59,7 +59,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/relay', subpath: 'contracts' },
   { package: '@notrecode/pairing', subpath: 'contracts' },
   { package: '@notrecode/assist', subpath: 'contracts' },
-  { package: '@notrecode/workspace-jj', subpath: 'contracts', array: 'workspaceOperations' },
+  { package: '@notrecode/workspace', subpath: 'contracts', array: 'workspaceOperations' },
   { package: '@notrecode/integration-queue', subpath: 'contracts' },
   { package: '@notrecode/inbox', subpath: 'contracts' },
   { package: '@notrecode/drafts', subpath: 'contracts' },

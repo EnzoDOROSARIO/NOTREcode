@@ -30,7 +30,7 @@
     },
     {
       "package": "@notrecode/threads",
-      "reason": "static import: plugins/catch-up/src/plugin.ts \u2192 @notrecode/threads/seen; plugins/workspace-jj/src/clone-contracts.ts \u2192 @notrecode/threads/projects"
+      "reason": "static import: plugins/catch-up/src/plugin.ts \u2192 @notrecode/threads/seen; plugins/workspace/src/clone-contracts.ts \u2192 @notrecode/threads/projects"
     },
     {
       "package": "@notrecode/tui-mcp",

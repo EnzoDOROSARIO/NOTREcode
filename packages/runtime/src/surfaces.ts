@@ -32,7 +32,7 @@ export const serverEntries: ReadonlyArray<string> = [
   'tools',
   'instructions',
   'memory',
-  'workspace-jj',
+  'workspace',
   'checkpoints',
   'processes',
   'processes-supervisor',

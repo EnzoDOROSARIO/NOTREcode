@@ -6,8 +6,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
@@ -26,7 +26,7 @@ import { frameMatching, settledFrame } from './screen-frames.ts'
  *
  * The three cases are asserted through the screen's own row projector and its `d` read, then the first two again end to
  * end: a real jj repository, its real workspace, the real `reviews.threadDiff`, and one file large enough that `clipPatch`
- * (`plugins/workspace-jj/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
+ * (`plugins/workspace/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
  */
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
@@ -64,7 +64,7 @@ const hugeFile = Array.from({ length: 3_000 }, (_, line) => `line ${line} ${'x'.
 /**
  * The file and shell tools with a root of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
  * which the `tools` entry provides at setup (`plugins/tools-core/src/tools-entry.ts`), and a test has no project to resolve. The
- * workspace-jj plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
+ * workspace plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
  */
 const toolsIn = (root: string) => {
   const tools = toolsCorePlugin()
@@ -76,14 +76,14 @@ const toolsIn = (root: string) => {
   })
 }
 
-/** The connection a thread with a real JJ workspace needs: tools-core, workspace-jj, and the real reviews plugin. */
+/** The connection a thread with a real JJ workspace needs: tools-core, workspace, and the real reviews plugin. */
 const connect = (options: { readonly home: string; readonly root: string }) =>
   localConnection({
     home: options.home,
     project: null,
     capabilities: ['models', 'agent-loop'],
     scripted: [{ text: ['Ready.'] }],
-    plugins: [toolsIn(options.root), workspaceJjPlugin({ environment: jjEnvironment })],
+    plugins: [toolsIn(options.root), workspacePlugin({ environment: jjEnvironment })],
   })
 
 /** What `reviews.threadDiff` answers, with the fields one case changes. */

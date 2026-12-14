@@ -31,7 +31,7 @@ const pluginScreens = {
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
   usage: { plugin: 'observability', module: './tui/usage', file: './src/tui/usage.ts' },
-  workspaces: { plugin: 'workspace-jj', module: './tui/workspaces', file: './src/tui/workspaces.ts' },
+  workspaces: { plugin: 'workspace', module: './tui/workspaces', file: './src/tui/workspaces.ts' },
 } satisfies Record<string, { readonly plugin: string; readonly module: string; readonly file: string }>
 
 const Manifest = Schema.Struct({

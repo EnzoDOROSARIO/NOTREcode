@@ -3,8 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { reviewsMarkViewed, reviewsThreadDiff } from '../src/index.ts'
@@ -55,7 +55,7 @@ describe("a thread's whole change set and its line comments", () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'off' },
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
             turns: [{ text: ['nothing to do'] }],
           },
           Effect.gen(function* () {
@@ -108,7 +108,7 @@ describe("a thread's whole change set and its line comments", () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'off' },
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
             turns: [{ text: ['nothing to do'] }],
           },
           Effect.gen(function* () {
@@ -147,7 +147,7 @@ describe("a thread's whole change set and its line comments", () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'off' },
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
             turns: [{ text: ['nothing to do'] }],
           },
           Effect.gen(function* () {

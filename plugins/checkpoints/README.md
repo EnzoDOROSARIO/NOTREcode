@@ -20,7 +20,7 @@ Load it with:
 - `@notrecode/runs` — the turn seam is an `around` contribution on `runs.start` matched on kind `agent.turn`;
 - `@notrecode/threads` — messages, and `threads.fork` for the conversation half of a rewind;
 - `@notrecode/tools-core` — the fallback `workspace.root` when a thread has no JJ workspace;
-- `@notrecode/workspace-jj` (optional but recommended) — makes the file half cheap and exact.
+- `@notrecode/workspace` (optional but recommended) — makes the file half cheap and exact.
 
 | Operation            | Kind     | Notes                                                                                                                                                                                                                         |
 | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -65,13 +65,13 @@ import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { checkpointsPlugin, checkpointsList, checkpointsRewind } from '@notrecode/checkpoints'
 import { Effect, Layer } from 'effect'
 
 const kernel = Effect.gen(function* () {
-  const k = yield* makeKernel([runsPlugin(), threadsPlugin, workspaceJjPlugin(), toolsCorePlugin(), checkpointsPlugin()])
+  const k = yield* makeKernel([runsPlugin(), threadsPlugin, workspacePlugin(), toolsCorePlugin(), checkpointsPlugin()])
   const [latest] = yield* k.invoke(checkpointsList, { threadId })
   return yield* k.invoke(checkpointsRewind, {
     checkpointId: latest.id,
@@ -165,7 +165,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   ordering and limit, `checkpoints.diff` files and conversation counts (a blob checkpoint has no patch), rewind requires
   confirm, nothing-to-rewind, unknown id, restore of the turn-start content, dedupe on a resumed turn,
   `CheckpointForkUnavailable`, and the truncated-checkpoint refusal.
-- `test/checkpoints.system.test.ts` — a **real JJ repository and workspace** (`workspace-jj` auto-provisioned): turn 1
+- `test/checkpoints.system.test.ts` — a **real JJ repository and workspace** (`workspace` auto-provisioned): turn 1
   edits `work.txt`, turn 2 edits it again, `checkpoints.diff` reports it modified, rewind restores the turn-start content,
   the first checkpoint's rewind removes the file, and `conversation: true` creates a real fork through `threads.fork`
   with exactly the messages up to the checkpoint while the source thread keeps its history. **Diff since a turn or a

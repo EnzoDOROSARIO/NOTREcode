@@ -9,8 +9,8 @@
  */
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { workspacesChanges, workspacesCreate } from '../../../plugins/workspace-jj/src/contracts.ts'
-import { initRepo, services, workspaceKernel } from '../../../plugins/workspace-jj/test/harness.ts'
+import { workspacesChanges, workspacesCreate } from '../../../plugins/workspace/src/contracts.ts'
+import { initRepo, services, workspaceKernel } from '../../../plugins/workspace/test/harness.ts'
 
 const asks = Number(process.argv[2] ?? 20)
 const spawned = { count: 0 }

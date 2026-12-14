@@ -23,7 +23,7 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 | 4   | dshfiles    | Priority `none/urgent/high/medium/low`, tags, parent/child, attention flags             | `ADOPT`  | Same vocabulary; attention gains `review` (a run is held) and `tracker` (the tracker disagrees).                                                                                           |
 | 5   | dshfiles    | Capture grammar (`bug:`, `!1`, `#tag` from free text), freshness, triage, peers, Notion | `ADAPT`  | Grammar and triage adopted in round 21 (`backlog.capture`, `backlog.triage`, the Feed layout: see "Views, keyboard and brain dumps"). Freshness, peers and Notion are still out.           |
 | 6   | dshfiles    | Leases swept by a background job                                                        | `ADAPT`  | Claims with `until`; `backlog.reconcile` releases expired ones, and renews the lease of an item whose run is still active.                                                                 |
-| 7   | Vibe Kanban | Task → attempt (agent run in its own worktree) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace-jj) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1). |
+| 7   | Vibe Kanban | Task → attempt (agent run in its own worktree) → review → merge → done                  | `ADAPT`  | `backlog.start` = claim + `threads.create` + `workspaces.create` (workspace) + prompt + `agent.run`. Several attempts per item are links (`relation: attempt`), no attempt table (VK1).    |
 | 8   | Vibe Kanban | Merging moves the task to Done                                                          | `ADAPT`  | Accepting the review (with `integrate` when asked) moves the item to done through an `observe` on `reviews.accept` (VK3).                                                                  |
 | 9   | Vibe Kanban | The board is the product's center                                                       | `REJECT` | The board is one view (a sidebar "Board" button opening an overlay); threads stay the center (VK4).                                                                                        |
 | 10  | Paperclip   | Atomic checkout; a 409 means "someone else has it — never retry"                        | `ADOPT`  | `ClaimConflict` (claims are serialized), whose hint says not to retry; `backlog.start` claims before creating anything.                                                                    |
@@ -79,9 +79,9 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
 ```
 
 1. `backlog.start { id, agent?, model?, project?, instructions?, wait? }` claims the item for the agent (one winner under
-   concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when workspace-jj is loaded and there is a
+   concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when workspace is loaded and there is a
    project (`project`, else the caller's project scope, which the board and `notre` carry), posts the prompt, runs
-   `agent.run`, links thread/workspace/run as attempts and moves the item to doing. A workspace that workspace-jj's
+   `agent.run`, links thread/workspace/run as attempts and moves the item to doing. A workspace that workspace's
    `autoWorkspace` already made for the new thread is the attempt's (linked, not created twice). Every tool call of the
    attempt, and the AGENTS.md its prompt reads, resolve inside that workspace (`workspace.root` per thread).
 2. The reviews plugin decides the gate through `reviews.mode` (a seam this plugin added: its default impl is the old

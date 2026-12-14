@@ -3,7 +3,7 @@ import { profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { profileSection } from '@notrecode/participants/ui-metadata'
 import type { PaletteScope } from '@notrecode/runtime-contracts/ui'
 import { copyFolderCommand } from '@notrecode/host-open/ui-metadata'
-import { landCommand } from '@notrecode/workspace-jj/ui-metadata'
+import { landCommand } from '@notrecode/workspace/ui-metadata'
 import { pluginsSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
 import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
@@ -166,7 +166,7 @@ describe('command palette rows', () => {
       pageRegistry.registerPageCommand(landCommand),
       pageRegistry.registerPageCommand(copyFolderCommand),
       pageRegistry.registerKind({ id: 'workstream.work', title: 'Work', plugin: 'workstream', keywords: 'workstream asks changelog landed queued board' }),
-      pageRegistry.registerKind({ id: 'workspaces', title: 'Workspaces', plugin: 'workspace-jj' }),
+      pageRegistry.registerKind({ id: 'workspaces', title: 'Workspaces', plugin: 'workspace' }),
     ]
     try {
       const top = (query: string) => PaletteRows.rows({ query, context, actions: pageActions() }).map(row => row.label)[0]

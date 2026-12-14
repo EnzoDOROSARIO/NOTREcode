@@ -9,8 +9,8 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesRevision } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesRevision } from '@notrecode/workspace/contracts'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
 import { cacheGet } from '../../cache/src/contracts.ts'
 import { integrationsEnqueue } from '../src/contracts.ts'
@@ -78,7 +78,7 @@ const boot = (input: { readonly filename: string; readonly jj: string; readonly 
     return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command: input.jj, git: { command: 'git', environment }, environment }),
+      workspacePlugin({ command: input.jj, git: { command: 'git', environment }, environment }),
       toolsCorePlugin(),
       projectChecksPlugin({ checks: [...declaredChecks] }),
       ...(input.cache._tag === 'stalled' ? [stalledCache({ reached: input.cache.reached, answer: input.cache.answer })] : []),

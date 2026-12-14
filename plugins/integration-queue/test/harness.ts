@@ -15,8 +15,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, ThreadsStorageFailure, threadsCreate } from '@notrecode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -100,7 +100,7 @@ export const boot = (
     return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command, git: { command: git }, environment: gitEnvironment }),
+      workspacePlugin({ command, git: { command: git }, environment: gitEnvironment }),
       toolsCorePlugin(),
       projectChecksPlugin(declared === undefined ? {} : { checks: [...declared] }),
       ...(checksCrash === true ? [crashingChecksPlugin] : []),

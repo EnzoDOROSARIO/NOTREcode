@@ -22,7 +22,7 @@ const producedNotificationKinds = async () => {
     importIfInstalled(() => import('@notrecode/server-clients/notification')),
     importIfInstalled(() => import('@notrecode/agent-loop/notification')),
     importIfInstalled(() => import('@notrecode/agent-mail/notification')),
-    importIfInstalled(() => import('@notrecode/workspace-jj/notification')),
+    importIfInstalled(() => import('@notrecode/workspace/notification')),
   ])
   return [
     ...(web === undefined ? [] : [{ kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } }]),

@@ -19,7 +19,7 @@
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   }
 }

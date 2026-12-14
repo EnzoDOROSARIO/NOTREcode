@@ -31,7 +31,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

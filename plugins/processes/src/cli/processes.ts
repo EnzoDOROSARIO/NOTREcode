@@ -37,7 +37,7 @@ const followProcessLog = Effect.fn('follow process log')(function* (options: {
 /**
  * `notre processes logs`: the last lines of a log, or with `--follow` the log as it grows until the process stops (JSONL
  * events with `--json`). `processes.start` defaults `cwd` to the thread's workspace root, which tools-core (and
- * workspace-jj) answer, so the row boots those two capabilities.
+ * workspace) answer, so the row boots those two capabilities.
  */
 export const processesLogsCommand = defineCliCommand({
   args: Schema.Struct({

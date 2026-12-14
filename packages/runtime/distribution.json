@@ -131,7 +131,7 @@
     "@notrecode/webmcp",
     "@notrecode/whiteboard",
     "@notrecode/workflows",
-    "@notrecode/workspace-jj",
+    "@notrecode/workspace",
     "@notrecode/workstream",
     "@notrecode/workstream-github"
   ],
@@ -549,10 +549,6 @@
             "source": "notrecode:standard",
             "enabled": false
           },
-          "workspace-jj": {
-            "source": "notrecode:standard",
-            "enabled": false
-          },
           "checkpoints": {
             "source": "notrecode:standard",
             "enabled": false
@@ -594,6 +590,10 @@
             "enabled": false
           },
           "agent-runtimes": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "workspace": {
             "source": "notrecode:standard",
             "enabled": false
           }

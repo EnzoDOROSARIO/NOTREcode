@@ -78,7 +78,7 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-app": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

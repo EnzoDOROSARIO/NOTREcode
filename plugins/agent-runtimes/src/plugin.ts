@@ -660,7 +660,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (Option.isNone(yield* Effect.option(kernel.operation(workspaceRoot.id))))
             return yield* new AgentLoopFailure({
               message: 'workspace.root is not registered, so there is no directory to run the external agent in',
-              hint: 'Load a workspace plugin (workspace-jj or tools-core) before calling agent.run.',
+              hint: 'Load a workspace plugin (workspace or tools-core) before calling agent.run.',
             })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           if (thread.archivedAt !== null)

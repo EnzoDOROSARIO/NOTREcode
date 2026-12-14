@@ -5,8 +5,8 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesGet } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesGet } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
 import { checkpointsPlugin, type CheckpointsOptions } from '../src/plugin.ts'
@@ -20,7 +20,7 @@ interface Repo {
 }
 
 /**
- * A kernel on a real JJ repository, with `workspace-jj` provisioning a workspace per thread and the checkpoints plugin
+ * A kernel on a real JJ repository, with `workspace` provisioning a workspace per thread and the checkpoints plugin
  * taking JJ checkpoints. The services live around the whole test (a layer scoped to `makeKernel` would close SQLite).
  */
 const withRepo = <A, E>(options: CheckpointsOptions, use: (repo: Repo) => Effect.Effect<A, E>) =>
@@ -31,7 +31,7 @@ const withRepo = <A, E>(options: CheckpointsOptions, use: (repo: Repo) => Effect
       const kernel = yield* makeKernelWithBus([
         runsPlugin(),
         threadsPlugin,
-        workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: root } }),
+        workspacePlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: root } }),
         toolsCorePlugin(),
         turnPlugin,
         checkpointsPlugin(options),
@@ -208,7 +208,7 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
 
 describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', () => {
   /**
-   * A project folder of two JJ repositories, with `workspace-jj` provisioning one thread workspace that branches both and
+   * A project folder of two JJ repositories, with `workspace` provisioning one thread workspace that branches both and
    * the checkpoints plugin recording one commit id per repository.
    */
   const withFolder = <A, E>(
@@ -238,7 +238,7 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
           const kernel = yield* makeKernelWithBus([
             runsPlugin(),
             threadsPlugin,
-            workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: project } }),
+            workspacePlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: project } }),
             toolsCorePlugin(),
             turnPlugin,
             checkpointsPlugin(options),

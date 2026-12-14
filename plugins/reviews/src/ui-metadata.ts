@@ -31,7 +31,7 @@ export const diffStatChip = {
   slot: 'thread.header.actions',
   id: 'reviews.diff-stat',
   // Owner round 44's bar: presence, the model, the diff, Land, then Share last before the ⋯.
-  before: ['workspace-jj.chip', 'invites.share'],
+  before: ['workspace.chip', 'invites.share'],
   title: 'Changes',
   // Owner round 38: the bar's first claim, on a phone too; it draws nothing until the thread changed something.
   placement: 'bar',

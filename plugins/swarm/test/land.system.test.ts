@@ -9,7 +9,7 @@ import { reviewsList } from '@notrecode/reviews/contracts'
 import { runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { SwarmLand, SwarmStart, SwarmStatusQuery } from '@notrecode/swarm/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { vcsLog } from '@notrecode/workspace-jj/contracts'
+import { vcsLog } from '@notrecode/workspace/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
 import { baseOf, initRepo, scratch, session } from './harness.ts'
 

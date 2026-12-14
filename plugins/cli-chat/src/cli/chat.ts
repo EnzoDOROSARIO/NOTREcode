@@ -136,7 +136,7 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
       Effect.catch(() =>
         failure(
           `thread ${threadId} was created without a JJ workspace`,
-          `Enable the workspace plugin (\`notre plugins enable workspace-jj\`) or create one with \`notre workspaces create ${threadId}\`. The thread itself exists and is usable.`,
+          `Enable the workspace plugin (\`notre plugins enable workspace\`) or create one with \`notre workspaces create ${threadId}\`. The thread itself exists and is usable.`,
         ),
       ),
     )

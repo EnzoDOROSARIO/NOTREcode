@@ -11,7 +11,7 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
  * processes of the thread on named ports. Each chip is its owning plugin's slot item:
  *
  * 1. the bar (owner round 44, one home per fact): the title, who is here, the model, reviews' "+N −M" while there are
- *    changes, Share and the ⋯; workspace-jj's "↑ 2 to land" only while the context column cannot show its Changes card
+ *    changes, Share and the ⋯; workspace's "↑ 2 to land" only while the context column cannot show its Changes card
  *    (folded, a narrow pane, a phone);
  * 2. the ⋯: processes' "2 ports", Open in editor, Run a script and Replay (`placement: 'menu'`), above the thread's own
  *    entries. Where the thread works is the column's Where and Changes cards'; the meter line under the composer is the
@@ -335,7 +335,7 @@ describe("web: DSH's top bar chips", () => {
             assert.isAtMost(bar.overflow, 0, `the page never pans sideways (${bar.overflow} px)`)
             if (viewport.name === 'desktop') {
               // Beside the conversation the column's Changes card has Land: the bar keeps none, nor the workspace.
-              yield* seeAttached(page, `[data-thread-panel="${thread}"] [data-context-card="workspace-jj.changes"] [data-context-action="land"]`)
+              yield* seeAttached(page, `[data-thread-panel="${thread}"] [data-context-card="workspace.changes"] [data-context-action="land"]`)
               yield* paths.shoot(page, 'top-bar/desktop-01-chips.png')
               assert.isNull(bar.plan, 'the plan step left the header for the context column')
               assert.isNull(bar.land, 'the Changes card is Land’s home while the column shows')

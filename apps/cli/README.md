@@ -524,7 +524,7 @@ Two profiles compose the runtime (`@notrecode/runtime`) with the CLI's built-in 
 1. **Core** (`src/runtime.ts`'s `withCoreRuntime`): `local()` with the runtime's built-in plugins only — threads, runs,
    usage, decisions, `runtime.info`. `threads`, `runs`, `plugins` and the bare `notre` status use it.
 2. **Full** (`src/profile.ts` + `withCliRuntime`): core plus one entry per capability, in this order — models (with
-   provider plugins and the scripted provider), tools-core + approvals, instructions, memory, workspace-jj,
+   provider plugins and the scripted provider), tools-core + approvals, instructions, memory, workspace,
    checkpoints, processes, code-intel, agent-loop, watchtower. Checkpoints, processes, code-intel and watchtower are `load` entries: their
    modules are imported only when the command turns them on, so `notre status` and `notre threads list` never evaluate
    them. `chat`, `-p`, the REPL, `op run/watch`, `serve` and `runs approve|reject|cancel|resume|retry` turn every capability on (one
@@ -1101,9 +1101,9 @@ $ notre threads digest <thread>
 8. **Bun gets its own SQLite driver.** Detected at runtime, imported dynamically, bundled external so a Node artifact
    never evaluates `bun:sqlite`.
 9. **`--workspace` configures the workspace built-in, it does not bypass it.** The flag reaches `cliRuntimeLayer` and
-   becomes `workspaceJjPlugin({ autoWorkspace: { projectRoot } })`; `threads.create` then composes the two operations.
+   becomes `workspacePlugin({ autoWorkspace: { projectRoot } })`; `threads.create` then composes the two operations.
    The command verifies the workspace exists afterwards and fails with a hint if the built-in is disabled, instead of
-   running a turn in the project root. `notre workspaces list|integrate` load tools-core alongside workspace-jj because
+   running a turn in the project root. `notre workspaces list|integrate` load tools-core alongside workspace because
    the plugin contributes to `workspace.root`.
 10. **Fleet and federation commands are transport clients, not local side doors.** The coordinator and the peer-facing
     HTTP app belong to `notre serve` (the runtime's server profile); a one-shot command connects to that process with the

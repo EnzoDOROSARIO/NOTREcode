@@ -269,7 +269,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
               home,
               cwd: outside,
               // `NOTRECODE_PROJECT` is the project the runtime acts on, which is what enables the workspace capability at
-              // all (the dev profile turns `workspace-jj` on only when a project is). `PATH` is what the runtime spawns
+              // all (the dev profile turns `workspace` on only when a project is). `PATH` is what the runtime spawns
               // `jj` with, and the identity is what jj needs to describe a change.
               env: { ...jjIdentity, NOTRECODE_PROJECT: project, PATH: globalThis.process?.env.PATH ?? '' },
             }),

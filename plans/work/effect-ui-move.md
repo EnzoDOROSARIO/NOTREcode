@@ -48,7 +48,7 @@ only the existing `deploy` typescript peer warning remains.
 | `packages/docklayout/src/ui` | 27 |
 | `packages/web-plugin/src` | 6 |
 | tests (`plugins/*/test`, `packages/{kernel,runtime,runtime-contracts,transport,docklayout}/test`, `apps/cli/test`) | 10 |
-| `plugins/workspace-jj/src` (non-UI) | 1 |
+| `plugins/workspace/src` (non-UI) | 1 |
 
 | Kind | Errors | Mechanical? | Upstream |
 | --- | --- | --- | --- |

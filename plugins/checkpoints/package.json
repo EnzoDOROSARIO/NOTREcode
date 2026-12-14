@@ -27,7 +27,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -52,7 +52,7 @@
         ],
         "capabilities": [
           "tools",
-          "workspace-jj",
+          "workspace",
           "checkpoints"
         ],
         "json": "RewindResult {checkpointId, files, conversation}"

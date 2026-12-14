@@ -3,7 +3,7 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { localConnection } from '@notrecode/sdk'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -15,8 +15,8 @@ import { frameMatching, settledFrame } from './screen-frames.ts'
 /**
  * The Pull requests screen (`/pr`): a thread workspace's pull requests from `thread.pullRequest.list`, Enter on one to
  * read its URL, and `o` to open a new one — armed on the first press, run on the second. Nothing is mocked: the real
- * workspace-jj plugin reads a real jj workspace, and the only stub is the forge's HTTP transport, which answers the
- * documented GitHub payloads in-process and records every request (the same seam `plugins/workspace-jj` tests through).
+ * workspace plugin reads a real jj workspace, and the only stub is the forge's HTTP transport, which answers the
+ * documented GitHub payloads in-process and records every request (the same seam `plugins/workspace` tests through).
  *
  * The screen publishes, so it is also where the rules for a write a person decides are checked: one press asks and
  * invokes nothing, the second publishes exactly once, and a workspace with no token reference names the setting that
@@ -201,8 +201,8 @@ describe('the pull requests screen', () => {
           // The token is a reference the server resolves; this installation reads it from the environment.
           env: { NOTRECODE_SECRET_GITHUB: 'fixture-token-never-printed' },
           // The real workspace plugin, with the forge's transport stubbed instead of reaching GitHub, and the tools its
-          // `workspace.root` contribution scopes: what an installation that configured `workspace-jj.pullRequests.secret` runs.
-          plugins: [toolsOn(root), workspaceJjPlugin({ environment: jjIdentity, pullRequests: { secret: 'secret:GITHUB', http: forge.client } })],
+          // `workspace.root` contribution scopes: what an installation that configured `workspace.pullRequests.secret` runs.
+          plugins: [toolsOn(root), workspacePlugin({ environment: jjIdentity, pullRequests: { secret: 'secret:GITHUB', http: forge.client } })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -287,7 +287,7 @@ describe('the pull requests screen', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }],
-          plugins: [toolsOn(root), workspaceJjPlugin({ environment: jjIdentity })],
+          plugins: [toolsOn(root), workspacePlugin({ environment: jjIdentity })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -298,12 +298,12 @@ describe('the pull requests screen', () => {
         yield* startedThread(term, frames)
 
         const refused = yield* opened(term, frames, 'the pull request refusal')
-        assert.include(refused.text, 'workspace-jj.pullRequests.secret', 'the screen names the setting that turns publishing on')
+        assert.include(refused.text, 'workspace.pullRequests.secret', 'the screen names the setting that turns publishing on')
         // The hint wraps over its footer, so the frame draws the setting whole (never cut mid-command) and the whole
         // command is what the refusal carries, which the frame wraps between words.
         assert.include(
           refused.model.overlay._tag === 'Screen' ? refused.model.overlay.error : '',
-          'notre config set workspace-jj.pullRequests.secret',
+          'notre config set workspace.pullRequests.secret',
           'and the command that sets it',
         )
         yield* snapshot('pr-refused', refused)

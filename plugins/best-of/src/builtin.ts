@@ -13,7 +13,7 @@ export const bestOfBuiltin = {
   manifest: {
     tags: ['agents', 'vcs'] as const,
     area: 'models' as const,
-    requires: { plugins: ['threads', 'runs', 'workspace-jj'] },
+    requires: { plugins: ['threads', 'runs', 'workspace'] },
     capabilities: { operations: ['bestof.*'] },
   },
   load: async (config: BestOfOptions) => {

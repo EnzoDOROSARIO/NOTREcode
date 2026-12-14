@@ -47,14 +47,14 @@ const parseSummary = (output: string): ReadonlyArray<FileChange> =>
     })
 
 /**
- * Checkpoints read JJ through `@notrecode/workspace-jj`'s runner: one argv builder for both plugins, so `--no-pager
+ * Checkpoints read JJ through `@notrecode/workspace`'s runner: one argv builder for both plugins, so `--no-pager
  * --color=never` and `--ignore-working-copy` are decided in one place instead of two that can drift. What stays here is
  * this plugin's own error type and the two reads a checkpoint makes.
  */
 export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
-  // Loaded on first use: the runtime declares this entry, and a boot that never takes a checkpoint keeps workspace-jj
+  // Loaded on first use: the runtime declares this entry, and a boot that never takes a checkpoint keeps workspace
   // out of its module graph.
-  const { makeJj: makeJjRunner } = yield* Effect.promise(() => import('@notrecode/workspace-jj/jj'))
+  const { makeJj: makeJjRunner } = yield* Effect.promise(() => import('@notrecode/workspace/jj'))
   // The same defaults the plugin documents: `jj` on PATH, the host environment, a 60 s timeout.
   const runner = yield* makeJjRunner({ command: options.command ?? 'jj', environment: options.environment ?? {}, timeoutMs: options.timeoutMs ?? 60_000 })
   const failureOf = (error: { readonly command: string; readonly exitCode: number; readonly stderr: string; readonly hint: string }) =>

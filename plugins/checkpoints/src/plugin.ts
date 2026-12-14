@@ -160,7 +160,7 @@ const turnContribution = (recorder: Recorder) =>
  * `checkpoints.diff` says what changed, and `checkpoints.rewind` restores the files and/or forks the thread.
  *
  * Load it after `runs` (the turn seam is `runs.start`), `threads` (messages, and `threads.fork` for a conversation
- * rewind) and `tools-core` (the fallback `workspace.root`); `workspace-jj` makes the file half cheap and exact.
+ * rewind) and `tools-core` (the fallback `workspace.root`); `workspace` makes the file half cheap and exact.
  */
 export const checkpointsPlugin = (options: CheckpointsOptions = {}) =>
   definePlugin({

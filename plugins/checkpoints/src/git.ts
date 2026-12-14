@@ -45,7 +45,7 @@ export interface Git {
 /**
  * Runs the installed `git` through Effect's `ChildProcess` (never a shell), with bounded output and a timeout.
  * Ported in shape from this plugin's jj adapter: it needs its own error type and timeout, and the package boundary
- * keeps it here rather than importing @notrecode/workspace-jj's implementation.
+ * keeps it here rather than importing @notrecode/workspace's implementation.
  */
 export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

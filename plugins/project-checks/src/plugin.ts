@@ -150,7 +150,7 @@ const integrationCorrelationPrefix = 'integration:'
 /**
  * Declared project checks with receipts over SQLite. Setup needs the entry point's `SqlClient`, `Path` and
  * `ChildProcessSpawner`; it uses `workspace.root` (tools-core) for where checks run and `workspaces.revision`
- * (workspace-jj) when loaded, to say whether a receipt is still current.
+ * (workspace) when loaded, to say whether a receipt is still current.
  */
 export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
   definePlugin({

@@ -7,7 +7,7 @@
  * The fixture is a scratch jj repository in the box's temp directory: a tracked `README.md` with `main` as its bookmark, a
  * `.gitignore` naming `vendor/`, a `.notrecode/workspace.json` with `copy: ["vendor/**"]` and one `setup` command, and
  * `vendor/` holding `--files` files of `--mb` MiB in total. The payload is not called `node_modules`: the recipe's copy
- * globs exclude it on purpose (`defaultCopyExcludes` in plugins/workspace-jj/src/recipe.ts), and the `exclusion` line
+ * globs exclude it on purpose (`defaultCopyExcludes` in plugins/workspace/src/recipe.ts), and the `exclusion` line
  * measures that instead of assuming it.
  *
  * *warm* is a `workspaces.create` on a kernel built once, after the fixture is in memory. *cold* is the same call in a
@@ -27,9 +27,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { temporaryDatabase } from '../../../packages/kernel/test/database.ts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '../../../plugins/tools-core/src/index.ts'
-import { workspacesCreate, workspacesRecipe, workspacesRemove } from '../../../plugins/workspace-jj/src/contracts.ts'
-import { workspaceJjPlugin } from '../../../plugins/workspace-jj/src/index.ts'
-import { makeJj } from '../../../plugins/workspace-jj/src/jj.ts'
+import { workspacesCreate, workspacesRecipe, workspacesRemove } from '../../../plugins/workspace/src/contracts.ts'
+import { workspacePlugin } from '../../../plugins/workspace/src/index.ts'
+import { makeJj } from '../../../plugins/workspace/src/jj.ts'
 
 class BenchFailed extends Schema.TaggedError<BenchFailed>()('WorkspaceCreateBenchFailed', {
   message: Schema.String,
@@ -211,7 +211,7 @@ const program = Effect.gen(function* () {
   const command = yield* executable('jj')
   const git = yield* executable('git')
   const jj = yield* makeJj({ command, environment: jjEnvironment })
-  const kernel = yield* makeKernel([workspaceJjPlugin({ command, git: { command: git }, environment: jjEnvironment }), toolsCorePlugin()])
+  const kernel = yield* makeKernel([workspacePlugin({ command, git: { command: git }, environment: jjEnvironment }), toolsCorePlugin()])
 
   /** One `workspaces.create`: time to the returned (already provisioned) workspace, its bytes, then remove it again. */
   const create = (project: string, thread: string) =>

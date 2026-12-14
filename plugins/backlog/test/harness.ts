@@ -8,7 +8,7 @@ import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/mode
 import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin, type WorkspaceJjOptions } from '@notrecode/workspace-jj'
+import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -40,8 +40,8 @@ export interface SessionOptions {
   readonly workspace: string
   readonly turns?: ReadonlyArray<ScriptedStep>
   readonly backlog?: BacklogPluginOptions
-  /** Loads workspace-jj (per-thread JJ workspaces) with these options. */
-  readonly workspaces?: WorkspaceJjOptions
+  /** Loads workspace (per-thread JJ workspaces) with these options. */
+  readonly workspaces?: WorkspaceOptions
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
@@ -64,9 +64,9 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ...(options.workspaces === undefined
       ? []
       : [
-          entry('workspace-jj', () => [
+          entry('workspace', () => [
             withSetupServices<SqlClient.SqlClient, NodeServices.NodeServices>(
-              workspaceJjPlugin({ environment: jjEnvironment, ...options.workspaces }),
+              workspacePlugin({ environment: jjEnvironment, ...options.workspaces }),
               NodeServices.layer,
             ),
           ]),
@@ -104,7 +104,7 @@ export const untilItem = (id: string, ready: (item: Item) => boolean) =>
     )
   })
 
-/** Runs `jj` in a directory for test setup only (workspace-jj has its own adapter). */
+/** Runs `jj` in a directory for test setup only (workspace has its own adapter). */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

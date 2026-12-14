@@ -88,7 +88,7 @@ rather than failing a turn.
 A thread with no workspace is not a thread without pins (C8): the agent loop asks the workspace root and resolves the
 instructions in the thread's scope, so the tools' `installation-root` root answers when no JJ workspace exists for the
 thread and the profile has no project at all. `test/prompt-pins.test.ts` is the proof: a live runtime on a scratch home,
-no `workspace-jj` and no workspace created, one page pinned `inline` into one of two threads — that thread's prompt
+no `workspace` and no workspace created, one page pinned `inline` into one of two threads — that thread's prompt
 carries `Pages pinned into this thread` and the page's text, and the other thread carries neither. The browser half of
 C8 is the co-editing panel (`gn20-spaces-coedit`), not this test.
 

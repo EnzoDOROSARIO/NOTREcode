@@ -866,7 +866,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'checkpoints.list',
-    cli: { capabilities: ['tools', 'workspace-jj', 'checkpoints'], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
     render: {
       _tag: 'Text',
       lines: [
@@ -884,7 +884,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'checkpoints.diff',
     cli: {
-      capabilities: ['tools', 'workspace-jj', 'checkpoints'],
+      capabilities: ['tools', 'workspace', 'checkpoints'],
       flags: { checkpointId: 'checkpoint', 'since.message': 'since-message', 'since.turn': 'since-turn', threadId: 'thread' },
       positional: [threadArgument('threadId')],
     },

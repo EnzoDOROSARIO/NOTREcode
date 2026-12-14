@@ -43,7 +43,7 @@
       "reason": "Serving notrecode's operations to an MCP client and consuming upstream MCP servers are opposite directions that share only the wire Schema. The client's two transports are already chosen by config, so the transport file is the cut line."
     },
     {
-      "plugin": "plugins/workspace-jj",
+      "plugin": "plugins/workspace",
       "verdict": "split",
       "concerns": ["vcs backend", "forge api", "pull request workflow"],
       "reason": "A repository managed by git alone still wants workspace records and pull requests; the jj adapter is one backend of three concerns. The two backends already exist side by side, which is the definition of a seam waiting for an interface."

@@ -16,6 +16,6 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*"
+    "@notrecode/workspace": "workspace:*"
   }
 }

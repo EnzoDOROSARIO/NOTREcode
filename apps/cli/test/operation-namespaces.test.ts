@@ -56,7 +56,7 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   },
   { namespace: 'presence', entries: ['presence', 'threads'], reason: 'the threads store answers who is in a thread; the presence plugin streams it' },
   { namespace: 'processes', entries: ['processes', 'processes-supervisor'], reason: 'one process table, served in-process or by the supervisor daemon' },
-  { namespace: 'projects', entries: ['threads', 'workspace-jj'], reason: 'projects are listed by the thread store; the workspace adds their VCS checkouts' },
+  { namespace: 'projects', entries: ['threads', 'workspace'], reason: 'projects are listed by the thread store; the workspace adds their VCS checkouts' },
   { namespace: 'runs', entries: ['runs', 'tracing'], reason: 'tracing adds `runs.inspect`, the span view of one run' },
   {
     namespace: 'secrets',
@@ -78,6 +78,11 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     namespace: 'web',
     entries: ['web', 'web-app', 'web-auth', 'web-tools'],
     reason: 'the web channel (open, sign in) and, for now, the agent web tools (`web.fetch`, `web.search`)',
+  },
+  {
+    namespace: 'workspace',
+    entries: ['tools', 'workspace'],
+    reason: 'tools defines `workspace.root`, the root the file and shell tools scope to; the workspace plugin implements it and adds `workspace.readRoots`',
   },
   {
     namespace: 'workstream',

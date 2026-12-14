@@ -8,7 +8,7 @@ import { projectChecksPlugin } from '@notrecode/project-checks'
 import type { ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -46,22 +46,22 @@ export interface SessionOptions {
 
 /**
  * One process lifetime on the local runtime profile: scripted models, threads, runs, usage, tools-core, the agent loop,
- * a real JJ workspace per thread (workspace-jj), declared checks, and the best-of plugin configured by the test. No
+ * a real JJ workspace per thread (workspace), declared checks, and the best-of plugin configured by the test. No
  * model is called: the scripted router answers every turn from the request alone.
  */
 export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(options.project), ShellJobs.layer))
-  const workspaces = withSetupServices<SqlClient.SqlClient, NodeServices.NodeServices>(workspaceJjPlugin({ environment: jjEnvironment }), NodeServices.layer)
+  const workspaces = withSetupServices<SqlClient.SqlClient, NodeServices.NodeServices>(workspacePlugin({ environment: jjEnvironment }), NodeServices.layer)
   const entry = (id: string, plugins: () => ReadonlyArray<Plugin<RuntimeServices>>) =>
     builtin({ id, description: id, enabledByDefault: true, config: NoConfig, plugins: () => plugins() })
   const runtime = local({
     project: null,
     pluginLoad: 'off',
     builtins: distribution => [
-      ...distribution.filter(each => each.id !== 'best-of' && each.id !== 'project-checks' && each.id !== 'workspace-jj'),
+      ...distribution.filter(each => each.id !== 'best-of' && each.id !== 'project-checks' && each.id !== 'workspace'),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('tools', () => [tools]),
-      entry('workspace-jj', () => [workspaces]),
+      entry('workspace', () => [workspaces]),
       entry('agent-loop', () => [
         agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'worker', systemPrompt: 'WORKER: attempt the task, answer briefly.', tools: [] }] }),
       ]),
@@ -75,7 +75,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
-/** Runs `jj` for test setup only: workspace-jj has its own adapter, this one prepares a repository. */
+/** Runs `jj` for test setup only: workspace has its own adapter, this one prepares a repository. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

@@ -77,7 +77,7 @@ describe('web: Land from the end of the turn', () => {
           // Only the newest turn offers it.
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-turn-land="offer"]').count()), 1)
           // Beside the conversation the column's Changes card has Land (one home per fact), so the header draws none.
-          yield* seeAttached(page, '[data-part="context-column"] [data-context-card="workspace-jj.changes"] [data-context-action="land"]')
+          yield* seeAttached(page, '[data-part="context-column"] [data-context-card="workspace.changes"] [data-context-action="land"]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('header [data-land]').count()), 0, 'the header leaves Land to the Changes card')
           yield* paths.shoot(page, 'turn-land/desktop-01-offer.png')
           yield* Effect.promise(() => page.locator(`${offer} [data-turn-land-summary]`).click())
@@ -105,7 +105,7 @@ describe('web: Land from the end of the turn', () => {
           yield* waitStep({
             page,
             step: 'the Changes card has nothing left to land',
-            locator: page.locator('[data-context-card="workspace-jj.changes"] [data-context-action="land"]'),
+            locator: page.locator('[data-context-card="workspace.changes"] [data-context-action="land"]'),
             state: 'detached',
           })
           yield* paths.shoot(page, 'turn-land/desktop-04-landed.png')

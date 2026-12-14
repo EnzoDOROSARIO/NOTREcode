@@ -6,8 +6,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { IntegrationEntry } from '../../../plugins/integration-queue/src/contracts.ts'
 import type { ArchiveHold } from '../../../plugins/threads/src/contracts.ts'
 import { threadsArchiveHolds } from '../../../plugins/threads/src/contracts.ts'
-import { workspacesCreate, workspacesList, workspacesRemove, workspacesSnapshot, workspacesStatus } from '../../../plugins/workspace-jj/src/contracts.ts'
-import { asThread, autoWorkspaceKernel, initRepo, services } from '../../../plugins/workspace-jj/test/harness.ts'
+import { workspacesCreate, workspacesList, workspacesRemove, workspacesSnapshot, workspacesStatus } from '../../../plugins/workspace/src/contracts.ts'
+import { asThread, autoWorkspaceKernel, initRepo, services } from '../../../plugins/workspace/test/harness.ts'
 import { minIdleMillis, type RetentionObservation, RetentionReport, retentionOf } from '../retention-preview.ts'
 
 /**
@@ -54,7 +54,7 @@ const entryOf = (overrides: Partial<IntegrationEntry> = {}): IntegrationEntry =>
 
 /** A thread still holding unfinished work, as `threads.archiveHolds` reports it. */
 const snapshotHold: ArchiveHold = {
-  by: 'workspace-jj',
+  by: 'workspace',
   reason: '1 unlanded revision in /srv/workspaces/thread-published-01',
   hint: 'Land them with workspaces.integrate, or drop them with workspaces.remove (force: true), then archive.',
 }
@@ -334,7 +334,7 @@ describe('the removal a retire leads to protects unintegrated work', () => {
         const holds = (yield* kernel.invoke(threadsArchiveHolds, { thread: 'retained' }).pipe(withInvocation(asThread('retained')))).holds
         assert.deepStrictEqual(
           holds.map(hold => hold.by),
-          ['workspace-jj'],
+          ['workspace'],
           'unlanded revisions hold the thread',
         )
 

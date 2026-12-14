@@ -13,8 +13,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace/contracts'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, Record, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -635,7 +635,7 @@ const bootWithTrust = (
     return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command, git: { command: gitCommand }, environment: gitEnvironment }),
+      workspacePlugin({ command, git: { command: gitCommand }, environment: gitEnvironment }),
       toolsCorePlugin(),
       projectChecksPlugin({ checks: [...declared] }),
       trustPeer,

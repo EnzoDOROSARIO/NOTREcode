@@ -49,7 +49,7 @@ copy-on-write metadata for 400 files.
 Two things the fixture had to work around, both measured rather than assumed:
 
 1. **A recipe can never copy `node_modules`.** `defaultCopyExcludes` in
-   [recipe.ts](../../../plugins/workspace-jj/src/recipe.ts) drops it (with `.git`, `.jj`, `.hg`, `.svn`) from every copy glob,
+   [recipe.ts](../../../plugins/workspace/src/recipe.ts) drops it (with `.git`, `.jj`, `.hg`, `.svn`) from every copy glob,
    so `copy: ["node_modules/**"]` matches nothing: the bench's `exclusion` line reports `files: 0, withheld: 0` for it.
    The 200 MB payload is `vendor/` for that reason; a fresh workspace gets its dependencies from `setup`, not from `copy`.
 2. **macOS `cp` has no `--reflink=auto`.** BSD `cp` exits 64 on it and clones with `-c` (clonefile(2)); the script probes

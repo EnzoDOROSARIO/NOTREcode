@@ -36,7 +36,7 @@ import { plansStart } from '../../plugins/plans/src/contracts.ts'
 import { checksGet, type CheckRun } from '../../plugins/project-checks/src/contracts.ts'
 import { activity, runKind } from '../../plugins/runs/src/authoring.ts'
 import { runsGet, runsStart } from '../../plugins/runs/src/contracts.ts'
-import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
+import { workspacesRevision } from '../../plugins/workspace/src/contracts.ts'
 import { Effect, FileSystem, Option, Schema } from 'effect'
 import { proposalOf, type RepairProposal, RepairRefused, type RepairRequest, ReviewedHandback } from './repair-preview.ts'
 

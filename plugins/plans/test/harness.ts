@@ -119,7 +119,7 @@ export const session = <A, E>(input: {
               plugins: () => [projectChecksPlugin({ checks: [...(input.checks?.definitions ?? [])] })],
             }),
             // `checks.run` spawns in the thread's workspace, which a thread of a project-less home has none of: this
-            // fixture says where it works, the way tools-core or workspace-jj does in an installation.
+            // fixture says where it works, the way tools-core or workspace does in an installation.
             builtin({
               id: 'plans-test-workspace',
               description: 'A scratch workspace for the checks a scenario declares.',

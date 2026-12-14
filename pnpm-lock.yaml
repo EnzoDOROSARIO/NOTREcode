@@ -588,9 +588,9 @@ importers:
       '@notrecode/whiteboard':
         specifier: workspace:*
         version: link:../../plugins/whiteboard
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../plugins/workspace-jj
+        version: link:../../plugins/workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -818,9 +818,9 @@ importers:
       '@notrecode/replay-plugin':
         specifier: workspace:*
         version: link:../../plugins/replay
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../plugins/workspace-jj
+        version: link:../../plugins/workspace
       '@xterm/addon-unicode11':
         specifier: 0.9.0
         version: 0.9.0
@@ -1133,9 +1133,9 @@ importers:
       '@notrecode/whiteboard':
         specifier: workspace:*
         version: link:../../plugins/whiteboard
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../plugins/workspace-jj
+        version: link:../../plugins/workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -1716,9 +1716,9 @@ importers:
       '@notrecode/web-auth':
         specifier: workspace:*
         version: link:../../plugins/web-auth
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../plugins/workspace-jj
+        version: link:../../plugins/workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -2294,9 +2294,9 @@ importers:
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../workspace-jj
+        version: link:../../workspace
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../../workstream
@@ -3099,9 +3099,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -3283,9 +3283,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../workspace-jj
+        version: link:../../workspace
 
   plugins/budgets:
     dependencies:
@@ -3704,9 +3704,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -5564,9 +5564,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -5615,9 +5615,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../workspace-jj
+        version: link:../../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -6426,9 +6426,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -6854,9 +6854,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
 
   plugins/project-scripts:
     dependencies:
@@ -7160,9 +7160,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -8082,9 +8082,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../workstream
@@ -8136,9 +8136,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../workspace-jj
+        version: link:../../workspace
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../../workstream
@@ -8307,9 +8307,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace-jj
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -8358,9 +8358,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../workspace-jj
+        version: link:../../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9469,7 +9469,7 @@ importers:
         specifier: workspace:*
         version: link:..
 
-  plugins/workspace-jj:
+  plugins/workspace:
     dependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -9742,9 +9742,9 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
-      '@notrecode/workspace-jj':
+      '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../../plugins/workspace-jj
+        version: link:../../plugins/workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7

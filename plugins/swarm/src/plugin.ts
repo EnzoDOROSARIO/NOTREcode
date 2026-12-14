@@ -21,7 +21,7 @@ import {
   workspacesStack,
   workspacesStackDrop,
   workspacesStackLand,
-} from '@notrecode/workspace-jj/contracts'
+} from '@notrecode/workspace/contracts'
 import { workstreamBoard } from '@notrecode/workstream/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'

@@ -23659,7 +23659,7 @@
                     "hint": "Retry the turn, or archive the thread by hand."
                   },
                   {
-                    "by": "workspace-jj",
+                    "by": "workspace",
                     "reason": "Two revisions are not landed: feat(holds): a panel per thread, and its test.",
                     "hint": "Land them, or abandon them with jj abandon."
                   }
@@ -23692,7 +23692,7 @@
                     "hint": "Retry the turn, or archive the thread by hand."
                   },
                   {
-                    "by": "workspace-jj",
+                    "by": "workspace",
                     "reason": "Two revisions are not landed: feat(holds): a panel per thread, and its test.",
                     "hint": "Land them, or abandon them with jj abandon."
                   }
@@ -36810,11 +36810,11 @@
     ]
   },
   {
-    "plugin": "workspace-jj",
-    "file": "plugins/workspace-jj/ui/scenes.ts",
+    "plugin": "workspace",
+    "file": "plugins/workspace/ui/scenes.ts",
     "scenes": [
       {
-        "id": "workspace-jj-empty",
+        "id": "workspace-empty",
         "label": "No thread workspace yet",
         "state": "empty",
         "viewport": "desktop",
@@ -36832,14 +36832,14 @@
         ]
       },
       {
-        "id": "workspace-jj-loading",
+        "id": "workspace-loading",
         "label": "Reading the workspaces",
         "state": "loading",
         "viewport": "desktop",
         "fixtures": []
       },
       {
-        "id": "workspace-jj-error",
+        "id": "workspace-error",
         "label": "The read failed",
         "state": "error",
         "viewport": "desktop",
@@ -36854,7 +36854,7 @@
         ]
       },
       {
-        "id": "workspace-jj-populated",
+        "id": "workspace-populated",
         "label": "Two projects with what needs you, what is ready, blocked or stale",
         "state": "populated",
         "viewport": "desktop",
@@ -36997,7 +36997,7 @@
         ]
       },
       {
-        "id": "workspace-jj-phone",
+        "id": "workspace-phone",
         "label": "The landing board on a phone",
         "state": "phone",
         "viewport": "phone",

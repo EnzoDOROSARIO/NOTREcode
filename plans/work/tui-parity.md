@@ -28,7 +28,7 @@ TUI screens are generated from plugin contributions (`node tooling/plugin-surfac
 | Composer image attachments, inline `@Image N` chips, thumbnails | 3611200, 5615e8f, 6122143, fe313c8 | ✗ | `apps/tui/src/app/pastes.ts` has no `image`; `timeline.ts` only decodes image parts |
 | Markdown list continues on Enter in the composer | 8180090 | ✗ | `apps/tui/src/app/field.ts` has no list-marker continuation |
 | Thread turn rail scoped and timestamped | cd45146 | ? | `apps/tui/src/app/timeline.ts` timestamps turns; per-turn rail unchecked |
-| VCS graph easier to scan and traverse | 870202e | ? | `plugins/workspace-jj/src/tui/` has `workspaces`/`pull-requests` screens; no graph view found |
+| VCS graph easier to scan and traverse | 870202e | ? | `plugins/workspace/src/tui/` has `workspaces`/`pull-requests` screens; no graph view found |
 | Copying a message copies its annotations and attachments | 4aae721 | ? | no copy-with-annotations path found in `apps/tui/src/app` |
 | Plugin ships a prebuilt Effect UI island outside the page bundle | 2c754ef | n/a | web packaging; no TUI counterpart by design |
 
@@ -68,8 +68,8 @@ cachyos (`CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> ...`); no l
    Test: `apps/tui/test/markdown-list-enter.test.ts` — "Enter continues a Markdown list in the composer".
 
 6. **Turn rail and machine view.** Scope the per-turn rail to the open turn, timestamp it, and give the
-   workspace-jj screen a graph view of the same revisions the web graph draws.
-   Files: `apps/tui/src/app/timeline.ts`, `plugins/workspace-jj/src/tui/graph.ts` (new),
+   workspace screen a graph view of the same revisions the web graph draws.
+   Files: `apps/tui/src/app/timeline.ts`, `plugins/workspace/src/tui/graph.ts` (new),
    `apps/tui/src/app/screens.gen.ts`.
    Test: `apps/tui/test/turn-rail.test.ts` — "the rail's labels belong to the open turn and carry their time";
    `apps/tui/test/revision-graph.test.ts` — "the graph draws a merge revision once, with both parents".

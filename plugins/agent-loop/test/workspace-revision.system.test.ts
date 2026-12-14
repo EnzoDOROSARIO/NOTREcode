@@ -5,8 +5,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsRecord } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesCreate } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '../src/index.ts'
@@ -68,7 +68,7 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
             workspace: dirs.workspace,
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
             turns,
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -135,7 +135,7 @@ describe('run records in a multi-repo thread workspace', () => {
             workspace: dirs.workspace,
             agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
             turns,
-            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment })],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel

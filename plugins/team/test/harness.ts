@@ -7,7 +7,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -141,7 +141,7 @@ export const makeTeamKernel = (options: { readonly workspaces?: boolean; readonl
     const jj = yield* executable('jj')
     const git = yield* executable('git')
     const workspaces =
-      options.workspaces === true ? [workspaceJjPlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin()] : []
+      options.workspaces === true ? [workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment }), toolsCorePlugin()] : []
     const kernel = yield* makeKernelWithBus([threadsPlugin, teamPlugin, ...workspaces, ...(options.extraPlugins ?? [])]).pipe(
       Effect.provideService(LocalInstallation, { identity, url: 'http://127.0.0.1:9' }),
     )

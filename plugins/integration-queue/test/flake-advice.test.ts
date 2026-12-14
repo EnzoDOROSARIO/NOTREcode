@@ -12,7 +12,7 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacePlugin } from '@notrecode/workspace'
 import { Effect, Fiber, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { type IntegrationQueueOptions, integrationsEnqueue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -120,7 +120,7 @@ const boot = (
     return yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command, git: { command: git }, environment }),
+      workspacePlugin({ command, git: { command: git }, environment }),
       toolsCorePlugin(),
       projectChecksPlugin({ checks: [...declared] }),
       rulesJudge({ asked, verdict, reason }),

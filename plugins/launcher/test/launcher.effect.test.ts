@@ -9,7 +9,7 @@ import { FocusSearch, LauncherMessage, LauncherNoDeps, LoadViews, Refine } from 
 const views = [
   { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
   { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
-  { kind: 'vcs-history', title: 'Version control', description: null, icon: null, plugin: 'workspace-jj', count: 0, tone: 'accent' as const },
+  { kind: 'vcs-history', title: 'Version control', description: null, icon: null, plugin: 'workspace', count: 0, tone: 'accent' as const },
 ]
 
 /** The new tab's launcher (owner round 8, item 6). */
@@ -78,7 +78,7 @@ describe('the launcher', () => {
       s.expectExact(Refine.make())
       s.expect(Locator.attr('data-launcher-skeleton')).toBeAbsent()
       s.expect(Locator.attr('data-launcher-view', 'vcs-history')).toExist()
-      s.resolve(Refine, LauncherMessage.Refined({ off: ['workspace-jj'], counts: [{ kind: 'usage', count: 4 }] }))
+      s.resolve(Refine, LauncherMessage.Refined({ off: ['workspace'], counts: [{ kind: 'usage', count: 4 }] }))
       s.expect(Locator.attr('data-launcher-view', 'vcs-history')).toBeAbsent()
       s.expect(Locator.attr('data-launcher-count', 'usage')).toHaveText('4')
     }),

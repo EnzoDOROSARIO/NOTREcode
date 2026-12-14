@@ -1,0 +1,500 @@
+{
+  "plugin": "workspace",
+  "features": [
+    {
+      "id": "workspace",
+      "title": "One workspace per thread, beside the project",
+      "summary": "Each thread gets its own JJ (or git) workspace beside the project on a branch from `main`, so parallel agents never edit the same checkout; the file and shell tools resolve inside it automatically, and a thread without one says so. Try `notre workspaces create <thread> --base main`, the Workspaces panel, or `/workspaces` in the TUI.",
+      "surfaces": ["web", "tui", "cli", "agent"],
+      "operations": ["workspaces.create", "workspaces.get", "workspaces.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.test.ts",
+          "test": "queries read what was recorded; a thread without a workspace is WorkspaceNotFound"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.test.ts",
+          "test": "workspace.root serves the calling thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.test.ts",
+          "test": "create refuses a known thread and a missing project before it touches JJ"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: a row names its thread, what it holds, how far main moved past it, its state and why"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-workspaces.test.ts",
+          "test": "lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workspaces-multirepo.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-02-rows-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-02-rows-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "landing-board",
+      "title": "See every project and what to land",
+      "summary": "The Workspaces panel groups every thread workspace by project: each section folds, its header counts what needs you, is ready, blocked or stale, and lands all ready ones behind a confirmation; each row says what it holds, how far main moved past it, its state and why, with Land, its Review and its thread. A project's Auto lands each thread when it is ready and its checks passed. From a terminal: `notre ops run workspaces.landing`.",
+      "surfaces": ["web", "agent"],
+      "operations": ["workspaces.landing", "workspaces.landAll", "workspaces.autoLand", "workspaces.landReady"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/landing-model.test.ts",
+          "test": "a question or an approval waiting on the person outranks every blocker"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: one section per project, its counts in its header, the one that needs you first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "two panels keep their own state: folding, filtering and a diff in one leave the other as it was"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/landing.system.test.ts",
+          "test": "Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r50-land/after-1280.png",
+          "phone": "apps/web/artifacts/r50-land/after-390.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["workspace-populated", "workspace-phone", "workspace-empty", "workspace-loading", "workspace-error"],
+          "screenshots": [
+            "apps/web/artifacts/r50-land/after-1280.png",
+            "apps/web/artifacts/r50-land/after-390.png",
+            "apps/web/artifacts/r50-land/after-folded-ready-1280.png",
+            "apps/web/artifacts/r50-land/after-folded-ready-390.png",
+            "apps/web/artifacts/r50-land/after-land-all-confirm-390.png"
+          ],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "status",
+      "title": "See the workspace's revision and the patch it holds",
+      "summary": "Status reports the working-copy state and every revision above the base, and the diff reads the thread's whole change as a git patch with a byte cap that cuts at a file boundary. The panel shows the patch under the rows; an empty one says nothing changed instead of drawing an empty block.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["workspaces.status", "workspaces.diff", "workspaces.revision"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.system.test.ts",
+          "test": "a thread workspace lives beside the project; snapshot and status report its revision, and workspace.root points at it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: the ⋯ menu shows the diff, copies the path, and Remove asks first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: Land shows on ready rows, Land anyway on stale ones, and on nothing that cannot land"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-03-diff-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-03-diff-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "integrate",
+      "title": "Land a thread's work on main, or see what conflicts",
+      "summary": "Integrate rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. It asks before rebasing; run `notre workspaces integrate <thread>`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["workspaces.snapshot", "workspaces.integrate"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.system.test.ts",
+          "test": "integrate rebases the workspace onto main, advances main and is up to date afterwards"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.system.test.ts",
+          "test": "integrate with land false rebases and stops, then lands with expectedBaseCommits or refuses a base that moved"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: Land asks first, Cancel lands nothing, and a confirmation lands that one workspace then reads again"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workspaces-multirepo.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Remove a workspace, refusing unintegrated work",
+      "summary": "Removal needs an explicit confirm, refuses a workspace that still holds unintegrated changes unless forced, and deletes the folder and its record only once; the TUI arms it on the first `x` and runs it on the second. `notre workspaces remove <thread> --yes` does the same.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["workspaces.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.test.ts",
+          "test": "removal needs an explicit confirm and refuses a workspace whose folder is gone unless forced"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces.system.test.ts",
+          "test": "a conflicting change is reported and leaves main alone; remove needs confirm and refuses unintegrated work"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/multirepo.system.test.ts",
+          "test": "unintegrated work in any repository blocks an unforced removal and names the repository"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: the ⋯ menu shows the diff, copies the path, and Remove asks first"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/workspaces-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "recipe",
+      "title": "A recipe prepares every workspace the same way",
+      "summary": "`.notrecode/workspace.json` names the ports, environment and ignored files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. A match holding a secret (`.env` with values in it, a private key) is withheld and listed, and only `\"allowSecrets\": true` carries it. A project the runtime does not trust keeps its workspace but not its commands: `setup` and `env` are withheld with the `notre trust grant` that loads them, so cloning a repository cannot run its shell. Preview it with `notre workspaces recipe`.",
+      "surfaces": ["agent"],
+      "operations": ["workspaces.recipe", "workspaces.create"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/recipe-trust.test.ts",
+          "test": "withholds the setup commands and the environment, and names the command that loads them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/recipe.test.ts",
+          "test": "allocates the lowest free slot so a removed workspace frees its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/recipe.test.ts",
+          "test": "offsets every named port by the slot and exports the same names processes.start uses"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/recipe.system.test.ts",
+          "test": "a new workspace carries only the ignored files the recipe selects, and never `.env` or a key file"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/recipe.system.test.ts",
+          "test": "create copies the untracked files, exports the port slot to setup, and a second workspace gets the next slot"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/recipe.system.test.ts",
+          "test": "preview reports what create would do; a broken recipe fails before JJ runs; removal frees the slot"
+        }
+      ]
+    },
+    {
+      "id": "multi-repo",
+      "title": "A workspace that spans repositories, including plain git",
+      "summary": "A project can be a git repository with submodules, a `.code-workspace` file or a folder of repositories: the thread gets one worktree per member on its branch, on jj where the repository has it and as a git worktree where it does not, and every operation reports per repository.",
+      "surfaces": ["agent"],
+      "operations": ["workspaces.project", "workspaces.create"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/project.test.ts",
+          "test": "a .code-workspace file names its repositories, tolerates comments, and reports non-repository folders"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/git.system.test.ts",
+          "test": "a git repository without JJ gets a git worktree on the thread branch; snapshot, diff, integrate and remove"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/multirepo.system.test.ts",
+          "test": "one workspace branches every repository: a turn edits two, diff and integrate cover all of them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/multirepo.system.test.ts",
+          "test": "a conflicting rebase in one repository stops its base and is reported per repository"
+        }
+      ]
+    },
+    {
+      "id": "pull-requests",
+      "title": "Publish a thread workspace branch as a pull request, opt-in",
+      "summary": "thread.pullRequest.open publishes the workspace branch on GitHub after confirm: true, thread.pullRequest.list shows the repository pull requests, and workspaces.forgeInspection reports the origin, the branch and whether the working copy is clean. Off until the installation sets workspace.pullRequests.secret to a secret:ALIAS: without it both operations refuse with that config command. The token is resolved server-side, never returned, and no test reaches the network.",
+      "surfaces": ["agent"],
+      "operations": ["thread.pullRequest.open", "thread.pullRequest.list", "workspaces.forgeInspection"],
+      "settings": ["workspace.pullRequests.secret", "workspace.pullRequests.apiBase"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/github-forge.test.ts",
+          "test": "lists and creates pull requests against the recorded fixture, never the network"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/pull-request-contracts.test.ts",
+          "test": "requires the explicit opt-in field, with no default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/pull-requests.system.test.ts",
+          "test": "opens then lists a pull request for the thread workspace against the recorded fixture"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/pull-requests.system.test.ts",
+          "test": "refuses a missing token before any request and names the secrets command"
+        }
+      ]
+    },
+    {
+      "id": "stack",
+      "title": "Stack several threads on one scratch bookmark",
+      "summary": "workspaces.stack rebases several threads' revisions in queue order onto one local scratch bookmark that starts at the base, so a single gate run sees them all; a unit that conflicts with the stack is moved back onto the base and reported with its conflicts. workspaces.stackLand advances the base to one revision of the stack, refusing a base that moved, and workspaces.stackDrop deletes the bookmark. JJ only: a multi-repo project or a git base is refused with the way out.",
+      "surfaces": ["agent", "server"],
+      "operations": ["workspaces.stack", "workspaces.stackLand", "workspaces.stackDrop"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "lands a batch of four entries in one gate run, on a stack that leaves no bookmark behind"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "takes a conflicting entry out of the batch and lands it alone afterwards"
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "title": "The VCS graph: a git or jj repository's revision graph, with Fetch, Push and its writes",
+      "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace chips filled with their lane's colour and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description after an italic \"(empty)\" when it changes nothing, its age and its change id with the unique prefix in bold; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Its repository is the one picked in its picker, which stays (in the address bar, per panel, through a reload, the phone layout and Back) until Follow focused thread clears it; else the thread the page acts on, followed as focus moves; with no thread focused it reads nothing and says so. Try `notre vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",
+      "surfaces": ["web", "cli", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": [],
+          "screenshots": [
+            "apps/web/artifacts/vcs-history/desktop-01-rows.png",
+            "apps/web/artifacts/vcs-history/phone-01-rows.png",
+            "apps/web/artifacts/vcs-history/desktop-02-details.png",
+            "apps/web/artifacts/vcs-history/phone-02-details.png",
+            "apps/web/artifacts/vcs-graph/desktop-01-rows.png",
+            "apps/web/artifacts/vcs-graph/phone-01-rows.png",
+            "apps/web/artifacts/vcs-graph/desktop-03-patch.png",
+            "apps/web/artifacts/vcs-graph/phone-03-patch.png",
+            "apps/web/artifacts/vcs-graph/desktop-06-confirm-branch.png",
+            "apps/web/artifacts/vcs-graph/desktop-00-no-thread.png",
+            "apps/web/artifacts/vcs-graph/phone-00-no-thread.png",
+            "apps/web/artifacts/vcs-r13/desktop-04-follows-focused.png",
+            "apps/web/artifacts/vcs-r13/desktop-05-picker-follow.png",
+            "apps/web/artifacts/vcs-r13/desktop-06-picked-sticks.png",
+            "apps/web/artifacts/vcs-r13/phone-02-picked-sticks.png"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/vcs-history.txt"]
+        }
+      },
+      "operations": ["vcs.log", "vcs.show", "vcs.diff", "vcs.fetch", "vcs.push", "vcs.undo", "vcs.bookmark.set", "vcs.tag.set", "vcs.revert"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/vcs-follow.system.test.ts",
+          "test": "focus A reads A, focus B reads B; a picked C stays while A is focused, after a reload and on a phone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "story: a pick sticks while another thread is focused, goes into the address bar, and Follow focused thread clears it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "jj: revisions, bookmarks, workspace @, empty flags and the lanes of a fork and its merge"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "jj: push and fetch against a remote, then undo the last operation"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "git: branches, remote branches, tags, worktrees, empty commits and the lanes of a merge; undo refuses"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "git: uncommitted changes are the top row @ with their files and patches; branch, tag and revert write, jj-only rewrites refuse"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-history.system.test.ts",
+          "test": "jj backend off: a colocated checkout reads through git"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: a git repository shows the git badge and leaves out Undo and the jj-only rewrites, never dimmed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: every revision is a row with its lanes, badges, an italic (empty), its age and its change id"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: two panels keep their own search and selection (writing plugins, rule 7)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-history.effect.test.ts",
+          "test": "scene: a dragged revision shows the rebase in words under the target row; Cancel and Escape run nothing, the verb rebases"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/vcs-history.system.test.ts",
+          "test": "the rail offers it, the palette opens it, and its rows, landmarks and details come from the repository"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/vcs-graph.system.test.ts",
+          "test": "a plain git project: the git badge, uncommitted changes on top, refs as badges, a commit and its patch; a branch made and moved after the confirm"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/vcs-history.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/vcs-history/desktop-01-rows.png",
+          "phone": "apps/web/artifacts/vcs-history/phone-01-rows.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/vcs-graph/desktop-01-rows.png",
+          "phone": "apps/web/artifacts/vcs-graph/phone-01-rows.png"
+        }
+      ]
+    },
+    {
+      "id": "start-where",
+      "title": "Where a new thread works: in the folder or a new workspace",
+      "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, or a new jj workspace or git worktree from a bookmark or branch. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `notre workspaces start-options --project <path>`, `notre workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["workspaces.startOptions", "workspaces.startDefault", "workspaces.startThread"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/start.system.test.ts",
+          "test": "a jj project offers its bookmarks, defaults to the folder and remembers a new workspace"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/start.system.test.ts",
+          "test": "starts a thread in a fresh workspace of the project, from the picked base"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/start.system.test.ts",
+          "test": "a folder no workspace can come from archives the thread it created and says why"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/start-bar.effect.test.ts",
+          "test": "a base picks a new workspace from it and remembers it for the folder, on the chosen machine"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/new-thread-start.system.test.ts",
+          "test": "picks a git folder and New worktree from a branch: the thread runs in a fresh worktree of that repository"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workspaces-start.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/new-thread-r13/desktop-02-where-menu.png",
+          "phone": "apps/web/artifacts/new-thread-r13/phone-02-where-sheet.png"
+        }
+      ]
+    },
+    {
+      "id": "clone-repository",
+      "title": "Clone a repository as a new project",
+      "summary": "The new-thread page's folder picker offers Clone a repository… (or Clone <url> for a pasted address): a clone URL or a GitHub owner/repo, the new folder and jj or git, then the clone's own progress, and the cloned folder becomes a known project and the page's folder, here or on a paired server. Try `notre projects clone owner/repo ~/dev/repo --vcs jj`.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["projects.clone", "projects.cloneProgress"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/clone.system.test.ts",
+          "test": "clones a repository with jj into a new folder and adds it to the known projects"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/clone.system.test.ts",
+          "test": "refuses a folder that exists, and a failed clone leaves no folder behind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/clone-dialog.effect.test.ts",
+          "test": "names the folder after the repository, clones it with jj on the chosen machine and hands back the folder"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/r21-clone-dialog-desktop.png",
+          "phone": "apps/web/artifacts/r21-clone-dialog-phone.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/projects-clone.txt"
+        }
+      ]
+    }
+  ]
+}

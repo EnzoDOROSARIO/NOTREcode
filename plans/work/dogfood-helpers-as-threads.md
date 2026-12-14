@@ -16,7 +16,7 @@ starting with the web-ux lead's helpers.
 1. A scratch `NOTRECODE_HOME` (golden rule 18), `notre serve --port 0`, the CLI built with
    `node apps/cli/build.ts --no-binaries` (the bundled path, AGENTS.md toolchain rule 10).
 2. One helper brief at a time (`thread-410c9f/.tmp/owner-ux-2026-12-02/briefs/*.md`), the same rules file, its own jj
-   workspace on `main@origin` through `workspace-jj`.
+   workspace on `main@origin` through `workspace`.
 3. The model through an official CLI account (golden rule 7): Opus through Claude, Sol through Codex.
 4. The DSH lead reads the thread's result and lands it exactly as a DSH helper's.
 
@@ -45,7 +45,7 @@ Tooltip row), its diff was correct, but main had fixed the same row in a review 
 | - | --- | -------- | ---------- | ---- | ----- |
 | G1 | `notre chat` printed only `[tool …]` lines for an external runtime: no answer, no line end | DF-a `chat.log` | agent-runtimes publishes `TextDelta` (stamped with the posted step) and `TurnFinished`; the CLI waits for it for every runtime | S | fixed `ksswrkprmyrr` |
 | G2 | Delegating took three calls (`threads new`, `approvals set-mode`, `chat`): only `-p` had `--permission-mode`, and `-p --detach` reaches the shared terminal server, never a `notre serve --port 0` | `--detach needs a running shared server` | `notre chat --permission-mode` | S | fixed `typwxyuunxot` |
-| G3 | A thread workspace has no `node_modules`: the helper spent 21.5 s on `pnpm install` because the brief told it to | DF-a seq 13 | a repo `.notrecode/workspace.json` with `setup: ["pnpm install --frozen-lockfile --prefer-offline"]` (workspace-jj recipe; runs only after `notre trust grant`) | S | fixed: `.notrecode/workspace.json` (DF5) |
+| G3 | A thread workspace has no `node_modules`: the helper spent 21.5 s on `pnpm install` because the brief told it to | DF-a seq 13 | a repo `.notrecode/workspace.json` with `setup: ["pnpm install --frozen-lockfile --prefer-offline"]` (workspace recipe; runs only after `notre trust grant`) | S | fixed: `.notrecode/workspace.json` (DF5) |
 | G4 | `agent-runtimes` is off on a fresh home; `accounts adopt` does not say so, and `agents list` shows no `opencode` until it is on | `plugins list`: `○ agent-runtimes disabled` | adopt's result (and `notre setup`) names `notre plugins enable agent-runtimes` | S | open |
 | G5 | `accounts status` on OpenCode answers `unknown`: `opencode auth list --standalone` took 6.6 s cold against the 5 s `probeTimeoutMs` | status detail "did not answer within 5s" | ai-accounts `probeTimeoutMs` default 15 s, or a cold-start allowance | S | open |
 | G6 | `notre usage thread` says `0 turn(s) · cache hit 775%` for an external turn | DF-a | observability `usage.thread`: count external runs as turns, cap the hit rate at reads ÷ input | S | open (`usage-lines.ts` caps at 100%; `usage.thread` still uncapped) |

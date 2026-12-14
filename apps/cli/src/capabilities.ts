@@ -8,7 +8,7 @@ export const capabilities = [
   'tools',
   'instructions',
   'memory',
-  'workspace-jj',
+  'workspace',
   'checkpoints',
   'processes',
   'code-intel',

@@ -4,7 +4,7 @@
 # picks the one that runs a push; on the other every job after `changes` skips (plans/work/ci-providers.md).
 #
 # Toolchain pins: Node from `.node-version`, pnpm from `packageManager` (so pnpm 12 and the lockfile cannot drift apart),
-# Bun from `apps/cli/build.ts`'s compile target, jj from the release the `workspace-jj` and `checkpoints` tests drive.
+# Bun from `apps/cli/build.ts`'s compile target, jj from the release the `workspace` and `checkpoints` tests drive.
 name: ci
 
 on:

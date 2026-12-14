@@ -170,7 +170,7 @@
     },
     {
       "kind": "panel",
-      "plugin": "workspace-jj",
+      "plugin": "workspace",
       "id": "pull-request",
       "title": "Pull request",
       "threadView": true
@@ -254,7 +254,7 @@
     },
     {
       "kind": "panel",
-      "plugin": "workspace-jj",
+      "plugin": "workspace",
       "id": "vcs-history",
       "title": "VCS graph",
       "threadView": false
@@ -275,7 +275,7 @@
     },
     {
       "kind": "panel",
-      "plugin": "workspace-jj",
+      "plugin": "workspace",
       "id": "workspaces",
       "title": "Workspaces",
       "threadView": false
@@ -3180,7 +3180,7 @@
         ]
       }
     },
-    "workspace-jj/clone-repository": {
+    "workspace/clone-repository": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/projects.clone.txt",
@@ -3201,7 +3201,7 @@
         ]
       }
     },
-    "workspace-jj/integrate": {
+    "workspace/integrate": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/workspaces.snapshot.txt",
@@ -3222,7 +3222,7 @@
         ]
       }
     },
-    "workspace-jj/remove": {
+    "workspace/remove": {
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
@@ -3233,7 +3233,7 @@
         ]
       }
     },
-    "workspace-jj/start-where": {
+    "workspace/start-where": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/workspaces.startOptions.txt",
@@ -3256,7 +3256,7 @@
         ]
       }
     },
-    "workspace-jj/status": {
+    "workspace/status": {
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-vcs-history-desktop.webp",
@@ -3267,7 +3267,7 @@
         ]
       }
     },
-    "workspace-jj/workspace": {
+    "workspace/workspace": {
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/workspaces.create.txt",

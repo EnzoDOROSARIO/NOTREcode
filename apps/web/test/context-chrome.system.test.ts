@@ -213,7 +213,7 @@ describe("web: the context column's chrome", () => {
           const page = yield* open(desktop)
           const thread = yield* fixture(page, project)
           yield* openThread(page, desktop, thread)
-          const changes = `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="workspace-jj.changes"]`
+          const changes = `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="workspace.changes"]`
           yield* seeAttached(page, `${changes} [data-context-place="review"]`)
           yield* seeAttached(page, `[data-thread-panel="${thread}"] header #diff-stat`)
           yield* seeAttached(page, `[data-thread-panel="${thread}"] header [data-share="open"]`)

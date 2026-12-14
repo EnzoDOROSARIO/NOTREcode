@@ -12,8 +12,8 @@ import { SqlitePlatform } from '../../../plugins/storage-sqlite/src/index.ts'
 import { threadsPlugin } from '../../../plugins/threads/src/index.ts'
 import { messagesList, threadsCreate } from '../../../plugins/threads/src/contracts.ts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '../../../plugins/tools-core/src/index.ts'
-import { workspaceJjPlugin } from '../../../plugins/workspace-jj/src/index.ts'
-import { workspacesCreate, workspacesRevision, workspacesSnapshot } from '../../../plugins/workspace-jj/src/contracts.ts'
+import { workspacePlugin } from '../../../plugins/workspace/src/index.ts'
+import { workspacesCreate, workspacesRevision, workspacesSnapshot } from '../../../plugins/workspace/src/contracts.ts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Layer, Path, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -33,7 +33,7 @@ import { fleetOrdersRepair, notreRepairPlugin, repairRecordFileOf, RepairRecord,
  * guest and an unrelated peer are denied before anything is created; the owner's approval runs exactly one scripted
  * round, and nothing is enqueued, pushed or landed by the tool.
  *
- * The kernel is the products' own: runs, threads, a real `workspace-jj`, the project's checks, the queue that refuses the
+ * The kernel is the products' own: runs, threads, a real `workspace`, the project's checks, the queue that refuses the
  * entry, the plans engine, the agent loop with a scripted model, budgets, and this plugin. 180 s bounds a hang; nothing
  * here asserts anything about speed.
  */
@@ -136,7 +136,7 @@ const boot = (input: { readonly filename: string; readonly calls: { count: numbe
     const kernel = yield* makeKernelWithBus([
       runsPlugin(),
       threadsPlugin,
-      workspaceJjPlugin({ command, git: { command: git }, environment: gitEnvironment }),
+      workspacePlugin({ command, git: { command: git }, environment: gitEnvironment }),
       toolsCorePlugin(),
       projectChecksPlugin({ checks: [failingCheck] }),
       modelsPlugin(),

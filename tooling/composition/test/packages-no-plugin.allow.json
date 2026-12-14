@@ -56,7 +56,7 @@
     "packages/runtime → @notrecode/triggers",
     "packages/runtime → @notrecode/web-app",
     "packages/runtime → @notrecode/web-auth",
-    "packages/runtime → @notrecode/workspace-jj",
+    "packages/runtime → @notrecode/workspace",
     "packages/sdk → @notrecode/agent-loop",
     "packages/sdk → @notrecode/config",
     "packages/sdk → @notrecode/mcp",

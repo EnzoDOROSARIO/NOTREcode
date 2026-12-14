@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { fill, foldContextColumn, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * DSH's top bar over the thread (owner round 4, r4-img8): the workspace chip (workspace-jj's header item) names where the
+ * DSH's top bar over the thread (owner round 4, r4-img8): the workspace chip (workspace's header item) names where the
  * thread works and opens its history; the bar ends with the right panel's toggle.
  */
 
@@ -41,8 +41,8 @@ describe("web: DSH's top bar over the thread", () => {
           yield* seeText(page, '#messages', 'Hi.')
           // The header names the model the thread runs on (owner round 8; ai-accounts' route chip), re-read once the answer landed.
           yield* Effect.promise(() => page.locator('[data-route-chip="scripted/default"]').waitFor({ timeout: 15_000 }))
-          // A thread with no workspace of its own (it works in the project): workspace-jj's chip draws nothing.
-          yield* seeAttached(page, '[data-wb-slot-item="workspace-jj.chip"] [data-workspace-chip="none"]')
+          // A thread with no workspace of its own (it works in the project): workspace's chip draws nothing.
+          yield* seeAttached(page, '[data-wb-slot-item="workspace.chip"] [data-workspace-chip="none"]')
           yield* paths.shoot(page, 'web-thread-ux/top-bar-desktop.png')
 
           // The ⋯ opens the thread tab's own menu (pin, rename, status, copy, mention…) under itself.

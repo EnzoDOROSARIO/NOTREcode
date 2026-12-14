@@ -6,7 +6,7 @@ import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { type Review, reviewsAccept } from '@notrecode/reviews/contracts'
-import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@notrecode/workspace-jj/contracts'
+import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Semaphore } from 'effect'
 import { type BoardShape, BoardRules } from './board.ts'
 
@@ -937,7 +937,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   const operationLoaded = (id: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(id)), Option.isSome))
 
   /**
-   * The attempt's JJ workspace path, or null. A workspace that workspace-jj already provisioned for the new thread
+   * The attempt's JJ workspace path, or null. A workspace that workspace already provisioned for the new thread
    * (its `autoWorkspace` wraps `threads.create`) is the attempt's: creating a second one would fail with
    * WorkspaceExists, and ignoring it would leave the item without the workspace its tools run in.
    */
@@ -1196,7 +1196,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     Effect.gen(function* () {
       if (given !== null) return given
       if (!(yield* operationLoaded(workspacesIntegrate.id)))
-        return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded, so nothing was integrated' } satisfies Integration
+        return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace is not loaded, so nothing was integrated' } satisfies Integration
       const kernel = yield* Kernel
       const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: threadId }))
 

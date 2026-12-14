@@ -43,7 +43,7 @@ export const ThreadDiff = Schema.Struct({
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
   repos: Schema.Array(ThreadDiffRepo),
   truncated: Schema.Boolean,
-  /** Why `source` is `none`: what to run to get a workspace, or that workspace-jj is not loaded. */
+  /** Why `source` is `none`: what to run to get a workspace, or that workspace is not loaded. */
   note: Schema.NullOr(Schema.String),
 })
 export type ThreadDiff = typeof ThreadDiff.Type

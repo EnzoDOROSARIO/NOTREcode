@@ -36,7 +36,7 @@ const ColumnHandle = Component.lazy('ColumnHandle', () => import('@notrecode/web
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
-const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
+const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace/clone-dialog').then(module => module.CloneDialog))
 const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('@notrecode/web-app/add-machine').then(module => module.AddMachineDialog))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const Scrubber = Component.lazy('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))

@@ -118,7 +118,7 @@
     "plugins/web-tools/src/index.ts": "plugin entry `@notrecode/web-tools` forwards values from 3 modules; 2 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/webmcp/src/index.ts": "plugin entry `@notrecode/webmcp` forwards values from 5 modules; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workflows/src/index.ts": "plugin entry `@notrecode/workflows` forwards values from 3 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/workspace-jj/src/contracts.ts": "package subpath `@notrecode/workspace-jj/contracts` forwards values from 2 modules; 31 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
+    "plugins/workspace/src/contracts.ts": "package subpath `@notrecode/workspace/contracts` forwards values from 2 modules; 31 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workstream/src/index.ts": "plugin entry `@notrecode/workstream` forwards values from 10 modules; 16 files import it, each needs its own subpath export and a rewrite: not mechanical in this line"
   }
 }

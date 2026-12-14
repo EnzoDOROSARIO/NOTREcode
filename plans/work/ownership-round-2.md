@@ -66,7 +66,7 @@ security primitives (approval grants, delegation chain).
 | W2 | `core:review` card | `shell/thread/thread-regions.ts:79`, `thread-panel-part.ts:891` | reviews |
 | W3 | `core:plan`, `core:context` | `thread-regions.ts:85,92`, `thread-panel-part.ts:825,841` | agent-loop |
 | W4 | `core:live`, `core:reminders`, `core:queue` | `thread-regions.ts:94-96`, `thread-panel-part.ts:734-757` | processes+delegation, triggers, agent-loop |
-| W5 | `core:meter` location half | `thread-regions.ts:97`, `thread-panel-part.ts:861` | workspace-jj |
+| W5 | `core:meter` location half | `thread-regions.ts:97`, `thread-panel-part.ts:861` | workspace |
 | W6 | `syncDraftKind` | `shell/plugin-contributions.ts:32` | drafts |
 | W7 | backup and health islands | `effect-ui/islands.ts:37-50` | R1's backup, observability |
 | W8 | thread list, new-thread page, `thread` panel | PP8 | threads / `thread-ui` |
@@ -87,7 +87,7 @@ Ranked by user value (what a person or plugin author can do afterwards), with di
 `packages/runtime/test/exposure-owner.test.ts` boots the default profile with `mcp` off and asserts `tools.exposed`
 still lists `threads.list`. (b) Then per plugin group, one revision each: cut that group's rows from
 `harness-exposures.ts` into the owner's `exposeTools(...)` in its `plugin.ts`, unchanged. Order: runs, threads, accounts
-(ai-accounts), vcs/workspaces (workspace-jj), inbox, then the rest. Proof each step: `node --run regen -- --check`
+(ai-accounts), vcs/workspaces (workspace), inbox, then the rest. Proof each step: `node --run regen -- --check`
 (the CLI snapshot `builtin-operations.gen.ts` is byte-identical), `plugins/mcp/test/render.test.ts`,
 `apps/cli/test/render-parity.test.ts`, `pnpm run audit` reports no unclassified op. Ends with `harness-exposures.ts`
 deleted.

@@ -1185,7 +1185,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bworktrees?\b/i, /\bjj\b/i, /\bjujutsu\b/i, /^-w\b/i],
     operations: ['workspaces.'],
     curated: {
-      notrecode: yes('plugins/workspace-jj with recipes'),
+      notrecode: yes('plugins/workspace with recipes'),
       t3code: yes('source-control packages'),
       opencode: yes('worktree.ts, `run --worktree`'),
       dsh: yes('jj thread workspaces'),
@@ -1706,7 +1706,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcommit trailers?\b/i, /\bthread trailer\b/i, /\bNotrecode-Thread\b/, /\bAmp-Thread-ID\b/],
     curated: {
       notrecode: yes(
-        'plugins/team + plugins/workspace-jj: `Notrecode-Thread: notre://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `notre thread-of <commit>`',
+        'plugins/team + plugins/workspace: `Notrecode-Thread: notre://…` on `workspaces.snapshot`/`integrate`, `team.commitTrailers` on/off, `notre thread-of <commit>`',
       ),
       amp: yes(
         '`Amp-Thread-ID: <thread-url>` on every agent commit, on by default; `AMP_DISABLE_AMP_THREAD_TRAILER=1` turns it off (ampcode.com/docs/cli/settings, /docs/github)',

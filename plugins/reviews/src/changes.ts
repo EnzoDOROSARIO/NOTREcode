@@ -1,6 +1,6 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
-import { workspacesDiff } from '@notrecode/workspace-jj/contracts'
+import { workspacesDiff } from '@notrecode/workspace/contracts'
 import { Effect, Hash, Option, Schema } from 'effect'
 import type { ChangeSet, CommandRun, DiffFile } from './contracts.ts'
 import type { ThreadDiff } from './thread-diff.ts'
@@ -119,7 +119,7 @@ const threadChanges = Effect.fn('thread changes')(function* (input: { readonly t
     return {
       ...empty,
       source: 'none',
-      note: 'workspace-jj is not loaded: a thread needs its own workspace, so its change set cannot be read.',
+      note: 'workspace is not loaded: a thread needs its own workspace, so its change set cannot be read.',
     } satisfies ThreadChanges
   const outcome = yield* Effect.result(kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }))
   if (outcome._tag === 'Failure') {

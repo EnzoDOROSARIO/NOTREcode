@@ -14,7 +14,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace-jj/contracts'
+import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
@@ -407,7 +407,7 @@ describe('checks operations', () => {
     10_000,
   )
 
-  it.live('a passed after-turn run asks workspace-jj to land the commit it covered; a failed one asks nothing', () =>
+  it.live('a passed after-turn run asks workspace to land the commit it covered; a failed one asks nothing', () =>
     Effect.gen(function* () {
       const asked = yield* Ref.make<ReadonlyArray<{ readonly thread: string; readonly checkedCommit: string }>>([])
       const lander = definePlugin({

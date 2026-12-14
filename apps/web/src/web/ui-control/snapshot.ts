@@ -273,7 +273,7 @@ const shellLists: ReadonlyArray<WebListProvider> = [
   // Where the new thread will run: its folder (`none` for a plain chat), its place and its machine.
   onTab({ plugin: 'threads', list: WebItems.folder, rows: beforeThread(view => current(view.project === '' ? 'none' : view.project)) }),
   onTab({
-    plugin: 'workspace-jj',
+    plugin: 'workspace',
     list: WebItems.where,
     rows: beforeThread(view => current(view.start.mode === 'workspace' ? `workspace:${view.start.base}` : 'folder')),
   }),

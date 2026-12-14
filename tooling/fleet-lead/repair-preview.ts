@@ -32,7 +32,7 @@ import { IntegrationEntry } from '../../plugins/integration-queue/src/contracts.
 import { type PlanDefinition, PlanDefinition as PlanDefinitionSchema } from '../../plugins/plans/src/contracts.ts'
 import { CheckRun } from '../../plugins/project-checks/src/contracts.ts'
 import { ParticipantRef } from '../../plugins/threads/src/contracts.ts'
-import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
+import { workspacesRevision } from '../../plugins/workspace/src/contracts.ts'
 
 /**
  * R22's reviewed hand-back, as the operator records it: the order key the packet carried, the exact paths the order

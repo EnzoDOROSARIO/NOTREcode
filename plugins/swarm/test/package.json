@@ -19,7 +19,7 @@
     "@notrecode/swarm": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "@notrecode/workstream": "workspace:*"
   }
 }

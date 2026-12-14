@@ -1,0 +1,140 @@
+{
+  "name": "@notrecode/workspace",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./jj": "./src/jj.ts",
+    "./notification": "./src/notification.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/pull-request": "./src/ui/pull-request.ts",
+    "./ui/thread-pr-chip": "./src/ui/thread-pr-chip.ts",
+    "./ui/vcs-history": "./src/ui/vcs-history.ts",
+    "./ui/workspaces": "./src/ui/workspaces.ts",
+    "./cli/workspaces": "./src/cli/workspaces.ts",
+    "./tui/pull-requests": "./src/tui/pull-requests.ts",
+    "./tui/workspaces": "./src/tui/workspaces.ts",
+    "./ui/workspace-chip": "./src/ui/workspace-chip.ts",
+    "./ui/turn-land": "./src/ui/turn-land.ts",
+    "./ui/revision-chip": "./src/ui/revision-chip.ts",
+    "./clone-contracts": "./src/clone-contracts.ts",
+    "./clone-dialog": "./src/ui/clone-dialog.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "happy-dom": "catalog:"
+  },
+  "notrecode": {
+    "id": "workspace",
+    "cli": [
+      {
+        "path": [
+          "workspaces",
+          "recipe"
+        ],
+        "summary": "A thread workspace's recipe: slot, ports, environment and copied files; without a thread, a preview for this project.",
+        "module": "./cli/workspaces",
+        "export": "workspacesRecipeCommand",
+        "operations": [
+          "workspaces.recipe"
+        ],
+        "capabilities": [
+          "tools",
+          "workspace"
+        ],
+        "json": "WorkspaceRecipeView {thread, project, workspace, slot, source, setup, copy, ports, environment, files, withheld, allowSecrets, applied}",
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "workspaces",
+          "create"
+        ],
+        "summary": "Create the thread's workspace beside the project, branched from --base (default: main): a jj workspace, or a git worktree for a plain git repository.",
+        "module": "./cli/workspaces",
+        "export": "workspacesCreateCommand",
+        "operations": [
+          "workspaces.create"
+        ],
+        "capabilities": [
+          "tools",
+          "workspace"
+        ],
+        "json": "Workspace {thread, project, name, path, base, createdAt}",
+        "complete": "thread",
+        "env": {
+          "thread": "NOTRE_THREAD_ID"
+        }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "workspaces"
+        ],
+        "summary": "One workspace per thread, a jj workspace or a git worktree: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
+        "alias": "w"
+      },
+      {
+        "path": [
+          "vcs"
+        ],
+        "summary": "Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "workspaces",
+        "text": "With the workspace built-in, each thread can own a workspace beside the project (a jj workspace, or a git worktree for a plain git repository); its file and shell\ntools then resolve inside it. `notre chat new \"<text>\" --workspace` or `notre -p --workspace` creates one with the\nthread; `notre workspaces list` shows them; `notre workspaces integrate <thread>` lands the work on its base."
+      }
+    ],
+    "tui": [
+      {
+        "screen": "pull-requests",
+        "title": "Pull requests",
+        "slash": "pr",
+        "module": "./tui/pull-requests",
+        "operations": [
+          "thread.pullRequest.list",
+          "threads.get",
+          "thread.pullRequest.open"
+        ]
+      },
+      {
+        "screen": "workspaces",
+        "title": "Workspaces",
+        "slash": "workspaces",
+        "module": "./tui/workspaces",
+        "operations": [
+          "workspaces.list",
+          "workspaces.status",
+          "workspaces.diff",
+          "workspaces.integrate",
+          "workspaces.remove"
+        ]
+      }
+    ]
+  }
+}

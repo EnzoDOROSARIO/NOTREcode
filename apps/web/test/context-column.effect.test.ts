@@ -49,12 +49,12 @@ const where = card('host-open.where', {
     { label: 'Folder', value: 'postplan own workspace', tip: '/srv/postplan-threads/thread-9037b303', icon: 'folder', copy: null, open: null },
   ],
 })
-const changes = card('workspace-jj.changes', {
+const changes = card('workspace.changes', {
   title: 'Changes',
   needs: 'A revision has conflicts: resolve them before landing',
   summary: 'main · 2 to land',
   actions: [
-    { id: 'land', title: 'Land', icon: null, command: 'page.workspacejj.land', input: {}, primary: true, places: true, quiet: false },
+    { id: 'land', title: 'Land', icon: null, command: 'page.workspace.land', input: {}, primary: true, places: true, quiet: false },
     { id: 'review', title: 'Review', icon: null, command: 'page.panel.open', input: {}, primary: false, places: true, quiet: false },
   ],
 })
@@ -156,10 +156,10 @@ describe('the context column', () => {
       const scene = yield* loaded([changes, where, subagents])
       // What needs the person is the card's own header line, once: no second banner above the column.
       scene.expect(Locator.attr('data-part', 'context-attention')).toBeAbsent()
-      scene.expect(Locator.attr('data-context-card', 'workspace-jj.changes')).toHaveText(/A revision has conflicts: resolve them before landing/u)
-      assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
+      scene.expect(Locator.attr('data-context-card', 'workspace.changes')).toHaveText(/A revision has conflicts: resolve them before landing/u)
+      assert.deepStrictEqual(cardIds(scene), ['workspace.changes', 'host-open.where', 'delegation.subagents'])
       scene
-        .expect(Locator.inside(Locator.attr('data-context-card', 'workspace-jj.changes'), Locator.attr('data-part', 'context-card-summary')))
+        .expect(Locator.inside(Locator.attr('data-context-card', 'workspace.changes'), Locator.attr('data-part', 'context-card-summary')))
         .toHaveText('A revision has conflicts: resolve them before landing')
       scene.expect(Locator.attr('data-context-card', 'host-open.where')).toHaveText(/Machine.*mac-1/su)
       // A folder reads by its name; its full path is the tooltip, always, not only when the name is cut.
@@ -176,7 +176,7 @@ describe('the context column', () => {
         Locator.all(scene.root, Locator.attr('data-context-action', 'review')).map(node => node.attrs?.['data-primary']),
         [undefined],
       )
-      scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspacejj.land', input: {} }))
+      scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspace.land', input: {} }))
       scene.click(Locator.attr('data-part', 'context-row')).emitted(ContextColumnEvents.Ran({ command: 'thread.open', input: { threadId: 'c1' } }))
     }),
   )
@@ -463,7 +463,7 @@ describe("a phone's context strip", () => {
       scene.resolve(HtmlCommand.Focus, { found: true })
       scene.expect(Locator.attr('data-part', 'context-sheet')).toExist()
       scene.expect(Locator.attr('data-part', 'context-sheet-title')).toHaveText('Context')
-      assert.deepStrictEqual(cardIds(scene), ['workspace-jj.changes', 'host-open.where', 'delegation.subagents'])
+      assert.deepStrictEqual(cardIds(scene), ['workspace.changes', 'host-open.where', 'delegation.subagents'])
       // The first card's actions are pinned in the sheet's footer, drawn once, so the first stop never cuts them.
       scene.expect(Locator.inside(Locator.attr('data-part', 'context-sheet-footer'), Locator.attr('data-context-action', 'land'))).toExist()
       scene.expect(Locator.attr('data-context-action', 'land')).toHaveCount(1)
@@ -549,7 +549,7 @@ describe("a phone's context strip", () => {
 
   it.effect('a panel action opens where its view goes by default, and its chevron offers every place the dock has', () =>
     Effect.gen(function* () {
-      const graph = card('workspace-jj.changes', {
+      const graph = card('workspace.changes', {
         title: 'Changes',
         actions: [
           {
@@ -570,9 +570,9 @@ describe("a phone's context strip", () => {
         .emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: { kind: 'vcs-history', params: { threadId: 't1' } } }))
       scene.expect(Locator.attr('data-context-place-item')).toBeAbsent()
       // The places are the kit's menu (a top-layer popover no card clips), anchored to the chevron it opened from.
-      const menu = 'place:context-p1-workspace-jj-changes-place-graph'
+      const menu = 'place:context-p1-workspace-changes-place-graph'
       scene.click(Locator.attr('data-context-place', 'graph')).expect(Locator.attr('data-context-place-item')).toHaveCount(5)
-      scene.expect(Locator.attr('data-context-place', 'graph')).toHaveAttribute('aria-controls', 'context-p1-workspace-jj-changes-place-graph-menu')
+      scene.expect(Locator.attr('data-context-place', 'graph')).toHaveAttribute('aria-controls', 'context-p1-workspace-changes-place-graph-menu')
       // This scene is a phone: its sheet has no room below the last card, so the places open above the chevron.
       scene.expect(Locator.attr('data-context-place-menu')).toHaveAttribute('data-context-place-menu', 'above')
       // A wide pane keeps the popover under the chevron, so it never covers the facts its card just showed.

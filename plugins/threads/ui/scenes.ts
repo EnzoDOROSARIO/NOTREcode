@@ -12,7 +12,7 @@ const holds: ReadonlyArray<ArchiveHold> = [
   { by: 'goals', reason: 'An open goal: Ship the release notes (round 2 of 5).', hint: 'Finish or close the goal: notre goals close <id>.' },
   { by: 'agent-loop', reason: 'The last turn failed: the model provider timed out.', hint: 'Retry the turn, or archive the thread by hand.' },
   {
-    by: 'workspace-jj',
+    by: 'workspace',
     reason: 'Two revisions are not landed: feat(holds): a panel per thread, and its test.',
     hint: 'Land them, or abandon them with jj abandon.',
   },

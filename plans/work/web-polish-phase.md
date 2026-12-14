@@ -268,7 +268,7 @@ already exists (agent-loop `deferredTools` + `tools.search`: a small always-on s
 DECIDED (owner 2026-12-12, VISION 10.145): Adapt the DSH JJ panel's two bars, continuous colored lanes, compact ref
 chips and right-aligned ages to `vcs.log` and the existing VCS operations. Keep the same data and mutation safeguards;
 use 44 px controls on phones and Up/Down plus Enter on revision rows. See
-[reference study](../../plugins/workspace-jj/README.md).
+[reference study](../../plugins/workspace/README.md).
 
 Verified on cachyos with Atlas, a scratch JJ repository: 1280 and 390 px, roving keyboard focus, Enter-to-open,
 right-aligned ages, and the phone overflow's guarded Push. Visual council: three-seat median 8.25; the equal-scale

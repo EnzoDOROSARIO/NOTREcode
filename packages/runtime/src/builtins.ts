@@ -229,7 +229,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   dshCompatBuiltin(),
   // References (off by default): stays here until PluginControl is a runtime-contracts service.
   ...DshPortsRuntime.builtins(),
-  // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
+  // After every owner: leftovers.list fans out over the kinds processes, workspace, runs and artifacts contribute.
   startersBuiltin(),
   leftoversBuiltin(),
 ]

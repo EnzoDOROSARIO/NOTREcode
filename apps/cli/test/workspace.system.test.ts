@@ -8,8 +8,8 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { workspaceJjPlugin } from '@notrecode/workspace-jj'
-import { workspacesGet } from '@notrecode/workspace-jj/contracts'
+import { workspacePlugin } from '@notrecode/workspace'
+import { workspacesGet } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
@@ -76,7 +76,7 @@ describe.concurrent('automatic thread workspaces', () => {
           const kernel = yield* makeKernelWithBus([
             runsPlugin(),
             threadsPlugin,
-            workspaceJjPlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: dirs.project } }),
+            workspacePlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: dirs.project } }),
             toolsCorePlugin(),
             modelsPlugin({ usage: false }),
             scriptedModels({ turns }),

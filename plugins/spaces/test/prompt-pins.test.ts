@@ -36,7 +36,7 @@ const scratch = Effect.gen(function* () {
 
 /**
  * One local runtime on `home` with the built-ins (drafts among them) plus models (scripted), tools-core, instructions,
- * the agent loop and spaces. Deliberately no `workspace-jj` and no workspace created for any thread: this is the
+ * the agent loop and spaces. Deliberately no `workspace` and no workspace created for any thread: this is the
  * harness for the claim that a thread with no workspace still gets its pinned pages, through the installation-root
  * workspace root.
  */

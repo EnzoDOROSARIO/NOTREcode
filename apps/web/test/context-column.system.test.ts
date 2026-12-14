@@ -10,7 +10,7 @@ import { openSession, platform, seeAttached, seeText, type Viewport } from '@not
  * The thread's context column (owner round 39, t3code's and Claude's right-side cards), on the real dev app with real
  * data: a scratch JJ project, a thread with its own workspace holding a described revision and edits, and a three-step
  * plan one step in. Each card is its plugin's `ContextCard`, read through `ui.contextCards`: Where (host-open), Changes
- * (workspace-jj), Plan (agent-plan). A wide page draws the column beside the conversation and keeps a folded card folded
+ * (workspace), Plan (agent-plan). A wide page draws the column beside the conversation and keeps a folded card folded
  * after a reload; a phone draws one line above the composer that opens a sheet with every card. Screenshots under
  * `apps/web/artifacts/context-column/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -149,11 +149,11 @@ describe("web: the thread's context column", () => {
             yield* openThread(page, viewport, thread)
             if (viewport.name === 'desktop') {
               yield* seeAttached(page, card(thread, 'host-open.where'))
-              yield* seeAttached(page, card(thread, 'workspace-jj.changes'))
+              yield* seeAttached(page, card(thread, 'workspace.changes'))
               yield* seeAttached(page, card(thread, 'agent-plan.plan'))
               yield* seeText(page, `${card(thread, 'agent-plan.plan')} [data-part="context-card-head"]`, 'Plan')
-              yield* seeText(page, `${card(thread, 'workspace-jj.changes')} [data-part="context-card-body"]`, 'To land')
-              yield* seeAttached(page, `${card(thread, 'workspace-jj.changes')} [data-context-action="land"]`)
+              yield* seeText(page, `${card(thread, 'workspace.changes')} [data-part="context-card-body"]`, 'To land')
+              yield* seeAttached(page, `${card(thread, 'workspace.changes')} [data-context-action="land"]`)
               assert.isFalse(yield* visible(page, `[data-thread-panel="${thread}"] [data-part="context-strip"] button`), 'no strip beside the column')
               yield* paths.shoot(page, 'context-column/desktop-01-column.png')
               // A fold is the page's command and this device keeps it.
@@ -173,7 +173,7 @@ describe("web: the thread's context column", () => {
               assert.isFalse(yield* visible(page, `[data-thread-panel="${thread}"] [data-part="context-column"]`), 'no column on a phone')
               yield* paths.shoot(page, 'context-column/phone-01-strip.png')
               yield* Effect.promise(() => page.locator(strip).click())
-              yield* seeAttached(page, '[data-part="context-sheet"] [data-context-card="workspace-jj.changes"]')
+              yield* seeAttached(page, '[data-part="context-sheet"] [data-context-card="workspace.changes"]')
               yield* paths.shoot(page, 'context-column/phone-02-sheet.png')
               yield* seeAttached(page, '[data-part="context-sheet-close"]:focus')
               // Escape before the sheet takes the focus (a loaded machine, a frame late): it still closes.

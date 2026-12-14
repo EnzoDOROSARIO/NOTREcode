@@ -22,7 +22,7 @@ export type ToolsConfig = typeof ToolsConfig.Type
  */
 export const toolsBuiltin = {
   id: 'tools',
-  description: 'File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).',
+  description: 'File and shell tools, scoped to the project (or the thread workspace when workspace records one).',
   enabledByDefault: true,
   config: ToolsConfig,
   manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },

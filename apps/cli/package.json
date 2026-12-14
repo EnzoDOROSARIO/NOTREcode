@@ -77,7 +77,7 @@
     "@notrecode/web-auth": "workspace:*",
     "@notrecode/webmcp": "workspace:*",
     "@notrecode/whiteboard": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@ import { type ModelRequest } from '@notrecode/models/contracts'
 import { runsChildren, runsGet, RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { SwarmStart, SwarmStatusQuery } from '@notrecode/swarm/contracts'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
-import { workspacesPaths } from '@notrecode/workspace-jj/contracts'
+import { workspacesPaths } from '@notrecode/workspace/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
 import { baseOf, initRepo, scratch, session } from './harness.ts'
 

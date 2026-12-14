@@ -84,7 +84,7 @@ describe('notre bundle', () => {
             { callers: [profile ?? ''], marker: 'Check the account plugin, or configure models.accounts.', what: '@notrecode/models from the profile' },
             { callers: [profile ?? ''], marker: 'The planning turn is still running: wait for its plan', what: '@notrecode/agent-loop from the profile' },
             { callers: [profile ?? ''], marker: 'process-environment', what: '@notrecode/tools-core from the profile' },
-            { callers: [profile ?? ''], marker: 'NOTRECODE_PORT_', what: '@notrecode/workspace-jj from the profile' },
+            { callers: [profile ?? ''], marker: 'NOTRECODE_PORT_', what: '@notrecode/workspace from the profile' },
             // `@effect/platform-node/NodeHttpServer` imports the fetch client as a namespace for its test layer, so a static
             // import of that module anywhere in the boot drags it in; `transport/node-server.ts` imports it on demand.
             { callers: [profile ?? ''], marker: 'effect/http/FetchHttpClient/Fetch', what: 'the fetch client from @effect/platform-node NodeHttpServer' },

@@ -188,7 +188,7 @@ const threadFor = Effect.fn('thread for')(function* (caller: CallerShape, option
     Effect.catch(() =>
       failure(
         `thread ${created.id} was created without a JJ workspace`,
-        `Enable the workspace plugin (\`notre plugins enable workspace-jj\`) or create one with \`notre workspaces create ${created.id}\`.`,
+        `Enable the workspace plugin (\`notre plugins enable workspace\`) or create one with \`notre workspaces create ${created.id}\`.`,
       ),
     ),
   )

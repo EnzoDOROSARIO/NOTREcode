@@ -32,7 +32,7 @@ describe('the web dev profile', () => {
       projectEntries.filter(id => enabled.has(id)),
       [],
     )
-    assert.isTrue(enabled.has('workspace-jj'), 'thread workspaces stay: each thread names its own folder')
+    assert.isTrue(enabled.has('workspace'), 'thread workspaces stay: each thread names its own folder')
   })
 
   it("keeps the default agent's catalog, so a scratch agent reaches a plugin's tools through tools_search as on `notre serve`", () => {

@@ -6,13 +6,13 @@ import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Vi
 
 /**
  * The Pull request panel on the real dev app, at 1280 and 390 px: a plugin-owned panel (`ui-metadata.ts` in
- * `plugins/workspace-jj`) that the palette opens through the generic panel opener, whose code the page fetches only then.
+ * `plugins/workspace`) that the palette opens through the generic panel opener, whose code the page fetches only then.
  *
  * The installation here configures no GitHub token reference — the default — so `thread.pullRequest.list` refuses, and
  * what this test pins is that the panel draws that refusal's own next step, the config command, and offers no Open button
  * where opening cannot work. The token never reaches the page: the panel asks the kernel, and the kernel resolves the
  * reference server-side. The rows of a pull request that does exist are proved over the recorded GitHub payload in
- * `plugins/workspace-jj/test/ui.effect.test.ts`; nothing here reaches the network.
+ * `plugins/workspace/test/ui.effect.test.ts`; nothing here reaches the network.
  *
  * The thread the panel shows rides in the address bar as the plugin's own parameter
  * (`p.pull-request.threadId`), so a link to a thread's pull request works and a reload restores it.
@@ -130,7 +130,7 @@ describe('Pull request panel', () => {
             // publishing on — a command to copy, not a dead end.
             yield* seeVisible(page, '[data-pull-request-hint]', 30_000)
             const hint = yield* Effect.promise(() => page.locator('[data-pull-request-hint]').first().innerText())
-            assert.include(hint, 'notre config set workspace-jj.pullRequests.secret secret:GITHUB')
+            assert.include(hint, 'notre config set workspace.pullRequests.secret secret:GITHUB')
             // Nothing to open a pull request with, so the panel does not offer it.
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-pull-request-action="open"]').count()), 0)
             // The hint names the reference, never a token: `secret:GITHUB` is the alias the server resolves.

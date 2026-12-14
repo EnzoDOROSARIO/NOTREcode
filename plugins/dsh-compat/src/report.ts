@@ -12,7 +12,7 @@ interface ServiceEquivalents {
 
 const serviceEquivalents: ServiceEquivalents = {
   fs: 'tools-core fs.* operations',
-  workingDirectory: 'the thread workspace (workspace-jj)',
+  workingDirectory: 'the thread workspace (workspace)',
   sessions: 'threads and agent-loop operations',
   sessionProjections: 'threads queries',
   sessionQuery: 'threads.search',
@@ -30,7 +30,7 @@ const serviceEquivalents: ServiceEquivalents = {
   web: 'web.fetch / web.search',
   subagents: 'agent.delegate',
   userQuestions: 'inbox questions',
-  workspaceRegistry: 'workspace-jj',
+  workspaceRegistry: 'workspace',
   configEditor: 'config.* operations',
 }
 

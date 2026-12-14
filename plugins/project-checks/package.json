@@ -29,6 +29,6 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/workspace-jj": "workspace:*"
+    "@notrecode/workspace": "workspace:*"
   }
 }

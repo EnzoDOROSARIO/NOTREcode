@@ -3,7 +3,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@notrecode/workspace-jj/contracts'
+import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@notrecode/workspace/contracts'
 import { Effect, Option } from 'effect'
 import { type BlobDeps, captureTree } from './blobs.ts'
 import {
@@ -58,7 +58,7 @@ const missingWorkspace = (threadId: string) =>
 const noRoot = (threadId: string) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: 'Load @notrecode/workspace-jj (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
+    hint: 'Load @notrecode/workspace (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
   })
 
 /** One repository's state: JJ metadata, or the commit a git working copy is at. */

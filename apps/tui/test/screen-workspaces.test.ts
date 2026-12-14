@@ -11,7 +11,7 @@ import {
   workspacesList,
   workspacesRemove,
   workspacesStatus,
-} from '@notrecode/workspace-jj/contracts'
+} from '@notrecode/workspace/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'

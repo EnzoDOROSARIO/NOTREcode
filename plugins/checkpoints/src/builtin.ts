@@ -11,7 +11,7 @@ const CheckpointsConfig = Schema.Struct({
 type CheckpointsConfig = typeof CheckpointsConfig.Type
 
 /**
- * The `checkpoints` built-in entry, as data. After runs, threads and workspace-jj: its turn seam wraps `runs.start`, its
+ * The `checkpoints` built-in entry, as data. After runs, threads and workspace: its turn seam wraps `runs.start`, its
  * rewind reads the JJ workspace. It reads the project's files, so a boot without a project leaves it off.
  */
 export const checkpointsBuiltin = {

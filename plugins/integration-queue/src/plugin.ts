@@ -12,7 +12,7 @@ import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/au
 import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@notrecode/threads/contracts'
-import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace-jj/contracts'
+import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace/contracts'
 import { Cause, Clock, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -285,7 +285,7 @@ const recoveryText = (entry: IntegrationEntry) =>
  * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
  * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
  * lands with `expectedBaseCommits` from the rebase. A conflict or a failing check parks the entry and posts the
- * recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Setup needs the `SqlClient`; it uses workspace-jj, runs, project-checks, threads
+ * recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Setup needs the `SqlClient`; it uses workspace, runs, project-checks, threads
  * and inbox when they are loaded.
  */
 export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
@@ -816,7 +816,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           if (Option.isNone(yield* Effect.option(kernel.operation(workspacesGet.id))))
             return yield* new IntegrationWorkspaceUnavailable({
               message: `thread ${thread} has no workspace to integrate`,
-              hint: 'Enable the workspace plugin (workspace-jj) so a thread has a workspace to land.',
+              hint: 'Enable the workspace plugin (workspace) so a thread has a workspace to land.',
             })
           return yield* kernel.invoke(workspacesGet, { thread }).pipe(
             Effect.mapError(

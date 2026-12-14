@@ -32,7 +32,7 @@ import { backlogList } from '../../plugins/backlog/src/contracts.ts'
 import { notificationsSend } from '../../plugins/inbox/src/contracts.ts'
 import { activity, awaitTimer, runKind } from '../../plugins/runs/src/authoring.ts'
 import { runsGet, runsList, runsRecord, runsStart } from '../../plugins/runs/src/contracts.ts'
-import { workspacesRevision } from '../../plugins/workspace-jj/src/contracts.ts'
+import { workspacesRevision } from '../../plugins/workspace/src/contracts.ts'
 import { Effect, Option, Schema } from 'effect'
 import type { ParticipantRef } from '../../plugins/threads/src/contracts.ts'
 

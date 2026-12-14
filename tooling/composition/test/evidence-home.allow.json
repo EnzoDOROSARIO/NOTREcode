@@ -104,7 +104,7 @@
     "plugins/web-tools": 4,
     "plugins/webmcp": 15,
     "plugins/workflows": 2,
-    "plugins/workspace-jj": 31,
+    "plugins/workspace": 31,
     "plugins/workstream": 10
   }
 }

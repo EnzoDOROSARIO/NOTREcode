@@ -54,7 +54,7 @@ const entryConfigs = (options: CliBuiltinsOptions): EntryConfigs => {
   }
   if (options.offlineModel === true) models['offline'] = true
   if (!Record.isEmptyRecord(models)) configs['models'] = SurfaceConfig.forced(models)
-  if (options.autoWorkspace) configs['workspace-jj'] = SurfaceConfig.forced({ autoWorkspace: true })
+  if (options.autoWorkspace) configs['workspace'] = SurfaceConfig.forced({ autoWorkspace: true })
   return configs
 }
 

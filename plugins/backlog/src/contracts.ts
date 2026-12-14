@@ -498,7 +498,7 @@ export const StartResult = Schema.Struct({
   item: Item,
   threadId: Schema.String,
   runId: Schema.String,
-  /** The JJ workspace directory the attempt works in; null without workspace-jj or a project. */
+  /** The JJ workspace directory the attempt works in; null without workspace or a project. */
   workspace: Schema.NullOr(Schema.String),
   /** Where the attempt's review gate came from: always on for item runs unless config sets `reviewMode: off`. */
   reviewMode: Schema.String,
@@ -509,14 +509,14 @@ export const backlogStart = defineOperation({
   id: 'backlog.start',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`.`,
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done. Refused while the item is blocked or has open children (backlog.ready says why) unless \`ignoreReadiness: true\`.`,
   input: Schema.Struct({
     id: Schema.String,
     agent: Schema.optionalKey(Schema.NonEmptyString),
     model: Schema.optionalKey(Schema.NonEmptyString),
     /** Absolute path of the project's JJ repository; the attempt gets its own workspace there. */
     project: Schema.optionalKey(Schema.NonEmptyString),
-    /** `false` keeps the attempt in the project directory even with workspace-jj loaded. Default true. */
+    /** `false` keeps the attempt in the project directory even with workspace loaded. Default true. */
     workspace: Schema.optionalKey(Schema.Boolean),
     base: Schema.optionalKey(Schema.NonEmptyString),
     /** Added under the item text. */

@@ -9,7 +9,7 @@ import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contract
 import { runsSignal, runsWatch } from '@notrecode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { workspacesIntegrate } from '@notrecode/workspace-jj/contracts'
+import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
 import { ReviewGuidelines } from './guidelines.ts'
@@ -243,7 +243,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const kernel = yield* Kernel
           if (!integrate) return null
           if (Option.isNone(yield* Effect.option(kernel.operation(workspacesIntegrate.id))))
-            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded; nothing was integrated.' }
+            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace is not loaded; nothing was integrated.' }
           const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: review.threadId }))
 
           if (result._tag === 'Failure')

@@ -42,7 +42,7 @@ const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.dec
 /** JJ has no identity on a fresh machine: the child process gets one explicitly instead of touching the user's config. */
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
-/** `jj` for the repository this test prepares: workspace-jj has its own adapter, this one only makes a base to branch from. */
+/** `jj` for the repository this test prepares: workspace has its own adapter, this one only makes a base to branch from. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

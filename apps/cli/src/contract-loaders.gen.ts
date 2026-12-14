@@ -55,7 +55,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/relay', operations: () => import('@notrecode/relay/contracts').then(module => module.operations) },
   { package: '@notrecode/pairing', operations: () => import('@notrecode/pairing/contracts').then(module => module.operations) },
   { package: '@notrecode/assist', operations: () => import('@notrecode/assist/contracts').then(module => module.operations) },
-  { package: '@notrecode/workspace-jj', operations: () => import('@notrecode/workspace-jj/contracts').then(module => module.workspaceOperations) },
+  { package: '@notrecode/workspace', operations: () => import('@notrecode/workspace/contracts').then(module => module.workspaceOperations) },
   { package: '@notrecode/integration-queue', operations: () => import('@notrecode/integration-queue/contracts').then(module => module.operations) },
   { package: '@notrecode/inbox', operations: () => import('@notrecode/inbox/contracts').then(module => module.operations) },
   { package: '@notrecode/drafts', operations: () => import('@notrecode/drafts/contracts').then(module => module.operations) },

@@ -20,7 +20,7 @@ import { type SetupScreen, SetupScreens } from './setup-screens.ts'
 import { ThemeCardView } from '@notrecode/themes/theme-card-view'
 import { ThemeCard, ThemeCards } from '@notrecode/themes/theme-cards'
 
-const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
+const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace/clone-dialog').then(module => module.CloneDialog))
 
 /**
  * The first-run screen (`plans/onboarding.md`, chunk F) as an Effect UI component: `onboarding.status` as a short

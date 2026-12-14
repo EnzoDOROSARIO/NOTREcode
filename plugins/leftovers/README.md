@@ -30,14 +30,14 @@ names the `owner` it was started for (thread, participant, test run, pid, since)
 
 ## Kinds
 
-| Kind           | Owner          | What it lists                                                                                             | Removal goes through                   |
-| -------------- | -------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `process`      | `processes`    | A process the supervisor recorded `orphaned`: alive, its output no longer captured                        | `processes.stop`                       |
-| `workspace`    | `workspace-jj` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)             | `workspaces.remove` (without `force`)  |
-| `jj-workspace` | `workspace-jj` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                   | `jj workspace forget`, then its folder |
-| `run`          | `runs`         | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                        | `runs.cancel`                          |
-| `artifact`     | `artifacts`    | An unpinned artifact past its `expiresAt`                                                                 | `artifacts.remove`                     |
-| `worker-run`   | `fleet`        | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold | the worker's Release                   |
+| Kind           | Owner       | What it lists                                                                                             | Removal goes through                   |
+| -------------- | ----------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `process`      | `processes` | A process the supervisor recorded `orphaned`: alive, its output no longer captured                        | `processes.stop`                       |
+| `workspace`    | `workspace` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)             | `workspaces.remove` (without `force`)  |
+| `jj-workspace` | `workspace` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                   | `jj workspace forget`, then its folder |
+| `run`          | `runs`      | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                        | `runs.cancel`                          |
+| `artifact`     | `artifacts` | An unpinned artifact past its `expiresAt`                                                                 | `artifacts.remove`                     |
+| `worker-run`   | `fleet`     | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold | the worker's Release                   |
 
 `worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
 machine, and its next start prunes it. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. `artifact` ignores it too (its own
