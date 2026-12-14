@@ -349,6 +349,40 @@ describe('background tasks of a warm Claude Code session', () => {
     }),
   )
 
+  // Owner 2026-12-14: a subagent's own command ending woke the parent thread, whose wake turn read "Background task
+  // finished" with that command, then "Working · Thinking" for minutes: the CLI starts no turn for a subagent's own task.
+  live("a subagent's own command ending neither wakes the thread nor names the turn the subagent's end starts", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const capture = yield* path.fromFileUrl(new URL('./fixtures/claude-live/subagent-own-command-late.ndjson', import.meta.url))
+      const claude = yield* shim(dirs, 'replay', { FAKE_CLAUDE_CAPTURE: capture, FAKE_CLI_SPAWNS: spawns })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'subagent command' })
+          const first = yield* turn(thread.id, 'BG-AGENT start the background task')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          const wake = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code' }).pipe(
+            Effect.map(runs => runs.find(run => run.runId !== first.runId && run.threadId === thread.id && run.state === 'completed')),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: run => run !== undefined }),
+            Effect.timeout('20 seconds'),
+          )
+          const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
+
+          return { posted: JSON.stringify(yield* messagesOf(thread.id)), wakeEntry: record.entries.find(entry => entry.name === 'external-wake') }
+        }),
+      )
+      assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"subagent finished its task"}')
+      assert.notInclude(outcome.posted, '"text":"jj workspace add --name legacy-config"', "the subagent's command is not the parent's trigger")
+      // The wake is the subagent's end: the parent turn never waited on the subagent's own command.
+      assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['a882e6aa1e60086d9'] })
+    }),
+  )
+
   // Incident 2026-12-12-warm-unposted: a wake run armed the next wake only for tasks it saw start itself, so the CLI's
   // later turns of its own, for tasks an earlier turn started, ran with no run and were never posted.
   live('each turn the CLI starts on its own, for any task still running, is a wake run that posts it', () =>

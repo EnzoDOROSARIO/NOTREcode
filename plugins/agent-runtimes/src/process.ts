@@ -5,7 +5,24 @@ import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Host } from '@notrecode/host'
-import { Cause, Clock, Deferred, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Record, Redacted, Ref, Schema, Stream } from 'effect'
+import {
+  Cause,
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  type FileSystem,
+  Option,
+  type Path,
+  PlatformError,
+  Queue,
+  Record,
+  Redacted,
+  Ref,
+  Schema,
+  Stream,
+} from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import type { ExternalImage, ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, type ExternalReasoningEffort } from '@notrecode/agent-runtime-contracts/turn'
@@ -20,6 +37,9 @@ import { vcsStoreDirs } from './vcs-store.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20
+
+/** How long a wake turn waits, with no new line from the CLI, before it settles without an answer. */
+const wakeIdleMs = 10 * 60_000
 
 const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
 
@@ -99,13 +119,25 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
    */
   const running = new Set<string>()
   const ended: Array<string> = []
+  /**
+   * Tasks a subagent started for itself (its own commands, `owned_by_subagent`): the subagent reads their end, so they
+   * neither keep the session's turn waiting nor wake it (owner 2026-12-14: a subagent's Bash woke the parent, whose wake
+   * turn then read "Working" for minutes with nothing to answer).
+   */
+  const subagentOwned = new Set<string>()
   /** Applies a line's effect on the running tasks; `background_tasks_changed` lists them all (claude 2.1.332, recorded). */
-  const countTasks = (line: { readonly subtype: string; readonly task_id?: string; readonly tasks?: ReadonlyArray<{ readonly task_id: string }> }) => {
+  const countTasks = (line: {
+    readonly subtype: string
+    readonly task_id?: string
+    readonly tasks?: ReadonlyArray<{ readonly task_id: string }>
+    readonly owned_by_subagent?: boolean
+  }) => {
     if (line.subtype === 'background_tasks_changed' && line.tasks !== undefined) {
       running.clear()
-      for (const task of line.tasks) running.add(task.task_id)
+      for (const task of line.tasks) if (!subagentOwned.has(task.task_id)) running.add(task.task_id)
     }
-    if (line.task_id !== undefined && line.subtype === 'task_started') running.add(line.task_id)
+    if (line.task_id !== undefined && line.subtype === 'task_started' && line.owned_by_subagent === true) subagentOwned.add(line.task_id)
+    if (line.task_id !== undefined && line.subtype === 'task_started' && line.owned_by_subagent !== true) running.add(line.task_id)
     if (line.task_id !== undefined && line.subtype === 'task_notification') running.delete(line.task_id)
   }
   /** The session's lines before this turn read any: they say which tasks already run. */
@@ -134,7 +166,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       if (line.value.type === 'system') {
         countTasks(line.value)
         const task = line.value.task_id
-        if (task !== undefined && line.value.subtype === 'task_notification') ended.push(task)
+        if (task !== undefined && line.value.subtype === 'task_notification' && !subagentOwned.has(task)) ended.push(task)
         return false
       }
       if (line.value.type === 'command_lifecycle') {
@@ -154,7 +186,24 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
 
       return pending.every(Boolean)
     })
-  return { expect, observe, seed, running: () => [...running], ended: () => [...ended] }
+  return {
+    expect,
+    observe,
+    seed,
+    running: () => [...running],
+    ended: () => [...ended],
+    /** Whether a line reports the end of a task a subagent started for itself: never the session's own turn trigger. */
+    endsSubagentTask: (text: string) => {
+      const line = SessionLines.decode(text)
+      return (
+        Option.isSome(line) &&
+        line.value.type === 'system' &&
+        line.value.subtype === 'task_notification' &&
+        line.value.task_id !== undefined &&
+        subagentOwned.has(line.value.task_id)
+      )
+    },
+  }
 })
 
 /** The messages a warm-session line names: the one a `command_lifecycle` moves, or the ones a result answered. */ export interface ProcessRequest<E> {
@@ -364,6 +413,8 @@ export const runExternalProcess = <E>(
       /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
       const closing = terminalEvents.get(request.protocol.id)
       const answered = yield* Ref.make(false)
+      /** The warm session's tracker, once a kept turn made one: it knows which tasks a subagent owns. */
+      let subagentTaskEnd: (text: string) => boolean = () => false
       /** The line that reports a turn's answer, for a protocol whose CLI can exit cleanly without printing one. */
       const resultLine = request.protocol.resultLine
       const sawResult = yield* Ref.make(false)
@@ -402,7 +453,9 @@ export const runExternalProcess = <E>(
             yield* Ref.update(unhandled, count => count + 1)
             return
           }
-          const { readable, unhandled: partly } = readableEvents(parsed.value)
+          // A subagent's own command ending is the subagent's activity, not what starts this session's next turn.
+          const events = subagentTaskEnd(line) ? parsed.value.filter(event => event._tag !== 'Trigger') : parsed.value
+          const { readable, unhandled: partly } = readableEvents(events)
           if (partly) yield* Ref.update(unhandled, count => count + 1)
           if (partly && readable.length === 0) return
           yield* Ref.update(seen, count => count + 1)
@@ -534,6 +587,7 @@ export const runExternalProcess = <E>(
           const wake = session?.wake
           const tracker =
             session === undefined ? undefined : yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined)
+          if (tracker !== undefined) subagentTaskEnd = tracker.endsSubagentTask
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
@@ -631,7 +685,11 @@ export const runExternalProcess = <E>(
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
-          const stopUnlessHandedOver = Effect.suspend(() => (KeeperTurns.handedOver(keeperId) ? Effect.void : Effect.flatten(Ref.get(kill)))).pipe(
+          /** Set when a wake turn leaves its CLI unanswered on purpose: the warm session keeps running for the next turn. */
+          let leftQuietly = false
+          const stopUnlessHandedOver = Effect.suspend(() =>
+            KeeperTurns.handedOver(keeperId) || leftQuietly ? Effect.void : Effect.flatten(Ref.get(kill)),
+          ).pipe(
             // A keeper that died with its socket never answers the write: leaving the turn must not wait on it.
             Effect.timeout('5 seconds'),
             Effect.ignore,
@@ -640,7 +698,7 @@ export const runExternalProcess = <E>(
           // A new session's CLI gets this turn's lines with its launch: they start at line 0.
           if (session?.onStart !== undefined && resume === undefined && wake === undefined && !reused)
             yield* session.onStart({ keeperId, after: 0, uuids: turnUuids })
-          const result = yield* KeeperClient.attach({
+          const attached = KeeperClient.attach({
             record,
             authorize: keeper.authorize ?? Effect.void,
             // The prompt goes with the launch, so a server that dies right after it cannot leave the CLI without one. A CLI
@@ -688,6 +746,23 @@ export const runExternalProcess = <E>(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
             Effect.scoped,
           )
+          /**
+           * A wake turn waits for the CLI's own next turn. One the CLI never starts (a report it reads without answering)
+           * left the thread "Working" for as long as the session lived: after `wakeIdleMs` without a line, the wake settles
+           * quietly and the session stays up.
+           */
+          const idleWake = Effect.gen(function* () {
+            let seenAt = lastSeq
+            while (true) {
+              yield* Effect.sleep(Duration.millis(wakeIdleMs))
+              if (lastSeq === seenAt) break
+              seenAt = lastSeq
+            }
+            leftQuietly = true
+
+            return { exitCode: 0, signal: null, stderr: '' }
+          })
+          const result = yield* wake === undefined ? attached : Effect.raceFirst(attached, idleWake)
           yield* Ref.update(stderr, lines => [...lines, ...result.stderr.split('\n').filter(each => each !== '')].slice(-stderrLines))
           if (session !== undefined && tracker !== undefined && wake !== undefined && session.onTasks !== undefined) yield* session.onTasks(tracker.ended())
           // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).

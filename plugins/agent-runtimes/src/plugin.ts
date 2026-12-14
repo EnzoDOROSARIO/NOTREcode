@@ -85,15 +85,23 @@ type PendingWake = typeof PendingWake.Type
 const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
 const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(PendingWake))
 
-/** A warm session's line after its turn that means background work reported: a task's end or the CLI's own next result. */
+/** A warm session's line after its turn that may mean background work reported: a task's end or the CLI's own next result. */
 const decodeLateLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification') }),
+      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification'), task_id: Schema.optionalKey(Schema.String) }),
       Schema.Struct({ type: Schema.Literal('result') }),
     ]),
   ),
 )
+
+/**
+ * Whether a late line wakes the session's thread: the CLI's own next result, or the end of a task the settled turn left
+ * running. A task a subagent started for itself ends inside that subagent, and the CLI starts no turn for it, so a wake
+ * on it waited for an answer that never came (owner 2026-12-14: "Working · Thinking" for minutes).
+ */
+const wakesOn = (taskIds: ReadonlyArray<string>) => (text: string) =>
+  Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
 
 /** How many idle warm Claude Code sessions this machine keeps by default (`ClaudeSessions.idleCapFor`, D1.6). */
 const warmIdleDefault = Effect.map(
@@ -339,7 +347,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 after: wake.after,
                 onAttached: () => Effect.void,
                 onLine: () => Effect.void,
-                until: text => Effect.succeed(Option.isSome(decodeLateLine(text))),
+                until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
               }).pipe(
                 Effect.scoped,
                 Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),

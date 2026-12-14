@@ -14,6 +14,8 @@ const decodeLine = Schema.decodeUnknownOption(
         subtype: Schema.String,
         task_id: Schema.optionalKey(Schema.String),
         tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String }))),
+        /** A command a subagent started (`local_bash`): its end is the subagent's to read, never the session's turn. */
+        owned_by_subagent: Schema.optionalKey(Schema.Boolean),
       }),
     ]),
   ),
