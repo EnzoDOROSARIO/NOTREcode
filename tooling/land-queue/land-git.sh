@@ -80,6 +80,10 @@ SYSTEM_ALWAYS="apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smok
 # `main <sha> <time>`, then `checked <file>` (run on that main; `checked *`: the whole unit project ran on it) and
 # `red <file> > <test>`. land-remote.sh copies it to the Mac as notrecode-threads/known-reds.txt.
 KR=$LANDER_KNOWN_REDS; MW=$LANDER_MAIN_WT
+# M3 (refusal-drop): main-check publishes a sha's static diagnostics beside this lander's known reds
+# (`<folder of LANDER_KNOWN_REDS>/base-status/<sha>.json`); the gate's shadow comparison reads that folder as its state.
+# A record nobody wrote makes the decision `unknown`, never green.
+STATE=${KR%/*}
 # The lander's worktrees are registered in its clone. A directory left behind by a pruned registration, or moved there by
 # hand, exists but answers every git command `fatal: not a git repository` (no .git) or `fatal: gitfile does not point to a
 # valid repository` (a dangling one). Trusting `[ -d ]` skipped the add and the step then ran nothing: 2026-12-14, $MW was
@@ -911,6 +915,37 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
   printf 'the host ran out of memory: %s was killed twice (%s), so the line was never gated; the queue requeues it\n' "$n" "$why" >"$G/$n.host"
   return 1
 }
+# M3's shadow (refusal-drop, `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
+# comparison would decide beside the gate's own verdict. It never changes a refusal — rc 3 (unknown) keeps today's
+# behaviour, exactly as the module documents — and the note says pass, refuse or unknown with its counts, so the day's
+# refusals can be measured for flips. The base is origin/main's sha, whose diagnostics main-check wrote; the candidate is
+# the step's own log (raw, or the result cache's wrapper, which the module unwraps).
+static_shadow() { # static_shadow <step>...
+  local n h base line rc
+  base=$(git -C "$R" rev-parse "${BASE:-origin/main}" 2>/dev/null) || base=""
+  [ -n "$base" ] || base=$(git -C "$R" rev-parse origin/main 2>/dev/null) || base=""
+  h=$(helper static-diff-main.ts tooling/land-queue)
+  : >"$G/static-shadow.log"
+  if [ ! -f "$h" ]; then
+    echo "no m3 shadow: $h is not in the gated tree (deploy a main with tooling/land-queue/static-diff-main.ts)" >>"$G/static-shadow.log"
+    return 0
+  fi
+  if [ -z "$base" ]; then
+    echo "no m3 shadow: $BASE and origin/main cannot be resolved in $R" >>"$G/static-shadow.log"
+    return 0
+  fi
+  for n in "$@"; do
+    [ -f "$G/$n.log" ] || continue
+    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$base" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
+    rc=$?
+    echo "$rc" >"$G/$n.m3.rc"
+    line=$(head -1 "$G/$n.m3.log" | cut -c1-140)
+    [ -n "$line" ] && printf '%s\n' "$line" >"$G/$n.m3"
+    { echo "== $n"; cat "$G/$n.m3.log"; } >>"$G/static-shadow.log"
+    [ -n "$line" ] && printf '%s m3 %s rc=%s\n' "$(date '+%F %T')" "$line" "$rc" >>"$G/select.note"
+  done
+  return 0
+}
 red_line() { # red_line <step> → the one line a refusal names that red step by
   local n=$1 line
   case $n in tests|system)  # a test gate's verdict names a failing test id, never a log line
@@ -925,6 +960,9 @@ red_line() { # red_line <step> → the one line a refusal names that red step by
   line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -m1 -E '^ FAIL ' | cut -c1-200)
   [ -z "$line" ] && line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -E 'error|Error|FAIL|✗|over cap' | grep -vE 'oxlint: 0 errors|within caps|Tests +[0-9]+' | head -1 | cut -c1-200)
   [ -z "$line" ] && line=$(sed 's/\x1b\[[0-9;]*m//g' "$G/$n.log" | grep -v '^\s*$' | tail -1 | cut -c1-200)
+  # M3's shadow: what the comparison would decide for this red step, beside the gate's own verdict. Logged by
+  # static_shadow; it never changes this line's red (shadow rollout, M3 brief).
+  [ -s "$G/$n.m3" ] && line="$line; $(cut -c1-140 "$G/$n.m3")"
   echo "$line"
 }
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set otherwise
@@ -1117,6 +1155,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
+  # M3's shadow (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the
+  # gate's own, after the derived repair so it reads the logs the verdict reads. It changes no verdict (shadow rollout).
+  local m3_steps=""
+  for n in typecheck lint fmt regen map features; do
+    [ -f "$G/$n.killed" ] && continue
+    [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] && m3_steps="$m3_steps $n"
+  done
+  [ -n "$m3_steps" ] && static_shadow $m3_steps
   verdict_notes
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
   # Per-file test hits are a count in the vitest report, not a `hit` line: a gate that serves unchanged files says so.

@@ -387,6 +387,7 @@ attributable); the flat `file rule message` form a writer already holds is read 
 ```sh
 node tooling/land-queue/static-diff-main.ts --step lint --output "$G/lint.log" --base "$main" --state "$LANDQ_STATE" --root "$W"
 node tooling/land-queue/static-diff-main.ts --step typecheck --output "$G/typecheck.log" --base-output "$G/typecheck-base.log" --root "$W" --emit json
+node tooling/land-queue/static-diff-main.ts --step lint --output "$O/static/lint.log" --root "$W" --findings  # the writer's side
 ```
 
 The parsers read what the steps print: oxlint's human and `--format=json` findings (antislop rules are oxlint rules), the
@@ -395,6 +396,23 @@ knip `over cap:` blocks of `lint`, `tsrs`/`tsc` `path(line,col): error TSxxxx: m
 gate's result-cache wrapper (`{task, key, ok, detail}`) is unwrapped; `detail: "stored"` keeps its findings in the result
 store, so it is `unknown`. The tested fixture set is `tooling/land-queue/test/fixtures/static-diff/` (one real capture per
 step, then a base/line pair per falsifiable case), driven by `test/static-diff.test.ts`.
+
+**Who writes the record.** main-check runs the gate's own six commands on main after a complete run
+(`tooling/land-queue/static-steps.sh`, in parallel and below a gate's test steps), lists their findings with
+`static-diff-main.ts --findings` (one `step<TAB>path<TAB>rule<TAB>message` line each) and writes them three places: the
+queue state's record for the hold (`base-status-main.ts write --source main-check --diagnostics`, on the queue host) and
+the record beside every candidate lander's known reds (`<folder of LANDER_KNOWN_REDS>/base-status/<sha>.json`). The gate
+runs on a lander, which has no copy of the queue host's state, so that copy is the one its comparison reads. A step
+that could not run, or whose parser could not read its log, stores nothing for itself: the next gate answers `unknown`
+for it, never green. The queue state's record keeps a diagnostic another writer stored for the same sha
+(`BaseStatusRules.merge`), because main-check's known-reds seed and its static writer describe one tree a tick apart.
+
+**The gate's shadow.** `land-git.sh` asks the comparison for every static step it saw red, after the derived repair so it
+reads the logs the verdict reads, and logs the first line beside the step's refusal
+(`…; static-diff lint: pass — 0 new, 3 resolved, 0 same`), the whole report in `<gate>/static-shadow.log`, and one
+`m3 …` line in `<gate>/select.note`. The gate is not changed yet: `pass` is a note, `refuse` agrees with it, and `unknown`
+keeps today's behaviour, so the day's refusals can be counted for flips before the decision is enforced
+(`test/static-shadow-stub.sh`).
 
 ## Why a landing stays near three minutes
 
