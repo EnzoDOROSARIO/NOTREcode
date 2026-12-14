@@ -15,7 +15,6 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
-import { harnessExposures } from './harness-exposures.ts'
 import { searchCatalog } from './search.ts'
 import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApprovals, standingApprovalMigration, validPattern } from './standing-approvals.ts'
 import { ToolSurfaces } from './surface.ts'
@@ -446,12 +445,12 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           return found
         })
       const contributions: ReadonlyArray<Contribution> = [
-        // `defaultExposures: false` offers only what plugins mark themselves: neither the defaults nor the harness catalog.
-        // Both carry `harnessDefault`, so the gate below drops them wherever their rows are declared (composition wave 6c
-        // moves the catalog rows next to the plugin that owns the operation).
+        // `defaultExposures: false` offers only what plugins mark themselves: every row here carries `harnessDefault`, so
+        // the gate below drops them. The rest of the catalog lives beside the plugins that own the operations (composition
+        // wave 6c), and each of those marks its own rows the same way.
         contribute(toolsExposed).impl({
           name: 'defaults',
-          run: () => Effect.succeed([...defaultExposures, ...harnessExposures].map(entry => ({ ...entry, harnessDefault: true }))),
+          run: () => Effect.succeed(defaultExposures.map(entry => ({ ...entry, harnessDefault: true }))),
         }),
         // The harness catalog's rows stop here, after every plugin appended its own: an installation that turned the
         // harness catalog off keeps exactly the entries its plugins published themselves. A finalizer ordered first is

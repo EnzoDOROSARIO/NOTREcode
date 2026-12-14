@@ -100,7 +100,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/agent-runtimes', subpath: 'warm-unposted', array: 'warmUnpostedOperations' },
   { package: '@notrecode/ai-accounts', subpath: 'provision-contracts', array: 'provisionOperations' },
   { package: '@notrecode/ai-accounts', subpath: 'panel-contracts', array: 'accountPanelOperations' },
-  // The account commands `notre --help` offers and `plugins/mcp/src/harness-exposures.ts` exposes as tools, named one by one:
+  // The account commands `notre --help` offers and `plugins/ai-accounts/src/exposures.ts` exposes as tools, named one by one:
   // `accountsOperations` also holds the model-routing seam (`accounts.rank`, `accounts.select`, `accounts.markRefused`,
   // `accounts.observeRateLimits`), which has no command and no tool, so a row reading that array would list internals.
   {

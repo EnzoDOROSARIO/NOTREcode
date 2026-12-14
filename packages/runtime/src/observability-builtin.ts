@@ -3,6 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { HealthSettings, TracingSettings } from '@notrecode/observability/settings'
 import { Effect, Redacted } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { ObservabilityCatalog } from './observability-catalog.ts'
 import { Secrets } from './secrets.ts'
 import { loadPlugin } from './plugin-loader.ts'
 
@@ -52,19 +53,24 @@ export const tracingBuiltin = (): BuiltinPlugin =>
         ...(config.includeDatabase === undefined ? {} : { includeDatabase: config.includeDatabase }),
       })
       const declared = makeTracingPlugin(options({}))
+      const { entries: tracingRows } = await import('@notrecode/observability/tracing-exposures')
       return [
-        definePlugin({
-          id: declared.id,
-          version: declared.version,
-          operations: declared.operations ?? [],
-          setup: Effect.gen(function* () {
-            const secrets = yield* Secrets
-            const headers = yield* Effect.forEach(Object.entries(config.otlp?.headers ?? {}), ([name, ref]) =>
-              Effect.map(secrets.resolve(ref), value => [name, Redacted.value(value)] as const),
-            )
-            return yield* makeTracingPlugin(options(Object.fromEntries(headers))).setup
+        ObservabilityCatalog.withRows(
+          'tracing',
+          tracingRows,
+          definePlugin({
+            id: declared.id,
+            version: declared.version,
+            operations: declared.operations ?? [],
+            setup: Effect.gen(function* () {
+              const secrets = yield* Secrets
+              const headers = yield* Effect.forEach(Object.entries(config.otlp?.headers ?? {}), ([name, ref]) =>
+                Effect.map(secrets.resolve(ref), value => [name, Redacted.value(value)] as const),
+              )
+              return yield* makeTracingPlugin(options(Object.fromEntries(headers))).setup
+            }),
           }),
-        }),
+        ),
       ]
     },
   })
@@ -84,21 +90,26 @@ export const healthBuiltin = (): BuiltinPlugin =>
     // Imported lazily: a boot never evaluates the health plugin's module.
     load: async config => {
       const { healthPlugin } = await loadPlugin('@notrecode/observability')
+      const { entries: healthRows } = await import('@notrecode/observability/health-exposures')
       const declared = healthPlugin()
       return [
-        definePlugin({
-          id: declared.id,
-          version: declared.version,
-          operations: declared.operations ?? [],
-          setup: Effect.gen(function* () {
-            const participant = (yield* RuntimeConfig).participant
-            return yield* healthPlugin({
-              participant,
-              ...(config.notifyAfter === undefined ? {} : { notifyAfter: config.notifyAfter }),
-              ...(config.maxEntries === undefined ? {} : { maxEntries: config.maxEntries }),
-            }).setup
+        ObservabilityCatalog.withRows(
+          'health',
+          healthRows,
+          definePlugin({
+            id: declared.id,
+            version: declared.version,
+            operations: declared.operations ?? [],
+            setup: Effect.gen(function* () {
+              const participant = (yield* RuntimeConfig).participant
+              return yield* healthPlugin({
+                participant,
+                ...(config.notifyAfter === undefined ? {} : { notifyAfter: config.notifyAfter }),
+                ...(config.maxEntries === undefined ? {} : { maxEntries: config.maxEntries }),
+              }).setup
+            }),
           }),
-        }),
+        ),
       ]
     },
   })

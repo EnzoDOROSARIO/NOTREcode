@@ -1,7 +1,10 @@
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { definePlugin, type Plugin, provideSetup } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runtimeHome } from '@notrecode/runtime-contracts/profile'
 import { Effect } from 'effect'
 import type { AgentRuntimesConfig } from './builtin.ts'
+import { entries as catalogRows } from './exposures.ts'
 import {
   claudeCodeRuntime,
   CliLedger,
@@ -19,7 +22,7 @@ import {
 } from './index.ts'
 
 /** The `agent-runtimes` entry's plugins: one runtime per official CLI, and the keeper registry they share. */
-export const agentRuntimesEntryPlugins = (config: AgentRuntimesConfig) => {
+const entryPlugins = (config: AgentRuntimesConfig) => {
   // Opt-in for every runtime: the same install runs on whichever worker holds the turn's account, and none by default.
   const setup = config.remoteSetup === undefined ? {} : { remoteSetup: [...config.remoteSetup] }
   // Every one of them runs a remote turn under the same limit (unset leaves each runtime's own default) and loads the
@@ -73,4 +76,26 @@ export const agentRuntimesEntryPlugins = (config: AgentRuntimesConfig) => {
     // The keeper registry these runtimes share: the draining `notre serve` hands their CLI turns over through it.
     keeperPlugin(),
   ]
+}
+
+/**
+ * The harness catalog's agent-runtimes rows ride on the first plugin this entry builds, contributed here rather than
+ * from the runtime plugins themselves: this module is imported lazily by the entry, so the plugin modules every
+ * agent-runtimes unit test loads never pull the exposure contract in (G15).
+ */
+const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
+  id: plugin.id,
+  version: plugin.version,
+  operations: plugin.operations ?? [],
+  setup: Effect.map(plugin.setup, contributions => [
+    ...contributions,
+    whenLoaded(exposeTools({ name: 'agent-runtimes-catalog', defaults: true, entries: catalogRows })),
+  ]),
+})
+
+/** The `agent-runtimes` entry's plugins, the first carrying the rows its operations are classified by. */
+export const agentRuntimesEntryPlugins = (config: AgentRuntimesConfig) => {
+  const [first, ...rest] = entryPlugins(config)
+
+  return first === undefined ? [] : [withCatalog(first), ...rest]
 }

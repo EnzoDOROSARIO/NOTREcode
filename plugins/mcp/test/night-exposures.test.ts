@@ -8,10 +8,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { federationExposures } from '../../federation/src/exposures.ts'
 import { entries as runsRows } from '../../runs/src/exposures.ts'
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import { harnessExposures } from '../src/harness-exposures.ts'
+import { entries as watchtowerRows } from '../../watchtower/src/exposures.ts'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 
-const merged: ReadonlyArray<Exposure> = [...harnessExposures, ...federationExposures, ...runsRows]
+const merged: ReadonlyArray<Exposure> = [...watchtowerRows, ...federationExposures, ...runsRows]
 
 /** Every entry naming one operation: a plugin may add a `render` to a row another plugin classified. */
 const entriesOf = (operation: string) => merged.filter(each => each._tag !== 'Resource' && each.operation === operation)

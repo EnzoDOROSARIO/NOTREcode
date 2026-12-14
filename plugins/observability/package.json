@@ -26,7 +26,11 @@
     "./ui/traces": "./src/ui/traces.ts",
     "./ui/health": "./src/ui/health.ts",
     "./tui/usage": "./src/tui/usage.ts",
-    "./tui/health": "./src/tui/health.ts"
+    "./tui/health": "./src/tui/health.ts",
+    "./decisions-exposures": "./src/decisions-exposures.ts",
+    "./health-exposures": "./src/health-exposures.ts",
+    "./tracing-exposures": "./src/tracing-exposures.ts",
+    "./usage-exposures": "./src/usage-exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

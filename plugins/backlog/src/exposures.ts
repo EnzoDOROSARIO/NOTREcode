@@ -129,4 +129,12 @@ export const entries: ReadonlyArray<Exposure> = [
     complete: { id: { list: 'backlog.list', rows: 'items' } },
     render: { _tag: 'Text', lines: [backlogItemLine] },
   })),
+
+  // The three backlog mutations share one line and the `id` completion of `backlog.list`'s rows (composition wave 6c).
+  ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
+    _tag: 'Tool',
+    operation,
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: { _tag: 'Text', lines: [backlogItemLine] },
+  })),
 ]

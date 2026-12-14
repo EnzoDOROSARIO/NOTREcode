@@ -572,7 +572,7 @@ describe('the ids `notre ops` lists', () => {
 })
 
 /**
- * The twelve account contracts `plugins/mcp/src/harness-exposures.ts` marks as tools, so `notre --help --all` prints an
+ * The twelve account contracts `plugins/ai-accounts/src/exposures.ts` marks as tools, so `notre --help --all` prints an
  * `accounts` verb for each and the tool surface offers it too. A command the help promises must be in the registry that
  * scripts and agents read: `notre ops describe accounts.adopt` is how a caller learns the schema of the verb it just saw.
  */

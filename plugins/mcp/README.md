@@ -37,12 +37,14 @@ Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list
 `messages.send`; resources `notrecode://threads|runs|inbox|events` (read with the list query, updated by the watch
 subscription). Marks naming operations that are not loaded are skipped.
 
-**Every built-in operation is classified** in [src/harness-exposures.ts](src/harness-exposures.ts) (on with
-`defaultExposures`; turning that off leaves only what plugins mark themselves): a `Tool` (agent tool, MCP tool, generated `notre` command, web and TUI palette action) or an
-`{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a boot step, an agent-only tool, a
-subscription), or a `{ _tag: 'View', operation, reason }` (an operation only the plugin's own views call: `tools.ids`
-returns it under `views` so it is discoverable; it is never listed as a tool and `@tools` never grants it). Plugins that mark their own operations keep doing so; two entries for one operation merge, the later
-fields winning, so the catalog can add a `render` to a plugin's entry. `pnpm run audit plugins packages apps` reports an
+**Every built-in operation is classified beside the plugin that owns it**, in that plugin's `src/exposures.ts`
+(composition wave 6c: the mcp plugin's hand-written catalog is gone): a `Tool` (agent tool, MCP tool, generated `notre`
+command, web and TUI palette action) or an `{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a
+boot step, an agent-only tool, a subscription), or a `{ _tag: 'View', operation, reason }` (an operation only the
+plugin's own views call: `tools.ids` returns it under `views` so it is discoverable; it is never listed as a tool and
+`@tools` never grants it). A plugin publishes its rows with `exposeTools`; the ones that used to live in this catalog
+pass `defaults: true`, which stamps `harnessDefault` so `defaultExposures: false` still drops them. Two entries for one
+operation merge, the later fields winning. `pnpm run audit plugins packages apps` reports an
 operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `Internal` without a reason as an error.
 
 ## Exposure entries: render, cli, complete

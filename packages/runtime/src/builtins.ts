@@ -40,6 +40,7 @@ import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
+import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
@@ -164,7 +165,9 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     // Imported lazily: a boot never evaluates the observability store's module.
     load: async () => {
       const { usagePlugin } = await loadPlugin('@notrecode/observability')
-      return [usagePlugin]
+      const { entries } = await import('@notrecode/observability/usage-exposures')
+
+      return [ObservabilityCatalog.withRows('usage', entries, usagePlugin)]
     },
   }),
   builtin({
@@ -176,7 +179,10 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: DecisionsConfig,
     load: async config => {
       const { makeDecisionsPlugin } = await loadPlugin('@notrecode/observability')
-      return [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: (config.allowed.samplePercent ?? 100) / 100 } })]
+      const { entries } = await import('@notrecode/observability/decisions-exposures')
+      const plugin = makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: (config.allowed.samplePercent ?? 100) / 100 } })
+
+      return [ObservabilityCatalog.withRows('decisions', entries, plugin)]
     },
   }),
   // `plugin-manager` boots runtimes itself, so hosts append `@notrecode/plugin-manager/builtin` (like `@notrecode/config`).

@@ -15,7 +15,7 @@ import { expand } from './distributed-operations.ts'
  * Running commands on this machine, spending money or machine time, and deciding whom this installation pairs with.
  * Each one is a `Tool` entry in no static group — `fleet.run`/`fleet.enroll`/`tests.run` (plugins/fleet/src/plugin.ts),
  * `compute.provision`/`compute.release`/`compute.fork` (plugins/compute/src/exposures.ts), `processes.shutdown`
- * (plugins/mcp/src/harness-exposures.ts), `relay.pair` (plugins/relay/src/plugin.ts) and `pairing.accept`
+ * (plugins/processes/src/exposures.ts), `relay.pair` (plugins/relay/src/plugin.ts) and `pairing.accept`
  * (plugins/pairing/src/plugin.ts) — so a `@tools` token reached them, and until T1 did so through a device grant too.
  * `checks.run` and `processes.start` are the precedent: work that runs here is the owner's.
  */
