@@ -12,6 +12,7 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
+import { catalogEntries as catalogRows } from './exposures.ts'
 import { ReviewGuidelines } from './guidelines.ts'
 import { Humans } from './guards.ts'
 import {
@@ -683,6 +684,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('review comments were sent but not marked delivered', cause), message)))
 
       return [
+        whenLoaded(exposeTools({ name: 'reviews-catalog', defaults: true, entries: catalogRows })),
         contribute(reviewsOpen).impl({ name: 'gate', run: open }),
         contribute(reviewsMode).impl({
           name: 'rules',
