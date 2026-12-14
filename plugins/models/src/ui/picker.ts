@@ -176,7 +176,7 @@ const watchRequests = (threadId: string) =>
   )
 
 /** Says which card's picker is open (`''`: none), so the page's state reports it as an overlay. */
-const PublishOpen = Command.make('models-picker/PublishOpen', { args: { anchor: Schema.String } }, ({ anchor }) =>
+export const PublishOpen = Command.make('models-picker/PublishOpen', { args: { anchor: Schema.String } }, ({ anchor }) =>
   Effect.sync(() => {
     composerSeat.open.publish(anchor)
     return PickerMessage.Focused()
@@ -863,7 +863,7 @@ const shownFacts = (facts: PickerFacts, applied: Applied): PickerFacts => ({
 })
 
 /** One path for every pick (a row, Enter, an account chip, an effort): the `Ran` branch decides what it means. */
-const RanPick = Command.make(
+export const RanPick = Command.make(
   'models-picker/Ran',
   { args: { key: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) } },
   args => Effect.succeed(PickerMessage.Ran(args)),
