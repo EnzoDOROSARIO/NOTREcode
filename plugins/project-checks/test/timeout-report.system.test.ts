@@ -361,7 +361,14 @@ describe('timeout-only evidence', () => {
 
         const unruly = yield* vitestProject({
           'hang.test.ts': ["import { it } from 'vitest'", "it('waits', async () => { await new Promise(() => {}) })", ''].join('\n'),
-          'stray.test.ts': ["import { it } from 'vitest'", "it('passes', () => {})", "setTimeout(() => { throw new Error('stray') }, 5)", ''].join('\n'),
+          // The test stays busy past the stray timer: a file that finishes first tears its worker down and
+          // Vitest never reports the uncaught exception, which would make the run a genuine timeout-only red.
+          'stray.test.ts': [
+            "import { it } from 'vitest'",
+            "it('passes', async () => { await new Promise(resolve => setTimeout(resolve, 60)) })",
+            "setTimeout(() => { throw new Error('stray') }, 5)",
+            '',
+          ].join('\n'),
         })
         const unrulyResult = yield* runVitest(unruly, 8_000)
         assert.strictEqual(unrulyResult.tests?.tests.failed, 1)
