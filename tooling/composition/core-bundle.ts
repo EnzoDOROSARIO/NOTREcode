@@ -2,6 +2,7 @@ import { Effect, Schema } from 'effect'
 import { build, type OutputChunk, type Plugin } from 'rolldown'
 import { cliMinify } from '../../apps/cli/build-options.ts'
 import { bundleExternals } from '../build-externals.ts'
+import { distributionEntriesPlugin, readDistributionEntries } from './distribution-entries.ts'
 import { PluginIndexBuild } from './plugin-index-build.ts'
 import { CompositionImports } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
@@ -54,6 +55,12 @@ export const buildCoreBundle = Effect.fn('composition core-bundle build')(functi
 }) {
   const keep = options.keep
   const plugins = yield* CompositionWorkspace.packages(options.root).pipe(Effect.mapError(() => new CoreBundleFailed({ message: 'cannot read plugins/' })))
+  /**
+   * The built-in entries the kept packages carry, embedded the way `apps/cli/build.ts` and the TUI's bundle embed them: the
+   * runtime boots its entries from that table (`distribution-bundle.ts`), and a bundle without it indexes a checkout that
+   * is not beside it, so it boots no plugin at all. An outside package's entry stays out: the core ships only its set.
+   */
+  const entries = (yield* readDistributionEntries()).filter(file => keep === undefined || keep.has(file.package))
   const outside = keep === undefined ? [] : plugins.map(plugin => plugin.name).filter(name => !keep.has(name))
   const pattern = outside.length === 0 ? undefined : packagesPattern({ names: outside, contracts: options.contracts === true })
   const output = yield* Effect.tryPromise({
@@ -65,7 +72,7 @@ export const buildCoreBundle = Effect.fn('composition core-bundle build')(functi
           define: { 'globalThis.NOTRE_BUILD_ID': '"core-bundle"', 'globalThis.NOTRE_SOURCE_COMMIT': 'undefined', 'globalThis.NOTRE_SOURCE_TIME': 'undefined' },
         },
         external: [...bundleExternals, ...(pattern === undefined ? [] : [pattern])],
-        plugins: [PluginIndexBuild.resolutions().plugin, ...(options.plugins ?? [])],
+        plugins: [PluginIndexBuild.resolutions().plugin, distributionEntriesPlugin(entries), ...(options.plugins ?? [])],
         logLevel: 'silent',
         output: {
           dir: options.outDir,
