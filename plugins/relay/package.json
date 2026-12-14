@@ -40,7 +40,9 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",

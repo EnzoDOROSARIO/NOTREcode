@@ -10,12 +10,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/cli/test/chat.test.ts",
+          "file": "plugins/cli-chat/test/chat.test.ts",
           "test": "runs a scripted turn that edits a file in the project, streaming its text deltas, approving with --yes"
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/chat.test.ts",
+          "file": "plugins/cli-chat/test/chat.test.ts",
           "test": "without --yes and without a terminal, a parked approval fails with a recovery hint"
         }
       ]

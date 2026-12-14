@@ -2,9 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scrub, writeRecording } from './scrub.ts'
-
-const root = new URL('../../../', import.meta.url)
+import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { scrub, writeRecording } from '@notrecode/cli-plugin/testing/scrub'
 
 interface Spawned {
   readonly stdout: string
@@ -20,12 +19,11 @@ interface Spawned {
 const notre = (options: { readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const project = yield* path.fromFileUrl(root)
+    const { root: project, cliMain } = yield* checkout
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, [path.join(project, 'apps/cli/src/main.ts'), ...options.args], {
+          ChildProcess.make(process.execPath, [cliMain, ...options.args], {
             cwd: project,
             env: options.env,
             extendEnv: true,
@@ -53,10 +51,9 @@ interface Running {
 const start = (options: { readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const project = yield* path.fromFileUrl(root)
+    const { root: project, cliMain } = yield* checkout
     const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [path.join(project, 'apps/cli/src/main.ts'), ...options.args], {
+      ChildProcess.make(process.execPath, [cliMain, ...options.args], {
         cwd: project,
         env: options.env,
         extendEnv: true,

@@ -16,5 +16,7 @@ export const checkout = Effect.gen(function* () {
     cli,
     cliMain: path.join(cli, 'src', 'main.ts'),
     boot: path.join(cli, 'test', 'cli-boot.ts'),
+    /** One plugin's package directory, for a test that points a fixture or a plugin file at another plugin's checkout. */
+    plugin: (id: string) => path.join(root, 'plugins', id),
   }
 })

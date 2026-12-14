@@ -208,7 +208,9 @@ const queueCommand = Effect.fn('queue command')(function* (words: ReadonlyArray<
   if (subcommand === 'add') {
     const workspace = words[1]
     if (workspace === undefined) {
-      yield* Effect.fail(usageError('`queue add` needs a workspace name.', 'For example: node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts'))
+      yield* Effect.fail(
+        usageError('`queue add` needs a workspace name.', 'For example: node --run fleet -- queue add flash-2 plugins/cli-chat/test/chat.test.ts'),
+      )
     }
     const entry = { workspace: workspace ?? '', tests: words.slice(2) }
     const fs = yield* FileSystem.FileSystem

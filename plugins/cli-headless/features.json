@@ -10,12 +10,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/cli/test/headless.test.ts",
+          "file": "plugins/cli-headless/test/headless.test.ts",
           "test": "stream-json from a stdin prompt: system, then deltas, tool_call, tool_result, and a completed result; seq strictly increasing"
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/headless.test.ts",
+          "file": "plugins/cli-headless/test/headless.test.ts",
           "test": "json prints one result whose text is exactly what text mode prints"
         }
       ]
@@ -29,7 +29,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/delegation/test/delegation.test.ts",
+          "file": "plugins/cli-headless/test/headless-delegated.test.ts",
           "test": "delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet"
         }
       ],

@@ -17,6 +17,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/pairing": "workspace:*",

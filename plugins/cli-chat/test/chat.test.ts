@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-
-const root = new URL('../../../', import.meta.url)
 
 /** Three scripted turns: read the file, edit it, answer. The edit parks the run on the tool approval until `--yes`. */
 const script = JSON.stringify([
@@ -203,12 +203,12 @@ describe.concurrent('chat', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const project = yield* path.fromFileUrl(root)
+        const runtimes = (yield* checkout).plugin('agent-runtimes')
         // The plugin file lives inside @notrecode/agent-runtimes, so its relative import (and that package's deps) resolve.
-        const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `chat-${WallClock.randomId()}`)
+        const plugins = path.join(runtimes, '.runtime', `chat-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
         yield* fs.makeDirectory(plugins, { recursive: true })
-        const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+        const fakeCli = path.join(runtimes, 'test', 'fixtures', 'fake-cli.mjs')
         yield* fs.writeFileString(
           path.join(plugins, 'external.plugin.ts'),
           `import { claudeCodeRuntime } from '../../src/index.ts'

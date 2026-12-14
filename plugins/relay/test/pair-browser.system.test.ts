@@ -7,16 +7,33 @@ import { relayPlugin } from '@notrecode/relay'
 import { runsPlugin } from '@notrecode/runs'
 import { devicesList, devicesPair, relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
-import { exposureOf } from '@notrecode/runtime'
+import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
 import { SqlitePlatform } from '@notrecode/kernel-test/database'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
-import { click, fill, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { click, fill, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 const owner = human('owner', { correlationId: 'web-relay' })
+
+/** The server exposure groups expanded over the loaded operations, as the relay plugin takes from its host. */
+const audiences = new Map<string, Audience>([
+  ['@default', 'default'],
+  ['@admin', 'admin'],
+  ['@ui', 'ui'],
+  ['@guest', 'guest'],
+])
+const expandExposure = (options: { readonly expose: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }) => [
+  ...new Set(
+    options.expose.flatMap(entry => {
+      const audience = audiences.get(entry)
+      if (audience === undefined) return [entry]
+      return options.operations.filter(operation => operation.exposure?.includes(audience) === true).map(operation => operation.id)
+    }),
+  ),
+]
 
 const phone: Viewport = { name: 'phone', width: 390, height: 844 }
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -38,7 +55,7 @@ const installationBehindRelay = Effect.gen(function* () {
     runsPlugin(),
     inboxPlugin,
     uiHostPlugin(),
-    relayPlugin({ url: relay.wsUrl, appUrl: 'http://placeholder/', expandExposure: exposureOf }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'http://placeholder/', expandExposure }),
   ]).pipe(Effect.provide(sqlite))
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
@@ -67,7 +84,8 @@ describe('pairing a phone through the relay', () => {
           // A thread nothing was ever sent in is filed in the list's closed "Empty drafts" group: one line puts the row
           // on the page the phone lists.
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Reached from the phone' }] }).pipe(withInvocation(owner))
-          const { paths, openAt } = yield* openSession('[]')
+          const path = yield* Path.Path
+          const { paths, openAt } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
 
           const wide = yield* openAt(desktop, `/${yield* fragment}`)
           yield* seeAttached(wide, '#pair[data-phase="ready"]')

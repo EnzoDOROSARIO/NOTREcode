@@ -17,6 +17,15 @@
     "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/delegation": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/triggers": "workspace:*"
+  },
   "notrecode": {
     "id": "cli-headless",
     "description": "`notre -p`: one headless agent turn (Claude Code's -p contract) as text, one JSON result or stream-json lines, waiting for the subagents it delegated to.",

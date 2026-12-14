@@ -29,6 +29,7 @@ export const settingsTab = boot.settingsTab
 export const fill = boot.fill
 export const press = boot.press
 export const pressKey = boot.pressKey
+export const click = boot.click
 export const text = boot.text
 export const seeText = boot.seeText
 export const seeAttached = boot.seeAttached

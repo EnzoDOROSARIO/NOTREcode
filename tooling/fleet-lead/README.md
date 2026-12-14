@@ -21,7 +21,7 @@ accounts and trust state this tool cannot guess.
 node --run fleet -- hosts                     # hosts, caps, gates and where the config came from
 node --run fleet -- hosts --json              # the decoded config
 node --run fleet -- queue list                # validate the queue file, one line per workspace
-node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts
+node --run fleet -- queue add flash-2 plugins/cli-chat/test/chat.test.ts
 node --run fleet -- place --need 6 --active alpha=2 --role linux
 node --run fleet -- relay gamma flash-2       # print the git argv that beams that branch home
 node --run fleet -- place --free-disk alpha=8589934592 # caller-supplied free bytes

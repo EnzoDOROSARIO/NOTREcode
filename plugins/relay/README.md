@@ -45,7 +45,7 @@ notre plugins enable relay
 notre config set relay.url wss://relay.example.com       # a Node relay, or the Cloudflare Worker's RelayRoom
 notre config set relay.appUrl https://app.example.com/   # where the web app is hosted; the link opens it
 notre serve                                               # holds the relay connection (relay.serve)
-notre pair                                                # prints the QR code and the link (apps/cli/artifacts/relay-pair.txt)
+notre pair                                                # prints the QR code and the link (plugins/relay/artifacts/relay-pair.txt)
 notre pair --scope ui --expires 2h                        # drive agents, and lose access after two hours
 notre pair --scope view --expires 7d                       # reads only, for a week
 notre pair --scope ui --expires 2h --approve               # also lets the device approve the runs it starts
@@ -281,13 +281,13 @@ accepted through the relay is refused as a replay on B's loopback route, because
 share one nonce cache; a revoked peer is refused at the next exchange); `verification/acceptance/test/13-installations-federate-through-relay.test.ts`
 (TR1: a standalone relay process, B on `notre serve` publishing its `relay://` URL, A — which never serves — pairs with
 `notre relay pair`, accepts B's invitation, then sends to and lists B's thread) and
-`apps/cli/test/relay-peers.system.test.ts` (`notre relay status` peer url, `notre devices pair --peer`, `notre relay pair`,
-`notre devices list` on B shows A's did; recorded in `apps/cli/artifacts/relay-peers-pair.txt`). Mutation-checked: a
+`plugins/relay/test/cli-relay-peers.system.test.ts` (`notre relay status` peer url, `notre devices pair --peer`, `notre relay pair`,
+`notre devices list` on B shows A's did; recorded in `plugins/relay/artifacts/relay-peers-pair.txt`). Mutation-checked: a
 client that does not route `relay://` URLs through the relay, a client that does not reuse channels, or one nonce cache
 per peer app fail the peers test; a runtime that does not wrap federation's client fails the acceptance test.
 
-`pnpm exec vitest run plugins/relay` (unit) and `--project system plugins/relay apps/cli/test/relay.system.test.ts
-apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
+`pnpm exec vitest run plugins/relay` (unit) and `--project system plugins/relay plugins/relay/test/cli-relay-pair.system.test.ts
+plugins/relay/test/pair-browser.system.test.ts deploy/test/relay.system.test.ts`:
 
 1. `channel.test.ts`: matching keys and transcript, tampered record, replayed/skipped/reflected record, wrong pinned
    did, swapped ephemeral key, wrong pairing secret, rekey in step (a non-ratcheting peer fails at record 2).
@@ -319,13 +319,13 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
     `grant.confirm` holds a link device until `devices.confirm`; a code offer parks the joiner until `pairing.decide`,
     which creates the device and whose `Paired` event carries the same code; five refusals burn it; and a paired phone is
     refused `OperationDenied` on all four `pairing.*` operations.
-11. `apps/cli/test/relay.system.test.ts`: `notre pair --confirm` QR → a device pairs → `devices list` shows its code →
+11. `plugins/relay/test/cli-relay-pair.system.test.ts`: `notre pair --confirm` QR → a device pairs → `devices list` shows its code →
     `notre devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
-    `apps/cli/artifacts/relay-pair.txt`; the output is unchanged by `notre pair` now minting through `pairing.offer`).
+    `plugins/relay/artifacts/relay-pair.txt`; the output is unchanged by `notre pair` now minting through `pairing.offer`).
 12. `plugins/assist/test/get-help-cli.system.test.ts --method code`: the host prints one `notre-door-1:` code, `notre join` on another
     installation parks its request, **no device exists while the request waits**, and the host's approval shows one code on
     both screens and one confirmed device (the link method's whole session is the same file's other tests).
-13. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then
+13. `plugins/relay/test/pair-browser.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then
     the app lists threads over `relays://` (screenshots `apps/web/artifacts/relay-*.png`).
 14. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
     bundle stays free of `node:`.

@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { Effect, Path, Schema, type Scope } from 'effect'
+import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -13,6 +15,7 @@ describe('notre runs record / replay / diff-records / fork / prune', () => {
     'records two agent turns, replays one without a model call, and explains how the two differ',
     () =>
       Effect.gen(function* () {
+        const path = yield* Path.Path
         const dirs = yield* scratch
         const scriptFile = (yield* withScript(dirs, [{ text: ['Release notes outline ready.'] }])).NOTRECODE_SCRIPTED_MODEL
         // Each CLI process starts the script over; the replays get none, so a model call there would fail the replay.
@@ -74,6 +77,7 @@ describe('notre runs record / replay / diff-records / fork / prune', () => {
           .replaceAll(dirs.root, '<tmp>')
         text = text.replace(/\b[0-9a-f]{16}\b/g, '<hash>').replace(/sha256:[0-9a-f]{64}/g, 'sha256:<hash>')
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'runs-replay-session',
           command: 'notre runs record / replay / diff-records / fork / prune (one session)',
           text,

@@ -189,7 +189,7 @@ retryable until `runs.compensate`; a parent waiting on a child parked on an appr
 child mid-flight recovered at boot (the child wakes the parent), cancel cascade, a compensated parent undoing its child,
 a failed child failing the parent and a parent retry retrying it; `runs.skip` rejecting a mistyped value then
 completing; a hung first attempt timed out and retried under `TestClock`, an exhausted schedule failing the run. Each
-was checked to fail with its feature removed. Recorded CLI output: `apps/cli/artifacts/runs-inspector-session.txt`.
+was checked to fail with its feature removed. Recorded CLI output: `plugins/runs/artifacts/runs-inspector-session.txt`.
 
 Tests: `test/waits.test.ts` (`TestClock`): a 30-minute timer parked in one kernel fires in the next one without re-running the committed activity; an event wait resumes from another process with its data and ignores a redelivery; an event wait times out; a cancelled waiting run never fires. `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): skip-committed with boot recovery, approval across restart, reject + retry, a returned rejection that continues the run (with and without a reason, replayed by `runs.retry`), cancel (in flight and parked), pause/resume, PlanDrift/rePin, retry of a failed activity, watch with cursor resume, kind validation and the encoded boundary, epoch fencing. `test/crash.system.test.ts` shares one child process (`test/run-worker.ts`) killed with SIGKILL at two crash points. The removed `poc/durability` spike's scenarios moved here. 11. **Contracts carry no machine.** `RunState`, `PendingApproval`, `PendingWait` and the machine's id and version live in `src/run-schemas.ts`; `run-machine.ts` (XState) and `contracts.ts` both import them, so `@notrecode/runs/contracts` reaches neither XState nor the machine. A browser bundle (the web page, `@notrecode/sdk/client`) imports only Schemas; `packages/sdk/test/browser-entry.test.ts` and `apps/web/test/bundle-budget.test.ts` fail if XState comes back.
 
@@ -243,14 +243,14 @@ Closes VT10/VT11 (X2/X14) in [plans/14](../../plans/14-gap-audit.md). Decision r
 6. **Channels**: the three operations are exposed (`plugins/mcp/src/harness-exposures.ts`): agent tools, MCP tools,
    `notre runs record|replay|diff-records` with text renders, palette actions, and listed in the runtime's client
    operations. `notre runs replay` loads the full profile (the run kind's plugin must be there to replay its body).
-   Recorded CLI output: [`apps/cli/artifacts/runs-replay-session.txt`](../../apps/cli/artifacts/runs-replay-session.txt).
+   Recorded CLI output: [`plugins/runs/artifacts/runs-replay-session.txt`](../../plugins/runs/artifacts/runs-replay-session.txt).
 
 Tests: `test/replay.test.ts` (an identical replay runs zero effects, `until` stops, a changed body path diverges with
 the drift naming the changed plugin, a changed recorded input names its field, a parked run stops at its live edge, a
 diff names the plugin whose version and hash changed, records off stores nothing);
 `plugins/agent-loop/test/replay.test.ts` (a scripted turn replays with zero model and tool calls and the thread's
 messages unchanged; a changed tool description is an `inputs` divergence on `tools.byName.fixture_echo`; a diff names
-`plugin fixture-echo@1.0.0 changed what it defines: hash …`); `apps/cli/test/runs-replay.test.ts` (the replays run with
+`plugin fixture-echo@1.0.0 changed what it defines: hash …`); `plugins/runs/test/runs-replay.test.ts` (the replays run with
 an empty model script, so a model call would fail them). Each was checked to fail with its feature removed (replay
 check returning nothing, a version-only plugin hash, a replay lookup that runs the effect).
 
@@ -343,7 +343,7 @@ prune command in the hint and the body, `recovered` after a prune; checked to fa
 gets one row with the prune command, none more within the week, a second one a week later),
 `plugins/artifacts/test/artifacts.test.ts` (`runs.storage` counts each held artifact once).
 Recorded CLI output: `notre runs storage` before and after `notre runs prune --older-than-days 0 --keep-latest 1 --yes` in
-[`apps/cli/artifacts/runs-replay-session.txt`](../../apps/cli/artifacts/runs-replay-session.txt).
+[`plugins/runs/artifacts/runs-replay-session.txt`](../../plugins/runs/artifacts/runs-replay-session.txt).
 
 ## Design: the Runs panel
 

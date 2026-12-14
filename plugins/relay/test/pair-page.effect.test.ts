@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { OpenApp, PairMessage, PairNoDeps, PairThisDevice } from '../src/web/pair-page.ts'
 
 /**
- * The page a phone opens from a pairing link (`notre pair`), drawn by Effect UI. `relay-pair.system.test.ts` drives the
+ * The page a phone opens from a pairing link (`notre pair`), drawn by Effect UI. `pair-browser.system.test.ts` drives the
  * same ids in a browser against a real relay; here the handshake and the app's opening are Commands the scene answers.
  */
 

@@ -63,7 +63,7 @@ Docker, databases or native modules — the page offers the install path (`notre
    in the CLI plus STUN/TURN), WebTransport (needs an HTTP/3 server; the Durable Object relay has none). iroh in
    browsers is relay-only; LAN direct from an `https` page to `ws://192.168…` is blocked (mixed content and Private
    Network Access). Decision: the existing relay WebSocket only, with the same end-to-end handshake already proven in
-   Chromium (`plugins/relay/src/web/pairing.ts`, `apps/web/test/relay-pair.system.test.ts`).
+   Chromium (`plugins/relay/src/web/pairing.ts`, `plugins/relay/test/pair-browser.system.test.ts`).
 6. **notrecode already fits.** The kernel is browser-safe (`packages/sdk/test/browser-entry.test.ts` allow-lists
    `@notrecode/kernel` and `effect/crypto`; `deploy/src/kernel-probe.ts` ran unchanged in Node and workerd). The fs
    tools need only `FileSystem`, `Path` and `Glob` and use ten methods; Effect 4.1 ships no browser FileSystem, so we

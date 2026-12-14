@@ -6,9 +6,11 @@ import { pairDevice, PairingLinks } from '@notrecode/relay/client'
 import { relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Deferred, Effect, Layer, Option, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Layer, Option, Path, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -18,6 +20,7 @@ describe('notre pair, notre devices, notre relay', () => {
     'enable the relay, print a pairing QR, a phone pairs through a real relay, list and revoke it: one recorded session',
     () =>
       Effect.gen(function* () {
+        const path = yield* Path.Path
         const dirs = yield* scratch
         const relay = yield* serveRelay({})
         const transcript: Array<string> = []
@@ -77,6 +80,7 @@ describe('notre pair, notre devices, notre relay', () => {
         assert.include((yield* notre(['devices', 'list', '--all'])).stdout, 'revoked ')
 
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'relay-pair',
           command:
             'notre pair … (one session: enable the relay, pair a phone by QR for confirmation, compare its code, list, status, revoke; the QR block, which encodes the link, is left out of this recording)',

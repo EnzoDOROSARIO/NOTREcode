@@ -3518,6 +3518,12 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -3783,6 +3789,16 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
 
   plugins/cli-headless:
     dependencies:
@@ -3810,6 +3826,28 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/delegation':
+        specifier: workspace:*
+        version: link:../delegation
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@notrecode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
 
   plugins/cli-repl:
     dependencies:
@@ -7106,9 +7144,15 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test

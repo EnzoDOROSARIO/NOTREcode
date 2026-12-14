@@ -6,7 +6,9 @@ import { relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
 
 describe('notre devices pair --peer, notre relay pair', () => {
   it.live(
@@ -63,6 +65,7 @@ describe('notre devices pair --peer, notre relay pair', () => {
         assert.include(devices.stdout, aDid, "B lists A by A's installation did")
 
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'relay-peers-pair',
           command: 'notre devices pair --peer / notre relay pair (two installations, one relay, no public URL)',
           // The pairing secret is spent, but a recording never carries one; the QR encodes the same link.

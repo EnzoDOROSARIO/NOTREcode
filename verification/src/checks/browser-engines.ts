@@ -32,7 +32,7 @@ const targets: ReadonlyArray<Target> = [
     title: 'an image written to the real clipboard pastes into the composer as an attachment',
   },
   {
-    file: 'apps/web/test/relay-pair.system.test.ts',
+    file: 'plugins/relay/test/pair-browser.system.test.ts',
     ledger: 'RL3',
     title: 'the pairing page completes the relay handshake in the browser (X25519 and Ed25519 in WebCrypto)',
   },

@@ -21,17 +21,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/relay-pair.system.test.ts",
+          "file": "plugins/relay/test/pair-browser.system.test.ts",
           "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
-          "phone": "apps/web/artifacts/relay-phone-01-pair.png"
+          "desktop": "plugins/relay/artifacts/relay-desktop-01-pair.png",
+          "phone": "plugins/relay/artifacts/relay-phone-01-pair.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -59,12 +59,12 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
-          "phone": "apps/web/artifacts/relay-phone-02-paired.png"
+          "desktop": "plugins/relay/artifacts/relay-desktop-01-pair.png",
+          "phone": "plugins/relay/artifacts/relay-phone-02-paired.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -103,7 +103,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -126,7 +126,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -165,17 +165,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/relay-pair.system.test.ts",
+          "file": "plugins/relay/test/pair-browser.system.test.ts",
           "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/relay-desktop-01-pair.png",
-          "phone": "apps/web/artifacts/relay-phone-03-threads.png"
+          "desktop": "plugins/relay/artifacts/relay-desktop-01-pair.png",
+          "phone": "plugins/relay/artifacts/relay-phone-03-threads.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-pair.txt"
         }
       ]
     },
@@ -193,12 +193,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/relay-peers.system.test.ts",
+          "file": "plugins/relay/test/cli-relay-peers.system.test.ts",
           "test": "two installations with no public URL pair through a real relay from the CLI; each sees the other by did"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/relay-peers-pair.txt"
+          "recording": "plugins/relay/artifacts/relay-peers-pair.txt"
         }
       ]
     },

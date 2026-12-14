@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, type Scratch, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-plugin/testing'
+import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { type Scratch, scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-
-const root = new URL('../../../', import.meta.url)
 
 /**
  * A project plugin file that runs a real external runtime on a fake CLI: `plugins/agent-runtimes` owns the adapter, and
@@ -14,12 +14,12 @@ const externalRuntime = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const project = yield* path.fromFileUrl(root)
+    const runtimes = (yield* checkout).plugin('agent-runtimes')
     // Inside @notrecode/agent-runtimes, so the plugin file's relative import and that package's dependencies resolve.
-    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `headless-${WallClock.randomId()}`)
+    const plugins = path.join(runtimes, '.runtime', `headless-${WallClock.randomId()}`)
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
     yield* fs.makeDirectory(plugins, { recursive: true })
-    const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+    const fakeCli = path.join(runtimes, 'test', 'fixtures', 'fake-cli.mjs')
     yield* fs.writeFileString(
       path.join(plugins, 'external.plugin.ts'),
       `import { claudeCodeRuntime } from '../../src/index.ts'
@@ -38,11 +38,11 @@ const codexDefaultRuntime = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const project = yield* path.fromFileUrl(root)
-    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `codex-${WallClock.randomId()}`)
+    const runtimes = (yield* checkout).plugin('agent-runtimes')
+    const plugins = path.join(runtimes, '.runtime', `codex-${WallClock.randomId()}`)
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
     yield* fs.makeDirectory(plugins, { recursive: true })
-    const fakeAppServer = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'codex-app-server', 'fake-app-server.mjs')
+    const fakeAppServer = path.join(runtimes, 'test', 'fixtures', 'codex-app-server', 'fake-app-server.mjs')
     yield* fs.writeFileString(
       path.join(plugins, 'codex.plugin.ts'),
       `import { codexRuntime } from '../../src/index.ts'

@@ -15,6 +15,11 @@
     "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/runtime-contracts": "workspace:*"
+  },
   "notrecode": {
     "id": "cli-chat",
     "description": "`notre chat`: one agent turn on a thread from the shell, its text on stdout and its progress on stderr; `--follow` attaches to a turn already running.",
