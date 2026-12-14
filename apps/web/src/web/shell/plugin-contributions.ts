@@ -32,10 +32,15 @@ export const makePluginContributions = (registry: ShellRegistry) => {
   return (generation: PluginVersions) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const [{ uiContributions }, { pluginsList }, { PluginUi }] = yield* Effect.promise(loaded)
-      // The page needs each plugin's status and grants, not its setup checks: those are Settings' to run.
-      const [entries, plugins] = yield* Effect.all(
-        [client.invoke(uiContributions, {}), client.invoke(pluginsList, { onboarding: false }).pipe(Effect.orElseSucceed(() => []))],
+      const [{ uiContributions, uiOperations }, { pluginsList }, { PluginUi }] = yield* Effect.promise(loaded)
+      // The page needs each plugin's status and grants, not its setup checks: those are Settings' to run. A guest may
+      // not read `plugins.list`, so the loaded operation ids come from `ui.operations` there.
+      const [entries, plugins, operations] = yield* Effect.all(
+        [
+          client.invoke(uiContributions, {}),
+          client.invoke(pluginsList, { onboarding: false }).pipe(Effect.orElseSucceed(() => [])),
+          client.invoke(uiOperations, {}).pipe(Effect.orElseSucceed(() => ({ operations: [] }))),
+        ],
         {
           concurrency: 'unbounded',
         },
@@ -44,7 +49,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
       // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
       // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.
-      pageOperations.provide(new Set(plugins.filter(plugin => plugin.status === 'enabled').flatMap(plugin => plugin.exposes)))
+      pageOperations.provide(new Set([...plugins.filter(plugin => plugin.status === 'enabled').flatMap(plugin => plugin.exposes), ...operations.operations]))
       PluginUi.syncContributions({
         registry,
         versions: generation.plugins,

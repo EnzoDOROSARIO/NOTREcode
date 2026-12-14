@@ -61,6 +61,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
           NOTRECODE_HOME: options.home,
           NOTRECODE_PROJECT: options.outside,
           NOTRECODE_OPEN: '0',
+          NOTRECODE_COMPILE_CACHE: 'off',
         },
         extendEnv: false,
         stdin: 'ignore',
@@ -308,7 +309,9 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.keyboard.press('Escape'))
           yield* Effect.promise(() => sheet.waitFor({ state: 'detached', timeout: 30_000 }))
           yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
-          yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
+          // The phone header keeps the model mark beside the title and folds Share (the later pinned chip) into the thread's ⋯.
+          yield* Effect.promise(() => sam.locator('[data-thread-panel] header [aria-label="Thread actions"]').first().click())
+          yield* Effect.promise(() => sam.locator('[data-tab-menu-chips] [data-share="open"]').click())
           yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
           const sheetBox = yield* Effect.promise(() => sheet.boundingBox())
           assert.closeTo(Math.round((sheetBox?.y ?? 0) + (sheetBox?.height ?? 0)), phone.height, 2, 'a phone draws Share as a bottom sheet')
