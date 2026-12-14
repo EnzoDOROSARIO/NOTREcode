@@ -23,8 +23,6 @@ const runArgument = { field: 'runId', env: 'NOTRE_RUN_ID' }
 const trustStateLine =
   '{status|map:trusted=✓ trusted,untrusted=✗ untrusted,changed=! changed}  {project}[[ · {source|map:store=a stored grant,default=config trust.default,environment=NOTRECODE_TRUST_ALL=1,nothing-to-load=nothing to load,none=no grant recorded}]]'
 
-const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
-
 const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
 
 /** One tree node, indented by depth, with how it left its parent (`fork@3`, `delegation`, `handoff@12`). */
@@ -719,60 +717,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'checkpoints.rewind', destructive: true },
-  {
-    _tag: 'Tool',
-    operation: 'processes.list',
-    cli: { capabilities: ['tools', 'processes'], aliases: [['ps']] },
-    render: {
-      _tag: 'Text',
-      lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `notre processes start <name> "<command>"` starts one.' }],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'processes.count',
-    cli: { capabilities: ['tools', 'processes'] },
-    render: { _tag: 'Text', lines: ['running  {running}', 'failed   {failed}'] },
-  },
-  { _tag: 'Tool', operation: 'processes.logs' },
-  {
-    _tag: 'Tool',
-    operation: 'processes.probe',
-    cli: { capabilities: ['tools', 'processes'], positional: ['url'] },
-    render: { _tag: 'Text', lines: ['{verdict}  {url}', { status: '{detail}' }] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'processes.start',
-    cli: { capabilities: ['tools', 'processes'], positional: ['name', 'command'] },
-    render: {
-      _tag: 'Text',
-      lines: [processLine, { status: 'logs: notre processes logs {name} -f' }],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'processes.stop',
-    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
-    render: { _tag: 'Text', lines: [processLine] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'processes.restart',
-    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
-    render: { _tag: 'Text', lines: [processLine] },
-  },
-  { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
-  {
-    _tag: 'Tool',
-    operation: 'processes.input',
-    cli: { capabilities: ['tools', 'processes'], positional: ['name', 'data'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'processes.resize',
-    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
-  },
   // A terminal panel's shell: owner only (the plugin refuses anyone else).
   {
     _tag: 'Tool',
@@ -953,7 +897,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
-  { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `notre processes logs --follow` streams it; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
   { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
@@ -971,11 +914,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
-  {
-    _tag: 'Internal',
-    operation: 'processes.statusLines',
-    reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
-  },
   { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
   { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },
   { _tag: 'Internal', operation: 'triggers.webhook', reason: 'one HTTP delivery to a webhook trigger, verified by its signature' },
