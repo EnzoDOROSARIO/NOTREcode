@@ -48,9 +48,8 @@ $ notre presets catalog --json   # <scratch>/presets.json holds quiet-desk: agen
   {
     "name": "offline",
     "version": "1.0.0",
-    "description": "No network: web fetch and search and the transports that dial another machine are off, and turns answer on the offline model until a real one is configured.",
+    "description": "No network: web fetch and search and the transports that dial another machine are off.",
     "plugins": [
-      "agent-loop",
       "web-tools",
       "carrier-lan",
       "carrier-iroh",

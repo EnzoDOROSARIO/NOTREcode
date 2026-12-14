@@ -1,7 +1,7 @@
 $ <install>/bin/notre upgrade --check --allow-unsigned   # the compiled release binary, against a release fixture on loopback
 status     › update available
 installed  bun-binary · <install> · notre <version>
-update     node apps/cli/build.ts   # in a notrecode checkout; then notre upgrade --from <checkout>/apps/cli/dist
+update     node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist
            cp <checkout>/apps/cli/dist/notre-bun-bytecode <install>
 release    would install notre 99.0.0 · <asset> · sha256 aaaaaaaaaaaa…
 verified   SHA256SUMS · unsigned, installed because --allow-unsigned · provenance unchecked: a mirror origin has no attestation to check

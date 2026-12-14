@@ -8,6 +8,7 @@ import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { runsElsewhere } from '../../runs/src/contracts.ts'
+import { entries as runsRows } from '../../runs/src/exposures.ts'
 import { mcpServersAdd, toolsCall } from '../src/contracts.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { makeHttpApp, mcpPlugin } from '../src/index.ts'
@@ -414,6 +415,12 @@ const elsewhereFixture = () => {
             if (!owner) return elsewhereLocal
             return input.probe === true ? elsewhereProbed : elsewhereOwner
           }),
+      }),
+      // The row itself, from where wave 6c put it: the runs plugin's exposures, imported rather than copied.
+      exposeTools({
+        name: 'runs-elsewhere',
+        defaults: true,
+        entries: runsRows.filter(entry => entry._tag === 'Tool' && entry.operation === 'runs.elsewhere'),
       }),
     ]),
   })

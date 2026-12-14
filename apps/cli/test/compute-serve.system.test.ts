@@ -39,7 +39,12 @@ describe('notre compute over notre serve', () => {
                 'compute-local': { enabled: true, config: { costMicrosPerHour: 1_000_000, homeRoot: path.join(home, 'machines') } },
               },
             },
-            server: { tokens: [{ token: 'secret:T', participant: { id: 'cp4', kind: 'human' } }] },
+            // Every compute command this recorded session drives is an @admin operation (they spend or report machine
+            // time), so the server it drives lists them.
+            server: {
+              tokens: [{ token: 'secret:T', participant: { id: 'cp4', kind: 'human' } }],
+              expose: ['@default', 'compute.providers', 'compute.provision', 'compute.list', 'compute.get', 'compute.release'],
+            },
           }),
         )
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' }

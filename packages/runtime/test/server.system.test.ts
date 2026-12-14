@@ -238,6 +238,7 @@ describe('server profile over loopback', () => {
               'mcp.servers.refresh',
               'mcp.servers.remove',
               'members.decide',
+              'models.catalog.refresh',
               'orgs.create',
               'orgs.hiring.set',
               'orgs.joinPolicy.set',

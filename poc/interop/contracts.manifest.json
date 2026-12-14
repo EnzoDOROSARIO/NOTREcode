@@ -6,7 +6,7 @@
       "id": "notes.create",
       "kind": "mutation",
       "description": "Creates a note. Runs only when the user asked.",
-      "fingerprint": "0afba52db9746eee",
+      "fingerprint": "ceaac1d488765102",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "notrecode:operation/notes.create/input",
@@ -97,7 +97,7 @@
       "id": "notes.list",
       "kind": "query",
       "description": "Lists notes, optionally filtered by tag.",
-      "fingerprint": "03caf40d096f0afa",
+      "fingerprint": "c0b67e56201ff054",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "notrecode:operation/notes.list/input",
@@ -159,7 +159,7 @@
       "id": "notes.watch",
       "kind": "subscription",
       "description": "Live list of notes.",
-      "fingerprint": "5eed6d3a6f12f9a0",
+      "fingerprint": "432414466c50ce4c",
       "onGenerationChange": "restart",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -218,7 +218,7 @@
       "id": "text.slugify",
       "kind": "query",
       "description": "Turns free text into a URL slug.",
-      "fingerprint": "eb4d7b076dc0b31f",
+      "fingerprint": "21b86358f020638b",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "notrecode:operation/text.slugify/input",
