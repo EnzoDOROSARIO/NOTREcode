@@ -71,7 +71,7 @@ describe('timeline', () => {
   // Owner 2026-12-11: a new thread's first message waited 5–10 s for the thread's workspace, and the page showed only a
   // bare "Working" with the words still in the composer.
   it('draws a message on its way as the last message, sending, with no bare Working line', () => {
-    const drawn = rows(input({ busy: true, sending: { text: 'Fix the banner', files: [] } }))
+    const drawn = rows(input({ busy: true, sending: { after: 0, text: 'Fix the banner', files: [] } }))
     assert.deepStrictEqual(
       drawn.map(item => item._tag),
       ['User'],

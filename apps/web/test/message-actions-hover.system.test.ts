@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, Path } from 'effect'
+import { Effect, Path, Schema } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
 
 /**
@@ -36,6 +36,50 @@ const measureAgent = (page: Page) =>
         lefts: buttons.map(box => box.left),
       }
     }),
+  )
+
+/**
+ * Owner 2026-12-14: every send flickered for half a second, the message drawn twice and then jumping into place.
+ * Starts recording: after each DOM change, the bubbles holding `text`, by a number that names each node. */
+const record = (page: Page, text: string) =>
+  Effect.promise(() =>
+    page.evaluate(wanted => {
+      const ids = new WeakMap<Element, number>()
+      let named = 0
+      const frames: Array<ReadonlyArray<{ readonly node: number; readonly index: number; readonly above: string }>> = []
+      const messages = document.querySelector('#messages')
+      const take = () => {
+        // Its place among every row drawn (date lines included), so a line slipped in above it counts as a jump.
+        const turns = [...document.querySelectorAll('#messages [data-turn="user"]')].filter(turn => (turn.textContent ?? '').includes(wanted))
+        frames.push(
+          turns.map(turn => {
+            if (!ids.has(turn)) {
+              named += 1
+              ids.set(turn, named)
+            }
+            const siblings = [...(turn.parentElement?.children ?? [])]
+            return {
+              node: ids.get(turn) ?? 0,
+              index: siblings.indexOf(turn),
+              above: siblings
+                .slice(0, siblings.indexOf(turn))
+                .map(each => each.getAttribute('data-turn') ?? each.getAttribute('data-part') ?? each.tagName)
+                .join(','),
+            }
+          }),
+        )
+        document.documentElement.setAttribute('data-send-frames', JSON.stringify(frames))
+      }
+      const observer = new MutationObserver(take)
+      if (messages !== null) observer.observe(messages, { childList: true, subtree: true, characterData: true, attributes: true })
+    }, text),
+  )
+
+const Frames = Schema.Array(Schema.Array(Schema.Struct({ node: Schema.Number, index: Schema.Number, above: Schema.String })))
+
+const frames = (page: Page) =>
+  Effect.promise(() => page.evaluate(() => document.documentElement.getAttribute('data-send-frames') ?? '[]')).pipe(
+    Effect.map(Schema.decodeUnknownSync(Schema.fromJsonString(Frames))),
   )
 
 /** The person's message's bubble and its action buttons, as drawn while the message is hovered. */
@@ -74,11 +118,23 @@ describe('web: a message’s hover actions sit under its bubble', () => {
           for (const right of drawn.rights) assert.isAtMost(right, drawn.bubbleRight + 1, 'the row stays at the bubble’s trailing edge')
 
           // An agent's message followed by its tool row: the row sits on its own line under the words, at their leading edge.
+          // A send after a finished turn: the page records the person's bubbles at every change until the turn ends,
+          // and the sent message is one node, at one place, with what is above it unchanged.
+          yield* record(page, 'Second question')
           yield* fill(page, '#message-draft', 'Second question')
           yield* press(page, '#message-draft', 'Enter')
           yield* Effect.promise(() => page.locator('#approve').click({ timeout: 45_000 }))
           yield* seeText(page, '#messages', 'Done.')
           yield* seeAttached(page, '#run-state[data-state="completed"]')
+          const sent = (yield* frames(page)).filter(frame => frame.length > 0)
+          assert.isAbove(sent.length, 0, 'the sent message was drawn')
+          assert.deepStrictEqual(
+            sent.filter(frame => frame.length > 1),
+            [],
+            `never two bubbles at once (${sent.length} frames)`,
+          )
+          assert.strictEqual(new Set(sent.map(frame => frame[0]?.node)).size, 1, `one node from the press on: ${JSON.stringify(sent)}`)
+          assert.strictEqual(new Set(sent.map(frame => frame[0]?.above)).size, 1, `one place from the press on: ${JSON.stringify(sent)}`)
           // The finished turn folds its work away: open it to reach the message before the tool row.
           yield* Effect.promise(() => page.locator('[data-part="fold"][aria-expanded="false"]').last().click())
           yield* Effect.promise(() => page.locator('#messages [data-turn="agent"]', { hasText: 'Looking at it.' }).first().hover())

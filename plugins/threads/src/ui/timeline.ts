@@ -164,8 +164,10 @@ export const TimelineItem = Schema.Union([
   /**
    * A quiet centered line above a person's message that starts a new day or follows more than 30 minutes of quiet, and
    * above the thread's first message: `at` is that message's time, the view words it ("Today 21:40", "Dec 1, 09:12").
+   * Above a message still on its way `at` is `0`, and `after` is the time of the message before it: the view, which
+   * knows the time, draws the line when the server's copy will earn one, so the bubble never shifts as it settles.
    */
-  Schema.TaggedStruct('Divider', { key: Schema.String, at: Schema.Number }),
+  Schema.TaggedStruct('Divider', { key: Schema.String, at: Schema.Number, after: Schema.optionalKey(Schema.Number) }),
   /**
    * "Since you left": above the first message someone else posted after the reader last read the thread. `seq` is that
    * place, so a plugin reading the line (a catch-up recap) starts where the line does.
@@ -221,12 +223,15 @@ export interface TimelineInput {
   /** `Extension` part kinds a plugin draws (`timeline.part:<kind>`): such a part stands for its message's text. */
   readonly partViews?: (kind: string) => boolean
   /**
-   * This page's message on its way, before the server acknowledged it (creating a thread with its own workspace takes
-   * seconds): drawn as the last message, and no "Working" line while no run exists yet.
+   * This page's last fresh send, posted after the message of seq `after`: until the server's copy arrives it is drawn
+   * as the last message, marked as sending, with no "Working" line (creating a thread with its own workspace takes
+   * seconds). The first message of this reader's after `after` is that copy: it takes the row's key, so the bubble
+   * settles in place instead of showing twice and jumping (owner 2026-12-14).
    */
   readonly sending?: {
+    readonly after: number
     readonly text: string
-    readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly dataUrl: string }>
+    readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly dataUrl: string; readonly imageRef?: string }>
   }
 }
 
@@ -364,6 +369,9 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     turn = ''
     drawn.clear()
   }
+  const sending = input.sending
+  const sentKey = sending === undefined ? '' : `sent:${sending.after}`
+  let echoed = false
   for (const message of input.messages) {
     const isHuman = message.author.kind === 'human'
     const stamp = isHuman ? undefined : stampOf(message)
@@ -393,11 +401,14 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
+      const echo = sending !== undefined && !echoed && message.seq > sending.after && (input.me === '' || message.author.id === input.me)
+      if (echo) echoed = true
+      const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
-        if (divided) items.push({ _tag: 'Divider', key: `divider:${message.id}`, at: message.at })
+        if (divided) items.push({ _tag: 'Divider', key: `divider:${key}`, at: message.at })
         items.push({
           _tag: 'User',
-          key: message.id,
+          key,
           messageId: message.id,
           author,
           authorName,
@@ -527,23 +538,28 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           at: 0,
         })
   }
-  const sending = input.sending
-  if (sending !== undefined)
+  const pending = sending !== undefined && !echoed
+  if (pending) {
+    shown.push({ _tag: 'Divider', key: `divider:${sentKey}`, at: 0, after: previousAt })
     shown.push({
       _tag: 'User',
-      key: 'sending',
+      key: sentKey,
       messageId: '',
       author: undefined,
       authorName: undefined,
       text: sending.text,
       steer: undefined,
-      files: sending.files.map(file => ({ uri: file.dataUrl, name: file.name, mediaType: file.mediaType, size: undefined })),
+      files: sending.files.map(file => {
+        const ref = { uri: file.dataUrl, name: file.name, mediaType: file.mediaType, size: undefined }
+        return file.imageRef === undefined ? ref : { ...ref, imageRef: file.imageRef }
+      }),
       quotes: [],
       at: 0,
       pending: true,
     })
+  }
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
-  if (input.busy && sending === undefined && input.waiting !== true && !TimelineRead.parked(input.toolStatus))
+  if (input.busy && !pending && input.waiting !== true && !TimelineRead.parked(input.toolStatus))
     shown.push({
       _tag: 'Working',
       key: 'working',
@@ -751,6 +767,8 @@ const toolImagesOf = (output: Json, depth = 0): ReadonlyArray<ToolImage> => {
 export class TimelineRead {
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly unshown = unshownOf
+  /** A message posted at `at` after one posted at `before` (`0`: none) opens with a date line. */
+  static readonly divides = (before: number, at: number): boolean => needsDivider(before, at)
   /** The turn waits on a person and on nothing else: a call is parked on an approval and none runs. */
   static readonly parked = (toolStatus: TimelineInput['toolStatus']): boolean => {
     const statuses = Object.values(toolStatus)

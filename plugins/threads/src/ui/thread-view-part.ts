@@ -203,6 +203,12 @@ export const ThreadViewModel = Schema.Struct({
   /** The draft awaiting an acknowledgement; new typing is not part of this send. */
   sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending) })),
   /**
+   * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
+   * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
+   * its key; cleared when the send did not post.
+   */
+  ownSend: Schema.NullOr(Schema.Struct({ after: Schema.Number, text: Schema.String, files: Schema.Array(Pending) })),
+  /**
    * The idempotency key of the message being sent: kept when a send failed before anything posted (its answer may have
    * been lost), so pressing Send again posts once; `''` once a message posted, so the next one gets its own.
    */
@@ -1506,7 +1512,7 @@ const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewMode
 const itemsOf = (model: ThreadViewModel) => (model.scrub !== null && model.scrub.status === 'ready' ? replayItemsOf(model, model.scrub) : liveItemsOf(model))
 
 const replayItemsOf = (model: ThreadViewModel, scrub: ThreadReplayState) =>
-  liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), live: idleStep, toolStatus: {}, busy: false, steers: {} })
+  liveItemsOf({ ...model, messages: ThreadReplays.transcript(scrub), ownSend: null, live: idleStep, toolStatus: {}, busy: false, steers: {} })
 
 const liveItemsOf = (model: ThreadViewModel) => {
   const input: TimelineInput = {
@@ -1526,17 +1532,11 @@ const liveItemsOf = (model: ThreadViewModel) => {
     foldsOpen: model.foldsOpen,
     seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
   }
-  const sending = pendingSend(model)
-  return timelineItems(sending === null ? input : { ...input, sending })
+  // A message this page sent shows at once, marked as sending, instead of a bare "Working": a new thread waits seconds
+  // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
+  // own status.
+  return timelineItems(model.ownSend === null ? input : { ...input, sending: model.ownSend })
 }
-
-/**
- * A message this page sent that no run has taken yet: a new thread waits seconds for its workspace before the message
- * lands (owner 2026-12-11), so it shows at once, marked as sending, instead of a bare "Working". A steer joins a
- * running turn and is drawn by its own status.
- */
-const pendingSend = (model: ThreadViewModel) =>
-  model.sending === null || model.runId !== '' ? null : { text: model.sending.draft.trim(), files: model.sending.files }
 
 /** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
 const heldFrom = (model: ThreadViewModel, held: ThreadViewModel['held']): ThreadViewStep => only({ ...model, held })
@@ -1562,10 +1562,15 @@ const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] =
 })
 
 /**
- * A send that starts a turn (not a steer into one): the message shows in the timeline at once (`pendingSend`), so the
+ * A send that starts a turn (not a steer into one): the message shows in the timeline at once (`ownSend`), so the
  * composer empties instead of holding the same words and pictures beside it; a send that fails puts them back.
  */
-const sendingFresh = (model: ThreadViewModel): ThreadViewModel => ({ ...sendingFrom(model, model.pending), draft: '', pending: [] })
+const sendingFresh = (model: ThreadViewModel): ThreadViewModel => ({
+  ...sendingFrom(model, model.pending),
+  ownSend: { after: model.messages.at(-1)?.seq ?? 0, text: model.draft.trim(), files: model.pending },
+  draft: '',
+  pending: [],
+})
 
 /** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
 const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
@@ -1573,6 +1578,7 @@ const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
   if (sent === null) return model
   return {
     ...model,
+    ownSend: null,
     draft: model.draft.trim() === '' || sent.draft === '' ? `${sent.draft}${model.draft}` : `${sent.draft}\n${model.draft}`,
     pending: [...sent.files, ...model.pending.filter(file => !sent.files.includes(file))],
   }
@@ -1701,8 +1707,9 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
       ],
     }
   return {
-    // The previous run is over: a run id set again means this send's run, or another page's that won the revision.
-    model: { ...sendingFresh(model), busy: true, runId: '' },
+    // The previous run is over: a run id set again means this send's run, or another page's that won the revision. Its
+    // step goes too, or the finished turn reads as running until the new one starts and its footer blinks out and back.
+    model: { ...sendingFresh(model), busy: true, runId: '', live: idleStep },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
@@ -1734,6 +1741,26 @@ const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewMod
   return author.kind !== 'human' || author.id === model.me ? model : { ...model, others: { participant: author.id, kind: 'sent', at: event.message.at } }
 }
 
+/**
+ * The server's copy of this page's send shows the pictures the person picked, by their bytes, until nothing: its
+ * thumbnails would otherwise blank the pictures the sending bubble already showed while they load.
+ */
+const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage>): Record<string, string> => {
+  const sent = model.ownSend
+  if (sent === null) return {}
+  const echoes = (message: ThreadMessage) => message.seq > sent.after && message.author.kind === 'human' && (model.me === '' || message.author.id === model.me)
+  const echo = arrived.find(echoes)
+  if (echo === undefined || model.messages.some(echoes)) return {}
+  const picked = sent.files.filter(file => Attachments.isImage(file.mediaType))
+  const posted = echo.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? [part] : []))
+  return Object.fromEntries(
+    posted.flatMap((part, index) => {
+      const file = (part.imageRef === undefined ? undefined : picked.find(each => each.imageRef === part.imageRef)) ?? picked[index]
+      return file === undefined ? [] : [[part.uri, file.dataUrl]]
+    }),
+  )
+}
+
 const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
   const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
   // A bounded snapshot after a reopen can start past the cached rows: keep them only when they reach its page.
@@ -1743,7 +1770,12 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing. The notice stays:
   // a new thread's first snapshot can land after its send failed, and holds the very message that got no answer.
   const loaded = withThumbs(
-    { ...model, messages: upsertAll(kept, arrived), earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
+    {
+      ...model,
+      messages: upsertAll(kept, arrived),
+      earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier,
+      thumbs: { ...sentThumbs(model, arrived), ...model.thumbs },
+    },
     arrived,
   )
   // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids
@@ -1975,7 +2007,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // A run id set since the press is the winner's run, already followed: the page stays busy with it.
     SentByOther: (message): ThreadViewStep =>
       nameOf(
-        { ...sentFrom(model, false), sentBy: { participant: message.participant, at: message.at }, busy: model.busy && model.runId !== '' },
+        { ...sentFrom(model, false), ownSend: null, sentBy: { participant: message.participant, at: message.at }, busy: model.busy && model.runId !== '' },
         message.participant,
       ),
     RaisedGuard: (message): ThreadViewStep => only(model.guard === null ? model : { ...model, guard: { ...model.guard, now: message.now } }),
@@ -2065,7 +2097,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           : model,
       ),
     StartedElsewhere: (message): ThreadViewStep =>
-      only({ ...sentFrom(model), busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } }),
+      only({ ...sentFrom(model), ownSend: null, busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } }),
     ShowedEarlier: (): ThreadViewStep => {
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
@@ -2792,6 +2824,7 @@ const emptyModel: ThreadViewModel = {
   messages: [],
   draft: '',
   sending: null,
+  ownSend: null,
   sendKey: '',
   recall: null,
   live: idleStep,
@@ -2937,6 +2970,8 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   // The registry's version: a plugin's card registered after the rows were drawn pins its tool out of the fold.
   const inputs = [
     model.messages,
+    model.ownSend,
+    model.runId,
     model.scrub,
     model.live,
     model.toolStatus,

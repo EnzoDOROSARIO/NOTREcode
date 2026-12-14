@@ -1520,16 +1520,19 @@ export const Timeline = TimelineDef.make({
      */
     /** A sent picture as its thumbnail (a press opens the gallery), or a quiet box while it loads. */
     const imageThumb = (file: FileRef, inline: boolean) => {
-      const thumb = facts.thumbs[file.uri]
+      // A message on its way draws its pictures from the bytes the person picked; keyed by `@ImageN` when it has one, so
+      // the picture stays the same node as the server's copy takes its place.
+      const thumb = file.uri.startsWith('data:') ? file.uri : facts.thumbs[file.uri]
       const name = file.imageRef === undefined ? file.name : `${file.imageRef.slice(1)} · ${file.name}`
+      const key = file.imageRef ?? file.uri
       return thumb === undefined || thumb === ''
         ? h.span
-            .key(file.uri)
+            .key(key)
             .class(classes(styles.placeholder, inline && styles.inlineImage))
             .attr('aria-label', name)
             .attr('data-part', 'file-loading')
         : h.button
-            .key(file.uri)
+            .key(key)
             .attr('type', 'button')
             .class(classes(styles.imageButton, inline && styles.inlineImage))
             .attr('data-part', inline ? 'inline-image' : 'file-image')
@@ -2120,7 +2123,11 @@ export const Timeline = TimelineDef.make({
           item.receipt === true
             ? [h.p.key(item.key).class(styles.receipt).attr('data-part', 'answer-receipt').children(item.text)]
             : [h.p.key(item.key).class(styles.notice).children(item.text)],
-        Divider: item => [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))],
+        Divider: item => {
+          const at = item.after === undefined ? item.at : model.now
+          if (item.after !== undefined && !TimelineRead.divides(item.after, at)) return []
+          return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(at, model.now))]
+        },
         Since: item => [
           h.p
             .key(item.key)
