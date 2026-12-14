@@ -137,14 +137,14 @@ describe('touch pointers on the dock', () => {
           yield* ready(page)
           yield* wait(page.locator(lastRailView))
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'Threads, Usage, Traces and the VCS graph')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'Threads, Storage, Usage, Traces and the VCS graph')
           assert.strictEqual(yield* count(page, centerGroup), 1, 'one group in the main area')
           yield* paths.shoot(page, 'touch-dock-tablet-01-rail.png')
 
           // A tap on the shown rail item collapses its sidebar, the rail itself staying.
           yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item][aria-selected="true"]').tap())
           yield* wait(page.locator('[data-wb-dock="left"]'), 'detached')
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'a collapsed sidebar keeps its rail')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'a collapsed sidebar keeps its rail')
           // A tap on another one shows it again.
           yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item]').first().tap())
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
@@ -237,7 +237,7 @@ describe('touch pointers on the dock', () => {
           const railEnd = yield* pointIn(page, '[data-wb-rail="left"] [role="tablist"]', 0.5, 1)
           yield* touchDrag(page, tab, railEnd, paths.shoot(page, 'touch-dock-tablet-04-docking.png'))
           assert.isTrue(yield* attachedWithin(page, '[data-wb-rail="left"] [data-wb-rail-item]', 4), 'the finger docked the tab')
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'the tab is a rail item')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 6, 'the tab is a rail item')
           assert.strictEqual(yield* count(page, '[data-wb-center] [data-wb-tab]'), 1, 'the main area kept its other tab')
           yield* paths.shoot(page, 'touch-dock-tablet-05-docked.png')
 
@@ -247,7 +247,7 @@ describe('touch pointers on the dock', () => {
           yield* touchDrag(page, railItem, main)
           assert.isTrue(yield* attachedWithin(page, '[data-wb-center] [data-wb-tab]', 1), 'the finger undocked the rail item')
           assert.strictEqual(yield* count(page, '[data-wb-center] [data-wb-tab]'), 2, 'the rail item is a tab again')
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'the rail is back to four')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'the rail is back to five')
           yield* saved(page)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
