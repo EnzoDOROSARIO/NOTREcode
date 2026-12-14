@@ -6,9 +6,9 @@ import { Duration, Effect, Match, Schema, Stream } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { Timeline } from '../views/timeline-component.ts'
+import { Timeline } from '@notrecode/threads/web/timeline-component'
 import { Scrubber } from './scrubber.ts'
-import { TimelineFacts, timelineChannels } from '../views/timeline-facts.ts'
+import { TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 
 /**
  * The replay player, an Effect UI root (`page.ts` mounts it once the archive is folded): a banner that says the page is

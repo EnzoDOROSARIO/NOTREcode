@@ -33,7 +33,7 @@ import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { describeError, explainError } from '../../errors.ts'
-import { Format } from '../../format.ts'
+import { Format } from '@notrecode/web-plugin/format'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { KernelClient } from '../../kernel-client.ts'
 import { Intent } from '@notrecode/web-plugin/client'
@@ -71,8 +71,8 @@ import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-app/add-machi
 import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { RecentThread, remember } from '@notrecode/threads/web/recent-threads'
-import type { TimelineEvents } from '../../views/timeline-component.ts'
-import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
+import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
+import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { followWebSettings } from '../../web-settings.ts'
 import { PageUrl } from '../../url-state.ts'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '../../replay/thread-replay.ts'
@@ -85,7 +85,7 @@ const routeSetting = 'agent-loop.modelRoute'
 const Composer = Component.lazy('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
 const ComposerTray = Component.lazy('ComposerTray', () => import('@notrecode/threads/web/composer-tray-component').then(module => module.ComposerTray))
 const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
-const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
+const Timeline = Component.lazy('Timeline', () => import('@notrecode/threads/web/timeline-component').then(module => module.Timeline))
 const SettingsFix = Component.lazy('SettingsFix', () => import('../../views/settings-fix-component.ts').then(module => module.SettingsFix))
 const SteerGuard = Component.lazy('SteerGuard', () => import('../../views/steer-guard-component.ts').then(module => module.SteerGuard))
 

@@ -6,8 +6,8 @@ import { Effect } from 'effect'
 import { CopyReplay, ReplayMessage, ReplayPageNoDeps, ShowWaypoint } from '../src/web/replay/replay-page.ts'
 import { ScrubberEvents } from '../src/web/replay/scrub.ts'
 import { Scrubber } from '../src/web/replay/scrubber.ts'
-import { Timeline, TimelineEvents } from '../src/web/views/timeline-component.ts'
-import type { TimelineFacts } from '../src/web/views/timeline-facts.ts'
+import { Timeline, TimelineEvents } from '@notrecode/threads/web/timeline-component'
+import type { TimelineFacts } from '@notrecode/threads/web/timeline-facts'
 
 /**
  * The replay page's player drawn by Effect UI: the banner that says the page is a replay, the controls over the

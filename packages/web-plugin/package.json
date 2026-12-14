@@ -98,7 +98,8 @@
     "./page-theme": "./src/page-theme.ts",
     "./page/gallery": "./src/gallery/route.ts",
     "./agent-glyphs": "./src/agent-glyphs.ts",
-    "./run-control": "./src/run-control.ts"
+    "./run-control": "./src/run-control.ts",
+    "./format": "./src/format.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

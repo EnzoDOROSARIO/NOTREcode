@@ -18,8 +18,8 @@ import {
   Timeline,
   TimelineEvents,
   TimelineMessage,
-} from '../src/web/views/timeline-component.ts'
-import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
+} from '@notrecode/threads/web/timeline-component'
+import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
 /**

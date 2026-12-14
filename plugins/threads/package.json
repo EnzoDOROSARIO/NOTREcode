@@ -55,7 +55,9 @@
     "./web/mention-composer": "./src/ui/mention-composer.ts",
     "./web/mention-references": "./src/ui/mention-references.ts",
     "./web/mention-rows": "./src/ui/mention-rows.ts",
-    "./web/source-reads": "./src/ui/source-reads.ts"
+    "./web/source-reads": "./src/ui/source-reads.ts",
+    "./web/timeline-component": "./src/ui/timeline-component.ts",
+    "./web/timeline-facts": "./src/ui/timeline-facts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

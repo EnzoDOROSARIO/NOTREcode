@@ -43,7 +43,7 @@ describe('web boot preload', () => {
         // What draws after the composer stays off the list, and so does a view nobody opens on load (the whiteboard's
         // editor is megabytes): a cold phone would download them before the composer.
         const later = chunks.filter(chunk =>
-          chunk.modules.some(entry => entry.id.endsWith('/web/views/timeline-component.ts') || entry.id.includes('/@excalidraw/')),
+          chunk.modules.some(entry => entry.id.endsWith('/threads/src/ui/timeline-component.ts') || entry.id.includes('/@excalidraw/')),
         )
         assert.isNotEmpty(later)
         for (const chunk of later) assert.isFalse(links.has(chunk.fileName), `${chunk.fileName} is not preloaded`)

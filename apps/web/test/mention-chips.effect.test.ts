@@ -8,8 +8,8 @@ import { KernelClient } from '../src/web/kernel-client.ts'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { bindReferences } from '@notrecode/threads/web/mention-references'
 import type { MentionLabel } from '@notrecode/threads/web/mention-chips'
-import { MentionCards, Timeline, TimelineMessage } from '../src/web/views/timeline-component.ts'
-import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
+import { MentionCards, Timeline, TimelineMessage } from '@notrecode/threads/web/timeline-component'
+import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

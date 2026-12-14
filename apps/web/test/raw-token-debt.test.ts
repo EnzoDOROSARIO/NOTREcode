@@ -298,7 +298,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },
   // A long message's fold: the mask fades its last lines into the bubble, and no token spells a mask.
   {
-    file: 'src/web/views/timeline-component.ts',
+    file: '../../plugins/threads/src/ui/timeline-component.ts',
     recipe: 'styles.foldedBubble',
     property: 'maskImage',
     value: 'linear-gradient(to bottom, var(--notre-color-fg) calc(100% - 3lh), transparent)',
@@ -306,10 +306,10 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // `web.fontSize`: the thread panel sets the conversation's size per installation (13–18 px) on a custom property, and
   // a token would resolve it at the root instead of at the panel that sets it.
-  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
+  { file: '../../plugins/threads/src/ui/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--notre-conversation-text, 14px)', count: 1 },
   // DSH's phone prose step: the reader's own size, never under 15 px on a phone.
   {
-    file: 'src/web/views/timeline-component.ts',
+    file: '../../plugins/threads/src/ui/timeline-component.ts',
     recipe: 'styles.timeline.phone',
     property: 'fontSize',
     value: 'max(var(--notre-conversation-text, 14px), 15px)',
@@ -534,7 +534,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The inline rename field reaches 4 px left of the title, less its 1 px outline: 3 px keeps the text where the title was.
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.rename', property: 'paddingInline', value: '3px', count: 1 },
   // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
-  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
+  { file: '../../plugins/threads/src/ui/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
   // Team's open tab underline sits on the tab strip's 1 px border; the scale has no negative hairline.
   { file: '../../plugins/team/src/ui/team.ts', recipe: 'styles.tab', property: 'marginBottom', value: '-1px', count: 1 },
   // An MCP server's details line up under its name: the 32 px glyph plus the row's 12 px gap.

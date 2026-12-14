@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Format } from '../src/web/format.ts'
+import { Format } from '@notrecode/web-plugin/format'
 
 /**
  * `Format.clip` cuts a tool summary to a character budget. It used to slice UTF-16 units, so a summary

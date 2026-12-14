@@ -11,9 +11,9 @@ import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
-import { Format } from '../format.ts'
+import { Format } from '@notrecode/web-plugin/format'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { pageRegistry } from '../shell/page-registry.ts'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
@@ -1196,7 +1196,7 @@ const calledTools = { verb: 'Called', one: 'tool', many: 'tools' }
 const callsLabel = (calls: ReadonlyArray<ToolRow>): string => {
   const counts = new Map<string, { readonly verb: string; readonly one: string; readonly many: string; count: number }>()
   for (const call of calls) {
-    const activity = pageRegistry.toolView(call.tool)?.activity ?? calledTools
+    const activity = pageRegistry.of().toolView(call.tool)?.activity ?? calledTools
     const key = `${activity.verb}|${activity.one}|${activity.many}`
     const entry = counts.get(key) ?? { ...activity, count: 0 }
     entry.count += 1
@@ -1264,7 +1264,7 @@ export const Timeline = TimelineDef.make({
       now: WallClock.currentTimeMillis(),
       copied: '',
       menu: '',
-      registry: pageRegistry.version(),
+      registry: pageRegistry.of().version(),
       preview: { uri: '', open: false, trigger: null },
       mentionLabels: {},
     }),
@@ -1577,7 +1577,7 @@ export const Timeline = TimelineDef.make({
 
     const toolView = (row: Extract<Item, { _tag: 'Tool' }>) => {
       // The plugin that owns the tool says how its row reads (`ToolView`); a tool nobody describes gets the generic row.
-      const view = pageRegistry.toolView(row.tool)
+      const view = pageRegistry.of().toolView(row.tool)
       const resultLine = view === undefined || row.result === undefined ? '' : ToolViews.result(view, { input: row.input, output: row.result.output })
       const open = facts.expanded.includes(row.callId)
       const bodyId = id(`tool-${row.callId}`)
@@ -1708,7 +1708,7 @@ export const Timeline = TimelineDef.make({
       const bodyId = id(`calls-${group.key}`)
       const failed = group.calls.filter(call => call.status === 'failed').length
       const lineOf = (call: (typeof group.calls)[number]) => {
-        const view = pageRegistry.toolView(call.tool)
+        const view = pageRegistry.of().toolView(call.tool)
         const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
         const meta = slotItems(h, {
@@ -1770,7 +1770,7 @@ export const Timeline = TimelineDef.make({
       // While a call in the burst runs, the head names it in place; the counts of the settled ones follow it.
       const running = group.calls.findLast(call => call.status === 'running')
       const settled = group.calls.filter(call => call.status !== 'running')
-      const runningView = running === undefined ? undefined : pageRegistry.toolView(running.tool)
+      const runningView = running === undefined ? undefined : pageRegistry.of().toolView(running.tool)
       const runningWords =
         running === undefined
           ? ''
