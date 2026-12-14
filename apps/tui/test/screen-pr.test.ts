@@ -292,7 +292,13 @@ describe('the pull requests screen', () => {
 
         const refused = yield* opened(term, frames, 'the pull request refusal')
         assert.include(refused.text, 'workspace-jj.pullRequests.secret', 'the screen names the setting that turns publishing on')
-        assert.include(refused.text, 'notre config set workspace-jj.pullRequests.secret', 'and the command that sets it')
+        // The hint wraps over its footer, so the frame draws the setting whole (never cut mid-command) and the whole
+        // command is what the refusal carries, which the frame wraps between words.
+        assert.include(
+          refused.model.overlay._tag === 'Screen' ? refused.model.overlay.error : '',
+          'notre config set workspace-jj.pullRequests.secret',
+          'and the command that sets it',
+        )
         yield* snapshot('pr-refused', refused)
 
         yield* term.press('escape', 'ctrl+q')

@@ -593,12 +593,19 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, inner.x, inner.y, Text.fit(line, inner.width), style)
       }
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
+      // A failure's recovery path is a hint, and a hint is longer than the footer: it wraps over the rows above the keys
+      // instead of being cut mid-command (a command a person cannot read is a dead end). The list leaves it that room.
+      const errorRows = overlay.error === '' ? [] : Text.wrap(` ! ${overlay.error}`, inner.width)
+      const rowsTop = inner.height - errorRows.length
       // An empty list says what fills it: the screen's own sentence names the key or command, where a kept query that
       // matched nothing keeps the list's own line instead of promising that nothing exists yet.
       const narrowed = overlay.query.text.trim() !== ''
       const emptyLine = overlay.loading ? 'loading…' : spec?.empty !== undefined && !narrowed ? spec.empty : 'nothing yet'
-      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', '', emptyLine)
+      drawList(screen, { ...list, height: Math.max(1, rowsTop) }, rows, overlay.index, theme, hits, 'overlay', '', emptyLine)
       const footer = rect.y + rect.height - 2
+      errorRows.forEach((row, index) =>
+        Canvas.put(screen, inner.x, footer - errorRows.length + index, row, { ...theme.overlay, ...theme.error, bg: theme.overlay.bg }),
+      )
       // With no row to act on, the footer offers only the keys that run without one (a create form, a wider read); a key
       // that reads the picked row has nothing to read, so it is not promised. A row action that does not apply to the row
       // under the cursor is not offered either: no pointless key to press.
@@ -620,7 +627,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Text.fit(footerText, inner.width),
         overlay.confirming === null ? { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg } : { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg },
       )
-      if (overlay.error !== '')
+      if (overlay.error !== '' && errorRows.length === 0)
         Canvas.put(screen, inner.x, footer, Text.fit(` ! ${overlay.error}`, inner.width), { ...theme.overlay, ...theme.error, bg: theme.overlay.bg })
       return { cursor, rect }
     },
