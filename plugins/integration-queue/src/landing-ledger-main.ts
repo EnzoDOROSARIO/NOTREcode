@@ -122,7 +122,6 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
     'LANDQ_AUTO_DEPLOY',
     'LANDQ_REQUIRE_PUSH',
     'LANDQ_REGATE_AFFINITY',
-    'LANDQ_HOLD_ON_RED',
     'LANDQ_HOLD_MAX',
   ]
   const found = yield* Config.all(names.map(name => Config.String(name).pipe(Config.option)))

@@ -69,8 +69,8 @@ export interface QueueConfig {
   readonly requirePush: boolean
   readonly affinity: boolean
   /**
-   * The tree-health circuit breaker (`LANDQ_HOLD_ON_RED`: `1` holds, `shadow` only logs what it would hold, anything
-   * else is off): hold lines while main is red on what they touch.
+   * The tree-health circuit breaker (`hold_on_red`: `on` holds, `shadow` only logs what it would hold, anything else
+   * is off): hold lines while main is red on what they touch.
    */
   readonly hold: { readonly mode: 'off' | 'shadow' | 'on'; readonly maxSeconds: number }
 }
@@ -82,7 +82,7 @@ interface ConfigProblem {
 
 type Env = (name: string) => Option.Option<string>
 
-const confKeys = new Set(['fleet', 'state', 'repo', 'delete_landed', 'main_check', 'retake_main', 'stats_cmd', 'never', 'origin'])
+const confKeys = new Set(['fleet', 'state', 'repo', 'delete_landed', 'main_check', 'retake_main', 'stats_cmd', 'never', 'origin', 'hold_on_red'])
 
 /** One `printf %q` word back to its text: backslash escapes, '…', "…" and $'…'. */
 const unquote = (word: string) => {
@@ -262,10 +262,13 @@ export class QueueConfigRules {
       requirePush: on('LANDQ_REQUIRE_PUSH', false),
       affinity: on('LANDQ_REGATE_AFFINITY', true),
       hold: {
-        mode: Option.match(env('LANDQ_HOLD_ON_RED'), {
-          onNone: (): 'off' | 'shadow' | 'on' => 'off',
-          onSome: (found): 'off' | 'shadow' | 'on' => (found === '1' ? 'on' : found === 'shadow' ? 'shadow' : 'off'),
-        }),
+        mode: Option.match(
+          Option.filter(Option.fromNullishOr(keys.get('hold_on_red')), found => found !== ''),
+          {
+            onNone: (): 'off' | 'shadow' | 'on' => 'off',
+            onSome: (found): 'off' | 'shadow' | 'on' => (found === 'on' ? 'on' : found === 'shadow' ? 'shadow' : 'off'),
+          },
+        ),
         maxSeconds: positive('LANDQ_HOLD_MAX', 7200),
       },
     }

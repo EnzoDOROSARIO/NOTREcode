@@ -66,6 +66,14 @@ describe('fleet launcher config', () => {
     assert.isFalse(config.guard.on)
   })
 
+  it('reads the hold on a red main from hold_on_red, and no longer from LANDQ_HOLD_ON_RED', () => {
+    assert.deepStrictEqual(configOf(conf).hold.mode, 'off')
+    assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=shadow`).hold.mode, 'shadow')
+    assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=on`).hold.mode, 'on')
+    assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=#nonsense`).hold.mode, 'off')
+    assert.deepStrictEqual(configOf(conf, { LANDQ_HOLD_ON_RED: '1' }).hold.mode, 'off')
+  })
+
   it('starts main-check on the first turn, then once per LANDQ_MAIN_CHECK_EVERY seconds', () => {
     assert.deepStrictEqual(configOf(conf).limits.mainCheckEvery, 300)
     assert.deepStrictEqual(configOf(conf, { LANDQ_MAIN_CHECK_EVERY: '60' }).limits.mainCheckEvery, 60)

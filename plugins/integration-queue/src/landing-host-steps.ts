@@ -186,7 +186,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     return sha
   })
 
-  /** The base-status records (refusal-drop C1) beside the mirror, and the hold that reads them behind `LANDQ_HOLD_ON_RED`. */
+  /** The base-status records (refusal-drop C1) beside the mirror, and the hold that reads them behind `hold_on_red`. */
   const baseStatus = yield* makeBaseStatusStore({ directory: config.state })
   const hold = yield* makeBaseHold({
     mode: config.hold.mode === 'on' ? 'on' : 'shadow',

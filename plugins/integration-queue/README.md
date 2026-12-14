@@ -221,7 +221,7 @@ numbers, and each red file's inputs from the test map (`dependencies.json` and `
 plugins/integration-queue/src/base-status-main.ts status --dir <state> --sha <sha>` prints `red <ids>`, `green` (the
 whole project ran there) or `unknown`; `write` adds what a writer saw (`--reds`, `--diagnostics` files).
 
-With `LANDQ_HOLD_ON_RED=1` (`shadow`: each decision is only logged once to land-queue.log as `hold (shadow): …`, the ledger and order unchanged), while the newest main is red on X a line dispatches only when it is a fix (an `l-fix-`
+With `hold_on_red=on` in landq.conf (`shadow`: each decision is only logged once to land-queue.log as `hold (shadow): …`, the ledger and order unchanged; anything else: off), while the newest main is red on X a line dispatches only when it is a fix (an `l-fix-`
 branch, an enqueue `--by` detail that says `fix`, or a line that changes a red test file), which goes to the head of the
 queue, or when it touches none of X's inputs. Any other line moves to the ledger state `held`; it wakes once, oldest
 first, when a later sha ran its red files green, and dispatches anyway after `LANDQ_HOLD_MAX` seconds (7200) with a note.
