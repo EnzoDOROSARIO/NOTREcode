@@ -21,9 +21,18 @@ export const CompletionSource = Schema.Struct({
  */
 export const ToolAudience = Schema.Literals(['people', 'agents'])
 
+/**
+ * The harness catalog's mark: this entry was a row of the mcp plugin's hand-written catalog, moved next to the plugin
+ * that owns the operation (composition wave 6c) so the row's owner changes and the authorization does not. It is what
+ * `mcp.defaultExposures: false` drops: an installation that turned the harness catalog off keeps exactly the entries its
+ * plugins published themselves, with no former harness row coming back. Omitted means the plugin published it.
+ */
+const HarnessDefault = Schema.optionalKey(Schema.Boolean)
+
 /** An operation a plugin offers as a tool to other plugins, agents and MCP callers. */
 export const ToolExposure = Schema.TaggedStruct('Tool', {
   operation: Schema.NonEmptyString,
+  harnessDefault: HarnessDefault,
   /** A query is read-only by default; set it for a mutation that changes nothing. */
   readOnly: Schema.optionalKey(Schema.Boolean),
   /** Destroys or overwrites state: MCP clients show it with a warning. */
@@ -46,6 +55,7 @@ export type ToolExposure = typeof ToolExposure.Type
  */
 export const InternalExposure = Schema.TaggedStruct('Internal', {
   operation: Schema.NonEmptyString,
+  harnessDefault: HarnessDefault,
   reason: Schema.NonEmptyString,
 })
 export type InternalExposure = typeof InternalExposure.Type
@@ -53,6 +63,7 @@ export type InternalExposure = typeof InternalExposure.Type
 /** Live state as an MCP resource: `read` answers `resources/read`; each element of `watch` sends `resources/updated`. */
 export const ResourceExposure = Schema.TaggedStruct('Resource', {
   uri: Schema.NonEmptyString,
+  harnessDefault: HarnessDefault,
   name: Schema.NonEmptyString,
   description: Schema.optionalKey(Schema.String),
   read: Schema.NonEmptyString,
@@ -69,6 +80,7 @@ export type ResourceExposure = typeof ResourceExposure.Type
  */
 export const ViewExposure = Schema.TaggedStruct('View', {
   operation: Schema.NonEmptyString,
+  harnessDefault: HarnessDefault,
   reason: Schema.NonEmptyString,
 })
 export type ViewExposure = typeof ViewExposure.Type
@@ -140,5 +152,15 @@ export const toolsList = defineOperation({
  * The exposure convention: a plugin marks what it offers by returning this contribution from its setup. Entries naming
  * operations that are not loaded are ignored by `tools.list`, so a plugin may mark optional operations.
  */
-export const exposeTools = (options: { readonly name: string; readonly entries: ReadonlyArray<Exposure> }) =>
-  contribute(toolsExposed).finalize({ name: `expose-${options.name}`, map: exposed => Effect.succeed([...exposed, ...options.entries]) })
+/**
+ * The exposure convention: a plugin marks what it offers by returning this contribution from its setup. Entries naming
+ * operations that are not loaded are ignored by `tools.list`, so a plugin may mark optional operations.
+ *
+ * `defaults: true` says an entry was a row of the mcp plugin's harness catalog: it keeps that provenance so
+ * `mcp.defaultExposures: false` still drops it (see `HarnessDefault`).
+ */
+export const exposeTools = (options: { readonly name: string; readonly entries: ReadonlyArray<Exposure>; readonly defaults?: boolean }) =>
+  contribute(toolsExposed).finalize({
+    name: `expose-${options.name}`,
+    map: exposed => Effect.succeed([...exposed, ...options.entries.map(entry => (options.defaults === true ? { ...entry, harnessDefault: true } : entry))]),
+  })

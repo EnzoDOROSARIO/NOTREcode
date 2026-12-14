@@ -447,9 +447,19 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         })
       const contributions: ReadonlyArray<Contribution> = [
         // `defaultExposures: false` offers only what plugins mark themselves: neither the defaults nor the harness catalog.
+        // Both carry `harnessDefault`, so the gate below drops them wherever their rows are declared (composition wave 6c
+        // moves the catalog rows next to the plugin that owns the operation).
         contribute(toolsExposed).impl({
           name: 'defaults',
-          run: () => Effect.succeed(options.defaultExposures === false ? [] : [...defaultExposures, ...harnessExposures]),
+          run: () => Effect.succeed([...defaultExposures, ...harnessExposures].map(entry => ({ ...entry, harnessDefault: true }))),
+        }),
+        // The harness catalog's rows stop here, after every plugin appended its own: an installation that turned the
+        // harness catalog off keeps exactly the entries its plugins published themselves. A finalizer ordered first is
+        // applied last (`plan.ts` folds the reversed order), so this is the last word on the list.
+        contribute(toolsExposed).finalize({
+          name: 'defaults-gate',
+          band: 'outermost',
+          map: entries => Effect.succeed(options.defaultExposures === false ? entries.filter(entry => entry.harnessDefault !== true) : entries),
         }),
         contribute(toolsList).impl({ name: 'registry', run: listTools }),
         contribute(toolsIds).impl({ name: 'registry', run: ToolCatalog.ids }),
