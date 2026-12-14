@@ -16,7 +16,7 @@
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { isMask } from '@notrecode/web-plugin/icons'
 import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -347,11 +347,24 @@ const inputOf = SourceReads.inputOf
 
 const sourcesOf = (entries: ReadonlyArray<UiContribution>) => entries.flatMap(entry => (entry._tag === 'MentionSource' ? [entry] : []))
 
+/** What a read answers for a draft: `query: null` means the draft holds no mention, `loading` that sources are still out. */
+export interface MentionAnswer {
+  readonly query: string | null
+  readonly rows: ReadonlyArray<MentionRow>
+  readonly error: string
+  readonly loading?: boolean
+}
+
 /**
- * What the menu offers for a draft: `query: null` means the draft holds no mention being typed, so the menu closes. The
- * sources are independent, so they are read at once and each one's failure keeps its meaning.
+ * What the menu offers for a draft, once per source that answers: `query: null` means the draft holds no mention being
+ * typed, so the menu closes. The sources are independent, so they are read at once, each one's failure keeps its meaning,
+ * and a quick source (skills, agents, threads) is on screen while a slow one (the workspace walk, the backlog) is still
+ * out, as Raycast's and Linear's menus fill.
  */
-const load = Effect.fn('mentions load')(function* (input: { readonly draft: string; readonly threadId: string; readonly browse?: boolean }) {
+const load = (input: { readonly draft: string; readonly threadId: string; readonly browse?: boolean }): Stream.Stream<MentionAnswer, never, KernelClient> =>
+  Stream.unwrap(answers(input))
+
+const answers = Effect.fn('mentions load')(function* (input: { readonly draft: string; readonly threadId: string; readonly browse?: boolean }) {
   const client = yield* KernelClient
   const notes: Array<string> = []
   // The `+` menu asks for every command with no draft of its own; a draft of `/` and a name asks for the ones it names.
@@ -375,31 +388,41 @@ const load = Effect.fn('mentions load')(function* (input: { readonly draft: stri
           )
     const commands = (contributions ?? []).flatMap(entry => (entry._tag === 'ComposerCommand' ? [entry] : []))
     const rows = commandRows({ query: slash, threadId: input.threadId, commands: [...pageCommands, ...commands], skills })
-    return { query: input.browse === true ? '+' : `/${slash}`, rows, error: notes.join(' · ') }
+    return Stream.succeed<MentionAnswer>({ query: input.browse === true ? '+' : `/${slash}`, rows, error: notes.join(' · '), loading: false })
   }
   const query = Mentions.queryOf(input.draft)
-  if (query === null) return { query: null, rows: [], error: '' }
+  if (query === null) return Stream.succeed<MentionAnswer>({ query: null, rows: [], error: '', loading: false })
   const sources = sourcesOf((yield* listed('sources', notes, client.invoke(uiContributions, {}))) ?? [])
   const kind = kindOf(query, sources)
   const typed = Mentions.targetOf(query).trim()
   const wanted = sources.filter(source => (kind === null || source.kind === kind) && (source.needsThread !== true || input.threadId !== ''))
-  const answers = yield* Effect.forEach(
-    wanted,
-    source => {
-      // Inside a folder the walk is read under it, wide enough to name what it holds; otherwise the ranked best few.
-      const limit = source.layout === 'paths' ? (kind !== null && typed.endsWith('/') ? folderListing : perKind * 3) : perKind
-      return listed(
-        source.title.toLowerCase(),
-        notes,
-        client.invokeById(source.operation, inputOf(source.input, { query: typed, threadId: input.threadId, limit })),
-      ).pipe(Effect.map((answer): SourceRows => ({ source, rows: answer === null ? [] : listOf(source, answer) })))
-    },
-    { concurrency: 'unbounded' },
-  )
   const now = yield* Clock.currentTimeMillis
 
-  const rows = rank({ query, threadId: input.threadId, now, sources: answers })
-  return { query, rows, error: notes.join(' · ') }
+  if (wanted.length === 0) return Stream.succeed<MentionAnswer>({ query, rows: [], error: notes.join(' · '), loading: false })
+  const answered: Array<SourceRows> = []
+  return Stream.fromIterable(wanted).pipe(
+    Stream.mapEffect(
+      source => {
+        // Inside a folder the walk is read under it, wide enough to name what it holds; otherwise the ranked best few.
+        const limit = source.layout === 'paths' ? (kind !== null && typed.endsWith('/') ? folderListing : perKind * 3) : perKind
+        return listed(
+          source.title.toLowerCase(),
+          notes,
+          client.invokeById(source.operation, inputOf(source.input, { query: typed, threadId: input.threadId, limit })),
+        ).pipe(Effect.map((answer): SourceRows => ({ source, rows: answer === null ? [] : listOf(source, answer) })))
+      },
+      { concurrency: 'unbounded', unordered: true },
+    ),
+    Stream.map((entry): MentionAnswer => {
+      answered.push(entry)
+      return {
+        query,
+        rows: rank({ query, threadId: input.threadId, now, sources: answered }),
+        error: notes.join(' · '),
+        loading: answered.length < wanted.length,
+      }
+    }),
+  )
 })
 
 /** The rows a source's answer holds at its `list` path. */

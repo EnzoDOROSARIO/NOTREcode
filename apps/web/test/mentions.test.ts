@@ -360,6 +360,27 @@ describe('the composer @ list', () => {
     assert.deepStrictEqual(pick('ask @rest', 5), { value: 'ask @agent:reviewer rest', caret: 20 })
   })
 
+  it('an @ opens the list on its keystroke, searching, and each source that answers fills it while the others are out', () => {
+    assert.deepStrictEqual(MentionCompletion.opening('ask @'), { query: '', rows: [], active: 0, error: '', loading: true })
+    assert.strictEqual(MentionCompletion.opening('ask nobody'), null)
+    // The quick sources' rows show while the workspace walk is still out; the last answer ends the search.
+    const partial = MentionCompletion.arrived({ draft: 'ask @', answer: { query: '', rows: [mention('agent', 'reviewer')], error: '', loading: true } })
+    assert.deepStrictEqual([partial?.rows.length, partial?.loading], [1, true])
+    const whole = MentionCompletion.arrived({ draft: 'ask @', answer: { query: '', rows: [mention('agent', 'reviewer')], error: '', loading: false } })
+    assert.strictEqual(whole?.loading, false)
+  })
+
+  it('a later source keeps the row the keys moved to, and an unmoved list keeps its first row active', () => {
+    const early = { query: '', rows: [mention('thread', 't2'), mention('agent', 'reviewer')], active: 0, error: '', loading: true }
+    const late = { query: '', rows: [mention('file', 'src/main.ts'), mention('thread', 't2'), mention('agent', 'reviewer')], active: 0, error: '' }
+    // Nobody moved: the top row of the fuller list is the one Enter takes, not the row that happened to answer first.
+    assert.strictEqual(MentionCompletion.refilled({ shown: early, next: late }).active, 0)
+    // The keys moved to the agent: it stays active where the new rows put it.
+    assert.strictEqual(MentionCompletion.refilled({ shown: { ...early, active: 1 }, next: late }).active, 2)
+    // Rows that answered an earlier draft carry no choice into this one.
+    assert.strictEqual(MentionCompletion.refilled({ shown: null, next: late }).active, 0)
+  })
+
   it('a read answers for the draft it started on, and a newer draft owns the list', () => {
     const answer = { query: 'sr', rows: [mention('file', 'src/main.ts')], error: '' }
     assert.deepStrictEqual(

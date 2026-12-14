@@ -42,6 +42,10 @@ describe('web: the @ list in DSH sections', () => {
           // A bare `@`: DSH's heads, in its order, and the hint naming the prefixes.
           yield* fill(page, field, '@')
           yield* seeText(page, menu, 'Ship the attachment strip')
+          // The list fills source by source: its heads are read once every source answered.
+          yield* Effect.promise(() =>
+            page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-busy') === 'false', menu, { timeout: 10_000 }),
+          )
           assert.deepStrictEqual(yield* heads(page), [
             'Skills',
             'Threads and files',

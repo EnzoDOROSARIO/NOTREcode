@@ -25,21 +25,18 @@ import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { composerRequest, composerRequests } from '@notrecode/web-plugin/composer-requests'
 import { mentionIcon } from '@notrecode/threads/web/mention-chips'
 import { bindReferences } from '@notrecode/threads/web/mention-references'
-import { type CommandRun, type MentionRow, MentionRows } from '@notrecode/threads/web/mention-rows'
+import { type CommandRun, type MentionAnswer, type MentionRow, MentionRows } from '@notrecode/threads/web/mention-rows'
 
-/** The open list: the rows for the mention being typed, the active one, and what could not be listed. */
+/**
+ * The open list: the rows for the mention being typed, the active one, what could not be listed, and whether sources are
+ * still out (`loading`), so the list says it is searching instead of "No match".
+ */
 export interface MentionList {
   readonly query: string
   readonly rows: ReadonlyArray<MentionRow>
   readonly active: number
   readonly error: string
-}
-
-/** What the read answered for a draft: `query: null` means the draft holds no mention being completed. */
-export interface MentionAnswer {
-  readonly query: string | null
-  readonly rows: ReadonlyArray<MentionRow>
-  readonly error: string
+  readonly loading?: boolean
 }
 
 /** The completion's own decisions, apart from its DOM: what a draft asks for, what a read answers, and what a key moves. */
@@ -77,7 +74,29 @@ export class MentionCompletion {
     const { query, rows, error } = input.answer
     // The `+` menu answers for no draft: it stays the list until the person types a mention or a slash of their own.
     if (query === null || (input.browse === true ? query !== '+' : MentionCompletion.asked(input.draft) !== query)) return null
-    return { query, rows, active: 0, error }
+    return { query, rows, active: 0, error, loading: input.answer.loading === true }
+  }
+
+  /**
+   * The list a typed `@` shows before any source answered: open at once, saying it searches (Slack, Linear and DSH open
+   * their menu on the keystroke), or `null` when the draft asks for no mention.
+   */
+  static readonly opening = (draft: string): MentionList | null => {
+    const query = MentionCompletion.asked(draft)
+    return query === null ? null : { query, rows: [], active: 0, error: '', loading: true }
+  }
+
+  /**
+   * The list after a later source answered for the same draft: a row the keys moved to stays the active one, and a list
+   * nobody moved keeps its first row active, whichever source that row came from. `shown: null` is a list that answered
+   * an earlier draft, whose keys mean nothing for this one.
+   */
+  static readonly refilled = (input: { readonly shown: MentionList | null; readonly next: MentionList }): MentionList => {
+    const shown = input.shown
+    if (shown === null || shown.active === 0) return input.next
+    const kept = shown.rows[shown.active]?.key
+    const index = input.next.rows.findIndex(row => row.key === kept)
+    return index === -1 ? input.next : { ...input.next, active: index }
   }
 
   /** The active row after `delta` arrows, kept inside the list so it never names a row that is not there. */
@@ -249,7 +268,8 @@ const drawn = (state: MentionList, pick: (key: string) => void, listId: string):
     }
     built.push(rowButton({ id: rowId(listId, index), row, active: index === state.active, pick: () => pick(row.key) }))
   }
-  if (state.rows.length === 0 && state.error === '') built.push(paragraph('No match', styles.empty))
+  if (state.loading === true) built.push(paragraph('Searching…', styles.empty))
+  else if (state.rows.length === 0 && state.error === '') built.push(paragraph('No match', styles.empty))
   if (state.error !== '') {
     const failure = paragraph(state.error, styles.empty)
     failure.setAttribute('role', 'alert')
@@ -370,7 +390,8 @@ export const compose = (host: Host) =>
           announce(field, null)
           return
         }
-        menu.setAttribute('aria-busy', 'false')
+        // Sources still out make the list busy too: a screen reader, and a test, learn when it holds every answer.
+        menu.setAttribute('aria-busy', next.loading === true ? 'true' : 'false')
         menu.replaceChildren(...drawn(next, pick(rowsGeneration), menu.id))
         announce(field, { id: menu.id, active: next.rows.length === 0 ? -1 : next.active })
         if (!menu.isConnected) {
@@ -399,7 +420,8 @@ export const compose = (host: Host) =>
           event.key === 'ArrowDown' ||
           event.key === 'ArrowUp' ||
           event.key === 'Escape' ||
-          (current.rows.length > 0 && ((event.key === 'Enter' && plain) || event.key === 'Tab'))
+          // While the sources are out, Enter and Tab wait on the rows rather than send the draft the list is completing.
+          ((current.rows.length > 0 || current.loading === true) && ((event.key === 'Enter' && plain) || event.key === 'Tab'))
         if (!owns) return
         event.preventDefault()
         event.stopPropagation()
@@ -521,9 +543,9 @@ export const compose = (host: Host) =>
             close()
             continue
           }
-          list = next
+          list = MentionCompletion.refilled({ shown: busy ? null : list, next })
           speaking = typed()
-          paint(next, generation)
+          paint(list, generation)
           continue
         }
         if (event._tag === 'Picked') {
@@ -565,8 +587,7 @@ export const compose = (host: Host) =>
           // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in
           const answered = generation
           lookup = yield* read(speaking, true).pipe(
-            Effect.flatMap(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
-            Effect.asVoid,
+            Stream.runForEach(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
             Effect.forkScoped,
           )
           continue
@@ -586,7 +607,11 @@ export const compose = (host: Host) =>
         }
         generation += 1
         speaking = draft
-        if (list !== null) {
+        if (list === null) {
+          // The `@` opens the list on its keystroke, saying it searches until the first source answers.
+          list = MentionCompletion.opening(draft)
+          paint(list, generation)
+        } else {
           busy = true
           menu.setAttribute('aria-busy', 'true')
           place()
@@ -595,8 +620,7 @@ export const compose = (host: Host) =>
         // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in, not the one the field is in when it lands
         const answered = generation
         lookup = yield* read(draft, false).pipe(
-          Effect.flatMap(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
-          Effect.asVoid,
+          Stream.runForEach(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
           Effect.forkScoped,
         )
       }
