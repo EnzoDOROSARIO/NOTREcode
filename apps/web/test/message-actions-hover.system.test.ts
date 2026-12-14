@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
+import { fill, openSession, phone, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
 
 /**
  * Owner 2026-12-12: since the timeline took dshfiles' rhythm, an earlier message's actions (time, Comment, Copy) hang in
@@ -9,11 +9,43 @@ import { fill, openSession, platform, press, seeAttached, seeText } from '@notre
  * trailing edge (MessageItem.module.css).
  */
 
+const longLine = 'Three new problems turned up while checking the queue, and each one reaches the far edge of the column so that nothing hangs over it.'
+
 const script = JSON.stringify([
   { text: ['First answer.'] },
   { text: ['Looking at it.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] },
   { text: ['Done.'] },
+  { text: [longLine] },
+  { text: ['Short reply.'] },
 ])
+
+/**
+ * Every message's action buttons and every message's words or bubble, as laid out (shown or not: a hidden row still takes
+ * its box, and hovering only shows it), with the buttons that intersect another message's content.
+ */
+const overlaps = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const turns = [...document.querySelectorAll<HTMLElement>('#messages [data-turn="user"], #messages [data-turn="agent"]')]
+      const content = turns.flatMap(turn => {
+        const box = turn.firstElementChild?.getBoundingClientRect()
+        return box === undefined ? [] : [{ turn, box }]
+      })
+      const rows = turns.map(turn => ({ turn, rows: [...turn.querySelectorAll<HTMLElement>(':scope > [data-part="message-actions"]')] }))
+      const hits = rows.flatMap(({ turn, rows: own }) =>
+        own.flatMap(row =>
+          [...row.children].flatMap(child => {
+            const box = child.getBoundingClientRect()
+            return content
+              .filter(other => other.turn !== turn)
+              .filter(other => box.left < other.box.right && box.right > other.box.left && box.top < other.box.bottom && box.bottom > other.box.top)
+              .map(other => `${turn.getAttribute('data-turn')} row over ${other.turn.getAttribute('data-turn')}: ${other.turn.textContent?.slice(0, 40)}`)
+          }),
+        ),
+      )
+      return { turns: turns.length, rowsPerTurn: rows.map(each => each.rows.length), hits }
+    }),
+  )
 
 /**
  * An agent's message the turn goes on after (its tool row below), and its action buttons and the next block, as drawn
@@ -96,12 +128,12 @@ const measure = (page: Page) =>
 describe('web: a message’s hover actions sit under its bubble', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a person’s message’s time, Comment and Copy show below its bubble, and an agent’s stay under its words, never over the next block',
+      'a person’s message’s time, Comment and Copy show below its bubble, and an agent’s stay under its words, never over the next block or another message, on a desktop and a phone',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, openAt, paths } = yield* openSession(script, { devArgs: ['--project', project] })
           const viewport = { name: 'desktop', width: 1280, height: 900 } as const
           // A lander's first page load waits on a cold compile of the web app; the second finds it built.
           const page = yield* open(viewport).pipe(Effect.catchDefect(() => open(viewport)))
@@ -145,8 +177,38 @@ describe('web: a message’s hover actions sit under its bubble', () => {
           for (const top of agent.tops) assert.isAtLeast(top, agent.wordsBottom, 'no button rises over the words')
           for (const bottom of agent.bottoms) assert.isAtMost(bottom, agent.nextTop, 'no button floats over the next block')
           for (const left of agent.lefts) assert.isBelow(left, agent.wordsLeft + 200, 'the row stays at the words’ leading edge')
+
+          // Owner 2026-12-14: a person's row hung over the reply's first line when that line reached the bubble's edge.
+          // One row per message, under it, never over another message, on a desktop and a phone.
+          yield* fill(page, '#message-draft', 'Why is the list duplicated?')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'reaches the far edge')
+          yield* seeAttached(page, '#run-state[data-state="completed"]')
+          yield* fill(page, '#message-draft', 'Thanks')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Short reply.')
+          yield* seeAttached(page, '#run-state[data-state="completed"]')
+          yield* Effect.promise(() => page.locator('#messages [data-turn="user"]', { hasText: 'Why is the list duplicated?' }).first().hover())
+          yield* Effect.promise(() => page.waitForTimeout(300))
+          const wide = yield* overlaps(page)
+          yield* paths.shoot(page, 'desktop-message-actions-long-line.png')
+          assert.isAtLeast(wide.turns, 6)
+          assert.isTrue(
+            wide.rowsPerTurn.every(count => count <= 1),
+            `never two action rows for one message: ${JSON.stringify(wide.rowsPerTurn)}`,
+          )
+          assert.deepStrictEqual(wide.hits, [], 'no action row lies over another message')
+          const at = new URL(page.url())
+          const small = yield* openAt(phone, `${at.pathname}${at.search}`)
+          yield* seeText(small, '#messages', 'Short reply.')
+          yield* Effect.promise(() =>
+            small.locator('#messages [data-turn="user"]', { hasText: 'Why is the list duplicated?' }).first().scrollIntoViewIfNeeded(),
+          )
+          const narrow = yield* overlaps(small)
+          yield* paths.shoot(small, 'phone-message-actions-long-line.png')
+          assert.deepStrictEqual(narrow.hits, [], 'no action row lies over another message on a phone')
         }).pipe(Effect.scoped),
-      180_000,
+      300_000,
     )
   })
 })
