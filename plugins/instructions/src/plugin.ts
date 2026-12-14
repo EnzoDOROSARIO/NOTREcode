@@ -1,6 +1,9 @@
 import { Host } from '@notrecode/host'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { instructionsSettingsSection } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -96,6 +99,7 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
       const run = (input: ResolveInput): Effect.Effect<DiscoveryView, InstructionsError, Kernel> =>
         settings.externalImports === 'trusted' ? Effect.flatMap(projectTrust(), trust => discover(input, trust)) : discover(input)
       return [
+        whenLoaded(exposeTools({ name: 'instructions-catalog', defaults: true, entries: catalogRows })),
         contributeUi({ plugin: 'instructions', entries: [instructionsSettingsSection] }),
         contribute(instructionsResolve).impl({
           name: 'files',

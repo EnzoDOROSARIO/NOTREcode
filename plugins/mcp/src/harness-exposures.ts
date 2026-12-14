@@ -496,8 +496,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [] },
     render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
   },
-  { _tag: 'Tool', operation: 'instructions.list' },
-  { _tag: 'Tool', operation: 'instructions.resolve' },
   {
     _tag: 'Tool',
     operation: 'code.diagnostics',
