@@ -265,19 +265,23 @@ export const doctorPlugin = definePlugin({
           'Run `notre plugins list`; if that fails too, check the plugin manager store under the data directory (`notre config get dataDir`), then run `notre doctor` again.',
         )
       const unmet = listed.unmet
-      if (unmet.length > 0) {
-        const described = unmet.flatMap(plugin =>
-          plugin.missing.map(item =>
-            item.wanted === undefined
-              ? `${plugin.id}: ${item.id}\n→ ${item.fix}`
-              : `${plugin.id}: ${item.id} wants ${item.wanted}, found ${item.found ?? 'unknown'}\n→ ${item.fix}`,
-          ),
-        )
-        return warn('plugins', `${unmet.length} plugin(s) have unmet requirements: ${unmet.map(plugin => plugin.id).join(', ')}`, described.join('\n'))
-      }
+      // A requirement an installation left unmet is a warning: the plugin still exists, something it needs is off. A
+      // plugin version the host REJECTED is worse (it never served), so it is decided first: an always-warned default
+      // installation (cli-repl asking for tools-core) used to return here and hide every failed load behind that warning.
+      const unmetSummary = unmet.length === 0 ? undefined : `${unmet.length} plugin(s) have unmet requirements: ${unmet.map(plugin => plugin.id).join(', ')}`
+      const unmetDetail = unmet.flatMap(plugin =>
+        plugin.missing.map(item =>
+          item.wanted === undefined
+            ? `${plugin.id}: ${item.id}\n→ ${item.fix}`
+            : `${plugin.id}: ${item.id} wants ${item.wanted}, found ${item.found ?? 'unknown'}\n→ ${item.fix}`,
+        ),
+      )
       const history = yield* kernel.invoke(pluginsHistory, {}).pipe(Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)))
 
-      if (history === undefined) return skipped('plugins', 'plugin-host is off')
+      if (history === undefined) {
+        if (unmetSummary !== undefined) return warn('plugins', unmetSummary, unmetDetail.join('\n'))
+        return skipped('plugins', 'plugin-host is off')
+      }
       const rejected = history.filter(entry => entry.status === 'rejected')
       const reverted = history.filter(entry => entry.status === 'reverted')
       const latest = history.at(-1)
@@ -290,8 +294,12 @@ export const doctorPlugin = definePlugin({
         return fail(
           'plugins',
           `${versions(rejected.length)} failed to load; ${serving}`,
-          '`notre plugins history` names the file that failed: fix it and the next reload loads it, or drop the versions that never served with `notre plugins forget`.',
+          [
+            '`notre plugins history` names the file that failed: fix it and the next reload loads it, or drop the versions that never served with `notre plugins forget`.',
+            ...(unmetSummary === undefined ? [] : [unmetSummary, ...unmetDetail]),
+          ].join('\n'),
         )
+      if (unmetSummary !== undefined) return warn('plugins', unmetSummary, unmetDetail.join('\n'))
       if (reverted.length > 0)
         return warn(
           'plugins',
