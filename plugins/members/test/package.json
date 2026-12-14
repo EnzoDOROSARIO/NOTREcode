@@ -11,6 +11,8 @@
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/members": "workspace:*",
-    "@notrecode/runtime": "workspace:*"
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*"
   }
 }

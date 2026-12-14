@@ -139,6 +139,7 @@ interface WebBoot {
   readonly pairedTools: (page: Page, viewport: Viewport) => WebEffect<SeamPageTools>
   readonly pageCaller: (page: Page) => WebEffect<SeamCaller>
   readonly notreCli: (home: string, args: ReadonlyArray<string>) => WebEffect<string>
+  readonly runPageCommand: (options: { readonly page: Page; readonly command: string; readonly input?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly servedBundle: WebEffect<string>
   readonly setupLeft: <C extends object>(
     config: C & { readonly plugins?: { readonly builtin?: object } },

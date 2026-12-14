@@ -1,7 +1,7 @@
 ---
 readme: plugins/models/README.md
 screenshots: apps/web/artifacts/desktop-07-picker.png, apps/web/artifacts/phone-07-picker.png
-recordings: apps/cli/artifacts/models-providers.txt
+recordings: plugins/models/artifacts/models-providers.txt
 ---
 
 Language-model access on Effect AI: providers are plugins (Anthropic, OpenAI, DeepSeek, OpenRouter, OpenCode Go's OpenAI-compatible gateway, any other compatible server), with fallback chains, usage metering and per-account routing.

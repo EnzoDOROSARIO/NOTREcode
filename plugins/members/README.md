@@ -36,7 +36,7 @@ The operation is in-process only (`Internal`): a transport caller — a paired d
 
 ## Channels
 
-One `exposeTools` declaration gives every operation as an agent tool, an MCP tool, a generated `notre` command and a palette action: `notre orgs create|list|get|remove`, `notre orgs projects add|remove`, `notre orgs roles list|set|remove`, `notre orgs hiring get|set`, `notre members list|add|hire|update|remove|invite|invitations|uninvite|accept|me|candidates`, `notre threads access|share|unshare`. Recorded session: [apps/cli/artifacts/members-session.txt](../../apps/cli/artifacts/members-session.txt). Remote clients get the reads and member writes in `@default` (refused by role in the plugin) and `orgs.create`/`orgs.remove` in `@admin`.
+One `exposeTools` declaration gives every operation as an agent tool, an MCP tool, a generated `notre` command and a palette action: `notre orgs create|list|get|remove`, `notre orgs projects add|remove`, `notre orgs roles list|set|remove`, `notre orgs hiring get|set`, `notre members list|add|hire|update|remove|invite|invitations|uninvite|accept|me|candidates`, `notre threads access|share|unshare`. Recorded session: [plugins/members/artifacts/members-session.txt](../../plugins/members/artifacts/members-session.txt). Remote clients get the reads and member writes in `@default` (refused by role in the plugin) and `orgs.create`/`orgs.remove` in `@admin`.
 
 The web settings section is a Settings island in this plugin (`src/ui/members.ts`): it reads and writes `orgs.*` / `members.*` on the page's connection with the app's shared buttons, and shows the empty state that creates the first organization.
 

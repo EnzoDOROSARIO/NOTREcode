@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
+    "@notrecode/threads": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

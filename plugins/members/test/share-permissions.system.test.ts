@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -13,7 +13,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * as someone who may prompt agents; Sam's own turn writes a file unasked; Lee's turn parks on its write under the
  * default, everyone but the owner, Lee's page reads "Waiting for approval" and Sam allows it; Sam opens the setting from
  * Share, picks Nobody (which asks first) and Lee's next turn writes unasked.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/share-permissions/{desktop-01-invite,desktop-02-asked,phone-02-waiting,desktop-03-nobody}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/members/artifacts/{desktop-01-invite,desktop-02-asked,phone-02-listening,phone-02-waiting,desktop-03-nobody}.png`.
  */
 
 const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
@@ -207,7 +207,7 @@ describe('web: who must approve in a shared thread', () => {
           const shoot = (page: Page, name: string) =>
             Effect.gen(function* () {
               if (!screenshots) return
-              const directory = path.resolve(import.meta.dirname, '..', 'artifacts', 'share-permissions')
+              const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
               yield* fs.makeDirectory(directory, { recursive: true })
               yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
             })

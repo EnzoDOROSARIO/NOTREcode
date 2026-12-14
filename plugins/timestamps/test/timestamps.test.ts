@@ -15,7 +15,7 @@ import { Configure, StampMessage, stampComponent } from '../src/ui/stamp.ts'
 /**
  * The timestamps plugin: the time beside every message, tool call and turn card, drawn by an island in the timeline's
  * meta slots (`timeline.message.meta`, `timeline.tool.meta`, `timeline.rail.meta`); `show` picks absolute, relative or
- * nothing at all. The page proof is `apps/web/test/timeline-long.system.test.ts`.
+ * nothing at all. The page proof is `plugins/timestamps/test/timeline-long.system.test.ts`.
  */
 
 const at = new Date(2026, 11, 3, 21, 40).getTime()

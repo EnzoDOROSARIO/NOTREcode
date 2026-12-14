@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
-import { notreCli, openSession, platform, runPageCommand, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { Effect, Path, Schema } from 'effect'
+import { notreCli, openSession, platform, runPageCommand, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A long thread in the browser (owner rounds 10 and 52): 400 messages imported in one call, so the page opens on its last
@@ -128,7 +128,10 @@ describe('web: a long thread', () => {
       'reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]')
+          const path = yield* Path.Path
+          const { paths, open, pageErrors, home } = yield* openSession('[]', {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
           const imported = yield* Schema.decodeEffect(Imported)(
             yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(postedUntil), asNew: true }), '--json']),
           )
@@ -137,7 +140,7 @@ describe('web: a long thread', () => {
           )
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            const shoot = (name: string) => paths.shoot(page, `timeline/${name}-${viewport.name}.png`)
+            const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
             yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
 
@@ -216,7 +219,7 @@ describe('web: a long thread', () => {
             const third = listed.messages[2]?.id ?? ''
             yield* runPageCommand({ page: fresh, command: 'page.timeline.message.reveal', input: { messageId: third } })
             yield* seeVisible(fresh, `#messages [data-message-id="${third}"]`, 30_000)
-            yield* paths.shoot(fresh, `timeline/jumped-${viewport.name}.png`)
+            yield* paths.shoot(fresh, `jumped-${viewport.name}.png`)
             yield* Effect.promise(() => fresh.close())
           }
           assert.deepStrictEqual(pageErrors, [])

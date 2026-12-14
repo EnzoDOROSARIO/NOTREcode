@@ -211,7 +211,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-part.test.ts",
+          "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves"
         },
         {

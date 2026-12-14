@@ -65,14 +65,14 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-part.test.ts",
+          "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "the next run uses the model and the effort the picker set for the thread"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/models-providers.txt" },
+        { "kind": "cli", "recording": "plugins/models/artifacts/models-providers.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/model-picker-desktop-01-route.png",
-          "phone": "apps/web/artifacts/model-picker-phone-01-route.png"
+          "desktop": "plugins/models/artifacts/model-picker-desktop-01-route.png",
+          "phone": "plugins/models/artifacts/model-picker-phone-01-route.png"
         }
       ]
     },
@@ -174,7 +174,7 @@
           "file": "plugins/models/test/errors.test.ts",
           "test": "a tool the turn did not offer is named, with the tool to enable"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/models-bad-key.txt" }
+        { "kind": "cli", "recording": "plugins/models/artifacts/models-bad-key.txt" }
       ]
     }
   ]

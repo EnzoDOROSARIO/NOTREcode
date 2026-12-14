@@ -470,17 +470,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/timeline-long.system.test.ts",
+          "file": "plugins/timestamps/test/timeline-long.system.test.ts",
           "test": "reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline/long-message-folded-desktop.png",
-          "phone": "apps/web/artifacts/timeline/long-message-folded-phone.png"
+          "desktop": "plugins/timestamps/artifacts/long-message-folded-desktop.png",
+          "phone": "plugins/timestamps/artifacts/long-message-folded-phone.png"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-part.test.ts",
+          "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it"
         }
       ]
@@ -514,7 +514,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-part.test.ts",
+          "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "a new thread is created in the folder its chip chose; a thread that exists never moves"
         },
         {

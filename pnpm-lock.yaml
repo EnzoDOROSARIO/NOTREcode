@@ -5996,6 +5996,12 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
 
   plugins/memory:
     dependencies:
@@ -6076,6 +6082,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -8730,6 +8739,9 @@ importers:
       '@notrecode/timestamps':
         specifier: workspace:*
         version: link:..
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
