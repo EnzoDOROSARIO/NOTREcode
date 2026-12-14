@@ -738,6 +738,8 @@ const PaletteModel = Schema.Struct({
   /** The scope chip's menu is open. */
   menu: Schema.Boolean,
   /** The scopes' last read: the tabs on offer and their rows for `scopedQuery`. */
+  /** This open's scopes read answered once: before it does, the list is skeleton bars, never a Commands-only resting list. */
+  answered: Schema.Boolean,
   /** The form opened from a row with every required field filled: its Run button takes the focus, one Enter runs it. */
   prefilled: Schema.Boolean,
   scoped: ScopesRead,
@@ -875,7 +877,10 @@ export const PaletteNoDeps = PaletteDef.make({
       scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '', failures: {} },
       scopedQuery: '',
       pageTitle: onObject ? heading : '',
+      // Every open reads its scopes (the Recent rows at rest): before that answer the list is skeleton bars, so a resting
+      // palette never draws its Commands alone for as long as the Recent objects take to arrive (council r4).
       loading: query.trim() !== '',
+      answered: false,
       error: $.props.error,
       tools: [],
       actionsReady: loadedShellActions() !== undefined,
@@ -990,6 +995,7 @@ export const PaletteNoDeps = PaletteDef.make({
       return $.evolve({
         scoped: read,
         scopedQuery: query,
+        answered: true,
         loading: false,
         // A refusal the shell seeded stays until the person types; a scope that could not be read says so.
         error: read.error === '' ? $.model.error : read.error,
@@ -1338,8 +1344,10 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('role', 'listbox')
         .attr('aria-label', chosenScope?.title ?? 'Commands')
         .children(
-          ...(model.loading && rows.length === 0 && model.form === null ? [skeletons()] : []),
-          ...sections.flatMap(section => [
+          // The first frame, before this open's scopes read answered: bars in the rows' shape, never a resting list that
+          // is missing its Recent section (council r4), and no key can select one.
+          ...(!model.answered && model.form === null ? [skeletons()] : []),
+          ...(model.answered || model.form !== null ? sections.flatMap(section => [
             ...(section.heading === ''
               ? []
               : [
@@ -1349,8 +1357,8 @@ export const PaletteNoDeps = PaletteDef.make({
                     .children(section.heading),
                 ]),
             h.div.class(overlayStyles.group).children(...section.rows.map(rowView)),
-          ]),
-          ...(rows.length === 0 && !(model.loading && model.form === null)
+          ]) : []),
+          ...(model.answered && !model.loading && rows.length === 0 && model.form === null
             ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())]
             : []),
         )
@@ -1457,6 +1465,9 @@ export const PaletteNoDeps = PaletteDef.make({
     /** The first row's object the footer can act on: only a row that stands for an object has an actions page. */
     const actionRow = rows.find(candidate => candidate.key === active)
     const hasActions = actionRow?.object !== undefined
+    // Nothing to run (a read still in flight, an empty scope) means no key does anything: the bar names only the ways out
+    // (council r4), never a disabled Actions a finger cannot press.
+    const selectable = model.answered && rows.length > 0
 
     /** The keys this list answers, as Raycast's action bar names them (council 2026-12-14). */
     const footerView = () =>
@@ -1469,14 +1480,16 @@ export const PaletteNoDeps = PaletteDef.make({
             ? [
                 h.button.attr('type', 'button').attr('id', 'palette-cancel').class(styles.action).on('click', PaletteMessage.Closed()).children('Cancel'),
                 h.span.class(styles.footerGap),
-                hasActions && actionRow?.object !== undefined
-                  ? h.button
-                      .attr('type', 'button')
-                      .attr('id', 'palette-actions')
-                      .class(styles.action)
-                      .on('click', PaletteMessage.ObjectOpened({ object: actionRow.object }))
-                      .children('Actions')
-                  : h.button.attr('type', 'button').attr('id', 'palette-actions').class(styles.action).attr('disabled', '').children('Actions'),
+                ...(selectable && actionRow?.object !== undefined
+                  ? [
+                      h.button
+                        .attr('type', 'button')
+                        .attr('id', 'palette-actions')
+                        .class(styles.action)
+                        .on('click', PaletteMessage.ObjectOpened({ object: actionRow.object }))
+                        .children('Actions'),
+                    ]
+                  : []),
                 // The sheet's own Escape: one level back to the list, as the header's chevron is.
                 ...(onObject
                   ? [
@@ -1490,9 +1503,11 @@ export const PaletteNoDeps = PaletteDef.make({
                   : []),
               ]
             : [
-                h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : capture === undefined ? 'Open' : 'Add'),
+                ...(selectable
+                  ? [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : capture === undefined ? 'Open' : 'Add')]
+                  : []),
                 h.span.class(styles.footerGap),
-                ...(onObject || !hasActions
+                ...(!selectable || onObject || !hasActions
                   ? []
                   : [
                       h.span

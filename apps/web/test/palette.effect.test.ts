@@ -278,12 +278,12 @@ describe('the palette lists and runs', () => {
       try {
         yield* loadShellActions
         yield* loadPaletteTools
-        const object = { kind: 'thread', id: 'th-1', label: 'Lead roadmap' }
-        const s = yield* HtmlScene.make(PaletteNoDeps, props({ object, sheet: true }))
+        const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true }))
         s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [threadTool('threads.archive', 'Archive')] }))
           .resolve(ReadScopes, identifiedRows('idle'))
           .expect(Locator.attr('id', 'palette-cancel'))
           .toHaveText('Cancel')
+          // The highlighted row is the recent thread, which stands for an object: its actions are a tap away.
           .expect(Locator.attr('id', 'palette-actions'))
           .toHaveText('Actions')
           .expect(Locator.attr('id', 'palette-footer'))
@@ -291,6 +291,48 @@ describe('the palette lists and runs', () => {
       } finally {
         remove()
       }
+    }),
+  )
+
+  it.effect('draws skeleton bars, and no Enter or Actions key, until this open’s scopes read answers', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const s = yield* HtmlScene.make(PaletteNoDeps, props())
+      // Council r4: the resting list drew Commands alone for as long as the Recent objects took to arrive, which read as
+      // "Recent is missing on desktop". The first frame is the loading strip and bars nothing can select.
+      s.expect(Locator.attr('id', 'palette-skeletons')).toExist()
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText('EscClose')
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      s.resolve(ReadScopes, found('', [{ target: 'th-1', label: 'Lead roadmap' }]))
+      s.expect(Locator.attr('id', 'palette-skeletons')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toExist()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText(/Open/)
+    }),
+  )
+
+  it.effect('a footer names only the ways out when the list has nothing to run', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(twoScopes(''))
+      s.click(Locator.attr('id', 'palette-scope'))
+      s.click(Locator.attr('data-value', 'scope-choice:tools-core.files')).resolve(HtmlCommand.Focus, { found: true })
+      // An empty scope draws no row: Enter would run nothing, so the bar does not name it (council r4).
+      s.expect(Locator.attr('id', 'palette-empty')).toExist()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText('EscClose')
+    }),
+  )
+
+  it.effect('a phone sheet hides Actions when no row is selectable, rather than disabling it', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true }))
+      // A sheet runs no FocusInput, so the reads resolve without one.
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '', failures: {} } }))
+      s.expect(Locator.attr('id', 'palette-cancel')).toHaveText('Cancel')
+      s.expect(Locator.attr('id', 'palette-actions')).toBeAbsent()
+      s.expect(Locator.attr('id', 'palette-footer')).toHaveText('Cancel')
     }),
   )
 
@@ -324,9 +366,8 @@ describe('the palette lists and runs', () => {
       s.resolve(FocusInput, PaletteMessage.Focused())
       s.type(input, 'zzz release')
       s.expectExact(ReadScopes.make({ query: 'zzz release', threadId: 't1' }))
-      // S6: a read in flight shows the strip and skeleton bars, never a sentence the keys could not act on.
+      // S6: a read in flight shows its strip over the list already read, never a sentence the keys could not act on.
       s.expect(Locator.attr('id', 'palette-loading')).toExist()
-      s.expect(Locator.attr('id', 'palette-skeletons')).toExist()
       s.expect(Locator.attr('id', 'palette-empty')).toBeAbsent()
       s.resolve(ReadScopes, found('zzz release', [{ target: 'th-9', label: 'Release notes' }]))
       s.expect(Locator.attr('data-value', 'scope:threads.threads:th-9')).toExist()
