@@ -476,7 +476,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               return { _tag: 'Claimed' as const, runId, posted }
             }),
           )
-          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, ...claimed.posted }
+          // Where this turn's events begin on the durable bus, read before anything publishes one: a watcher that
+          // subscribes after this call answers (the CLI over a socket that raced the run) replays from here and misses
+          // no delta. A joined turn answers the head as it is now, which is what a newcomer can still be shown.
+          const eventsFrom = yield* bus.head
+          if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state, eventsFrom, ...claimed.posted }
           const plain: TurnInput = {
             threadId: thread.id,
             agent: agent.id,
@@ -496,7 +500,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
             yield* kernel.invoke(runsStart, created)
             yield* Effect.forkIn(follow(withParent({ runId: claimed.runId, turn, agent }, input.parentRunId)), forkScope)
-            return { runId: claimed.runId, started: true, state: 'queued' as const, ...claimed.posted }
+            return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
           }
           const waitInput: MutableRunStart = { kind: turnRunKind, input: turn, threadId: thread.id, runId: claimed.runId }
           if (input.parentRunId !== undefined) waitInput.parentRunId = input.parentRunId
@@ -509,7 +513,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             ),
           )
 
-          return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
+          return { runId: run.runId, started: true, state: run.state, eventsFrom, ...claimed.posted }
         }).pipe(Effect.catchTag(runErrorTags, runsFailure))
 
       const loadTurn = (runId: string) =>

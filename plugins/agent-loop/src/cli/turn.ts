@@ -378,7 +378,34 @@ const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Ef
       }
     }).pipe(Effect.raceFirst(Deferred.await(followerDone)), Effect.timeoutOption('5 seconds'), Effect.asVoid)
 
-  const events = yield* calls.stream(agentEvents, { threadId: options.threadId }).pipe(
+  const start = options.start
+  /**
+   * The turn's run first, its bus offset second: `agent.run` answers where this turn's events begin on the durable bus
+   * (`eventsFrom`), so the watcher below replays them. Subscribing before the run cannot be relied on over a remote
+   * caller — the run's HTTP call races the stream's own socket — and a fast scripted turn finished before it attached.
+   */
+  const opened =
+    start._tag !== 'message'
+      ? Effect.succeed({ runId: start.runId, launched: false, eventsFrom: undefined })
+      : Effect.gen(function* () {
+          const attachments = start.attachments ?? []
+          if (start.parts.length > 0 || attachments.length > 0)
+            yield* calls.invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
+          const started = yield* calls.invoke(agentRun, {
+            threadId: options.threadId,
+            wait: false,
+            ...(options.agent === undefined ? {} : { agent: options.agent }),
+            ...(options.model === undefined ? {} : { model: options.model }),
+          })
+
+          return { runId: started.runId, launched: started.started, eventsFrom: started.eventsFrom }
+        })
+  const { runId, launched, eventsFrom } = yield* opened
+  yield* Ref.set(currentRun, runId)
+  if (options.onRun !== undefined) yield* options.onRun(runId)
+  // A run started here resumes from the offset `agent.run` answered, so nothing it already published is lost; a turn this
+  // process attached to (an answer) is watched live, from now.
+  const events = yield* calls.stream(agentEvents, eventsFrom === undefined ? { threadId: options.threadId } : { runId, after: eventsFrom }).pipe(
     Stream.filter(isAgentProgress),
     Stream.map(delivery => delivery.event),
     Stream.onStart(Deferred.succeed(subscribed, undefined)),
@@ -396,27 +423,6 @@ const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Ef
     Effect.forkChild({ startImmediately: true }),
   )
   yield* Deferred.await(subscribed)
-
-  const start = options.start
-  const opened =
-    start._tag !== 'message'
-      ? Effect.succeed({ runId: start.runId, launched: false })
-      : Effect.gen(function* () {
-          const attachments = start.attachments ?? []
-          if (start.parts.length > 0 || attachments.length > 0)
-            yield* calls.invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
-          const started = yield* calls.invoke(agentRun, {
-            threadId: options.threadId,
-            wait: false,
-            ...(options.agent === undefined ? {} : { agent: options.agent }),
-            ...(options.model === undefined ? {} : { model: options.model }),
-          })
-
-          return { runId: started.runId, launched: started.started }
-        })
-  const { runId, launched } = yield* opened
-  yield* Ref.set(currentRun, runId)
-  if (options.onRun !== undefined) yield* options.onRun(runId)
   // The wait an answer takes: its journal is followed from past that park, which the terminal already showed (QA
   // 2026-12-12: `[run waitingApproval]` came back after `y`, as if the run still waited).
   const answered = start._tag === 'answer' ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId })).pendingApproval?.key) : undefined

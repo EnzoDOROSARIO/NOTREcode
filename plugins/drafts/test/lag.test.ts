@@ -17,6 +17,7 @@ const tinyBus = Layer.effect(
   EventBus,
   Effect.map(EventBuses.inProcess({ capacity: 1 }), bus => ({
     backend: bus.backend,
+    head: bus.head,
     publish: bus.publish,
     subscribe: (topic, options) =>
       Effect.map(bus.subscribe(topic, options), deliveries => (topic.name === draftsTopicName ? Stream.unwrap(Effect.as(hold.await, deliveries)) : deliveries)),

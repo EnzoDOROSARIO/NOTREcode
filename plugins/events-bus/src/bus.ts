@@ -56,6 +56,12 @@ interface SubscribeOptions {
 export interface EventBusShape {
   /** `in-process`, or the transport name (`sqlite`, …). */
   readonly backend: string
+  /**
+   * The bus offset of the newest record this bus knows: a subscriber that starts after it misses nothing published from
+   * now on. A caller that starts a turn and then subscribes passes it as `after`, so the turn's events are replayed even
+   * when the subscription attaches later (a remote turn's socket race, `agent.run`'s `eventsFrom`).
+   */
+  readonly head: Effect.Effect<number>
   /** Never fails: a value that cannot reach the transport is logged and dropped; watchers reconcile from their store. */
   readonly publish: <A>(topic: EventTopic<A>, value: A) => Effect.Effect<void>
   /**
@@ -169,6 +175,7 @@ const inProcess = (options: InProcessOptions = {}) =>
     let offset = 0
     const shape: EventBusShape = {
       backend: 'in-process',
+      head: Effect.sync(() => offset),
       publish: (topic, value) =>
         Effect.map(logs.logFor(topic), log => {
           offset += 1
@@ -316,6 +323,9 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
     options?.after === undefined ? logs.subscribe(topic) : resumed(topic, options.after)
   const shape: EventBusShape = {
     backend: transport.name,
+    // The transport's own newest offset: what a subscriber starting now misses nothing after. The topic logs' heads would
+    // also do, but a topic nobody published yet has none, and reading from 0 would replay the transport's whole history.
+    head: transport.head.pipe(Effect.orElseSucceed(() => 0)),
     publish: (topic, value) =>
       Effect.gen(function* () {
         const log = yield* logs.logFor(topic)

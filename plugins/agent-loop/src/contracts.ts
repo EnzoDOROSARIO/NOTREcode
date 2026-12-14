@@ -219,7 +219,18 @@ export const agentRun = defineOperation({
         'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way.',
     }),
   }),
-  output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState, messageId: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({
+    runId: Schema.String,
+    started: Schema.Boolean,
+    state: RunState,
+    messageId: Schema.optionalKey(Schema.String),
+    /**
+     * The bus offset `agent.events` published this turn's events after: a watcher subscribes with it as `after` once the
+     * run exists, so a subscription that attaches later still receives the turn's deltas (the durable bus replays them).
+     * A caller that watches before starting the run keeps watching live, as before.
+     */
+    eventsFrom: Schema.optionalKey(Schema.Int),
+  }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',
