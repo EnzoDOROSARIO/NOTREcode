@@ -2,7 +2,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
@@ -21,12 +21,11 @@ const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAA
   byte.charCodeAt(0),
 )
 
-/** The gate the pasted picture's read waits on: `reading` settles when the read starts, `release` lets its bytes through. */
-const held = { reading: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }
+/** The gate the pasted picture's read waits on: `release` lets its bytes through. */
+const held = { release: Promise.withResolvers<void>() }
 
 class SlowImage extends File {
   override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
-    held.reading.resolve()
     return new ReadableStream({
       start: async controller => {
         await held.release.promise
@@ -142,6 +141,21 @@ const click = (element: Element, selector: string) =>
     target.click()
   })
 
+/**
+ * One DOM wait, named. The whole test gets 30 s and the recorded flakes were that timeout alone, which named no wait; so
+ * every wait carries its own bound and, when it is the one that did not arrive, says what it waited for and for how long.
+ * No budget is added: the same 30 s, spent per wait and reported by name.
+ */
+const waited = (element: Element, forWhat: string, selector: string, text?: string | RegExp) => {
+  const looking = text === undefined ? selector : `${selector} showing ${String(text)}`
+  return Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis
+    const found = yield* appeared(element, selector, text).pipe(Effect.timeoutOption('10 seconds'))
+    if (Option.isSome(found)) return found.value
+    return yield* Effect.fail(new Error(`${forWhat}: waited ${(yield* Clock.currentTimeMillis) - startedAt} ms for ${looking}`))
+  })
+}
+
 describe('a picture pasted while its read is slow', () => {
   it.live(
     'Queue waits for the read and then sends the words and the picture in one call',
@@ -153,19 +167,20 @@ describe('a picture pasted while its read is slow', () => {
         document.body.append(element)
         yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
 
-        yield* appeared(element, '[data-thread-panel="t1"] [data-part="composer"] #message-draft')
+        yield* waited(element, "the thread panel's composer", '[data-thread-panel="t1"] [data-part="composer"] #message-draft')
         // The turn `runs.list` reports makes the seat a Queue; an empty draft leaves Stop there instead.
-        yield* appeared(element, '#interrupt')
+        yield* waited(element, "the seat's Stop while the turn runs", '#interrupt')
 
         yield* typed(element, 'What colour is the swatch?')
-        yield* appeared(element, '[data-part="composer-seat"] #send[aria-label^="Queue for"]')
+        yield* waited(element, "the seat's Queue for a draft with words", '[data-part="composer-seat"] #send[aria-label^="Queue for"]')
 
         yield* paste(element)
-        yield* Effect.promise(() => held.reading.promise)
-        // The seat says it is reading, and the press is taken: what was asked for waits for the picture.
-        const said = yield* appeared(element, '[data-part="composer-seat"] #send[aria-label="Preparing the image…"]').pipe(Effect.timeoutOption('10 seconds'))
-        assert.isTrue(Option.isSome(said), 'the seat says it is preparing the picture it is reading')
-        assert.strictEqual(element.querySelector('#message-draft')?.getAttribute('aria-busy'), 'true', 'the field says it is preparing')
+        // The seat says it is reading, and the press is taken: what was asked for waits for the picture. The field's own
+        // `aria-busy` is the signal that the read is in flight (it trails the seat by a frame, as the composer's facts
+        // reach it): waiting on that answers the question the test used to ask its own held promise, which only the page
+        // could settle.
+        yield* waited(element, 'the seat saying it is preparing the picture', '[data-part="composer-seat"] #send[aria-label="Preparing the image…"]')
+        yield* waited(element, 'the field saying it is preparing the picture it reads', '#message-draft[aria-busy="true"]')
         yield* click(element, '#send')
         assert.lengthOf(
           scene.refusedCalls().filter(call => call.operation === 'agent.queue.add'),
@@ -175,7 +190,7 @@ describe('a picture pasted while its read is slow', () => {
 
         held.release.resolve()
         // Not sent: the queue call fails in this scene, and its words name the call whose payload carries the picture.
-        yield* appeared(element, '[role="alert"]', /Could not queue it/)
+        yield* waited(element, 'the refusal the failed queue call prints', '[role="alert"]', /Could not queue it/)
         const queued = scene.refusedCalls().filter(call => call.operation === 'agent.queue.add')
         assert.lengthOf(queued, 1, 'the held press queues once, after the read')
         const sent = Option.getOrThrow(Schema.decodeUnknownOption(QueuedCall)(queued[0]?.input))
