@@ -88,6 +88,30 @@ verdict or sat in its own wait.
 8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
+## Publishing main: one conditional publisher
+
+Main has one writer rule: a commit reaches it only through a conditional fast-forward against the exact parent it was
+gated on, and never with a force. The queue's lane implements it (`plugins/integration-queue/src/landing-push.ts`: fetch
+`origin/main`, prove it is an ancestor of the verified commit, push fast-forward only, re-gate when main moved —
+`test/fleet-push.test.ts`). Every writer that is not the queue uses the same rule through one command:
+
+```sh
+node tooling/land-queue/publish.ts --expect <main sha> --candidate <tip>
+```
+
+`--expect` is the sha `git rev-parse origin/main` reads after a fetch, the parent the candidate's gate ran against;
+`--candidate` defaults to `HEAD`; `--repo` defaults to `.` (the clone holding both commits); `--dry-run` is the shadow
+form and pushes nothing. It prints one `publish: <VERDICT> <what to do>` line and exits by verdict: `0` published (or
+would-publish), `3` the tip moved, `4` origin unreadable, `5` the candidate does not contain the expected parent, `6` the
+push was refused, `7` pushed but the remote does not read back the candidate. After a successful push it fetches again
+and only then prints `PUBLISHED`: the proof is the remote, not the push's exit code.
+
+Every writer goes through it: the lead's direct pushes (instead of `jj bookmark set main` + `jj git push`), a wave, a
+fix, and `retake-main.sh` (see Captures). Two publishers are named, not hidden: a hand `jj git push`, and GitHub's merge
+button (the owner declined a ruleset for its pull-request friction), both of which bypass the compare-and-swap. The
+queue already serialises its own push behind `push.mutex`; this command is what lets a writer that is not the queue
+publish with the same guarantee.
+
 ## Captures
 
 A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
@@ -95,7 +119,9 @@ side of a conflicted picture or capture stamp, a deletion included, and put ever
 main's (`tooling/land-line/classify.sh` `capture`), so the group reads stale instead of trusted. After each push the
 queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> bash tooling/land-queue/retake-main.sh`:
 it retakes every group `node --run captures:check` calls stale on main and pushes the pictures and stamps as one
-fast-forward commit with no gate (only `capture` paths; anything else a retake wrote is named and discarded). A retake
+fast-forward commit with no gate (only `capture` paths; anything else a retake wrote is named and discarded). The push
+goers through `tooling/land-queue/publish.ts` with the fetched main as its expected parent, so a main that moved under the
+retake is a retake on the new main instead of a push on a stale base. A retake
 that fails is named in `retake-main.log` and skipped for `RETAKE_MAIN_BACKOFF` seconds. Run it on the machine the
 committed pictures came from: font rendering differs per OS. A batch gating while it pushes finds main moved and
 re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main-stub.sh` prove both halves.

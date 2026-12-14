@@ -62,11 +62,11 @@ while [ -e "$ST/.pending" ]; do
   git add -A -- $keep && git commit -q -m "test(web): retake${retaken:- stale captures} on main" \
     -m "retake-main.sh retook the capture groups captures:check called stale after a push, on main itself, so a line never retakes or refuses for them." \
     -m "Changelog: none" || exit 1
-  if git push -q origin HEAD:refs/heads/main 2>/dev/null; then
+  if node tooling/land-queue/publish.ts --repo "$WT" --expect "$sha" --candidate HEAD; then
     echo "pushed $(git rev-parse --short=12 HEAD):$retaken"
     git rev-parse HEAD >"$ST/last-sha"
   else
-    echo "retake-main: main moved under the retake; retaking on the new main"
+    echo "retake-main: not published (the tip moved or origin refused); retaking on the new main"
     touch "$ST/.pending"
   fi
 done
