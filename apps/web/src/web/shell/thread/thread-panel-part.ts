@@ -947,9 +947,10 @@ const styles = {
     },
   }),
   // The ⓘ under a phone's prompt: a checkbox (it needs no message) over a small round glyph, a 28 × 44 target.
+  // A phone folds it into the composer's ⋯ (`page:usage`, composer-more-component): a 390 px row is 356 px wide and the
+  // seat chip beside it needs 88 of them, which the toggle's 28 px took from the model's name.
   meterToggle: css.class({
     display: 'none',
-    phoneLayout: { position: 'relative', display: 'inline-grid', placeItems: 'center', width: '28px', height: '44px', flex: 'none', cursor: 'pointer' },
   }),
   meterToggleInput: css.class({ position: 'absolute', inset: 0, margin: 0, opacity: 0, cursor: 'pointer' }),
   meterToggleGlyph: css.class({
@@ -1142,7 +1143,9 @@ const styles = {
     // In a pane as narrow as a phone the end group shrinks too (its model chip); this one still gives way first, all of it.
     '@container (inline-size < 30rem)': { flexShrink: 1000 },
     // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
-    phoneLayout: { flexShrink: 0, overflowX: 'visible' },
+    // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
+    // 356 px wide, and the seat needs 88 of them).
+    phoneLayout: { flexShrink: 1, overflowX: 'auto' },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.

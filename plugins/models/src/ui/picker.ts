@@ -360,7 +360,18 @@ const styles = {
     phone: { height: '44px', maxWidth: '148px' },
     paneNarrow: { maxWidth: '148px' },
   }),
-  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
+  // A phone's row has room for the chip and the controls beside it (109 px on a 390-wide page): the name keeps 40 of
+  // them, so the chip reads a model instead of collapsing to one letter. The chip's own min-width is the row's 44 px
+  // touch rule (`phoneTargets`), which is why the floor sits on the name.
+  chipLabel: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg',
+    paneTight: { display: 'none' },
+    phone: { minWidth: '40px' },
+  }),
   chipAccount: css.class({
     // The account gives way before the model's name.
     flex: '0 10 auto',
@@ -1050,6 +1061,9 @@ export const PickerNoDeps = PickerDef.make({
   view: (h, model) => {
     const scope = scopeOf(model.facts.anchor)
     const label = chipModelLabel(model.facts)
+    // A phone's row leaves the chip about 110 px beside the controls it keeps (`thread-panel-part.ts`: the usage ⓘ folds
+    // into ⋯, the start group gives way first), so the name drops to the words that tell two models apart.
+    const drawn = phoneScreen() ? modelShortName(label) : label
     const effort = model.facts.effort
     // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from this chip.
     const chip = h.button
@@ -1066,7 +1080,7 @@ export const PickerNoDeps = PickerDef.make({
         // DSH's chip: the maker's mark before the model's name.
         providerIcon(h, { agent: model.facts.agent, provider: '', model: model.facts.model }),
         ...(model.facts.accountName === '' ? [] : [h.span.class(styles.chipAccount).children(model.facts.accountName)]),
-        h.span.class(styles.chipLabel).attr('data-part', 'chip-label').children(label),
+        h.span.class(styles.chipLabel).attr('data-part', 'chip-label').children(drawn),
         // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
         h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label)),
         ...(effort === '' ? [] : [h.span.class(styles.chipEffort).children(`· ${effortLabel(effort)}`)]),

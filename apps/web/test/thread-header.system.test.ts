@@ -73,6 +73,17 @@ describe('the thread header on a phone', () => {
           assert.isAtLeast(Math.round(chip.y), Math.round(title.y + title.height), 'the controls sit under the title, not beside it')
           yield* paths.shoot(page, 'thread-header-02-phone.png')
 
+          // The usage ⓘ left the row (its 28 px are the name's): the composer's ⋯ carries the same toggle, and it turns the
+          // meter line on over the card, so nothing a phone could do before is gone.
+          yield* Effect.promise(() => page.locator('#composer-more').click())
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').click())
+          yield* Effect.promise(() => page.locator('[data-part="meter-line"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('#composer-more').click())
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').waitFor({ state: 'visible', timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('[data-more-entry="page:usage"]').click())
+          yield* Effect.promise(() => page.locator('[data-part="meter-line"]').waitFor({ state: 'hidden', timeout: 10_000 }))
+
           yield* type(page, 'A second message')
           yield* Effect.promise(() => page.locator('#run-reason').waitFor({ timeout: 30_000 }))
           const reason = yield* box(page, '#run-reason')

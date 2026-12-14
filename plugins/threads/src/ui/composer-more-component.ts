@@ -38,7 +38,9 @@ const FoldedFolder = Schema.Struct({ name: Schema.String, choosable: Schema.Bool
 const MoreMessage = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Loaded: { entries: Schema.Array(Entry) },
-  Folded: { folder: Schema.NullOr(FoldedFolder) },
+  /** What a phone folded out of its composer row: the folder chip, and whether the usage toggle is drawn here instead. */
+  Folded: { folder: Schema.NullOr(FoldedFolder), meter: Schema.NullOr(Schema.Boolean) },
+  ToggledUsage: { meter: Schema.Boolean },
   Picked: { value: Schema.String },
   Ran: { error: Schema.String },
 })
@@ -47,18 +49,33 @@ const MoreMessage = UiSchema.TaggedEnum({
 const reuse = 'page:reuse'
 /** The folder chip, folded into this menu by a tight pane (`paneTight`). */
 const folderEntry = 'page:folder'
+/** The usage ⓘ beside the seat chip, folded into this menu on a phone (the row has no room for it). */
+const usageEntry = 'page:usage'
 
 /**
  * Whether the composer this menu sits in shows its folder chip: the container query (`paneTight`) decides on screen,
- * and the menu reads that once as it opens, so the two never disagree.
+ * and the menu reads that once as it opens, so the two never disagree. The usage ⓘ is the same: a phone folds it here.
  */
-const ReadFolder = Command.make('composer-more/ReadFolder', { args: { menuId: Schema.String } }, ({ menuId }) =>
+const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
     // The new-thread page seats its chip in the start bar under the card, an open thread in the card: the panel holds one.
     const menu = document.getElementById(menuId)
-    const chip = (menu?.closest('[data-thread-panel]') ?? menu?.closest('[data-part="composer-card"]'))?.querySelector<HTMLElement>('[data-project-chip]')
-    if (chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })) return MoreMessage.Folded({ folder: null })
-    return MoreMessage.Folded({ folder: { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' } })
+    const panel = menu?.closest('[data-thread-panel]') ?? menu?.closest('[data-part="composer-card"]')
+    const chip = panel?.querySelector<HTMLElement>('[data-project-chip]')
+    const toggle = panel?.querySelector<HTMLElement>('[data-meter-toggle]')
+    const meter =
+      toggle === null || toggle === undefined || toggle.checkVisibility({ visibilityProperty: true }) ? null : toggle.querySelector('input')?.checked === true
+    if (chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })) return MoreMessage.Folded({ folder: null, meter })
+    return MoreMessage.Folded({ folder: { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' }, meter })
+  }),
+)
+
+/** The folded usage ⓘ: the same checkbox press the row's toggle took, so the meter line keeps its one state. */
+const ToggleUsage = Command.make('composer-more/ToggleUsage', { args: {} }, () =>
+  Effect.sync(() => {
+    const input = document.querySelector<HTMLInputElement>('[data-meter-toggle] > input')
+    input?.click()
+    return MoreMessage.ToggledUsage({ meter: input?.checked === true })
   }),
 )
 
@@ -158,7 +175,14 @@ const styles = {
 const MoreDef = Html.component({
   name: 'ComposerMore',
   props: MoreProps,
-  model: Schema.Struct({ open: Schema.Boolean, entries: Schema.Array(Entry), error: Schema.String, folder: Schema.NullOr(FoldedFolder) }),
+  model: Schema.Struct({
+    open: Schema.Boolean,
+    entries: Schema.Array(Entry),
+    error: Schema.String,
+    folder: Schema.NullOr(FoldedFolder),
+    /** `null` when the row draws the usage ⓘ; else whether its meter line is on, as this menu's entry toggles it. */
+    meter: Schema.NullOr(Schema.Boolean),
+  }),
   message: MoreMessage,
 })
 
@@ -166,7 +190,7 @@ const MoreDef = Html.component({
 const sectionOrder = ['thread', 'commands', 'mcp']
 
 const ComposerMoreNoDeps = MoreDef.make({
-  init: $ => $.set({ open: false, entries: [], error: '', folder: null }),
+  init: $ => $.set({ open: false, entries: [], error: '', folder: null, meter: null }),
   update: {
     Toggled: ($, { open }) =>
       open
@@ -175,10 +199,12 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries }),
-    Folded: ($, { folder }) => $.evolve({ folder }),
+    Folded: ($, { folder, meter }) => $.evolve({ folder, meter }),
+    ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     Picked: ($, { value }) => {
       const closed = $.evolve({ open: false })
       if (value === folderEntry) return $.model.folder?.choosable === true ? closed.run(OpenFolder.make({ pickerId: $.props.folderId })) : closed
+      if (value === usageEntry) return closed.run(ToggleUsage.make())
       if (value === reuse) return closed.run(RunEntry.make({ run: { _tag: 'Page', command: 'page.composer.reuse', input: {} }, threadId: $.props.threadId }))
       const entry = $.model.entries.find(each => each.id === value)
       return entry === undefined ? closed : closed.run(RunEntry.make({ run: entry.run, threadId: $.props.threadId }))
@@ -191,7 +217,15 @@ const ComposerMoreNoDeps = MoreDef.make({
       .toSorted((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section))
     const folder =
       model.folder === null ? [] : [{ value: folderEntry, label: `Folder: ${model.folder.name}`, icon: 'folder', disabled: !model.folder.choosable }]
-    const pageEntries = [...folder, ...(h.props.threadId === '' ? [] : [{ value: reuse, label: 'Reuse your last message', icon: 'copy', disabled: false }])]
+    const usage =
+      model.meter === null
+        ? []
+        : [{ value: usageEntry, label: model.meter ? 'Hide usage of this thread' : 'Usage of this thread', icon: 'chart', disabled: false }]
+    const pageEntries = [
+      ...folder,
+      ...usage,
+      ...(h.props.threadId === '' ? [] : [{ value: reuse, label: 'Reuse your last message', icon: 'copy', disabled: false }]),
+    ]
     const items = [
       ...usable.map(entry => ({ value: entry.id, label: entry.title })),
       ...pageEntries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled })),
