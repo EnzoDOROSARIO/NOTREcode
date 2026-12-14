@@ -5,7 +5,7 @@ import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } f
 import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
-import { Cause, Clock, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalDigest } from './approval-digest.ts'
@@ -281,6 +281,8 @@ interface ProcessDrivers {
   readonly awaitingRecovery: Map<string, { readonly settleAfter: number; readonly rearmed: boolean }>
   /** Recovery passes in flight: a pass that drives long runs reaches a lease after its deadline, and still takes it. */
   recoveryPasses: number
+  /** The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`). */
+  readonly forceStops: Map<string, Deferred.Deferred<void>>
 }
 
 /** How long the recovery watch has, after a lease's deadline, to start the pass that takes the run. */
@@ -296,6 +298,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
     bootedAt: undefined,
     awaitingRecovery: new Map(),
     recoveryPasses: 0,
+    forceStops: new Map(),
   }
   driverLocks.set(sql, created)
   return created
@@ -963,8 +966,10 @@ const makeEngine = (options: {
       const pinRef = { identity: pin.identity, plugins: pin.plugins }
       // A parked run takes the new pin too: its approval is refused on drifted plugins, so rePin is how it moves.
       if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
-      if (cursor.view().state === 'running') yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef })
+      if (cursor.view().state === 'running') yield* Effect.raceFirst(kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef }), forceStopped(runId))
       const settled = yield* load(runId)
+      // A newer claim took the run (a force stop, or a resume elsewhere): settling it is that claim's work.
+      if (settled.epoch !== epoch) return advanced(summary(settled))
       yield* afterSettled(settled, epoch, pinRef)
       const after = yield* load(runId)
       yield* settlePin(after)
@@ -1001,6 +1006,43 @@ const makeEngine = (options: {
   /** `advance` under the run's lock, then the parent learns about a child that settled. */
   const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry' | 'reask'; readonly rePin: boolean; readonly steal: boolean }) =>
     Effect.tap(exclusive(runId, advance(runId, request)), notifyParent)
+
+  /** Ends once a force stop took the run from this process's drive, which then stops instead of holding the run's lock. */
+  const forceStopped = (runId: string) =>
+    Effect.acquireUseRelease(
+      Effect.tap(Deferred.make<void>(), stop => Effect.sync(() => options.drivers.forceStops.set(runId, stop))),
+      Deferred.await,
+      stop =>
+        Effect.sync(() => {
+          if (options.drivers.forceStops.get(runId) === stop) options.drivers.forceStops.delete(runId)
+        }),
+    )
+
+  /**
+   * `runs.cancel` with `force`: a running run whose drive never reaches an activity boundary (a hung turn) is claimed
+   * past the drive's lease. The new epoch refuses the old drive's lease renewals and writes; a drive in this process is
+   * ended at once. The recorded cancel is applied as on a driverless run. Anything but a running run takes `kick`.
+   */
+  const forceStop = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      if (RunLifecycle.read(row.snapshot).state !== 'running') return yield* kick(runId)
+      const kernel = yield* Kernel
+      const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: false })
+      if (Option.isNone(claimed)) return yield* kick(runId)
+      const epoch = claimed.value
+      yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+      const drive = options.drivers.forceStops.get(runId)
+      if (drive !== undefined) yield* Deferred.succeed(drive, undefined)
+      const taken = yield* load(runId)
+      const cursor = makeCursor(taken, epoch, kernel)
+      yield* cursor.drain
+      const settled = yield* load(runId)
+      yield* afterSettled(settled, epoch, pinOf(taken))
+      yield* settlePin(settled)
+
+      return summary(yield* load(runId))
+    }).pipe(Effect.scoped, Effect.tap(notifyParent), Effect.withSpan('run force stop', { attributes: { runId } }))
 
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
   const kick = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
@@ -1948,6 +1990,7 @@ const makeEngine = (options: {
     drive,
     exclusiveAdvance,
     kick,
+    forceStop,
     answer,
     boundTo,
     watch,
@@ -2304,7 +2347,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                   payload: { key: null, ...(yield* engine.stopper), reason: input.reason ?? 'cancelled' },
                 })
 
-                return { recorded, run: yield* engine.kick(runId) }
+                return { recorded, run: input.force === true ? yield* engine.forceStop(runId) : yield* engine.kick(runId) }
               }),
             ),
         }),

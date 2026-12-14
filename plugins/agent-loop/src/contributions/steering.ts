@@ -53,10 +53,8 @@ export const steeringDomain: ContributionDomain = {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             yield* Turns.loadTurn(input.runId)
-            const cancelled = yield* kernel.invoke(
-              runsCancel,
-              input.reason === undefined ? { runId: input.runId } : { runId: input.runId, reason: input.reason },
-            )
+            const cancel = { runId: input.runId, force: input.force === true }
+            const cancelled = yield* kernel.invoke(runsCancel, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
             const abort = sources.turnState.aborts.get(input.runId)
             if (abort !== undefined) yield* Deferred.succeed(abort, undefined)
 

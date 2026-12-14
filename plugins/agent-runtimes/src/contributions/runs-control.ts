@@ -92,8 +92,9 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
         // Record the cancel first: a CLI killed before the signal is journaled could reach the settle boundary and
         // complete the run before the cancel is seen.
+        const cancel = { runId: input.runId, force: input.force === true }
         const cancelled = yield* kernel
-          .invoke(runsCancel, input.reason === undefined ? { runId: input.runId } : { runId: input.runId, reason: input.reason })
+          .invoke(runsCancel, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
           .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
         const kill = sources.kills.get(input.runId)
         if (kill !== undefined) yield* kill

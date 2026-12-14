@@ -280,8 +280,12 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. Runs only when the user asked; agent.run starts a new turn.',
-  input: Schema.Struct({ runId: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+    'Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Runs only when the user asked; agent.run starts a new turn.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    reason: Schema.optionalKey(Schema.String),
+    force: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Cancel the turn now even if it never reaches a step boundary (a hung turn).' })),
+  }),
   output: Schema.Struct({ runId: Schema.String, state: RunState }),
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
 })

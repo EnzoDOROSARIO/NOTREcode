@@ -355,8 +355,16 @@ export const runsCancel = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first). Idempotent. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+    'Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first). `force` stops a running run whose drive never reaches a boundary: the run is taken from its drive and cancelled now. Idempotent. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    reason: Schema.optionalKey(Schema.String),
+    force: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Take a running run from its drive and cancel it now, without waiting for its next activity boundary (a hung turn).',
+      }),
+    ),
+  }),
   output: Signalled,
   error: RunError,
 })
