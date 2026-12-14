@@ -72,7 +72,6 @@
     "plugins/tools-core": 9,
     "plugins/tui-mcp": 5,
     "plugins/vision": 1,
-    "plugins/watchtower": 1,
     "plugins/web-app": 39,
     "plugins/web-auth": 46,
     "plugins/webmcp": 15,

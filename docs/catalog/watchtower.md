@@ -1,6 +1,6 @@
 ---
 readme: plugins/watchtower/README.md
-recordings: apps/cli/artifacts/watchtower-scan.txt
+recordings: plugins/watchtower/artifacts/watchtower-scan.txt
 ---
 
 Watches the harnesses NOTREcode competes with or learns from and keeps the feature map and COMPARISON.md current.
