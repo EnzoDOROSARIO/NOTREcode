@@ -245,27 +245,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'presence.get',
     reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
   },
-  // A render for the entry `secret-stores` already marks (entries merge by operation): the stores in one column each,
-  // which of them take a new key, and where the paste lands — with the one command that makes a locked or missing store
-  // usable, because `locked` alone is a dead end.
-  {
-    _tag: 'Tool',
-    operation: 'secrets.backends',
-    render: {
-      _tag: 'Text',
-      lines: [
-        // The id column keeps one literal space after its padding: `pad` stops at the column, so a 14-character backend
-        // (`secret-service`) would otherwise run into the writes cell and read `secret-serviceyes`.
-        'BACKEND       WRITES  STATE    WHERE',
-        {
-          each: 'backends',
-          lines: ['{id|pad:13} {writable|yes:yes|default:-|pad:8}{state|pad:9}{location}', '[[  next: {next}]]'],
-        },
-        '',
-        'a new key is written to {writeTo|default:nothing: no store takes a write}',
-      ],
-    },
-  },
   {
     _tag: 'Tool',
     operation: 'plugins.history',

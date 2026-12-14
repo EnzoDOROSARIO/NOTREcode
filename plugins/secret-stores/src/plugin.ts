@@ -24,6 +24,7 @@ import { SecretNotFound, secretVariable } from '@notrecode/runtime-contracts/sec
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Config, Effect, Option, Path, Redacted } from 'effect'
 import { defaultBackends } from './backends.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { orderBackends, registerSecretStores } from './register.ts'
 import { secretReferenceControl, secretsSettings } from './ui-metadata.ts'
 
@@ -369,6 +370,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
       })
 
       return [
+        whenLoaded(exposeTools({ name: 'secret-stores-catalog', defaults: true, entries: catalogRows })),
         ...registerSecretStores({ backends, order, writeTo }),
         contribute(secretBackends).impl({ name: 'rows', run: () => Effect.succeed(empty) }),
         contribute(secretsLookup).impl({ name: 'chain', run: input => lookup(input.alias) }),
