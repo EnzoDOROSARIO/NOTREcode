@@ -7,7 +7,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { ContextCards } from './context-cards.ts'
 import { exposeTools } from './exposure.ts'
 import { StatusItems } from './status-items.ts'
-import { uiContextCards, uiContributions, uiModule, UiModuleUnavailable, uiStatusItems } from './ui.ts'
+import { uiContextCards, uiContributions, uiModule, UiModuleUnavailable, uiOperations, uiStatusItems } from './ui.ts'
 import type { UiHostOptions } from './ui-host-builtin.ts'
 import { embeddedUi } from './ui-host-embedded.ts'
 
@@ -113,7 +113,7 @@ export const serveUiFolder = Effect.fn('ui folder serve')(function* (options: { 
   )
 })
 
-const uiHostOperations = [uiContributions, uiStatusItems, uiContextCards, uiModule] as const
+const uiHostOperations = [uiContributions, uiOperations, uiStatusItems, uiContextCards, uiModule] as const
 
 const exposures = exposeTools({
   name: 'ui-host',
@@ -145,6 +145,7 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
+    { _tag: 'Internal', operation: uiOperations.id, reason: 'serves the loaded operation ids a page reads to decide which slot items draw' },
   ],
 })
 
@@ -161,6 +162,11 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         whenLoaded(exposures),
         contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(uiOperations).impl({
+          name: 'served',
+          strength: 'default',
+          run: () => Effect.flatMap(Kernel, kernel => Effect.map(kernel.operations, operations => ({ operations: operations.map(operation => operation.id) }))),
+        }),
         // Each item's and card's query is read through the kernel by operation id, so the host knows no plugin's query.
         contribute(uiStatusItems).impl({
           name: 'status-items',

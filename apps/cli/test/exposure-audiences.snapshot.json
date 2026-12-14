@@ -399,6 +399,7 @@
     "ui.contextCards",
     "ui.contributions",
     "ui.module",
+    "ui.operations",
     "ui.provenance",
     "ui.statusItems",
     "usage.thread",
@@ -742,6 +743,7 @@
     "threads.list",
     "threads.watch",
     "ui.contributions",
-    "ui.module"
+    "ui.module",
+    "ui.operations"
   ]
 }

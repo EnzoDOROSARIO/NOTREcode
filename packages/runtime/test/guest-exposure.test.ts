@@ -66,6 +66,7 @@ const guest = [
   'drop.keys.register',
   'drop.keys.get',
   'ui.contributions',
+  'ui.operations',
   'ui.module',
   'docklayout.get',
 ] as const

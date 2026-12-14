@@ -1215,6 +1215,16 @@ export const uiContributions = defineOperation({
   output: Schema.Array(UiContribution),
 })
 
+export const uiOperations = defineOperation({
+  id: 'ui.operations',
+  kind: 'query',
+  exposure: ['ui', 'guest'],
+  description:
+    'The operation ids the current generation serves, so a page whose credential cannot read `plugins.list` (an invited guest) still decides which slot items draw. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ operations: Schema.Array(Schema.String) }),
+})
+
 export const uiStatusItems = defineOperation({
   id: 'ui.statusItems',
   kind: 'query',

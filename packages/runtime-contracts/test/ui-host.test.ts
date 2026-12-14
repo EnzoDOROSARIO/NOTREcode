@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
-import { contributeUi, uiContributions, uiModule } from '../src/ui.ts'
+import { contributeUi, uiContributions, uiModule, uiOperations } from '../src/ui.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
 
 describe('ui host', () => {
@@ -76,6 +76,28 @@ describe('ui host', () => {
         ['graph.status'],
       )
       assert.deepStrictEqual(yield* kernel.invoke(uiContributions, { slot: 'sidebar.sections' }), [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('lists the operation ids the current generation serves, what a guest page reads instead of plugins.list', () =>
+    Effect.gen(function* () {
+      const graphPing = defineOperation({
+        id: 'graph.ping',
+        kind: 'query',
+        description: 'Test-only query: proves the served operation list names what a plugin registers.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ ok: Schema.Boolean }),
+      })
+      const graph = definePlugin({
+        id: 'graph',
+        version: '1.0.0',
+        operations: [graphPing],
+        setup: Effect.succeed([contribute(graphPing).impl({ name: 'ping', run: () => Effect.succeed({ ok: true }) })]),
+      })
+      const kernel = yield* makeKernel([uiHostPlugin(), graph])
+      const listed = yield* kernel.invoke(uiOperations, {})
+      assert.include(listed.operations, 'graph.ping')
+      assert.include(listed.operations, 'ui.operations')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
