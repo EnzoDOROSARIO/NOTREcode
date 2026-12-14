@@ -69,20 +69,21 @@ describe('the queue in the composer stack', () => {
       s.keydown(row('q3'), 'ArrowUp').expectIgnored()
       s.click(act('q1', 'edit')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Edit' } }))
       s.click(act('q1', 'remove')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Remove' } }))
-      s.click(act('q1', 'send-now')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'SendNow' } }))
-      s.click(act('q2', 'run-next')).emitted(QueueEvents.Change({ id: 'q2', change: { _tag: 'RunNext' } }))
+      // dshfiles' Steer: the paper plane joins the running turn's next step.
+      s.expect(act('q1', 'steer')).toHaveAttribute('data-tip', 'Steer')
+      s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'SendNow' } }))
+      s.expect(act('q1', 'send-now')).toBeAbsent()
       // The panel reads the queue again after a change: the stored order wins over the drawn one.
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [three[1]!, three[2]!] }))
       s.expect(Locator.attr('data-queued')).toHaveCount(2)
     }),
   )
 
-  it.effect('with no turn running, send now has nothing to steer and run next sends', () =>
+  it.effect('with no turn running, the paper plane sends the message at once', () =>
     Effect.gen(function* () {
       const s = yield* loadedQueue(false)
-      s.expect(act('q1', 'send-now')).toBeDisabled()
-      s.expect(act('q1', 'run-next')).toBeDisabled(false)
-      s.expect(act('q1', 'run-next')).toHaveAttribute('data-tip', 'Send')
+      s.expect(act('q1', 'steer')).toHaveAttribute('data-tip', 'Send')
+      s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
     }),
   )
 

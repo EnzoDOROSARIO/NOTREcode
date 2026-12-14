@@ -489,27 +489,19 @@ export const Queue = QueueDef.make({
               message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
             }),
             iconButton(h, {
-              part: 'send-now',
-              label: `Steer the running turn with: ${queued.text}`,
-              tip: 'Send now: steer the running turn',
-              icon: stackIcons.forward,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendNow' } }),
-              disabled: !h.props.busy,
-            }),
-            iconButton(h, {
               part: 'remove',
               label: `Delete: ${queued.text}`,
               tip: 'Delete',
               icon: stackIcons.trash,
               message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
             }),
+            // dshfiles' Steer: while a turn runs it joins that turn's next step; with none running it is sent at once.
             iconButton(h, {
-              part: 'run-next',
-              label: `Run next: ${queued.text}`,
-              tip: h.props.busy ? 'Run next' : 'Send',
+              part: 'steer',
+              label: h.props.busy ? `Steer the running turn with: ${queued.text}` : `Send now: ${queued.text}`,
+              tip: h.props.busy ? 'Steer' : 'Send',
               icon: stackIcons.paperPlane,
-              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'RunNext' } }),
-              disabled: h.props.busy && index === 0,
+              message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
             }),
           ),
         )
