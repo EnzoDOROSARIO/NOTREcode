@@ -71,7 +71,6 @@
     "plugins/threads": 55,
     "plugins/timestamps": 3,
     "plugins/tools-core": 9,
-    "plugins/triggers": 6,
     "plugins/tui-mcp": 5,
     "plugins/tweet-context": 3,
     "plugins/ui-kit": 4,
