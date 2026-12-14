@@ -23,6 +23,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/tools-core": "workspace:*"
   },

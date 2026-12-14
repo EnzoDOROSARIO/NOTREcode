@@ -11,7 +11,10 @@ import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Pat
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import { type CliResult, type CliStream, recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { type CliResult, type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
+import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
 
 /**
  * `notre assist` and `notre get-help --join` together: the helper starts a session for a machine with nothing installed, the
@@ -119,6 +122,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
     'the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session',
     () =>
       Effect.gen(function* () {
+        const path = yield* Path.Path
         const opened = yield* openSession('read', { temporaryHome: true })
         const { assisting, helped, line, invite } = opened
         assert.strictEqual(invite.helper, 'mine')
@@ -138,6 +142,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
           ]),
         ]
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'assist-one-liner',
           command: 'notre assist --name mine --scope read --minutes 5 --release-url <release-url>',
           text: line,
@@ -161,7 +166,6 @@ describe('notre assist: the helper’s session for a machine with nothing instal
         assert.match(listed.stdout, /\bread\s+in \d+m\s+live\s+sess_/u)
 
         const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
         const file = path.join(opened.helper.home, 'assist', `${sessionId}.json`)
         assert.isTrue(yield* fs.exists(file))
         const record = Schema.decodeUnknownSync(SecretFields)(yield* fs.readFileString(file))
@@ -254,6 +258,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
         yield* awaitStatus(opened.helped, 'session live for mine')
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
+        const { cliMain } = yield* checkout
         assert.notInclude(yield* opened.helped.stderr, 'temporary installation')
         assert.isNotEmpty(yield* fs.readDirectory(opened.host.home), 'the installed host’s session lives in its own home')
         const files = yield* fs.readDirectory(path.join(opened.helper.home, 'assist'))
@@ -278,7 +283,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
           Effect.gen(function* () {
             const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
             const handle = yield* spawner.spawn(
-              ChildProcess.make(globalThis.process.execPath, [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'assist', 'mcp', sessionId], {
+              ChildProcess.make(globalThis.process.execPath, [cliMain, 'assist', 'mcp', sessionId], {
                 cwd: opened.helper.project,
                 env: { HOME: opened.helper.home, NOTRECODE_HOME: opened.helper.home, NOTRECODE_PROJECT: opened.helper.project },
                 extendEnv: false,
@@ -313,6 +318,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
           `tools/call fs.read → ${read1}`,
         ].join('\n')
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'assist-session-mcp',
           command: 'notre assist mcp <session>  (stdin: initialize, tools/list, tools/call fs.read)',
           text: transcript,
@@ -330,7 +336,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
             transport: {
               _tag: 'Stdio',
               command: 'node',
-              args: [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'assist', 'mcp', sessionId],
+              args: [cliMain, 'assist', 'mcp', sessionId],
               env: { NOTRECODE_HOME: opened.helper.home, NOTRECODE_PROJECT: opened.helper.project },
             },
           },

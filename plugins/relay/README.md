@@ -322,7 +322,7 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
 11. `apps/cli/test/relay.system.test.ts`: `notre pair --confirm` QR → a device pairs → `devices list` shows its code →
     `notre devices confirm <id> --code <code>` → `devices list`, `relay status`, `revoke` (recorded in
     `apps/cli/artifacts/relay-pair.txt`; the output is unchanged by `notre pair` now minting through `pairing.offer`).
-12. `apps/cli/test/get-help.system.test.ts --method code`: the host prints one `notre-door-1:` code, `notre join` on another
+12. `plugins/assist/test/get-help-cli.system.test.ts --method code`: the host prints one `notre-door-1:` code, `notre join` on another
     installation parks its request, **no device exists while the request waits**, and the host's approval shows one code on
     both screens and one confirmed device (the link method's whole session is the same file's other tests).
 13. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), the page shows the match code, then

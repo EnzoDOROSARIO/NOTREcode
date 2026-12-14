@@ -3,10 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch } from './harness.ts'
-import { writeRecording } from './scrub.ts'
-
-const root = new URL('../../../', import.meta.url)
+import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { writeRecording } from '@notrecode/cli-plugin/testing/scrub'
 
 /**
  * `notre acp` end to end: the real CLI as an ACP agent on a pipe, driven by the official ACP client so every wire shape is
@@ -75,8 +74,7 @@ describe('notre acp', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const repository = yield* path.fromFileUrl(root)
-        const cli = path.join(repository, 'apps/cli/src/main.ts')
+        const { root: repository, cliMain: cli } = yield* checkout
         const script = path.join(dirs.root, 'turns.json')
         yield* dirs.writeFile(script, JSON.stringify(turns))
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

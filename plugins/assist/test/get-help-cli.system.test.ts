@@ -6,7 +6,9 @@ import { fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Duration, Effect, FileSystem, Fiber, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { Socket } from 'effect/socket'
-import { type CliStream, recordOutput, runCliIn, scratch, startCli, type Scratch } from './harness.ts'
+import { type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
 
 /** Node services plus what a pairing handshake and a loopback relay need: the global WebSocket and the relay's crypto. */
 const relayEnvironment = Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
@@ -303,6 +305,7 @@ describe('notre get-help over a relay: one session, end to end', () => {
             .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z/gu, '<time>')
             .replace(/…[0-9A-Za-z]{23}/gu, '…<helper-did>')
         yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'get-help',
           command:
             'notre get-help --yes --scope files (one session over a loopback relay: print the pairing link, compare the helper’s match code, log its read without asking, approve its write, stop with q)',

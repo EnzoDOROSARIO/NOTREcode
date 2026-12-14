@@ -10,7 +10,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/assist-one-liner.txt"]
+          "recordings": ["plugins/assist/artifacts/assist-one-liner.txt"]
         }
       },
       "operations": ["assist.deliver"],
@@ -32,10 +32,10 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/assist.system.test.ts",
+          "file": "plugins/assist/test/assist-cli.system.test.ts",
           "test": "the host runs the line, the pairing comes back over the peer link, both screens show one code, and the credentials never outlive the session"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/assist-one-liner.txt" }
+        { "kind": "cli", "recording": "plugins/assist/artifacts/assist-one-liner.txt" }
       ]
     },
     {
@@ -67,12 +67,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/get-help.system.test.ts",
+          "file": "plugins/assist/test/get-help-cli.system.test.ts",
           "test": "a piped get-help without --yes starts nothing: no link is minted and no device exists"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/get-help.txt"
+          "recording": "plugins/assist/artifacts/get-help.txt"
         }
       ]
     },
@@ -115,7 +115,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/get-help.txt"
+          "recording": "plugins/assist/artifacts/get-help.txt"
         }
       ]
     },
@@ -138,17 +138,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/get-help.system.test.ts",
+          "file": "plugins/assist/test/get-help-cli.system.test.ts",
           "test": "a terminal that closes before the match code is compared admits nothing and revokes the device"
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/get-help.system.test.ts",
+          "file": "plugins/assist/test/get-help-cli.system.test.ts",
           "test": "a terminal that closes while the session is live stops it like q and revokes the helper"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/get-help.txt"
+          "recording": "plugins/assist/artifacts/get-help.txt"
         }
       ]
     },
@@ -181,7 +181,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/get-help.txt"
+          "recording": "plugins/assist/artifacts/get-help.txt"
         }
       ]
     },
@@ -194,14 +194,14 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/assist-session-mcp.txt"]
+          "recordings": ["plugins/assist/artifacts/assist-session-mcp.txt"]
         }
       },
       "operations": [],
       "proof": [
         {
           "kind": "system",
-          "file": "apps/cli/test/assist.system.test.ts",
+          "file": "plugins/assist/test/assist-cli.system.test.ts",
           "test": "notre assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error"
         },
         {
@@ -214,7 +214,7 @@
           "file": "plugins/assist/test/sessions.test.ts",
           "test": "are pruned by listing once they expired, and removing one is what ending a session does"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/assist-session-mcp.txt" }
+        { "kind": "cli", "recording": "plugins/assist/artifacts/assist-session-mcp.txt" }
       ]
     }
   ]

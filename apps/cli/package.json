@@ -81,7 +81,6 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.12.1",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@playwright/test": "catalog:",
