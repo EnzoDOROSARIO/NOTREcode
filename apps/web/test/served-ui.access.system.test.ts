@@ -47,7 +47,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: repoRoot,
-      env: { HOME: options.userHome, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_SECRET_OWNER: ownerToken },
+      env: { HOME: options.userHome, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_COMPILE_CACHE: 'off' },
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(

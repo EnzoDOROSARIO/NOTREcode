@@ -338,6 +338,22 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     phone: { height: '44px' },
   }),
+  /**
+   * The phone sheet's top-layer box: the drawer behind it sets its own stacking context (`zIndex: 20`), so a sheet drawn
+   * in place is below the drawer's fixed status foot (`zIndex: 21`) and its "Open in a tab" press hits the bar.
+   */
+  layer: css.class({
+    position: 'fixed',
+    inset: 0,
+    width: 'auto',
+    height: 'auto',
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    outline: 'none',
+  }),
   backdrop: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
   sheet: css.class({
     position: 'fixed',
@@ -559,46 +575,49 @@ export const InboxBellNoDeps = Def.make({
           .on('click', BellMessage.Toggled({ open: !model.open }))
           .children(h.span.attr('aria-hidden', 'true').children(h.span.class(glyphs.bell)), 'Notifications', pill(styles.menuBadge)),
         model.open &&
-          h.div.children(
-            h.div
-              .class(styles.backdrop)
-              .attr('aria-hidden', 'true')
-              .on('click', BellMessage.Toggled({ open: false })),
-            h.div
-              .class(styles.sheet)
-              .attr('role', 'dialog')
-              .attr('aria-modal', 'true')
-              .attr('aria-label', 'Notifications')
-              .attr('data-inbox-popover', '')
-              .children(
-                h.span.class(styles.grabber).attr('aria-hidden', 'true'),
-                ...head(h, model),
-                h.div.class(styles.list).children(
-                  ...listBody(h, model, row =>
-                    h.div
-                      .key(row.item.id)
-                      .class('group', styles.row)
-                      .children(
-                        h.button
-                          .attr('type', 'button')
-                          .attr('data-inbox-row', row.item.id)
-                          .class(styles.open)
-                          .on('click', BellMessage.Picked({ value: row.item.id }))
-                          .children(...rowContent(h, row)),
-                        rowActions(h, row),
-                      ),
+          h.div
+            .class(styles.layer)
+            .popover('manual', model.open)
+            .children(
+              h.div
+                .class(styles.backdrop)
+                .attr('aria-hidden', 'true')
+                .on('click', BellMessage.Toggled({ open: false })),
+              h.div
+                .class(styles.sheet)
+                .attr('role', 'dialog')
+                .attr('aria-modal', 'true')
+                .attr('aria-label', 'Notifications')
+                .attr('data-inbox-popover', '')
+                .children(
+                  h.span.class(styles.grabber).attr('aria-hidden', 'true'),
+                  ...head(h, model),
+                  h.div.class(styles.list).children(
+                    ...listBody(h, model, row =>
+                      h.div
+                        .key(row.item.id)
+                        .class('group', styles.row)
+                        .children(
+                          h.button
+                            .attr('type', 'button')
+                            .attr('data-inbox-row', row.item.id)
+                            .class(styles.open)
+                            .on('click', BellMessage.Picked({ value: row.item.id }))
+                            .children(...rowContent(h, row)),
+                          rowActions(h, row),
+                        ),
+                    ),
+                  ),
+                  h.div.class(styles.foot).children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-inbox-open-tab', '')
+                      .class(styles.footItem)
+                      .on('click', BellMessage.Picked({ value: 'open-tab' }))
+                      .children('Open in a tab'),
                   ),
                 ),
-                h.div.class(styles.foot).children(
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-inbox-open-tab', '')
-                    .class(styles.footItem)
-                    .on('click', BellMessage.Picked({ value: 'open-tab' }))
-                    .children('Open in a tab'),
-                ),
-              ),
-          ),
+            ),
       )
     const rows = model.rows ?? []
     return Menu(h, {
