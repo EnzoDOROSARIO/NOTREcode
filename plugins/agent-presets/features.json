@@ -40,8 +40,8 @@
         { "kind": "cli", "recording": "plugins/agent-presets/artifacts/presets-cli.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/presets-desktop-01-picker.png",
-          "phone": "apps/web/artifacts/presets-phone-01-picker.png"
+          "desktop": "plugins/agent-presets/artifacts/presets-desktop-01-picker.png",
+          "phone": "plugins/agent-presets/artifacts/presets-phone-01-picker.png"
         }
       ]
     },

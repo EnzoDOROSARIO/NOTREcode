@@ -178,7 +178,7 @@ Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`notre prese
    cache invalidated (`apps/cli/src/exposed/manifest.ts` format 5).
 3. Browser proof: [`apps/web/test/agent-presets.system.test.ts`](../../apps/web/test/agent-presets.system.test.ts) (the
    default is `inherit`, the built-in presets are offered, a pick is stored server-side and survives a reload), screenshots
-   [`presets-desktop-01-picker.png`](../../apps/web/artifacts/presets-desktop-01-picker.png),
+   [`presets-desktop-01-picker.png`](../../plugins/agent-presets/artifacts/presets-desktop-01-picker.png),
    [`presets-desktop-02-chosen.png`](../../apps/web/artifacts/presets-desktop-02-chosen.png),
-   [`presets-phone-01-picker.png`](../../apps/web/artifacts/presets-phone-01-picker.png),
+   [`presets-phone-01-picker.png`](../../plugins/agent-presets/artifacts/presets-phone-01-picker.png),
    [`presets-phone-02-chosen.png`](../../apps/web/artifacts/presets-phone-02-chosen.png).
