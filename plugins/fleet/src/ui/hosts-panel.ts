@@ -55,6 +55,10 @@ const HostsModel = Schema.Struct({
   join: Schema.NullOr(Join),
   /** What plugins found that could join (a tailnet's computers); null until read. */
   candidates: Schema.NullOr(Candidates),
+  /** Candidates were asked for once: an empty fleet reads them on its first roster, Add a machine reuses the answer. */
+  candidatesAsked: Schema.Boolean,
+  /** The suggested machine picked from the empty state before any join command exists: the command names it once shown. */
+  chosen: Schema.NullOr(Schema.String),
   titles: Schema.Record(Schema.String, Schema.String),
   /** The clock the countdown and "seen" times read: each read and each tick carries it. */
   now: Schema.Number,
@@ -553,6 +557,8 @@ const started: HostsModel = {
   forget: null,
   join: null,
   candidates: null,
+  candidatesAsked: false,
+  chosen: null,
   titles: {},
   now: 0,
   renewing: false,
@@ -567,7 +573,10 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
   update: {
     Seen: ($, seen) => {
       const ids = [...new Set(seen.hosts.flatMap(host => host.threads))].filter(id => !(id in $.model.titles))
-      const next = $.evolve({ hosts: seen.hosts, now: seen.now, error: null }).run(LoadHosts.make({ delayMillis: pollMillis }))
+      // An empty fleet offers the machines that could join right away, not only behind Add a machine.
+      const ask = seen.hosts.length === 0 && !$.model.candidatesAsked
+      const read = $.evolve({ hosts: seen.hosts, now: seen.now, error: null, candidatesAsked: $.model.candidatesAsked || ask })
+      const next = ask ? read.run(LoadHosts.make({ delayMillis: pollMillis }), LoadCandidates.make()) : read.run(LoadHosts.make({ delayMillis: pollMillis }))
       return ids.length === 0 ? next : next.run(LoadTitles.make({ ids }))
     },
     Titled: ($, titled) => $.evolve({ titles: titles => ({ ...titles, ...titled.titles }) }),
@@ -588,13 +597,17 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     Resumed: ($, resumed) => $.run(setHost({ host: resumed.host, resume: true })),
     NoteSaved: ($, saved) => $.run(setHost({ host: saved.host, note: $.model.draft.trim() })),
     Changed: $ => $.evolve({ error: null }).run(LoadHosts.make({ delayMillis: 0 })),
-    JoinAsked: $ => $.run(Enroll.make(), LoadCandidates.make()),
+    JoinAsked: $ => ($.model.candidatesAsked ? $.run(Enroll.make()) : $.evolve({ candidatesAsked: true }).run(Enroll.make(), LoadCandidates.make())),
     ListenAsked: ($, asked) => $.evolve({ renewing: true }).run(ListenAndEnroll.make({ address: asked.address })),
     CandidatesSeen: ($, seen) => $.evolve({ candidates: seen.candidates }),
-    SetUpAsked: ($, asked) => ($.model.join === null ? $ : $.evolve({ join: { ...$.model.join, machine: asked.machine, copied: false } })),
+    SetUpAsked: ($, asked) =>
+      $.model.join === null
+        ? $.evolve({ chosen: asked.machine }).run(Enroll.make())
+        : $.evolve({ join: { ...$.model.join, machine: asked.machine, copied: false } }),
     JoinShown: ($, shown) => {
       const next = $.evolve({
-        join: { command: shown.command, expiresAt: shown.expiresAt, copied: false, machine: $.model.join?.machine ?? null },
+        join: { command: shown.command, expiresAt: shown.expiresAt, copied: false, machine: $.model.join?.machine ?? $.model.chosen },
+        chosen: null,
         now: shown.now,
         renewing: false,
         error: null,
@@ -925,6 +938,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         ...(model.join === null ? [] : [joinSection(model.join)]),
         ...(model.error === null ? [] : [h.p.attr('role', 'status').attr('data-fleet-state', 'error').class(styles.error).children(model.error)]),
         body,
+        // With no machine yet and no join command open, the ones that could join are offered here, one press each.
+        ...(hosts.length === 0 && model.hosts !== null && model.join === null ? candidateList(model.candidates) : []),
       )
   },
 })

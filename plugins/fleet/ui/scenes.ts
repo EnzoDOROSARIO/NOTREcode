@@ -63,12 +63,32 @@ const roster: ReadonlyArray<FleetHost> = [
 ]
 
 const hosts = (list: ReadonlyArray<FleetHost>) => ({ operation: 'fleet.hosts', reply: { ok: true as const, output: { hosts: list } } })
+const candidates = {
+  operation: 'fleet.candidates',
+  reply: {
+    ok: true as const,
+    output: {
+      candidates: [
+        { name: 'studio', address: 'studio.tail0000.ts.net', os: 'macOS', online: true, source: 'tailscale' },
+        { name: 'linux-box', address: 'linux-box.tail0000.ts.net', os: 'linux', online: true, source: 'tailscale' },
+      ],
+      notes: [],
+      self: { name: 'box-a', address: '100.64.0.1' },
+    },
+  },
+}
 const thread = { operation: 'threads.get', reply: { ok: true as const, output: { title: 'Shard the web system tests' } } }
 
 export default defineScenes({
   plugin: 'fleet',
   scenes: [
-    { id: 'fleet-hosts-empty', label: 'No machine has joined yet', state: 'empty', viewport: 'desktop', fixtures: [hosts([])] },
+    {
+      id: 'fleet-hosts-empty',
+      label: 'No machine has joined yet, with the tailnet machines that could',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [hosts([]), candidates],
+    },
     { id: 'fleet-hosts-loading', label: 'The roster is still being read', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'fleet-hosts-error',

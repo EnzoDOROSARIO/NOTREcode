@@ -91,6 +91,7 @@ describe('fleet: the Fleet panel', () => {
         .resolve(LoadHosts, HostsMessage.Seen({ hosts: [], now: at }))
         .expect(Locator.attr('data-fleet-state', 'empty'))
         .toHaveText('No machine has joined yet. Add a machine to run tests and turns on it.')
+        .resolve(LoadCandidates, HostsMessage.CandidatesSeen({ candidates: { candidates: [], notes: [] } }))
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'no coordinator runs on this server — retry, or ⌘K › Traces to see why' }))
         .expect(Locator.attr('data-fleet-state', 'error'))
         .toHaveText('no coordinator runs on this server — retry, or ⌘K › Traces to see why')
@@ -158,12 +159,11 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
-  it.effect('shows the join command with a countdown, copies it, names a suggested machine and renews it once it expires', () =>
+  // Owner 2026-12-14: an empty Fleet said only "No machine has joined yet"; the tailnet machines showed up behind Add a machine.
+  it.effect('offers the machines that could join in the empty state, and one press sets one up', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [], now: at }))
-        .click(Locator.attr('data-fleet-add'))
-        .expectHas(Enroll.make())
         .expectHas(LoadCandidates.make())
         .resolve(
           LoadCandidates,
@@ -171,6 +171,36 @@ describe('fleet: the Fleet panel', () => {
             candidates: { candidates: [{ name: 'studio', address: 'studio.tail0000.ts.net', os: 'macOS', online: true, source: 'tailscale' }], notes: [] },
           }),
         )
+        .expect(Locator.attr('data-fleet-join'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fleet-candidate', 'studio'))
+        .toHaveCount(1)
+        .click(Locator.attr('data-fleet-setup', 'studio'))
+        .expectHas(Enroll.make())
+        .resolve(Enroll, HostsMessage.JoinShown({ command: join, expiresAt: at + 600_000, now: at }))
+        .expect(Locator.attr('data-fleet-join-target', 'studio'))
+        .toHaveText('On studio, run:')
+        .expect(Locator.inside(Locator.attr('data-fleet-join'), Locator.tag('pre')))
+        .toHaveText(`${join} --id studio`)
+        .click(Locator.text('Done'))
+        .resolve(Tick, HostsMessage.Ticked({ now: at + 1_000 }))
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('shows the join command with a countdown, copies it, names a suggested machine and renews it once it expires', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [], now: at }))
+        .resolve(
+          LoadCandidates,
+          HostsMessage.CandidatesSeen({
+            candidates: { candidates: [{ name: 'studio', address: 'studio.tail0000.ts.net', os: 'macOS', online: true, source: 'tailscale' }], notes: [] },
+          }),
+        )
+        .click(Locator.attr('data-fleet-add'))
+        .expectHas(Enroll.make())
         .resolve(Enroll, HostsMessage.JoinShown({ command: join, expiresAt: at + 600_000, now: at }))
         .expect(Locator.inside(Locator.attr('data-fleet-join'), Locator.tag('pre')))
         .toHaveText(join)
@@ -207,8 +237,8 @@ describe('fleet: the Fleet panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [], now: at }))
-        .click(Locator.attr('data-fleet-add'))
         .resolve(LoadCandidates, HostsMessage.CandidatesSeen({ candidates: { candidates: [], notes: [] } }))
+        .click(Locator.attr('data-fleet-add'))
         .resolve(Enroll, HostsMessage.JoinShown({ command: 'notre worker join ws://127.0.0.1:7341 --token 0f', expiresAt: at + 60_000, now: at }))
         .expect(Locator.attr('data-fleet-join-loopback'))
         .toHaveText(/Only this machine can reach 127\.0\.0\.1.*notre config set fleet\.listen/u)
@@ -224,8 +254,8 @@ describe('fleet: the Fleet panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [], now: at }))
-        .click(Locator.attr('data-fleet-add'))
         .resolve(LoadCandidates, HostsMessage.CandidatesSeen({ candidates: { candidates: [], notes: [], self: { name: 'box-a', address: '100.64.0.1' } } }))
+        .click(Locator.attr('data-fleet-add'))
         .resolve(Enroll, HostsMessage.JoinShown({ command: 'notre worker join ws://127.0.0.1:7341 --token 0f', expiresAt: at + 60_000, now: at }))
         .expect(Locator.attr('data-fleet-join-loopback'))
         .toHaveText(/^Only this machine can reach 127\.0\.0\.1\.Listen on 100\.64\.0\.1 and retry$/u)
