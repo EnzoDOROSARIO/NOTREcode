@@ -56,12 +56,37 @@ const makeUiReader = Effect.gen(function* () {
     if (folder === undefined) return yield* unavailable(input.plugin, input.path, 'the plugin ships no UI folder')
     if (Option.isNone(fs) || Option.isNone(path))
       return yield* unavailable(input.plugin, input.path, "this host has no filesystem, so only the plugin's embedded UI is served")
-    const realFolder = yield* fs.value.realPath(folder).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'the plugin has no UI folder')))
-    const file = yield* fs.value
-      .realPath(path.value.join(folder, input.path.slice('ui/'.length)))
-      .pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
-    if (!file.startsWith(realFolder + path.value.sep)) return yield* unavailable(input.plugin, input.path, 'the path leaves the UI folder')
-    const bytes = yield* fs.value.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
+    yield* fs.value.stat(folder).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'the plugin has no UI folder')))
+    const relative = input.path.slice('ui/'.length).split('/')
+    const realFolder = yield* fs.value.realPath(folder).pipe(Effect.option)
+    const bytes = yield* Option.match(realFolder, {
+      // The ordinary case: resolve both ends and require the file to stay under the folder.
+      onSome: real =>
+        Effect.gen(function* () {
+          const file = yield* fs.value
+            .realPath(path.value.join(real, ...relative))
+            .pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
+          if (!file.startsWith(real + path.value.sep)) return yield* unavailable(input.plugin, input.path, 'the path leaves the UI folder')
+
+          return yield* fs.value.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
+        }),
+      // An isolated child's permission-limited process can be refused `realPath` while `stat` and `readFile` on the same
+      // tree are allowed. Walk the components and refuse any symlink, so no link can lead outside the folder.
+      onNone: () =>
+        Effect.gen(function* () {
+          const folderLink = yield* fs.value.readLink(folder).pipe(Effect.option)
+          if (Option.isSome(folderLink)) return yield* unavailable(input.plugin, input.path, 'the path leaves the UI folder')
+          let file = folder
+          for (const segment of relative) {
+            file = path.value.join(file, segment)
+            const link = yield* fs.value.readLink(file).pipe(Effect.option)
+            if (Option.isSome(link)) return yield* unavailable(input.plugin, input.path, 'the path leaves the UI folder')
+          }
+          yield* fs.value.stat(file).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
+
+          return yield* fs.value.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
+        }),
+    })
 
     return { source: new TextDecoder().decode(bytes), sha256: yield* digest.digestHex(Digest.sha256, bytes), contentType: contentTypeOf(match[1] ?? 'js') }
   })

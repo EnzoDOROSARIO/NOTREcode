@@ -7,7 +7,7 @@ $ notre plugins discover   # head only; reviews turned off here, linear-sync fro
 ● agent-toolkit         on   See everything the agent of a thread can use: the…
 ○ agent-loop            off  The native agent loop: a durable turn that builds…
   …
-58 of 117 on, 1 in the catalogs; `notre plugins discover <id>` for its features and next command
+60 of 131 on, 1 in the catalogs; `notre plugins discover <id>` for its features and next command
 
 $ notre plugins discover linear two-way
 + linear-sync  get  Your Linear issues, mirrored into the backlog both ways.
@@ -41,7 +41,7 @@ catalog   127.0.0.1
 signature unsigned
 features (1)
   mirror  Mirror issues: Two-way sync of titles, states and comments.
-next      notre plugins add npm:notrecode-linear-sync@1.2.0
+next      notre plugins add npm:notrecode-linear-sync@1.2.0 --expected-integrity sha256-2222222222222222222222222222222222222222222222222222222222222222
 the catalog 127.0.0.1 lists it and this installation does not have it
 
 $ notre plugins discover codegen

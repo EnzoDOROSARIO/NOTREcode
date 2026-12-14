@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import type { PublishPlan } from '../src/contracts.ts'
 import { Publish } from '../src/publish.ts'
 import { Sources } from '../src/sources.ts'
+import { Store } from '../src/store.ts'
 import { writeGreeter } from './harness.ts'
 
 /**
@@ -37,8 +39,29 @@ const repository = Effect.gen(function* () {
   yield* git(working, 'add', '.')
   yield* git(working, 'commit', '--quiet', '-m', 'greeter 1.2.0')
 
-  return { working, bare }
+  return { root, working, bare }
 })
+
+/** The plan hashes the tree it publishes: the app's plugin host provides that Digest, so the test provides it too. */
+const withDigest = <A, E, R>(effect: Effect.Effect<A, E, R | Digest.Digest>) =>
+  Effect.gen(function* () {
+    const digest = yield* Layer.build(Digest.layerWebCrypto)
+    return yield* effect.pipe(Effect.provideContext(digest))
+  })
+
+const planOf = (options: Parameters<typeof Publish.plan>[0]) =>
+  Effect.gen(function* () {
+    const digest = yield* Layer.build(Digest.layerWebCrypto)
+    return yield* Publish.plan(options).pipe(Effect.provideContext(digest))
+  })
+
+/** The file a publisher commits: version 1 and one entry per plugin, read through its schema rather than cast. */
+const RegistryFile = Schema.Struct({
+  version: Schema.Literals([1, 2]),
+  plugins: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  packs: Schema.optionalKey(Schema.Array(Schema.Json)),
+})
+const readRegistry = (text: string) => Schema.decodeUnknownSync(Schema.fromJsonString(RegistryFile))(text)
 
 const checkOf = (plan: PublishPlan, check: string) => plan.checks.find(each => each.check === check)
 
@@ -46,7 +69,7 @@ describe('plugins publish (GitHub)', () => {
   it.live('a clean, untagged plugin names its install line and the tag it still needs; nothing is pushed', () =>
     Effect.gen(function* () {
       const { working, bare } = yield* repository
-      const plan = yield* Publish.plan({ path: working, cwd: working, push: false })
+      const plan = yield* planOf({ path: working, cwd: working, push: false })
       assert.strictEqual(plan.id, 'greeter')
       assert.strictEqual(plan.repository, 'ada/greeter')
       assert.strictEqual(plan.source, 'github:ada/greeter#v1.2.0')
@@ -65,7 +88,7 @@ describe('plugins publish (GitHub)', () => {
       const path = yield* Path.Path
       const { working, bare } = yield* repository
       yield* fs.writeFileString(path.join(working, 'NOTES.md'), 'draft\n')
-      const plan = yield* Publish.plan({ path: working, cwd: working, push: true })
+      const plan = yield* planOf({ path: working, cwd: working, push: true })
       assert.isFalse(checkOf(plan, 'clean')?.ok)
       assert.isFalse(plan.pushed)
       assert.include(plan.next, 'commit')
@@ -76,10 +99,102 @@ describe('plugins publish (GitHub)', () => {
   it.live('--push tags the version and pushes the tag', () =>
     Effect.gen(function* () {
       const { working, bare } = yield* repository
-      const plan = yield* Publish.plan({ path: working, cwd: working, push: true })
+      const plan = yield* planOf({ path: working, cwd: working, push: true })
       assert.isTrue(plan.pushed)
       assert.strictEqual(yield* git(bare, 'tag', '--list'), 'v1.2.0')
       assert.include(plan.next, 'notre plugins add github:ada/greeter#v1.2.0')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('formats the registry entry with the hash the install will check, and previews it without a file', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { root, working } = yield* repository
+      const file = path.join(root, 'notrecode.catalog.json')
+      const plan = yield* planOf({ path: working, cwd: working, push: false, index: file })
+      const integrity = yield* withDigest(Store.contentHash(working))
+      assert.deepInclude(plan.entry ?? {}, {
+        id: 'greeter',
+        name: 'Greeter',
+        source: 'github:ada/greeter#v1.2.0',
+        version: '1.2.0',
+        integrity,
+        manifest: 'https://raw.githubusercontent.com/ada/greeter/v1.2.0/notrecode.plugin.json',
+      })
+      // Without `write` the file is not even created: the entry is the answer, and the index row says preview.
+      assert.deepInclude(plan.index ?? {}, { file, action: 'preview', plugins: 1 })
+      assert.isFalse(yield* fs.exists(file))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('writes the entry into a registry file, adds it once, and updates it in place', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { root, working } = yield* repository
+      const file = path.join(root, 'notrecode.catalog.json')
+      const other = { id: 'other', name: 'Other', description: '', source: 'npm:other@1.0.0', version: '1.0.0' }
+      yield* fs.writeFileString(file, `${JSON.stringify({ version: 1, plugins: [other] }, null, 2)}\n`)
+
+      const added = yield* planOf({ path: working, cwd: working, push: false, index: file, write: true })
+      assert.deepInclude(added.index ?? {}, { file, action: 'added', plugins: 2 })
+      const written = readRegistry(yield* fs.readFileString(file))
+      assert.strictEqual(written.version, 2)
+      assert.deepStrictEqual(written.plugins.map(entry => entry.id).sort(), ['greeter', 'other'])
+
+      const updated = yield* planOf({ path: working, cwd: working, push: false, index: file, write: true })
+      assert.deepInclude(updated.index ?? {}, { action: 'updated', plugins: 2 })
+      assert.strictEqual(readRegistry(yield* fs.readFileString(file)).plugins.length, 2)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a plugin in a repository subdirectory is published with its path, and the file is version 2', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-publish-subdir-' })
+      const repositoryRoot = path.join(root, 'monorepo')
+      const plugin = path.join(repositoryRoot, 'plugins', 'greeter')
+      yield* writeGreeter({ directory: plugin, version: '2.0.0' })
+      yield* git(root, 'init', '--quiet', '--bare', path.join(root, 'bare.git'))
+      yield* git(repositoryRoot, 'init', '--quiet', '--initial-branch=main')
+      yield* git(repositoryRoot, 'config', 'user.name', 'notrecode')
+      yield* git(repositoryRoot, 'config', 'user.email', 'notrecode@example.invalid')
+      yield* git(repositoryRoot, 'remote', 'add', 'origin', 'git@github.com:ada/monorepo.git')
+      yield* git(repositoryRoot, 'add', '.')
+      yield* git(repositoryRoot, 'commit', '--quiet', '-m', 'greeter 2.0.0')
+      const file = path.join(root, 'notrecode.catalog.json')
+
+      const plan = yield* planOf({ path: plugin, cwd: repositoryRoot, push: false, index: file, write: true })
+      assert.deepInclude(plan.entry ?? {}, {
+        source: 'github:ada/monorepo#v2.0.0',
+        path: 'plugins/greeter',
+        manifest: 'https://raw.githubusercontent.com/ada/monorepo/v2.0.0/plugins/greeter/notrecode.plugin.json',
+      })
+      assert.strictEqual(plan.install, 'notre plugins add github:ada/monorepo#v2.0.0 --path plugins/greeter')
+      const written = readRegistry(yield* fs.readFileString(file))
+      assert.strictEqual(written.version, 2)
+      // The path is in the file, which is what makes the release installable from the registry.
+      assert.strictEqual(written.plugins[0]?.path, 'plugins/greeter')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a file that is not a registry is refused and left untouched; a remote-less plugin cannot enter one', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { root, working } = yield* repository
+      const file = path.join(root, 'config.json')
+      yield* fs.writeFileString(file, '{"not":"a catalog"}\n')
+      const refused = yield* Effect.flip(planOf({ path: working, cwd: working, push: false, index: file, write: true }))
+      assert.include(refused.message, 'not a notrecode.catalog.json')
+      assert.strictEqual(yield* fs.readFileString(file), '{"not":"a catalog"}\n')
+      yield* git(working, 'remote', 'remove', 'origin')
+      const noSource = yield* planOf({ path: working, cwd: working, push: false })
+      assert.isNull(noSource.entry)
+      const noEntry = yield* Effect.flip(planOf({ path: working, cwd: working, push: false, index: file, write: true }))
+      assert.include(noEntry.message, 'GitHub remote')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -87,7 +202,7 @@ describe('plugins publish (GitHub)', () => {
     Effect.gen(function* () {
       const { working } = yield* repository
       yield* git(working, 'remote', 'remove', 'origin')
-      const plan = yield* Publish.plan({ path: working, cwd: working, push: true })
+      const plan = yield* planOf({ path: working, cwd: working, push: true })
       assert.isNull(plan.source)
       assert.isFalse(checkOf(plan, 'github')?.ok)
       assert.include(checkOf(plan, 'github')?.fix ?? '', 'gh repo create')

@@ -1,8 +1,8 @@
 import { Effect, FileSystem, Path, Schema, Stream, Struct } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type MarketEntry, MarketFeature, MarketScreenshot, type PluginOperationFailed, type PluginSummary } from './contracts.ts'
+import { type MarketEntry, MarketFeature, type MarketPack, MarketScreenshot, type PluginOperationFailed, type PluginSummary } from './contracts.ts'
 import { matchesMarketQuery } from './market-match.ts'
-import type { IndexedRelease } from './plugin-index.ts'
+import type { IndexedPack, IndexedRelease } from './plugin-index.ts'
 import { Store } from './store.ts'
 
 /** One line of `marketplace.gen.json` (`docs/src/marketplace-data.ts` writes it at `node --run regen`). */
@@ -59,6 +59,8 @@ const entryOf = (plugin: PluginSummary, line: MarketLine | undefined, indexed: I
     features: features.length > 0 ? features : (indexed?.release.features ?? []),
     screenshots: screenshots.length > 0 ? screenshots : screenshotsOf(indexed),
     install: null,
+    path: null,
+    integrity: plugin.kind === 'installed' ? (indexed?.release.integrity ?? null) : null,
     signature: plugin.kind === 'installed' ? (indexed?.signature ?? 'unsigned') : null,
     signer: plugin.kind === 'installed' ? (indexed?.signer ?? null) : null,
     listedBy: indexed?.listedBy ?? null,
@@ -86,12 +88,26 @@ const indexEntryOf = (indexed: IndexedRelease): MarketEntry => ({
   features: indexed.release.features ?? [],
   screenshots: screenshotsOf(indexed),
   install: indexed.release.source,
+  path: indexed.release.path ?? null,
+  integrity: indexed.release.integrity ?? null,
   signature: indexed.signature,
   signer: indexed.signer,
   listedBy: indexed.listedBy,
   recommended: indexed.release.recommended === true,
   // Only a checkout's own plugins have a source history: a release the catalog lists has no commit here.
   updatedAt: null,
+})
+
+/** A pack release a version 2 catalog lists, as the marketplace shows it: what `packs.install` takes, and who listed it. */
+const packEntryOf = (indexed: IndexedPack): MarketPack => ({
+  id: indexed.pack.id,
+  name: indexed.pack.name,
+  description: indexed.pack.description,
+  source: indexed.pack.source,
+  version: indexed.pack.version ?? null,
+  integrity: indexed.pack.integrity ?? null,
+  path: indexed.pack.path ?? null,
+  listedBy: indexed.listedBy,
 })
 
 /**
@@ -205,6 +221,7 @@ const builtinScreenshot = Effect.fn('marketplace screenshot locate')(function* (
 export class Marketplace {
   static readonly data = data
   static readonly catalog = catalog
+  static readonly packCatalog = (packs: ReadonlyArray<IndexedPack>) => packs.map(packEntryOf)
   static readonly builtinScreenshot = builtinScreenshot
   static readonly checkoutRoot = checkoutRoot
   static readonly updatedDates = updatedDates

@@ -104,12 +104,15 @@ change: it lists the declarations (`ui.contributions`), loads each body the firs
 `ui.module` operation, so it also works over the relay) and draws it. The worked example is [`hello-panel/`](hello-panel/),
 two Effect UI bodies, proved by
 [hello-panel/test/ui.test.ts](hello-panel/test/ui.test.ts) and, in a real browser,
-[apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
+[apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts). It is also a plugin you can
+install (`notre plugins add docs/guide/hello-panel`): its manifest names the `ui.*` operations it contributes to and its
+entry exports them as `contracts`, because an installed plugin runs isolated and an isolated plugin's `whenLoaded`
+contributions match only the operations its entry exports.
 
 ```ts
 import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
 import { Effect, Path } from 'effect'
 
 /**
@@ -118,6 +121,9 @@ import { Effect, Path } from 'effect'
  * served from this folder by `serveUiFolder`; the web app needs no change to show them. Each body draws an Effect UI
  * component through the plugin UI API, and the page mounts it as an island.
  */
+// An isolated install matches only the operations the entry exports; the manifest declares the same two.
+export const contracts = [uiContributions, uiModule]
+
 export default definePlugin({
   id: 'scratchpad',
   version: '1.0.0',

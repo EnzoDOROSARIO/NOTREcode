@@ -74,7 +74,11 @@ const rowOf = (entry: MarketEntry): DiscoverRow => ({
 /** The command a reader runs next: install it, turn it on, or read what it holds. */
 const nextOf = (entry: MarketEntry) => {
   if (entry.install !== null)
-    return { command: `notre plugins add ${entry.install}`, why: `the catalog ${entry.listedBy ?? ''} lists it and this installation does not have it` }
+    return {
+      // A registry that published a hash binds the install: the command carries it, so the CLI and Discover agree.
+      command: `notre plugins add ${entry.install}${entry.integrity === null ? '' : ` --expected-integrity ${entry.integrity}`}`,
+      why: `the catalog ${entry.listedBy ?? ''} lists it and this installation does not have it`,
+    }
   if (stateOf(entry) === 'off') return { command: `notre plugins enable ${entry.id}`, why: 'this installation has it off' }
   return { command: `notre plugins info ${entry.id}`, why: 'it is on: its settings, requirements and onboarding steps' }
 }

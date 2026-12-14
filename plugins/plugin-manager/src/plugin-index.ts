@@ -66,17 +66,47 @@ const IndexRelease = Schema.Struct({
   signature: Schema.optionalKey(Schema.Struct({ did: Schema.String, sig: Schema.String })),
   /** Where the plugin's own `notrecode.plugin.json` lives (its repository's raw URL), so a reader can check the index against it. */
   manifest: Schema.optionalKey(Schema.String),
+  /** Document version 2: the subdirectory of `source` that holds the plugin (a monorepo layout). */
+  path: Schema.optionalKey(Schema.String),
 })
 type IndexRelease = typeof IndexRelease.Type
 
+/** One pack (a shareable setup of agents, skills, triggers, MCP servers and prompts) as version 2 documents list it. */
+const IndexPack = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.NonEmptyString,
+  description: Schema.String,
+  /** What `packs.install` takes: a pack directory, a Claude Code folder or marketplace entry, a git URL. */
+  source: Schema.NonEmptyString,
+  version: Schema.optionalKey(Schema.String),
+  integrity: Schema.optionalKey(Schema.String),
+  /** Document version 2: the subdirectory of `source` that holds the pack. */
+  path: Schema.optionalKey(Schema.String),
+})
+type IndexPack = typeof IndexPack.Type
+
 /** Entries decode one by one, so one malformed release costs that release, not the index. */
-const IndexDocument = Schema.Struct({ version: Schema.Literal(1), plugins: Schema.Array(Schema.Json) })
+const IndexDocument = Schema.Struct({
+  /** 1: plugins only; 2 adds `packs` and a release's `path`. */
+  version: Schema.Literals([1, 2]),
+  plugins: Schema.Array(Schema.Json),
+  packs: Schema.optionalKey(Schema.Array(Schema.Json)),
+})
 const decodeDocument = Schema.decodeUnknownOption(Schema.fromJsonString(IndexDocument))
 const decodeRelease = Schema.decodeUnknownOption(IndexRelease)
+const decodePack = Schema.decodeUnknownOption(IndexPack)
 const isTag = Schema.is(PluginTag)
 const isCategory = Schema.is(SettingsCategory)
 
-const CacheFile = Schema.Struct({ url: Schema.String, fetchedAt: Schema.Number, text: Schema.String })
+const CacheFile = Schema.Struct({
+  url: Schema.String,
+  fetchedAt: Schema.Number,
+  text: Schema.String,
+  /** The release ids this copy listed, so the next fetch can say what arrived; absent on copies written before this. */
+  ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** What arrived over the copy this one replaced, kept so reading the cached copy still says it. */
+  arrived: Schema.optionalKey(Schema.Number),
+})
 const decodeCache = Schema.decodeUnknownOption(Schema.fromJsonString(CacheFile))
 const encodeCache = Schema.encodeSync(Schema.fromJsonString(CacheFile))
 
@@ -91,9 +121,16 @@ export interface IndexedRelease {
   readonly listedBy: string
 }
 
+/** A pack with the name of the source that listed it. */
+export interface IndexedPack {
+  readonly pack: IndexPack
+  readonly listedBy: string
+}
+
 interface SourceAnswer {
   readonly status: MarketSourceStatus
   readonly releases: ReadonlyArray<IndexedRelease>
+  readonly packs: ReadonlyArray<IndexedPack>
 }
 
 /** The bytes a publisher signs: the four fields that pin what gets installed. */
@@ -130,8 +167,13 @@ const parse = Effect.fn('plugin index parse')(function* (identities: KeyIdentiti
   const decoded = document.value.plugins.map(each => decodeRelease(each))
   const releases = decoded.flatMap(each => (Option.isSome(each) ? [each.value] : []))
   const checked = yield* Effect.forEach(releases, release => verified(identities, release, listedBy), { concurrency: 'unbounded' })
+  const packs = (document.value.packs ?? []).flatMap(each => {
+    const decodedPack = decodePack(each)
+    return Option.isSome(decodedPack) ? [{ pack: decodedPack.value, listedBy }] : []
+  })
+  const skippedPacks = (document.value.packs ?? []).length - packs.length
 
-  return { releases: checked, skipped: decoded.length - releases.length }
+  return { releases: checked, packs, skipped: decoded.length - releases.length + skippedPacks }
 })
 
 /**
@@ -194,16 +236,17 @@ const make = Effect.fn('plugin index make')(function* (options: {
   const answer = (
     source: { readonly name: string; readonly url: string },
     state: MarketSourceStatus['state'],
-    copy: { readonly fetchedAt: number | null; readonly text: string },
+    copy: { readonly fetchedAt: number | null; readonly text: string; readonly arrived?: number | undefined },
     detail: string | null,
   ) =>
     Effect.gen(function* () {
       const parsed = yield* parse(options.identities, copy.text, source.name)
-      const base = { name: source.name, url: source.url, fetchedAt: copy.fetchedAt, shadowed: [] }
+      const base = { name: source.name, url: source.url, fetchedAt: copy.fetchedAt, new: copy.arrived ?? 0, shadowed: [] }
       if (parsed === null)
         return {
-          status: { ...base, state: 'unreachable' as const, releases: 0, detail: `${source.url} is not a plugin catalog (version 1). ${indexHint}` },
+          status: { ...base, state: 'unreachable' as const, releases: 0, detail: `${source.url} is not a plugin catalog (version 1 or 2). ${indexHint}` },
           releases: [],
+          packs: [],
         } satisfies SourceAnswer
       const skipped =
         parsed.skipped === 0
@@ -213,14 +256,16 @@ const make = Effect.fn('plugin index make')(function* (options: {
       return {
         status: { ...base, state, releases: parsed.releases.length, detail: [detail, skipped].filter(each => each !== null).join(' ') || null },
         releases: parsed.releases,
+        packs: parsed.packs,
       } satisfies SourceAnswer
     })
 
-  const readSource = Effect.fn('plugin index source read')(function* (source: CatalogSource, refresh: boolean) {
+  const readSource = Effect.fn('plugin index source read')(function* (source: CatalogSource, refresh: boolean, only: string | undefined) {
     const named = { name: nameOf(source), url: source.url }
     const unreachable = (detail: string): SourceAnswer => ({
-      status: { ...named, state: 'unreachable', fetchedAt: null, releases: 0, shadowed: [], detail },
+      status: { ...named, state: 'unreachable', fetchedAt: null, releases: 0, new: 0, shadowed: [], detail },
       releases: [],
+      packs: [],
     })
     const url = resolveSource(source.url)
     if (url === null)
@@ -229,15 +274,25 @@ const make = Effect.fn('plugin index make')(function* (options: {
       )
     const now = yield* Clock.currentTimeMillis
     const usable = yield* cached(url)
-    if (!refresh && usable !== null && now - usable.fetchedAt < Duration.toMillis(options.maxAge)) return yield* answer(named, 'fresh', usable, null)
+    // `only` narrows the refresh to one source; with no `only`, `refresh` fetches them all.
+    const fresh = only !== undefined ? only === url : refresh
+    if (!fresh && usable !== null && now - usable.fetchedAt < Duration.toMillis(options.maxAge)) return yield* answer(named, 'fresh', usable, null)
     const failedAt = (yield* Ref.get(lastFailure)).get(url)
-    const backingOff = !refresh && failedAt !== undefined && now - failedAt < Duration.toMillis(retryAfter)
+    const backingOff = !fresh && failedAt !== undefined && now - failedAt < Duration.toMillis(retryAfter)
     const text = backingOff ? Option.none<string>() : yield* fetched(url).pipe(Effect.option)
     if (Option.isSome(text)) {
       yield* Ref.update(lastFailure, failures => new Map([...failures].filter(([each]) => each !== url)))
-      const fresh = { url, fetchedAt: now, text: text.value }
-      yield* fs.makeDirectory(cacheDirectory, { recursive: true }).pipe(Effect.andThen(fs.writeFileString(cachePathOf(url), encodeCache(fresh))), Effect.ignore)
-      return yield* answer(named, 'fresh', fresh, null)
+      const copy = { url, fetchedAt: now, text: text.value }
+      const answered = yield* answer(named, 'fresh', copy, null)
+      // What this fetch added over the copy it replaced; a first fetch has no baseline and says nothing arrived.
+      const before = new Set(usable?.ids ?? [])
+      const arrived = usable === null || usable.ids === undefined ? 0 : answered.releases.filter(each => !before.has(each.release.id)).length
+      const ids = answered.releases.map(each => each.release.id)
+      yield* fs
+        .makeDirectory(cacheDirectory, { recursive: true })
+        .pipe(Effect.andThen(fs.writeFileString(cachePathOf(url), encodeCache({ ...copy, ids, arrived }))), Effect.ignore)
+
+      return { ...answered, status: { ...answered.status, new: arrived } } satisfies SourceAnswer
     }
     if (!backingOff) yield* Ref.update(lastFailure, failures => new Map([...failures, [url, now]]))
     const why = `${source.url} did not answer.`
@@ -248,18 +303,71 @@ const make = Effect.fn('plugin index make')(function* (options: {
     return unreachable(`${why} ${indexHint}`)
   })
 
+  /**
+   * One address fetched now, ignoring any cached copy (registries.md R3): what a preview of adding it shows. A copy that
+   * is a catalog is cached, so adding the source afterwards reads it instead of fetching again; text that is not a
+   * catalog is never cached, so a fixed file answers on the next try.
+   */
+  const probe = Effect.fn('plugin index probe')(function* (source: CatalogSource) {
+    const named = { name: nameOf(source), url: source.url }
+    const url = resolveSource(source.url)
+    if (url === null)
+      return yield* Store.failed(`${source.url} is not a catalog source`, 'Give an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path].')
+    const text = yield* fetched(url).pipe(Effect.option)
+    if (Option.isNone(text))
+      return {
+        status: {
+          ...named,
+          state: 'unreachable' as const,
+          fetchedAt: null,
+          releases: 0,
+          new: 0,
+          shadowed: [],
+          detail: `${source.url} did not answer. Check the address, then try again.`,
+        },
+        releases: [],
+        packs: [],
+      } satisfies SourceAnswer
+    const parsed = yield* parse(options.identities, text.value, named.name)
+    if (parsed === null) {
+      const notCatalog = yield* answer(named, 'unreachable', { fetchedAt: null, text: text.value }, null)
+      return notCatalog
+    }
+    const now = yield* Clock.currentTimeMillis
+    const copy = { url, fetchedAt: now, text: text.value, ids: parsed.releases.map(each => each.release.id), arrived: 0 }
+    yield* fs.makeDirectory(cacheDirectory, { recursive: true }).pipe(Effect.andThen(fs.writeFileString(cachePathOf(url), encodeCache(copy))), Effect.ignore)
+    const skipped =
+      parsed.skipped === 0 ? null : `${parsed.skipped} entr${parsed.skipped === 1 ? 'y is' : 'ies are'} not the shape a catalog release has and are not listed.`
+
+    return {
+      status: { ...named, state: 'fresh' as const, fetchedAt: now, releases: parsed.releases.length, new: 0, shadowed: [], detail: skipped },
+      releases: parsed.releases,
+      packs: parsed.packs,
+    } satisfies SourceAnswer
+  })
+
   /** Every source, fetched concurrently and merged in list order: an id a source earlier in the list has is shadowed. */
-  const read = Effect.fn('plugin index read')(function* (input: { readonly refresh: boolean }) {
-    const answers = yield* Effect.forEach(options.sources, source => readSource(source, input.refresh), { concurrency: fetchConcurrency })
+  const read = Effect.fn('plugin index read')(function* (input: { readonly refresh: boolean; readonly only?: string | undefined }) {
+    const answers = yield* Effect.forEach(options.sources, source => readSource(source, input.refresh, input.only), { concurrency: fetchConcurrency })
+    // One namespace for ids: a pack an earlier source lists shadows a later one exactly as a plugin does.
     const seen = new Set<string>()
     const merged = answers.map(each => {
       const kept = each.releases.filter(release => !seen.has(release.release.id))
-      const shadowed = each.releases.filter(release => seen.has(release.release.id)).map(release => release.release.id)
+      const keptPacks = each.packs.filter(entry => !seen.has(entry.pack.id))
+      const shadowed = [
+        ...each.releases.filter(release => seen.has(release.release.id)).map(release => release.release.id),
+        ...each.packs.filter(entry => seen.has(entry.pack.id)).map(entry => entry.pack.id),
+      ]
       for (const release of kept) seen.add(release.release.id)
-      return { status: { ...each.status, shadowed }, releases: kept }
+      for (const entry of keptPacks) seen.add(entry.pack.id)
+      return { status: { ...each.status, shadowed }, releases: kept, packs: keptPacks }
     })
 
-    return { sources: merged.map(each => each.status), releases: merged.flatMap(each => each.releases) }
+    return {
+      sources: merged.map(each => each.status),
+      releases: merged.flatMap(each => each.releases),
+      packs: merged.flatMap(each => each.packs),
+    }
   })
 
   /** The largest screenshot served from the index: the same 2 MB a built-in's may weigh. */
@@ -289,7 +397,7 @@ const make = Effect.fn('plugin index make')(function* (options: {
     return { mediaType, bytes }
   })
 
-  return { read, screenshot }
+  return { read, probe, screenshot }
 })
 
 export class PluginIndex {

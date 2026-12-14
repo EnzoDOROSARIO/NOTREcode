@@ -1,4 +1,4 @@
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
 import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path } from 'effect'
@@ -9,6 +9,13 @@ import { Effect, Path } from 'effect'
  * served from this folder by `serveUiFolder`; the web app needs no change to show them. Each body draws an Effect UI
  * component through the plugin UI API, and the page mounts it as an island.
  */
+/**
+ * The operations this plugin contributes to, exported so an isolated install (the default for an installed plugin) can
+ * match its `whenLoaded` contributions: an isolated plugin knows only the operations its entry exports as `contracts`
+ * and the ones it serves itself.
+ */
+export const contracts = [uiContributions, uiModule]
+
 export default definePlugin({
   id: 'scratchpad',
   version: '1.0.0',

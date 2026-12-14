@@ -17,7 +17,10 @@ const release = (id: string, name: string) => ({ id, name, description: `${name}
 const twoHosts = Effect.gen(function* () {
   const up = yield* Ref.make({ a: true, b: true })
   const hits = yield* Ref.make({ a: 0, b: 0 })
+  /** Releases source A starts listing later, so a refresh can say what arrived. */
+  const arrived = yield* Ref.make<ReadonlyArray<string>>([])
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+  const extra = (ids: ReadonlyArray<string>) => ids.map(id => release(id, id))
   const bodies = {
     a: JSON.stringify({ version: 1, plugins: [release('linear-sync', 'Linear sync'), release('shared', 'Shared from A')] }),
     b: JSON.stringify({ version: 1, plugins: [release('shared', 'Shared from B'), release('jira-sync', 'Jira sync')] }),
@@ -28,13 +31,14 @@ const twoHosts = Effect.gen(function* () {
       const which = request.url.startsWith('/a/') ? 'a' : 'b'
       if (!(yield* Ref.get(up))[which]) return HttpServerResponse.text('down', { status: 503 })
       yield* Ref.update(hits, each => ({ ...each, [which]: each[which] + 1 }))
+      const body = which === 'a' ? JSON.stringify({ version: 1, plugins: [...JSON.parse(bodies.a).plugins, ...extra(yield* Ref.get(arrived))] }) : bodies.b
 
-      return HttpServerResponse.text(bodies[which], { contentType: 'application/json' })
+      return HttpServerResponse.text(body, { contentType: 'application/json' })
     }),
   )
   const base = HttpServer.formatAddress(server.address)
 
-  return { a: `${base}/a/notrecode.catalog.json`, b: `${base}/b/notrecode.catalog.json`, up, hits }
+  return { a: `${base}/a/notrecode.catalog.json`, b: `${base}/b/notrecode.catalog.json`, up, hits, arrived }
 })
 
 /**
@@ -81,6 +85,21 @@ describe('plugins.catalog with several sources', () => {
             assert.deepStrictEqual(yield* Ref.get(hosts.hits), { a: 1, b: 1 })
             const cached = yield* fs.readDirectory(path.join(dirs.home, 'cache', 'plugin-index'))
             assert.strictEqual(cached.length, 2)
+
+            // One source fetched again says what arrived since its previous copy, and leaves the other on its cache.
+            yield* Ref.set(hosts.arrived, ['arrived-by-refresh'])
+            const refreshed = yield* kernel.invoke(pluginsCatalogSources, { refresh: true, source: 'team' })
+            assert.deepStrictEqual(
+              refreshed.sources.map(each => [each.name, each.state, each.releases, each.new]),
+              [
+                ['team', 'fresh', 3, 1],
+                ['127.0.0.1', 'fresh', 2, 0],
+              ],
+            )
+            assert.deepStrictEqual(yield* Ref.get(hosts.hits), { a: 2, b: 1 }, 'only the named source was fetched')
+            assert.isTrue((yield* kernel.invoke(pluginsCatalog, {})).entries.some(entry => entry.id === 'arrived-by-refresh'))
+            const notASource = yield* Effect.flip(kernel.invoke(pluginsCatalogSources, { refresh: true, source: 'nowhere' }))
+            assert.include(notASource.message, 'nowhere')
 
             // One source down: its row says so with the last good fetch, the other still answers fresh.
             yield* Ref.set(hosts.up, { a: true, b: false })

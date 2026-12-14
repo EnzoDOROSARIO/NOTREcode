@@ -6,15 +6,18 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { MarketEntry, PluginAnatomy } from '../src/contracts.ts'
 import {
+  CheckSource,
   DiscoverMessage,
   DiscoverNoDeps,
   InstallFromIndex,
+  installInputOf,
   LoadAnatomy,
   LoadCatalog,
   LoadImpact,
   LoadShot,
   LoadSteps,
   ConfirmCatalog,
+  RefreshSource,
   discoverUrl,
   ExpireToast,
   Toggle,
@@ -47,6 +50,8 @@ const entry = (id: string, extra: Partial<MarketEntry> = {}): MarketEntry => ({
   features: [],
   screenshots: [],
   install: null,
+  path: null,
+  integrity: null,
   signature: null,
   signer: null,
   listedBy: null,
@@ -125,6 +130,91 @@ describe('Discover marketplace', () => {
         .expect(Locator.inside(card('threads'), Locator.attr('data-state', 'core')))
         .toExist()
         .expect(Locator.text('no catalog'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('a catalog row says what arrived since its last fetch, and refreshes only that source', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      const source = (name: string, releases: number, arrived: number) => ({
+        name,
+        url: `https://${name}.test/notrecode.catalog.json`,
+        state: 'fresh' as const,
+        fetchedAt: 1,
+        releases,
+        new: arrived,
+        shadowed: [],
+        detail: null,
+      })
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog, sources: [source('notrecode', 1, 0), source('team', 3, 2)] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .expect(Locator.attr('data-catalog-new'))
+        .toHaveText('+2')
+        .click(HtmlLocator.role('button', { name: 'Refresh catalog team' }))
+        .expectHas(RefreshSource)
+        .resolve(RefreshSource, DiscoverMessage.SourcesWritten())
+        .expectHas(LoadCatalog)
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog, sources: [source('notrecode', 1, 0), source('team', 3, 0)] }))
+    }),
+  )
+
+  it.effect('an index install carries the hash its registry published, and only when it has one', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(installInputOf({ source: 'npm:notrecode-linear-sync@1.2.0', path: null, grant: [], integrity: 'sha256-abc' }), {
+        source: 'npm:notrecode-linear-sync@1.2.0',
+        expectedIntegrity: 'sha256-abc',
+      })
+      // A monorepo layout: the source is the repository, the path names the plugin inside it.
+      assert.deepStrictEqual(installInputOf({ source: 'github:ada/monorepo#v2.0.0', path: 'plugins/greeter', grant: ['net'], integrity: null }), {
+        source: 'github:ada/monorepo#v2.0.0',
+        path: 'plugins/greeter',
+        grant: ['net'],
+      })
+    }),
+  )
+
+  it.effect('the Registry facet narrows the grid to the plugins one catalog lists, and Group by registry says who lists what', () =>
+    Effect.gen(function* () {
+      const grouped = yield* HtmlScene.make(DiscoverNoDeps, {}).pipe(
+        Effect.map(s => s.resolve(discoverUrl.reading, { ...discoverUrl.defaults, group: 'registry' })),
+      )
+      const source = (name: string, releases: number) => ({
+        name,
+        url: `https://${name}.test/notrecode.catalog.json`,
+        state: 'fresh' as const,
+        fetchedAt: 1,
+        releases,
+        new: 0,
+        shadowed: [],
+        detail: null,
+      })
+      const jira = entry('jira-sync', { kind: 'index', status: 'available', install: 'npm:jira-sync@1.0.0', listedBy: 'team' })
+      const linear = entry('linear-sync', { kind: 'index', status: 'available', install: 'npm:linear-sync@1.0.0', listedBy: 'notrecode' })
+      grouped
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: [...catalog, jira, linear], sources: [source('notrecode', 1), source('team', 1)] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        // Grouped by registry: one section per catalog, then the plugins no catalog lists.
+        .expect(Locator.inside(Locator.attr('data-group', 'team'), card('jira-sync')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-group', 'notrecode'), card('linear-sync')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-group', 'none'), card('goals')))
+        .toExist()
+        // The Registry facet: two catalogs offer one box each, and a plugin no catalog lists offers its own.
+        .expect(Locator.inside(Locator.attr('data-filter-group', 'registries'), Locator.attr('data-filter-option', 'team')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-filter-group', 'registries'), Locator.attr('data-filter-option', 'none')))
+        .toExist()
+        .click(Locator.attr('data-filter-option', 'team'))
+        .resolve(discoverUrl.writing, undefined)
+        .expect(card('jira-sync'))
+        .toExist()
+        .expect(card('linear-sync'))
+        .toBeAbsent()
+        .expect(card('goals'))
         .toBeAbsent()
     }),
   )
@@ -521,6 +611,7 @@ describe('Discover marketplace', () => {
         status: 'available',
         source: 'npm:notrecode-linear-sync@1.2.0',
         install: 'npm:notrecode-linear-sync@1.2.0',
+        integrity: 'sha256-1111111111111111111111111111111111111111111111111111111111111111',
         signature: 'verified',
         signer: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
         pitch: 'Your Linear issues, in the backlog.',
@@ -548,7 +639,16 @@ describe('Discover marketplace', () => {
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Install Linear sync' }))
         .expectHas(InstallFromIndex)
-        .resolve(InstallFromIndex, DiscoverMessage.AskedGrant({ id: 'linear-sync', source: 'npm:notrecode-linear-sync@1.2.0', missing: ['net'] }))
+        .resolve(
+          InstallFromIndex,
+          DiscoverMessage.AskedGrant({
+            id: 'linear-sync',
+            source: 'npm:notrecode-linear-sync@1.2.0',
+            path: null,
+            missing: ['net'],
+            integrity: 'sha256-1111111111111111111111111111111111111111111111111111111111111111',
+          }),
+        )
         .expect(Locator.attr('id', 'discover-grant'))
         .toExist()
         .expect(Locator.inside(Locator.attr('id', 'discover-grant'), Locator.text('net')))
@@ -575,6 +675,7 @@ describe('Discover marketplace', () => {
         state: 'fresh' as const,
         fetchedAt: 1,
         releases,
+        new: 0,
         shadowed: [],
         detail: null,
       })
@@ -602,10 +703,84 @@ describe('Discover marketplace', () => {
         .toBeAbsent()
         .type(Locator.attr('id', 'discover-catalog-url'), 'github:someone/plugins')
         .click(HtmlLocator.role('button', { name: 'Add' }))
+        .expectHas(CheckSource.make({ url: 'github:someone/plugins' }))
+        .resolve(
+          CheckSource,
+          DiscoverMessage.SourceChecked({
+            url: 'github:someone/plugins',
+            check: {
+              source: source('someone/plugins', 1),
+              adds: [],
+              shadowed: [{ id: 'linear-sync', name: 'Linear sync' }],
+            },
+          }),
+        )
+        .click(HtmlLocator.role('button', { name: 'Add registry' }))
         .expectHas(WriteSource.make({ add: 'github:someone/plugins' }))
         .resolve(WriteSource, DiscoverMessage.SourceFailed({ message: 'github:someone/plugins is already a catalog source' }))
         .expect(Locator.inside(Locator.attr('id', 'discover-catalogs'), HtmlLocator.role('alert')))
         .toHaveText('github:someone/plugins is already a catalog source')
+    }),
+  )
+
+  it.effect('adding a registry previews what it lists before it is saved, then saves it or lets it go', () =>
+    Effect.gen(function* () {
+      const s = yield* scene()
+      const url = 'https://team.test/notrecode.catalog.json'
+      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog, sources: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadShot, thumb)
+        .type(Locator.attr('id', 'discover-catalog-url'), url)
+        .click(HtmlLocator.role('button', { name: 'Add' }))
+        .expectHas(CheckSource.make({ url }))
+        .resolve(
+          CheckSource,
+          DiscoverMessage.SourceChecked({
+            url,
+            check: {
+              source: { name: 'team.test', url, state: 'fresh', fetchedAt: 1, releases: 2, new: 0, shadowed: [], detail: null },
+              adds: [
+                { id: 'jira-sync', name: 'Jira sync' },
+                { id: 'sentry-triage', name: 'Sentry triage' },
+              ],
+              shadowed: [{ id: 'linear-sync', name: 'Linear sync' }],
+            },
+          }),
+        )
+        .expect(Locator.attr('id', 'discover-source-check'))
+        .toHaveText(/team\.test: 2 plugins · 2 new · 1 already listed/u)
+        .click(HtmlLocator.role('button', { name: 'Add registry' }))
+        .expectHas(WriteSource.make({ add: url }))
+        .resolve(WriteSource, DiscoverMessage.SourcesWritten())
+        .resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog, sources: [] }))
+        // A registry that answered nothing is still addable on purpose, and says why before it is.
+        .type(Locator.attr('id', 'discover-catalog-url'), 'https://mirror.test/notrecode.catalog.json')
+        .click(HtmlLocator.role('button', { name: 'Add' }))
+        .resolve(
+          CheckSource,
+          DiscoverMessage.SourceChecked({
+            url: 'https://mirror.test/notrecode.catalog.json',
+            check: {
+              source: {
+                name: 'mirror.test',
+                url: 'https://mirror.test/notrecode.catalog.json',
+                state: 'unreachable',
+                fetchedAt: null,
+                releases: 0,
+                new: 0,
+                shadowed: [],
+                detail: 'https://mirror.test/notrecode.catalog.json did not answer. Check the address, then try again.',
+              },
+              adds: [],
+              shadowed: [],
+            },
+          }),
+        )
+        .expect(Locator.attr('id', 'discover-source-check'))
+        .toHaveText(/did not answer/u)
+        .click(HtmlLocator.role('button', { name: 'Cancel' }))
+        .expect(Locator.attr('id', 'discover-source-check'))
+        .toBeAbsent()
     }),
   )
 
@@ -623,6 +798,7 @@ describe('Discover marketplace', () => {
               state: 'stale',
               fetchedAt: 1,
               releases: 4,
+              new: 0,
               shadowed: [],
               detail: 'https://example.test/notrecode.catalog.json did not answer.',
             },
@@ -657,6 +833,7 @@ describe('Discover marketplace', () => {
               state: 'unreachable',
               fetchedAt: null,
               releases: 0,
+              new: 0,
               shadowed: [],
               detail: 'https://example.test/notrecode.catalog.json did not answer. Check the address with `notre plugins catalog sources`.',
             },

@@ -283,6 +283,7 @@ plugins.applyRecommended
 plugins.asset
 plugins.catalog
 plugins.catalog.addSource
+plugins.catalog.checkSource
 plugins.catalog.removeSource
 plugins.catalog.sources
 plugins.configure

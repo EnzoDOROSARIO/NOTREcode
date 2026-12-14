@@ -1149,10 +1149,18 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     readonly path?: string | undefined
     readonly enable?: boolean | undefined
     readonly grant?: ReadonlyArray<string> | undefined
+    readonly expectedIntegrity?: string | undefined
   }) =>
     Effect.gen(function* () {
       const staged = yield* stage({ source: yield* parse({ source: input.source, path: input.path, installedHint: installedIdHint }) })
       const id = staged.manifest.id
+      // The hash a registry published binds the install (registries.md R5): a tree that hashes differently is not what
+      // the person read in Discover, and nothing below this line runs when it does not match.
+      if (input.expectedIntegrity !== undefined && staged.entry.integrity !== input.expectedIntegrity)
+        return yield* Store.failed(
+          `${id} fetched from ${input.source} has ${staged.entry.integrity}, but the registry published ${input.expectedIntegrity}`,
+          'The source changed since it was indexed (a republished package, a moved tag): review it, then install it without the registry entry (`notre plugins install <source>`), or wait for the registry to publish the new hash.',
+        )
       if (builtinIds.has(id))
         return yield* Store.failed(
           `${id} is a built-in plugin id`,

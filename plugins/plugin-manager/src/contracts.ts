@@ -205,6 +205,12 @@ export const InstallInput = Schema.Struct({
   enable: Schema.optionalKey(Schema.Boolean),
   /** The permissions the user accepts; enabling needs every one the manifest requests. Add `trusted` to run it in-process. */
   grant: Schema.optionalKey(Schema.Array(GrantToken)),
+  /**
+   * The content hash a registry published for this release (`sha256-…`, registries.md R5). When set, an install whose
+   * fetched tree hashes differently is refused before the lockfile or the plugin directory changes, so a registry
+   * cannot serve bytes other than the ones it hashed.
+   */
+  expectedIntegrity: Schema.optionalKey(Schema.String),
 })
 
 export const InstallResult = Schema.Struct({
@@ -1196,6 +1202,10 @@ export const MarketEntry = Schema.Struct({
   screenshots: Schema.Array(MarketScreenshot),
   /** The source to install it from; `null` for a plugin this installation already has. */
   install: Schema.NullOr(Schema.String),
+  /** The subdirectory of `install` that holds the plugin (a monorepo layout, document version 2); `null` for the source's root. */
+  path: Schema.NullOr(Schema.String),
+  /** The content hash its registry published (`sha256-…`); the install refuses a tree that hashes differently. `null` when no catalogue lists it or the release carries none. */
+  integrity: Schema.NullOr(Schema.String),
   /** The index's signature verdict; `null` for a built-in or a plugin file, which ship with this installation. */
   signature: Schema.NullOr(MarketSignature),
   /** The did:key that signed it, when the signature holds. */
@@ -1235,22 +1245,64 @@ export const MarketSourceStatus = Schema.Struct({
   /** Epoch milliseconds of the copy that answered, the last good fetch; `null` without one. */
   fetchedAt: Schema.NullOr(Schema.Number),
   releases: Schema.Number,
+  /** Releases that arrived since the copy this fetch replaced: 0 for a cached copy, a stale fallback and a first fetch. */
+  new: Schema.Number,
   shadowed: Schema.Array(Schema.String),
   /** Why it is stale or unreachable, or how many entries were not the shape it reads, with the fix. */
   detail: Schema.NullOr(Schema.String),
 })
 export type MarketSourceStatus = typeof MarketSourceStatus.Type
 
+/**
+ * One pack a registry lists (document version 2, registries.md S6): a shareable setup of agents, skills, triggers, MCP
+ * servers and prompts, installed with `packs.install` from the source it names.
+ */
+export const MarketPack = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  integrity: Schema.NullOr(Schema.String),
+  path: Schema.NullOr(Schema.String),
+  /** The name of the source that lists it (the first one, when several do); `null` when none does. */
+  listedBy: Schema.NullOr(Schema.String),
+})
+export type MarketPack = typeof MarketPack.Type
+
 export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run and every plugin its catalog sources (`notrecode.catalog.json` files, each cached for hours) list, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from, the catalog that lists it and its signature verdict. Built-ins come from the build itself (no docs build needed). When two catalogs list one id the first source wins. An unreachable catalog is one row in `sources`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin its catalog sources (`notrecode.catalog.json` files, each cached for hours) list, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from, the catalog that lists it and its signature verdict. Built-ins come from the build itself (no docs build needed). When two catalogs list one id the first source wins. An unreachable catalog is one row in `sources`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it. `packs` are the pack releases a version 2 catalog lists.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
     refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch every catalog source now instead of using a copy younger than its age.' })),
   }),
-  output: Schema.Struct({ entries: Schema.Array(MarketEntry), sources: Schema.Array(MarketSourceStatus) }),
+  output: Schema.Struct({ entries: Schema.Array(MarketEntry), packs: Schema.Array(MarketPack), sources: Schema.Array(MarketSourceStatus) }),
+  error: PluginManagerError,
+})
+
+/**
+ * What adding one catalog source would bring (registries.md R3): the answer its address gave just now, the releases this
+ * installation does not have yet, and the ones an earlier source or the installation already provides.
+ */
+export const MarketSourceCheck = Schema.Struct({
+  source: MarketSourceStatus,
+  /** The releases this source lists that are neither installed nor listed by an earlier source, by name. */
+  adds: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  /** The releases it lists that this installation has, or that an earlier source already provides (its id is taken). */
+  shadowed: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+})
+export type MarketSourceCheck = typeof MarketSourceCheck.Type
+
+export const pluginsCatalogCheckSource = defineOperation({
+  id: 'plugins.catalog.checkSource',
+  kind: 'query',
+  description:
+    'Previews what adding a catalog source (a registry) would bring, without adding it: fetches the address now instead of using a cached copy, says whether it answers and how many plugins it lists, then which of them this installation does not have and which an earlier source already lists. A source that does not answer is an answer with the reason, not an error. Changes nothing; plugins.catalog.addSource adds it. Runs only when the user asked.',
+  input: Schema.Struct({ url: CatalogSource.fields.url }),
+  output: MarketSourceCheck,
   error: PluginManagerError,
 })
 
@@ -1258,9 +1310,10 @@ export const pluginsCatalogSources = defineOperation({
   id: 'plugins.catalog.sources',
   kind: 'query',
   description:
-    'The catalog sources Discover reads, in order (the first wins an id clash), each with its state, last good fetch, release count, shadowed ids and what went wrong. Changes nothing.',
+    'The catalog sources Discover reads, in order (the first wins an id clash), each with its state, last good fetch, release count, how many releases arrived since its previous copy, shadowed ids and what went wrong. `refresh` fetches every source now; `source` fetches only the one named (a source name or URL), leaving the others on their cached copies. Changes nothing.',
   input: Schema.Struct({
     refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch every source now instead of using a copy younger than its age.' })),
+    source: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Fetch only this source now, by its name or URL as the rows list it.' })),
   }),
   output: Schema.Struct({ sources: Schema.Array(MarketSourceStatus) }),
   error: PluginManagerError,
@@ -1335,6 +1388,23 @@ const PublishCheck = Schema.Struct({
   fix: Schema.NullOr(Schema.String),
 })
 
+/** One release as `notrecode.catalog.json` lists it: what `plugins.publish` writes into a registry it is given. */
+export const PublishIndexEntry = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  /** `github:owner/repo#v1.2.0`: what `plugins.install` takes. */
+  source: Schema.String,
+  version: Schema.String,
+  /** `sha256-…` over the plugin's tree, the same hash `plugins.install` checks (registries.md R5). */
+  integrity: Schema.String,
+  /** The raw URL of the plugin's own `notrecode.plugin.json`, for a reader checking the index. */
+  manifest: Schema.NullOr(Schema.String),
+  /** The subdirectory of the source that holds the plugin (a monorepo layout); `null` for the repository root. */
+  path: Schema.NullOr(Schema.String),
+})
+export type PublishIndexEntry = typeof PublishIndexEntry.Type
+
 export const PublishPlan = Schema.Struct({
   id: Schema.String,
   version: Schema.String,
@@ -1346,6 +1416,10 @@ export const PublishPlan = Schema.Struct({
   source: Schema.NullOr(Schema.String),
   /** The whole line to share, with `--path` when the plugin is a subdirectory of its repository. */
   install: Schema.NullOr(Schema.String),
+  /** The entry this plugin contributes to a registry; `null` without a GitHub remote to install from. */
+  entry: Schema.NullOr(PublishIndexEntry),
+  /** What `index` and `write` did to the catalog file this call was given; `null` when none was written. */
+  index: Schema.NullOr(Schema.Struct({ file: Schema.String, action: Schema.Literals(['preview', 'added', 'updated']), plugins: Schema.Number })),
   checks: Schema.Array(PublishCheck),
   /** True when this call created or pushed the tag. */
   pushed: Schema.Boolean,
@@ -1357,10 +1431,16 @@ export const pluginsPublish = defineOperation({
   id: 'plugins.publish',
   kind: 'mutation',
   description:
-    'Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`notre plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. Runs only when the user asked.',
+    "Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`notre plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. With `index` it formats the release's registry entry (id, source, version and the content hash) and with `write: true` adds or updates it in that `notrecode.catalog.json`. Runs only when the user asked.",
   input: Schema.Struct({
     path: Schema.optionalKey(Schema.String.annotate({ description: 'The plugin directory; default: the current directory.' })),
     push: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Tag the version and push the tag to the GitHub remote. Without it nothing changes.' })),
+    index: Schema.optionalKey(
+      Schema.String.annotate({ description: 'A notrecode.catalog.json to add this release to (default: no file, only the entry in the answer).' }),
+    ),
+    write: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Write the entry into `index`. Without it the answer carries the entry and the file is untouched.' }),
+    ),
   }),
   output: PublishPlan,
   error: PluginManagerError,
@@ -1408,6 +1488,7 @@ export const operations = [
   pluginsPublish,
   pluginsCatalog,
   pluginsCatalogSources,
+  pluginsCatalogCheckSource,
   pluginsCatalogAddSource,
   pluginsCatalogRemoveSource,
   pluginsRecommended,

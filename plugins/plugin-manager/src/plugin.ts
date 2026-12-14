@@ -41,6 +41,7 @@ import {
   pluginsPublish,
   pluginsCatalog,
   pluginsCatalogAddSource,
+  pluginsCatalogCheckSource,
   pluginsCatalogRemoveSource,
   pluginsCatalogSources,
   type CatalogSource,
@@ -285,12 +286,14 @@ const exposures = exposeTools({
             empty: 'No plugin matches; try fewer words.',
             lines: ['{status|map:enabled=●,*=○} {name|pad:24} {description|brief:96}[[ · {features|count} features]]'],
           },
+          { each: 'packs', lines: ['◍ {name|pad:24} {description|brief:96} · pack from {listedBy}'] },
         ],
       },
     },
     {
       _tag: 'Tool' as const,
       operation: pluginsCatalogSources.id,
+      cli: { positional: ['source'] },
       render: {
         _tag: 'Text' as const,
         lines: [
@@ -298,11 +301,26 @@ const exposures = exposeTools({
             each: 'sources',
             empty: 'No catalog source: notre plugins catalog add-source <url>',
             lines: [
-              '{state|map:fresh=●,stale=◐,*=○} {name|pad:20} {state|pad:12} {releases} plugins  {url}',
+              '{state|map:fresh=●,stale=◐,*=○} {name|pad:20} {state|pad:12} {releases} plugins[[ +{new|map:0=} new]]  {url}',
               { when: '{shadowed|join:, }', lines: ['    shadowed by an earlier source: {shadowed|join:, }'] },
               { when: '{detail|present:x}', lines: ['    {detail}'] },
             ],
           },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsCatalogCheckSource.id,
+      cli: { positional: ['url'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{source.state|map:fresh=●,stale=◐,*=○} {source.state} {source.releases} plugins  {source.url}',
+          { when: '{source.detail|present:x}', lines: ['    {source.detail}'] },
+          { each: 'adds', empty: 'Nothing new: this installation has every plugin it lists.', lines: ['  + {name} ({id})'] },
+          { each: 'shadowed', lines: ['  = {name} ({id}) already here or listed earlier'] },
+          { status: 'notre plugins catalog add-source <url> adds it' },
         ],
       },
     },
@@ -358,6 +376,14 @@ const exposures = exposeTools({
         _tag: 'Text' as const,
         lines: [
           '{id} {version} → {source|default:no GitHub remote yet}',
+          {
+            when: '{index.file|present:x}',
+            lines: [
+              '  entry     {entry.source} {entry.integrity|head:19}…',
+              '            manifest {entry.manifest}',
+              '  index     {index.file} ({index.action}, {index.plugins} plugins)',
+            ],
+          },
           { each: 'checks', lines: ['  {ok|map:true=ok,*=--|pad:3} {check|pad:9} {detail}[[ → {fix}]]'] },
           '{next}',
         ],
@@ -518,6 +544,7 @@ export const makePluginManagerPlugin = (options: {
           const recommended = options.recommended
           return {
             entries: recommended === undefined ? entries : entries.map(entry => ({ ...entry, recommended: recommended.includes(entry.id) })),
+            packs: Marketplace.packCatalog(indexed.packs),
             sources: indexed.sources,
           }
         })
@@ -594,13 +621,55 @@ export const makePluginManagerPlugin = (options: {
               Effect.gen(function* () {
                 const whole = yield* catalogOf(input.refresh === true)
 
-                return { entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')), sources: whole.sources }
+                return {
+                  entries: whole.entries.filter(entry => matchesMarketQuery(entry, input.query ?? '')),
+                  packs: whole.packs,
+                  sources: whole.sources,
+                }
               }),
             ),
         }),
         contribute(pluginsCatalogSources).impl({
           name: 'manager',
-          run: input => run(index.read({ refresh: input.refresh === true }).pipe(Effect.map(read => ({ sources: read.sources })))),
+          run: input =>
+            run(
+              Effect.gen(function* () {
+                // `source` refreshes one registry and leaves the others on their cached copies (registries.md S8).
+                const only =
+                  input.source === undefined
+                    ? undefined
+                    : configuredSources.find(each => each.url === input.source || PluginIndex.nameOf(each) === input.source)
+                if (input.source !== undefined && only === undefined)
+                  return yield* Store.failed(
+                    `${input.source} is not a catalog source`,
+                    `Pick one of ${configuredSources.map(PluginIndex.nameOf).join(', ') || 'none'} (\`notre plugins catalog sources\`).`,
+                  )
+                const read = yield* index.read({ refresh: input.refresh === true, only: only?.url })
+
+                return { sources: read.sources }
+              }),
+            ),
+        }),
+        contribute(pluginsCatalogCheckSource).impl({
+          name: 'manager',
+          run: input =>
+            run(
+              Effect.gen(function* () {
+                const probe = yield* index.probe({ url: input.url })
+                const [installed, existing] = yield* Effect.all([manager.list({}), index.read({ refresh: false })], { concurrency: 'unbounded' })
+                const known = new Set([...installed.map(plugin => plugin.id), ...existing.releases.map(release => release.release.id)])
+                const named = (release: { readonly release: { readonly id: string; readonly name: string } }) => ({
+                  id: release.release.id,
+                  name: release.release.name,
+                })
+
+                return {
+                  source: probe.status,
+                  adds: probe.releases.filter(release => !known.has(release.release.id)).map(named),
+                  shadowed: probe.releases.filter(release => known.has(release.release.id)).map(named),
+                }
+              }),
+            ),
         }),
         contribute(pluginsCatalogAddSource).impl({
           name: 'manager',
@@ -643,7 +712,16 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsApplyRecommended).impl({ name: 'manager', run: input => run(recommended.apply(input)) }),
         contribute(pluginsPublish).impl({
           name: 'manager',
-          run: input => run(Publish.plan({ path: input.path, cwd: path.resolve('.'), push: input.push === true })),
+          run: input =>
+            run(
+              Publish.plan({
+                path: input.path,
+                cwd: path.resolve('.'),
+                push: input.push === true,
+                index: input.index,
+                write: input.write === true,
+              }),
+            ),
         }),
         contribute(pluginsCreate).impl({
           name: 'manager',

@@ -4,6 +4,7 @@ import { CatalogView } from './view.ts'
 import {
   ChangeResult,
   MarketEntry,
+  MarketSourceCheck,
   MarketSourceStatus,
   OnboardingStepStatus,
   PluginAnatomy,
@@ -13,7 +14,9 @@ import {
   pluginsAsset,
   pluginsCatalog,
   pluginsCatalogAddSource,
+  pluginsCatalogCheckSource,
   pluginsCatalogRemoveSource,
+  pluginsCatalogSources,
   pluginsDisable,
   pluginsEnable,
   pluginsImpact,
@@ -49,8 +52,8 @@ import { render } from './render.ts'
 /** Discover's layout: cards in a grid (the App Store's, Steam's), or one row each (VS Code's Extensions list). */
 const DiscoverLayout = Schema.Literals(['grid', 'list'])
 
-/** What Discover groups its plugins by: nothing, their category, or their state (VS Code's Installed / Disabled). */
-const DiscoverGroup = Schema.Literals(['none', 'category', 'state'])
+/** What Discover groups its plugins by: nothing, their category, their state, or the registry that lists them (VS Code's Installed / Disabled). */
+const DiscoverGroup = Schema.Literals(['none', 'category', 'state', 'registry'])
 
 /** How large the grid draws its cards: Notion's gallery Card size and Raycast's grid `itemSize`, three steps. */
 const CardSize = Schema.Literals(['small', 'medium', 'large'])
@@ -72,9 +75,10 @@ export const discoverUrl = PanelUrl.make({
     categories: PanelUrl.list,
     states: PanelUrl.list,
     sources: PanelUrl.list,
+    registries: PanelUrl.list,
     badges: PanelUrl.list,
   },
-  defaults: { plugin: '', q: '', layout: 'grid', group: 'none', size: 'medium', categories: [], states: [], sources: [], badges: [] },
+  defaults: { plugin: '', q: '', layout: 'grid', group: 'none', size: 'medium', categories: [], states: [], sources: [], registries: [], badges: [] },
 })
 
 /** How many screenshot pairs a plugin's page reads: the strip shows these, the rest stay on the docs page. */
@@ -120,6 +124,7 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
     categories: Schema.Array(Schema.String),
     states: Schema.Array(Schema.String),
     sources: Schema.Array(Schema.String),
+    registries: Schema.Array(Schema.String),
     badges: Schema.Array(Schema.String),
   },
   Selected: { id: Schema.String },
@@ -145,17 +150,35 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   SetUpPressed: { key: Schema.String },
   ToastExpired: { id: Schema.Number },
   FailedWrite: { message: Schema.String },
-  /** Install a plugin only the public catalog lists, from the source it names, with the permissions granted so far. */
-  Install: { id: Schema.String, source: Schema.String, grant: Schema.Array(Schema.String) },
+  /** Install a plugin only the public catalog lists, from the source and subdirectory it names and the hash it published, with the permissions granted so far. */
+  Install: {
+    id: Schema.String,
+    source: Schema.String,
+    path: Schema.NullOr(Schema.String),
+    grant: Schema.Array(Schema.String),
+    integrity: Schema.NullOr(Schema.String),
+  },
   /** The plugin asks for permissions: the person allows them, or cancels. */
-  AskedGrant: { id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) },
+  AskedGrant: {
+    id: Schema.String,
+    source: Schema.String,
+    path: Schema.NullOr(Schema.String),
+    missing: Schema.Array(Schema.String),
+    integrity: Schema.NullOr(Schema.String),
+  },
   GrantCancelled: {},
   /** The Catalogs group's address field: a draft, never in the URL. */
   SourceDrafted: { url: Schema.String },
   /** Add the drafted address as a catalog source (`plugins.catalog.addSource`). */
   SourceAdded: {},
+  /** Preview the drafted address first (`plugins.catalog.checkSource`): what it lists, before it is saved. */
+  SourceChecked: { url: Schema.String, check: MarketSourceCheck },
+  SourceCheckFailed: { message: Schema.String },
+  SourceCancelled: {},
   /** Remove one catalog source by name (`plugins.catalog.removeSource`). */
   SourceRemoved: { source: Schema.String },
+  /** Fetch one catalog source again now (`plugins.catalog.sources` with its `source`). */
+  SourceRefreshed: { source: Schema.String },
   /** A source write landed: the catalog is read again. */
   SourcesWritten: {},
   SourceFailed: { message: Schema.String },
@@ -325,16 +348,44 @@ export class Toggle extends Command.Service<Toggle>()('discover/Toggle', {
  * `plugins.install` from the source the index names. A plugin that asks for permissions answers with them, and the
  * person allows them before anything is installed (the Settings › Plugins install dialog does the same).
  */
+/**
+ * The input `plugins.install` takes for a registry release: the hash its registry published rides along when it has one,
+ * so the install refuses bytes other than the ones the person saw (registries.md R5).
+ */
+export const installInputOf = (args: {
+  readonly source: string
+  readonly path: string | null
+  readonly grant: ReadonlyArray<string>
+  readonly integrity: string | null
+}) => ({
+  source: args.source,
+  ...(args.path === null ? {} : { path: args.path }),
+  ...(args.grant.length === 0 ? {} : { grant: args.grant }),
+  ...(args.integrity === null ? {} : { expectedIntegrity: args.integrity }),
+})
+
 export class InstallFromIndex extends Command.Service<InstallFromIndex>()('discover/InstallFromIndex', {
-  args: { id: Schema.String, source: Schema.String, grant: Schema.Array(Schema.String) },
+  args: {
+    id: Schema.String,
+    source: Schema.String,
+    path: Schema.NullOr(Schema.String),
+    grant: Schema.Array(Schema.String),
+    integrity: Schema.NullOr(Schema.String),
+  },
   success: DiscoverMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (args: { readonly id: string; readonly source: string; readonly grant: ReadonlyArray<string> }) =>
-        client.invoke(pluginsInstall, args.grant.length === 0 ? { source: args.source } : { source: args.source, grant: args.grant }).pipe(
+      return (args: {
+        readonly id: string
+        readonly source: string
+        readonly path: string | null
+        readonly grant: ReadonlyArray<string>
+        readonly integrity: string | null
+      }) =>
+        client.invoke(pluginsInstall, installInputOf(args)).pipe(
           Effect.map(result =>
             DiscoverMessage.Toggled({
               id: args.id,
@@ -345,7 +396,15 @@ export class InstallFromIndex extends Command.Service<InstallFromIndex>()('disco
             }),
           ),
           Effect.catchTag('PluginPermissionsMissing', error =>
-            Effect.succeed(DiscoverMessage.AskedGrant({ id: args.id, source: args.source, missing: [...args.grant, ...error.missing] })),
+            Effect.succeed(
+              DiscoverMessage.AskedGrant({
+                id: args.id,
+                source: args.source,
+                path: args.path,
+                missing: [...args.grant, ...error.missing],
+                integrity: args.integrity,
+              }),
+            ),
           ),
           Effect.catch(error => Effect.succeed(DiscoverMessage.FailedWrite({ message: describeError(error) }))),
         )
@@ -353,11 +412,52 @@ export class InstallFromIndex extends Command.Service<InstallFromIndex>()('disco
   )
 }
 
-/** Adds or removes one catalog source: the plugin manager reloads, and the catalog is read again. */
-export class WriteSource extends Command.Service<WriteSource>()('discover/WriteSource', {
-  args: { add: Schema.optionalKey(Schema.String), remove: Schema.optionalKey(Schema.String) },
+/**
+ * Previews the drafted address before it is saved (registries.md R3): `plugins.catalog.checkSource` fetches it now and
+ * answers what it lists. The Add button then becomes a real add, so a typo never lands in the configuration.
+ */
+export class CheckSource extends Command.Service<CheckSource>()('discover/CheckSource', {
+  args: { url: Schema.String },
   success: DiscoverMessage,
 }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ url }: { readonly url: string }) =>
+        client.invoke(pluginsCatalogCheckSource, { url }).pipe(
+          Effect.map(check => DiscoverMessage.SourceChecked({ url, check })),
+          Effect.catch(error => Effect.succeed(DiscoverMessage.SourceCheckFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Fetch one catalog source again now, instead of every source, and read the catalog again. */
+export class RefreshSource extends Command.Service<RefreshSource>()('discover/RefreshSource', {
+  args: { source: Schema.String },
+  success: DiscoverMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ source }: { readonly source: string }) =>
+        client.invoke(pluginsCatalogSources, { refresh: true, source }).pipe(
+          Effect.as(DiscoverMessage.SourcesWritten()),
+          Effect.catch(error => Effect.succeed(DiscoverMessage.SourceFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Adds or removes one catalog source: the plugin manager reloads, and the catalog is read again. */ export class WriteSource extends Command.Service<WriteSource>()(
+  'discover/WriteSource',
+  {
+    args: { add: Schema.optionalKey(Schema.String), remove: Schema.optionalKey(Schema.String) },
+    success: DiscoverMessage,
+  },
+) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -407,6 +507,7 @@ const DiscoverModel = Schema.Struct({
   categories: Schema.Array(Schema.String),
   states: Schema.Array(Schema.String),
   sources: Schema.Array(Schema.String),
+  registries: Schema.Array(Schema.String),
   badges: Schema.Array(Schema.String),
   /** Whether the filter sheet is open on a phone: transient, so never in the URL. */
   filters: Schema.Boolean,
@@ -417,13 +518,22 @@ const DiscoverModel = Schema.Struct({
   display: Schema.Boolean,
   /** Where each catalog source stands; empty until the catalog answered. */
   catalogs: Schema.Array(MarketSourceStatus),
-  /** The Catalogs group's address field and the last source write's refusal. */
+  /** The Catalogs group's address field, the last source write's refusal and the preview of the drafted address. */
   sourceDraft: Schema.String,
   sourceError: Schema.String,
+  sourceCheck: Schema.NullOr(Schema.Struct({ url: Schema.String, check: MarketSourceCheck })),
   /** A source write in flight. */
   sourceBusy: Schema.Boolean,
   /** The permissions a plugin being installed asks for, waiting for the person to allow them. */
-  grant: Schema.NullOr(Schema.Struct({ id: Schema.String, source: Schema.String, missing: Schema.Array(Schema.String) })),
+  grant: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      source: Schema.String,
+      path: Schema.NullOr(Schema.String),
+      missing: Schema.Array(Schema.String),
+      integrity: Schema.NullOr(Schema.String),
+    }),
+  ),
   /** The plugin whose page is open; `null` shows the list. */
   selected: Schema.NullOr(Schema.String),
   anatomy: Schema.NullOr(PluginAnatomy),
@@ -625,6 +735,10 @@ const styles = {
   filterName: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   filterCount: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   sourceForm: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, '& > input': { flex: '1 1 auto', minWidth: 0 } }),
+  // The preview of the drafted address: what it lists, then the button that saves it (registries.md R3).
+  sourcePreview: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  sourceCheck: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  sourcePreviewActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, phone: { minHeight: '44px' } }),
   sourceError: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs' }),
   // The Filters button: only where the column does not fit (a narrow pane, a phone).
   filtersButton: css.class({ display: 'none', paneNarrow: { display: 'inline-flex' }, phone: { display: 'inline-flex' } }),
@@ -929,7 +1043,7 @@ const switchButton = (h: Html.H<DiscoverMessage>, entry: MarketEntry, options: {
       .attr('aria-label', `${label} ${entry.name}`)
       .attr('aria-disabled', options.pending ? 'true' : 'false')
       .class(`${buttonClasses.secondarySm} ${styles.cardSwitch}`)
-      .on('click', DiscoverMessage.Install({ id: entry.id, source: entry.install, grant: [] }))
+      .on('click', DiscoverMessage.Install({ id: entry.id, source: entry.install, path: entry.path, grant: [], integrity: entry.integrity }))
       .children(label)
   }
   const enable = !isOn(entry)
@@ -1111,9 +1225,13 @@ const stateGroups = [
   { key: 'available', title: 'Not installed' },
 ] as const
 
-/** The groups the plugins fall in: one unnamed group, their first category (in the catalog's order), or their state. */
+/** The groups the plugins fall in: one unnamed group, their first category (in the catalog's order), their state, or the registry that lists them. */
 const groupsOf = (model: DiscoverModel, visible: ReadonlyArray<MarketEntry>) => {
   if (model.group === 'state') return stateGroups.map(group => ({ ...group, entries: visible.filter(entry => stateKeyOf(entry) === group.key) }))
+  if (model.group === 'registry')
+    return [...new Set(visible.map(registryKeyOf))]
+      .toSorted((left, right) => (left === noRegistry ? 1 : right === noRegistry ? -1 : left.localeCompare(right)))
+      .map(key => ({ key, title: registryTitle(key), entries: visible.filter(entry => registryKeyOf(entry) === key) }))
   if (model.group === 'none') return [{ key: '', title: '', entries: visible }]
   const order: ReadonlyArray<string> = PluginTag.literals
   const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length)
@@ -1187,17 +1305,37 @@ const stateKeyOf = (entry: MarketEntry): string => (entry.status === 'available'
 /** Where a plugin comes from, as the Source facet spells it. */
 const sourceKeyOf = (entry: MarketEntry): string => (entry.kind === 'index' ? 'index' : entry.kind === 'builtin' ? 'builtin' : 'installed')
 
+/** The registry a plugin came from, as the Registry facet spells it: its source name, or `none` for one no registry lists. */
+const noRegistry = 'none'
+const registryKeyOf = (entry: MarketEntry): string => entry.listedBy ?? noRegistry
+const registryTitle = (key: string) => (key === noRegistry ? 'No registry' : key)
+
 /** The facets the filter column narrows by, in the order it lists them (Steam's Narrow by … groups). */
-const filterFacets = ['categories', 'states', 'sources', 'badges'] as const
+const filterFacets = ['categories', 'states', 'sources', 'registries', 'badges'] as const
 type FilterFacet = (typeof filterFacets)[number]
 
 const isFilterFacet = (value: string): value is FilterFacet => filterFacets.some(facet => facet === value)
 
-const facetTitles = { categories: 'Category', states: 'State', sources: 'Source', badges: 'Badges' } as const satisfies Record<FilterFacet, string>
+const facetTitles = { categories: 'Category', states: 'State', sources: 'Source', registries: 'Registry', badges: 'Badges' } as const satisfies Record<
+  FilterFacet,
+  string
+>
 
 /** The boxes this panel has picked, per facet: the one value every count and the grid read. */
 type FilterValues = Readonly<Record<FilterFacet, ReadonlyArray<string>>>
-const pickedOf = (model: DiscoverModel) => ({ categories: model.categories, states: model.states, sources: model.sources, badges: model.badges })
+const pickedOf = (model: DiscoverModel) => ({
+  categories: model.categories,
+  states: model.states,
+  sources: model.sources,
+  registries: model.registries,
+  badges: model.badges,
+})
+
+/**
+ * Whether one Registry box is worth a row: the facets list it only when two registries or a plugin no registry lists are
+ * on screen, so a single default catalog adds no group that repeats the Source facet.
+ */
+const showsRegistries = (model: DiscoverModel) => model.catalogs.length > 1 || model.entries.some(entry => entry.listedBy === null)
 
 const badgeMatches = (value: string, entry: MarketEntry) => badgeFacets.some(badge => badge.key === value && badge.matches(entry))
 
@@ -1210,6 +1348,7 @@ const facetPasses = (facet: FilterFacet, values: ReadonlyArray<string>, entry: M
   if (facet === 'categories') return values.some(value => entry.tags.some(tag => tag === value))
   if (facet === 'states') return values.includes(stateKeyOf(entry))
   if (facet === 'sources') return values.includes(sourceKeyOf(entry))
+  if (facet === 'registries') return values.includes(registryKeyOf(entry))
   return values.some(value => badgeMatches(value, entry))
 }
 
@@ -1225,6 +1364,7 @@ const optionValuesOf = {
   categories: entry => entry.tags,
   states: entry => [stateKeyOf(entry)],
   sources: entry => [sourceKeyOf(entry)],
+  registries: entry => [registryKeyOf(entry)],
   badges: entry => badgeFacets.filter(badge => badge.matches(entry)).map(badge => badge.key),
 } satisfies Record<FilterFacet, (entry: MarketEntry) => ReadonlyArray<string>>
 
@@ -1238,6 +1378,10 @@ const facetOptions = (model: DiscoverModel, facet: FilterFacet): ReadonlyArray<{
     return stateGroups.filter(group => model.entries.some(entry => stateKeyOf(entry) === group.key)).map(group => ({ key: group.key, title: group.title }))
   if (facet === 'sources')
     return sourceGroups.filter(group => model.entries.some(entry => sourceKeyOf(entry) === group.key)).map(group => ({ key: group.key, title: group.title }))
+  if (facet === 'registries')
+    return [...new Set(model.entries.map(registryKeyOf))]
+      .toSorted((left, right) => (left === noRegistry ? 1 : right === noRegistry ? -1 : left.localeCompare(right)))
+      .map(key => ({ key, title: registryTitle(key) }))
   if (facet === 'badges') return badgeFacets.filter(badge => model.entries.some(badge.matches)).map(badge => ({ key: badge.key, title: badge.title }))
   const totals = new Map<PluginTag, number>()
   for (const entry of model.entries) for (const tag of entry.tags) if (isPluginTag(tag)) totals.set(tag, (totals.get(tag) ?? 0) + 1)
@@ -1294,20 +1438,60 @@ const filterColumn = (h: Html.H<DiscoverMessage>, model: DiscoverModel, place: {
                 .on('click', DiscoverMessage.FiltersCleared())
                 .children('Clear'),
           ),
-      ...filterFacets.map(facet =>
-        h.div
-          .key(facet)
-          .class(styles.filterGroup)
-          .attr('data-filter-group', facet)
-          .children(
-            h.h3.class(styles.filterGroupTitle).children(facetTitles[facet]),
-            ...facetOptions(model, facet).map(option => filterOption(h, model, facet, { ...option, count: optionCount(model, facet, option.key) })),
-          ),
-      ),
+      ...filterFacets
+        .filter(facet => facet !== 'registries' || showsRegistries(model))
+        .map(facet =>
+          h.div
+            .key(facet)
+            .class(styles.filterGroup)
+            .attr('data-filter-group', facet)
+            .children(
+              h.h3.class(styles.filterGroupTitle).children(facetTitles[facet]),
+              ...facetOptions(model, facet).map(option => filterOption(h, model, facet, { ...option, count: optionCount(model, facet, option.key) })),
+            ),
+        ),
       catalogsGroup(h, model),
     )
 
 const sourceGlyphs = { fresh: '●', stale: '◐', unreachable: '○' } as const satisfies Record<MarketSourceStatus['state'], string>
+
+/**
+ * What adding the drafted address would bring, in a person's words: the count, the new plugins, the ones an earlier
+ * source or the installation already provides; or why the address answered nothing.
+ */
+const sourceCheckLine = (check: MarketSourceCheck): string => {
+  const source = check.source
+  if (source.state !== 'fresh') return source.detail ?? `${source.url} did not answer.`
+  const plugins = `${source.releases} ${source.releases === 1 ? 'plugin' : 'plugins'}`
+  const arriving = check.adds.length === 0 ? 'nothing new' : `${check.adds.length} new`
+  const shadowed = check.shadowed.length === 0 ? '' : ` · ${check.shadowed.length} already listed`
+
+  return `${source.name}: ${plugins} · ${arriving}${shadowed}`
+}
+
+/** The preview of the drafted address and the press that saves it; a source that answered nothing can still be added. */
+const sourcePreview = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
+  const drafted = model.sourceCheck
+  if (drafted === null) return null
+  const reachable = drafted.check.source.state === 'fresh'
+
+  return h.div
+    .attr('id', 'discover-source-check')
+    .attr('role', 'status')
+    .class(styles.sourcePreview)
+    .children(
+      h.p.class(styles.sourceCheck).children(sourceCheckLine(drafted.check)),
+      h.div.class(styles.sourcePreviewActions).children(
+        h.button
+          .attr('type', 'button')
+          .attr('disabled', model.sourceBusy ? '' : undefined)
+          .class(buttonClasses.primarySm)
+          .on('click', DiscoverMessage.SourceAdded())
+          .children(reachable ? 'Add registry' : 'Add anyway'),
+        h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DiscoverMessage.SourceCancelled()).children('Cancel'),
+      ),
+    )
+}
 
 /**
  * The catalogs Discover reads (JetBrains' Manage Plugin Repositories, Homebrew's taps): one row each with its state and
@@ -1331,7 +1515,17 @@ const catalogsGroup = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
           .children(
             h.span.attr('aria-hidden', 'true').class(styles.filterCount).children(sourceGlyphs[source.state]),
             h.span.class(styles.filterName).children(source.name),
+            // What arrived since the copy this fetch replaced, then the count it lists now.
+            source.new > 0 && h.span.attr('data-catalog-new', String(source.new)).class(styles.filterCount).children(`+${source.new}`),
             h.span.class(styles.filterCount).children(String(source.releases)),
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', `Refresh catalog ${source.name}`)
+              .attr('data-catalog-refresh', '')
+              .attr('disabled', model.sourceBusy ? '' : undefined)
+              .class(buttonClasses.ghostSm)
+              .on('click', DiscoverMessage.SourceRefreshed({ source: source.name }))
+              .children('↻'),
             h.button
               .attr('type', 'button')
               .attr('aria-label', `Remove catalog ${source.name}`)
@@ -1361,6 +1555,7 @@ const catalogsGroup = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
             .children('Add'),
         ),
       model.sourceError !== '' && h.p.attr('role', 'alert').class(styles.sourceError).children(model.sourceError),
+      sourcePreview(h, model),
     )
 
 /**
@@ -1411,7 +1606,7 @@ const grantView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
         h.button
           .attr('type', 'button')
           .class(buttonClasses.primarySm)
-          .on('click', DiscoverMessage.Install({ id: grant.id, source: grant.source, grant: grant.missing }))
+          .on('click', DiscoverMessage.Install({ id: grant.id, source: grant.source, path: grant.path, grant: grant.missing, integrity: grant.integrity }))
           .children('Allow and install'),
         h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DiscoverMessage.GrantCancelled()).children('Cancel'),
       ),
@@ -1517,6 +1712,7 @@ const displayMenu = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
               { value: 'none', label: 'No groups' },
               { value: 'category', label: 'By category' },
               { value: 'state', label: 'By state' },
+              { value: 'registry', label: 'By registry' },
             ],
           },
           onEmit: { Changed: ({ value }) => DiscoverMessage.GroupPicked({ group: value }) },
@@ -1949,7 +2145,7 @@ const settled = <R, L>($: Component.Step<DiscoverModel, DiscoverMessage, typeof 
 
 const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events: IslandEvents })
 
-const groupOf = (value: string): DiscoverModel['group'] => (value === 'category' || value === 'state' ? value : 'none')
+const groupOf = (value: string): DiscoverModel['group'] => (value === 'category' || value === 'state' || value === 'registry' ? value : 'none')
 
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
@@ -1966,6 +2162,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       categories: [],
       states: [],
       sources: [],
+      registries: [],
       badges: [],
       filters: false,
       layout: 'grid',
@@ -1975,6 +2172,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       catalogs: [],
       sourceDraft: '',
       sourceError: '',
+      sourceCheck: null,
       sourceBusy: false,
       grant: null,
       selected: null,
@@ -2024,7 +2222,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       return withThumbs($.evolve(patch).run(discoverUrl.save(patch)))
     },
     FiltersCleared: $ => {
-      const empty = { categories: [], states: [], sources: [], badges: [] } satisfies FilterValues
+      const empty = { categories: [], states: [], sources: [], registries: [], badges: [] } satisfies FilterValues
       return withThumbs($.evolve({ ...empty, query: '' }).run(discoverUrl.save({ ...empty, q: '' })))
     },
     FiltersOpened: ($, { open }) => $.evolve({ filters: open }),
@@ -2057,8 +2255,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
       return withThumbs($.evolve({ selected: null, gallery: null, notice: null }).run(discoverUrl.save({ plugin: '' }, 'push')))
     },
     // The panel's URL state as it opens, or as Back and Forward left it: the open plugin's page is a place a link names.
-    ReadUrl: ($, { plugin: id, q, layout, group, size, categories, states, sources, badges }) => {
-      const filtered = $.evolve({ query: q, layout, group, size, categories, states, sources, badges })
+    ReadUrl: ($, { plugin: id, q, layout, group, size, categories, states, sources, registries, badges }) => {
+      const filtered = $.evolve({ query: q, layout, group, size, categories, states, sources, registries, badges })
       if (id === ($.model.selected ?? '')) return withThumbs(filtered)
       const next = filtered.evolve({ selected: id === '' ? null : id, gallery: null, notice: null, anatomy: null, impact: null, detailError: '' })
       return id === ''
@@ -2103,8 +2301,8 @@ export const DiscoverNoDeps = DiscoverDef.make({
     // A badge or a category pressed on a plugin's page: back to the grid narrowed to it, the other facets cleared.
     FacetOpened: ($, { facet }) => {
       const picked = isPluginTag(facet)
-        ? ({ categories: [facet], states: [], sources: [], badges: [] } satisfies FilterValues)
-        : ({ categories: [], states: [], sources: [], badges: [facet] } satisfies FilterValues)
+        ? ({ categories: [facet], states: [], sources: [], registries: [], badges: [] } satisfies FilterValues)
+        : ({ categories: [], states: [], sources: [], registries: [], badges: [facet] } satisfies FilterValues)
       toTop()
       return withThumbs(
         $.evolve({ selected: null, gallery: null, notice: null, query: '', ...picked }).run(discoverUrl.save({ ...picked, plugin: '', q: '' }, 'push')),
@@ -2115,13 +2313,19 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Install: ($, args) => ($.model.pending === null ? $.evolve({ pending: args.id, grant: null, notice: null }).run(InstallFromIndex.make(args)) : $),
     AskedGrant: ($, grant) => $.evolve({ pending: null, grant }),
     GrantCancelled: $ => $.evolve({ grant: null }),
-    SourceDrafted: ($, { url }) => $.evolve({ sourceDraft: url, sourceError: '' }),
+    SourceDrafted: ($, { url }) => $.evolve({ sourceDraft: url, sourceError: '', sourceCheck: null }),
     SourceAdded: $ =>
       $.model.sourceBusy || $.model.sourceDraft.trim() === ''
         ? $
-        : $.evolve({ sourceBusy: true, sourceError: '' }).run(WriteSource.make({ add: $.model.sourceDraft.trim() })),
+        : $.model.sourceCheck?.url === $.model.sourceDraft.trim()
+          ? $.evolve({ sourceBusy: true, sourceError: '' }).run(WriteSource.make({ add: $.model.sourceDraft.trim() }))
+          : $.evolve({ sourceBusy: true, sourceError: '', sourceCheck: null }).run(CheckSource.make({ url: $.model.sourceDraft.trim() })),
+    SourceChecked: ($, { url, check }) => $.evolve({ sourceBusy: false, sourceError: '', sourceCheck: { url, check } }),
+    SourceCheckFailed: ($, { message }) => $.evolve({ sourceBusy: false, sourceError: message, sourceCheck: null }),
+    SourceCancelled: $ => $.evolve({ sourceCheck: null, sourceError: '' }),
     SourceRemoved: ($, { source }) => ($.model.sourceBusy ? $ : $.evolve({ sourceBusy: true, sourceError: '' }).run(WriteSource.make({ remove: source }))),
-    SourcesWritten: $ => $.evolve({ sourceBusy: false, sourceDraft: '' }).run(LoadCatalog.make({ refresh: false })),
+    SourceRefreshed: ($, { source }) => ($.model.sourceBusy ? $ : $.evolve({ sourceBusy: true, sourceError: '' }).run(RefreshSource.make({ source }))),
+    SourcesWritten: $ => $.evolve({ sourceBusy: false, sourceDraft: '', sourceCheck: null }).run(LoadCatalog.make({ refresh: false })),
     SourceFailed: ($, { message }) => $.evolve({ sourceBusy: false, sourceError: message }),
   },
   // The open plugin's page is a place a link can name, so Back and Forward are that choice again; a tab shown again
@@ -2158,7 +2362,9 @@ const Discover = DiscoverNoDeps.pipe(
       LoadShot.layer,
       Toggle.layer,
       InstallFromIndex.layer,
+      CheckSource.layer,
       WriteSource.layer,
+      RefreshSource.layer,
       ExpireToast.layer,
       ConfirmCatalog.layer,
     ],

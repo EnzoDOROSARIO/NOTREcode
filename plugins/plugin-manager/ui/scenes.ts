@@ -129,6 +129,8 @@ const market = (id: string, extra: Partial<MarketEntry>): MarketEntry => ({
   features: [],
   screenshots: [],
   install: null,
+  path: null,
+  integrity: null,
   signature: null,
   signer: null,
   listedBy: null,

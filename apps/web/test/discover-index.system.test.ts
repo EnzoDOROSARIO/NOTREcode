@@ -3,7 +3,7 @@ import { KeyIdentities } from '@notrecode/federation/identity'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
 import * as SecureRandom from 'effect/crypto/SecureRandom'
 import * as Signature from 'effect/crypto/Signature'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -189,11 +189,37 @@ describe('web: Discover with the public catalog', () => {
             ['team', JSON.stringify(team)],
             ['community', JSON.stringify(community)],
           ])
+          /** Releases the team catalog starts listing after the first read, so a refresh has something to report. */
+          const arrived = yield* Ref.make<ReadonlyArray<string>>([])
           yield* server.serve(
-            Effect.map(HttpServerRequest.HttpServerRequest, request => {
-              const body = bodies.get(request.url.split('/')[1] ?? '')
-              return body === undefined ? HttpServerResponse.text('down', { status: 503 }) : HttpServerResponse.text(body, { contentType: 'application/json' })
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest
+              const key = request.url.split('/')[1] ?? ''
+              const body = bodies.get(key)
+              if (body === undefined) return HttpServerResponse.text('down', { status: 503 })
+              if (key !== 'team') return HttpServerResponse.text(body, { contentType: 'application/json' })
+              const team = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ plugins: Schema.Array(Schema.Json) })))(body)
+              if (Option.isNone(team)) return HttpServerResponse.text('not a catalog', { status: 500 })
+              const added = (yield* Ref.get(arrived)).map(id => release(id, id, `${id}.`))
+
+              return HttpServerResponse.text(JSON.stringify({ version: 1, ...team.value, plugins: [...team.value.plugins, ...added] }), {
+                contentType: 'application/json',
+              })
             }),
+          )
+          // A second registry on another host name, so the own host's catalog (named after the host) takes it too.
+          const extraServer = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+          const extraBase = HttpServer.formatAddress(extraServer.address).replace('127.0.0.1', 'localhost')
+          yield* extraServer.serve(
+            Effect.map(HttpServerRequest.HttpServerRequest, () =>
+              HttpServerResponse.text(
+                JSON.stringify({
+                  version: 1,
+                  plugins: [release('budgeter', 'Budgeter', 'A budget for every agent run, with a warning before it runs out.')],
+                }),
+                { contentType: 'application/json' },
+              ),
+            ),
           )
           const { paths, open, pageErrors } = yield* openSession('[]')
           let configured = false
@@ -224,21 +250,55 @@ describe('web: Discover with the public catalog', () => {
             // Not installed: the releases only the catalogs list, each card naming the catalog it comes from.
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
             yield* Effect.promise(() => page.locator('[data-filter-option="available"]:visible').first().click())
+            // The Registry facet points at one catalog: only the plugins it lists stay, and the URL says so.
+            yield* seeVisible(page, '[data-filter-option="team"]:visible')
+            yield* Effect.promise(() => page.locator('[data-filter-group="registries"]:visible [data-filter-option="team"]').first().click())
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
-            yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"]')
+            yield* Effect.promise(() =>
+              page.waitForURL(url => url.href.includes('registries=team') && url.href.includes('states=available'), { timeout: 10_000 }),
+            )
+            yield* seeVisible(page, '#discover-plugins li[data-plugin="linear-sync"]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#discover-plugins li[data-plugin="sentry-triage"]').count()), 0)
             yield* shoot('01-cards')
+            // Clearing the box brings the other catalog's plugin back.
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
+            yield* Effect.promise(() => page.locator('[data-filter-group="registries"]:visible [data-filter-option="team"]').first().click())
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-part="discover-sheet-apply"]').click())
+            yield* Effect.promise(() => page.waitForURL(url => !url.href.includes('registries='), { timeout: 10_000 }))
+            yield* seeVisible(page, '#discover-plugins li[data-plugin="sentry-triage"]')
             if (viewport.touch === true) yield* Effect.promise(() => page.locator('#discover-filters-toggle').click())
             const catalogs = page.locator('[data-filter-group="catalogs"]:visible').first()
             if (viewport.touch !== true) {
-              // A third source that does not answer: one quiet row and one line above the grid, never a failed page.
+              // A registry is previewed before it is saved: the count, the new ids, then the press that adds it.
+              yield* Effect.promise(() => catalogs.locator('#discover-catalog-url').fill(`${extraBase}/notrecode.catalog.json`))
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add', exact: true }).click())
+              yield* seeVisible(page, '#discover-source-check', 15_000)
+              const preview = yield* Effect.promise(() => page.locator('#discover-source-check').textContent())
+              assert.match(preview ?? '', /localhost: 1 plugin · 1 new/u)
+              yield* Effect.promise(() => page.locator('#discover-source-check').scrollIntoViewIfNeeded())
+              yield* shoot('02-preview')
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add registry' }).click())
+              yield* seeVisible(page, '[data-catalog-source="localhost"][data-catalog-state="fresh"]', 15_000)
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Remove catalog localhost' }).click())
+              yield* Effect.promise(() => page.locator('[data-catalog-source="localhost"]').waitFor({ state: 'detached', timeout: 15_000 }))
+              // A third source that does not answer: the preview says why, and adding it anyway is a deliberate press.
               yield* Effect.promise(() => catalogs.locator('#discover-catalog-url').fill(`${base}/mirror/notrecode.catalog.json`))
-              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add' }).click())
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add', exact: true }).click())
+              yield* seeVisible(page, '#discover-source-check', 15_000)
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Add anyway' }).click())
               yield* seeVisible(page, '[data-catalog-source="127.0.0.1"][data-catalog-state="unreachable"]', 15_000)
               yield* seeVisible(page, '#discover-index')
             }
             yield* seeVisible(page, '[data-catalog-source="team"]:visible')
             yield* Effect.promise(() => catalogs.scrollIntoViewIfNeeded())
             yield* shoot('02-catalogs')
+            if (viewport.touch !== true) {
+              // One catalog refreshes on its own, and the row says what arrived since the copy it replaced.
+              yield* Ref.set(arrived, ['budgeter'])
+              yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Refresh catalog team' }).click())
+              yield* seeVisible(page, '[data-catalog-source="team"] [data-catalog-new="1"]', 15_000)
+              yield* shoot('03-arrived')
+            }
             if (viewport.touch !== true) {
               yield* Effect.promise(() => catalogs.getByRole('button', { name: 'Remove catalog 127.0.0.1' }).click())
               yield* Effect.promise(() => page.locator('[data-catalog-source="127.0.0.1"]').waitFor({ state: 'detached', timeout: 15_000 }))
