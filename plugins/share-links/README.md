@@ -65,9 +65,9 @@ counted as views.
 | `shareLinks.revoke` | mutation | `notre share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
 | `shareLinks.open`   | mutation | — (`Internal`)                                                                               | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
 
-Recorded output: [apps/cli/artifacts/share-links-create.txt](../../apps/cli/artifacts/share-links-create.txt),
-[share-links-list.txt](../../apps/cli/artifacts/share-links-list.txt),
-[share-links-revoke.txt](../../apps/cli/artifacts/share-links-revoke.txt) (the recordings replace real tokens with
+Recorded output: [plugins/share-links/artifacts/share-links-create.txt](../../plugins/share-links/artifacts/share-links-create.txt),
+[share-links-list.txt](../../plugins/share-links/artifacts/share-links-list.txt),
+[share-links-revoke.txt](../../plugins/share-links/artifacts/share-links-revoke.txt) (the recordings replace real tokens with
 `msl_<token>`).
 
 ## Configuration (`plugins.builtin.share-links.config`)
@@ -147,9 +147,9 @@ against one throwaway scratch instance (`node verification/src/scratch/main.ts u
 thread with two messages, links made by `notre share-links create`); the token is shown once and never written to the
 repository.
 
-| ![](../../apps/web/artifacts/share-links-desktop-01-page.png)       | ![](../../apps/web/artifacts/share-links-phone-01-page.png)       |
+| ![](../../plugins/share-links/artifacts/share-links-desktop-01-page.png)       | ![](../../plugins/share-links/artifacts/share-links-phone-01-page.png)       |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/share-links-desktop-02-passphrase.png) | ![](../../apps/web/artifacts/share-links-phone-02-passphrase.png) |
+| ![](../../plugins/share-links/artifacts/share-links-desktop-02-passphrase.png) | ![](../../plugins/share-links/artifacts/share-links-phone-02-passphrase.png) |
 
 At 390 px neither page overflows (`scrollWidth` 390) and the passphrase input and Open button are 44 px tall.
 
