@@ -2,6 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
 import { localConnection } from '@notrecode/sdk'
 import { processOperations, type Process, processesList, processesLogs } from '@notrecode/processes/contracts'
 import { workspaceOperations, type Workspace, workspacesDiff, workspacesList } from '@notrecode/workspace-jj/contracts'
@@ -83,6 +85,19 @@ const doctorReport: typeof installationDoctor.output.Type = {
   ],
 }
 
+/**
+ * What this fixture serves, marked as exposed: a plugin that is off lists no tools, and the workspace builtin ships off in
+ * the standard profile (composition wave 6c moved its rows behind `whenLoaded`), so the `/` rows this test presses come
+ * from the plugin that answers them, not from the builtin's catalog.
+ */
+const servedExposures: ReadonlyArray<Exposure> = [
+  { _tag: 'Tool', operation: 'workspaces.list' },
+  { _tag: 'Tool', operation: 'workspaces.diff' },
+  { _tag: 'Tool', operation: 'processes.list' },
+  { _tag: 'Tool', operation: 'processes.logs' },
+  { _tag: 'Tool', operation: 'installation.doctor' },
+]
+
 /** The real contracts, with implementations that answer the samples above and record which thread or log was asked for. */
 const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, logs: Ref.Ref<number>) => {
   const record = (operation: string, input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
@@ -91,6 +106,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, logs: Ref.Ref<number>) => 
     version: '0.1.0',
     operations: [...workspaceOperations, ...processOperations],
     setup: Effect.succeed([
+      whenLoaded(exposeTools({ name: 'result-fixture', entries: servedExposures })),
       contribute(workspacesList).impl({ name: 'result-fixture', run: () => Effect.succeed([workspace('t-1')]) }),
       contribute(workspacesDiff).impl({
         name: 'result-fixture',
