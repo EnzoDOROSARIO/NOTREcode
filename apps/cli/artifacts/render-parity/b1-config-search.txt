@@ -85,6 +85,9 @@ carrier-lan.bindAddr               (plugin default)       default
 chat-bridge.relayUrl               (plugin default)       default
   The Cloudflare chat-bridge Worker the relay transport dials, e.g.
   https://notrecode-chat-bridge.<account>.workers.dev.
+compute-microvm.engines            (plugin default)       default
+  The isolation engines to consider, in order of preference; the first one the
+  host supports wins. Default strongest first.
 config.enabled                     true                   default
   Load the config plugin. Settings registry:
   config.get/set/unset/diff/search/schema, export and import, and named user
@@ -154,10 +157,11 @@ webmcp.origins                     (plugin default)       default
   Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*`
   matches any port). Replaces the defaults: loopback, and the origins this
   installation serves (server.host:server.port, a wildcard bind’s LAN addresses,
-  federation.publicUrl). Add a hosted or foreign origin here.
+  plugins.builtin.federation.config.publicUrl). Add a hosted or foreign origin
+  here.
 whiteboard.enabled                 false                  default
   Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
   agents draw shapes, text and arrows, read boards back and export PNG/SVG
   (whiteboard.*).
-45 settings found
+46 settings found
 
