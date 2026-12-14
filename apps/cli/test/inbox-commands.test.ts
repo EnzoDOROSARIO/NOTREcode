@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { renderOutput, RenderSpec } from '@notrecode/runtime-contracts/render'
-import { entries as inboxRows } from '../../../plugins/inbox/src/exposures.ts'
+import { entries as inboxRows } from '@notrecode/inbox/exposures'
 import { harnessExposures } from '../../../plugins/mcp/src/harness-exposures.ts'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'

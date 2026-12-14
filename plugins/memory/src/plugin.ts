@@ -1,4 +1,7 @@
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { entries as catalogRows } from './exposures.ts'
 import { memorySettingsSection } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { principalOf } from '@notrecode/kernel/delegation'
@@ -307,6 +310,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         })
 
       return [
+        // The harness catalog's rows moved here (composition wave 6c): `defaults: true` keeps `mcp.defaultExposures: false` dropping them.
+        whenLoaded(exposeTools({ name: 'memory-catalog', defaults: true, entries: catalogRows })),
         DecisionCallers.declare({
           plugin: 'memory',
           callers: [

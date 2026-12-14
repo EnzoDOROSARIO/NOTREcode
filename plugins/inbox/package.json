@@ -15,7 +15,8 @@
     "./ui/notifications": "./src/ui/notifications.ts",
     "./ui/push": "./src/ui/push.ts",
     "./ui/row-badge": "./src/ui/row-badge.ts",
-    "./tui/inbox": "./src/tui/inbox.ts"
+    "./tui/inbox": "./src/tui/inbox.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

@@ -274,53 +274,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'presence.get',
     reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
   },
-  // What runs elsewhere: the read the Elsewhere panel and the TUI `/elsewhere` screen already call, offered as is. It
-  // carries no `probe` default of its own (the schema's optional field is the caller's explicit ask) and no wider grant
-  // than the operation's own guard: `harness.peers`, the admin-only read behind the peer names, stays unexposed.
-  // Its render is the `notre status` Elsewhere block: one line per place, each naming the command that lists the rest, and a
-  // closing line that keeps "not checked" (`runs: null`) apart from "nothing runs" (`runs: []`).,,,,,,,,
-  // A retry that ends `failed` again (a turn whose delivery is uncertain starts nothing) exits non-zero with its reason.,,
-  // The workflow inspector's data: `notre runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.,,,,
-  // Reproducible run records and deterministic replay: `notre runs record|replay|diff-records`, MCP tools, palette actions.,,,,,,,
-  // The inbox reads add a rendering to the default entry (catalog.ts), which owns the command's path and aliases: the
-  // later entry's fields win, so one declaration names the command and the other says how a terminal shows it.
-  {
-    _tag: 'Tool',
-    operation: 'inbox.list',
-    render: {
-      _tag: 'Table',
-      rows: 'items',
-      columns: [
-        { label: 'ID', value: '{id}' },
-        { label: 'KIND', value: '{kind|map:needsApproval=needs approval}' },
-        // Who asks leads the row, as the web row's reason does (`codex asked you: Which style?`).
-        { label: 'TITLE', value: '[[{reason}: ]]{title}' },
-      ],
-      empty: 'nothing unread; `notre inbox --status all` shows the items already read.',
-      after: [
-        // A row waiting on a tool whose plugin declares its answers (a question's Answer and Skip): one copyable line each.
-        { each: 'items', lines: [{ each: 'answers', lines: ['[[{id|head:8}  {label}: {cli}]]'] }] },
-        '[[{@count|unless:0} item(s) · `notre inbox read <id>` marks it read, `notre inbox read-all` all]]',
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'inbox.counts',
-    render: {
-      _tag: 'Text',
-      lines: ['unread        {unread}', 'needs you     {needsYou}', '[[unseen        {unseen}]]', '', { each: 'byKind', lines: ['{kind|pad:14}{unread}'] }],
-    },
-  },
-  { _tag: 'Tool', operation: 'inbox.markRead', render: { _tag: 'Text', lines: ['marked {marked} read'] } },
-  { _tag: 'Tool', operation: 'inbox.markAllRead', render: { _tag: 'Text', lines: ['marked {marked} read'] } },
-  { _tag: 'Tool', operation: 'inbox.get' },
-  { _tag: 'Tool', operation: 'inbox.act', cli: { positional: ['id', 'action'] }, render: { _tag: 'Text', lines: ['Action applied.'] } },
-  { _tag: 'Tool', operation: 'inbox.markSeen' },
-  { _tag: 'Tool', operation: 'inbox.markUnread' },
-  { _tag: 'Tool', operation: 'inbox.archive' },
-  { _tag: 'Tool', operation: 'inbox.unarchive' },
-  { _tag: 'Tool', operation: 'inbox.snooze' },
   { _tag: 'Tool', operation: 'operations.explain' },
   { _tag: 'Tool', operation: 'operations.contracts' },
   {
@@ -730,38 +683,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [] },
     render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
   },
-  { _tag: 'Tool', operation: 'notifications.send' },
-  {
-    _tag: 'Tool',
-    operation: 'notifications.categories',
-    render: {
-      _tag: 'Text',
-      lines: [{ each: 'categories', lines: ['{id}\t{channels|join:,}\t{sound|default:(silent)}\t{title}'] }],
-    },
-  },
-  { _tag: 'Tool', operation: 'notifications.route' },
-  { _tag: 'Tool', operation: 'push.publicKey' },
-  { _tag: 'Tool', operation: 'push.subscribe' },
-  {
-    _tag: 'Tool',
-    operation: 'push.list',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: 'subscriptions',
-          empty: 'no push subscription for this participant; turn push on in Settings → Notifications.',
-          lines: ['{id}\t{origin}\t{label|default:-}\t{failures} failures'],
-        },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'push.unsubscribe' },
-  {
-    _tag: 'Tool',
-    operation: 'push.test',
-    render: { _tag: 'Text', lines: ['{delivered}\tdelivered\t{gone}\tgone\t{failed}\tfailed'] },
-  },
   // Agents, models and accounts.
   {
     _tag: 'Tool',
@@ -1035,92 +956,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  // Memory, prompts, instructions.
-  { _tag: 'Tool', operation: 'memory.note' },
-  {
-    _tag: 'Tool',
-    operation: 'memory.search',
-    cli: { positional: ['query'] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: [
-            '{score|fixed:3}\tn:{note.id} [{note.kind}, {note.scope}] {note.text}',
-            '\t{note.createdAt|time} · {note.project|default:(no project)}[[ · {note.tags|join}]]',
-          ],
-          empty: 'no notes matched.',
-        },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'memory.list' },
-  { _tag: 'Tool', operation: 'memory.forget', destructive: true },
-  {
-    _tag: 'Tool',
-    operation: 'memory.archive',
-    render: {
-      _tag: 'Text',
-      lines: [{ each: '', lines: ['archived n:{id} [{kind}, {scope}] {text}'] }, { status: '`notre memory unarchive --ids <id>` brings a note back.' }],
-    },
-  },
-  { _tag: 'Tool', operation: 'memory.unarchive', render: { _tag: 'Text', lines: [{ each: '', lines: ['back n:{id} [{kind}, {scope}] {text}'] }] } },
-  {
-    _tag: 'Tool',
-    operation: 'memory.propose',
-    render: {
-      _tag: 'Text',
-      lines: [
-        'proposal {id}: {title} ({source}), {items|count} change(s) waiting for review',
-        { each: 'items', lines: ['  {id}\t{action}\t{reason}'] },
-        { status: 'Review it in Settings › Memory › Review, or `notre memory apply {id} --yes` (or `--items <id>` for one).' },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'memory.clean',
-    render: {
-      _tag: 'Text',
-      lines: ['{hint}', { each: 'proposal.items', lines: ['  {id}\t{action}\t{reason}'] }],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'memory.proposals',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: [
-            '{id}\t{title} · {source} · {proposedBy.kind} {proposedBy.id} · {createdAt|time}',
-            { each: 'items', lines: ['  {id}\t{state}\t{action}\t{reason}'] },
-          ],
-          empty: 'no proposal waits for review.',
-        },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'memory.apply',
-    cli: { positional: ['proposal'] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        'applied {applied}, not applied because the note changed since {stale}',
-        { each: 'proposal.items', lines: ['  {id}\t{state}\t{action}\t{reason}'] },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'memory.dismiss',
-    cli: { positional: ['proposal'] },
-    render: { _tag: 'Text', lines: ['{title}', { each: 'items', lines: ['  {id}\t{state}\t{action}\t{reason}'] }] },
-  },
   { _tag: 'Tool', operation: 'prompts.list' },
   { _tag: 'Tool', operation: 'prompts.save' },
   { _tag: 'Tool', operation: 'prompts.remove', destructive: true },
@@ -1284,115 +1119,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  // The board (the backlog plugin marks its operations; these add the renderings and completions).
-  {
-    _tag: 'Tool',
-    operation: 'backlog.list',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: 'columns',
-          lines: [
-            '{name} ({id})',
-            {
-              each: 'items',
-              where: { field: 'status', equals: '{id}' },
-              lines: [
-                '  b:{id}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t[[!{attention|unless:none}]]{attention|unless:none|missing:-}\t{title}',
-              ],
-              empty: '  -',
-            },
-          ],
-        },
-        { status: '{items|count} item(s); `notre backlog get <id>` shows one, `notre backlog move <id> --status <column>` moves it.' },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.get',
-    complete: { id: { list: 'backlog.list', rows: 'items' } },
-    render: {
-      _tag: 'Text',
-      lines: [
-        'b:{item.id}  {item.title}',
-        '{item.status} · {item.priority|unless:none|default:no priority} · {item.claim.holder.id|default:unclaimed}[[ · ! {item.attention|unless:none}[[: {item.attentionNote}]]]][[ · tags {item.tags|join}]]',
-        'spent {spent.costMicros|dollars} · {spent.calls} calls · {spent.tokens} tokens[[ · last: {activity|last|pick:kind} {activity|last|pick:at|time}]]',
-        '[[children {children|join}]]',
-        '[[\n{item.body}]]',
-        { each: 'comments', lines: ['', '{author.id} · {at|time}', '{body}'] },
-      ],
-    },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.move',
-    complete: { id: { list: 'backlog.list', rows: 'items' }, status: { list: 'backlog.list', rows: 'columns' } },
-    render: { _tag: 'Text', lines: ['b:{id} → {status}[[ (revision {revision})]]'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.capture',
-    render: { _tag: 'Text', lines: [{ each: '', lines: ['b:{id}\t{status}\t{title}'] }] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.triage',
-    complete: { ids: { list: 'backlog.list', rows: 'items' } },
-    render: { _tag: 'Text', lines: [{ each: '', lines: ['b:{id}\t{outcome}\t{reason}'], empty: 'the inbox is empty' }] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.reorder',
-    complete: { ids: { list: 'backlog.list', rows: 'items' }, after: { list: 'backlog.list', rows: 'items' } },
-    render: { _tag: 'Text', lines: [{ each: '', lines: ['b:{id}\t{status}\t{title}'], empty: 'already in that order' }] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.sync',
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: [
-            '{source}\timported {imported|count} · updated {updated|count} · pushed {pushed|count} · flagged {flagged|count}[[ · error: {error}]]',
-            { each: 'flagged', lines: ['  b:{id}\t{reason}'] },
-          ],
-          empty: 'no tracker configured; add one under plugins.builtin.backlog.config.sources.',
-        },
-      ],
-    },
-  },
-  // Dogfooding ([verification/README.md](../../../verification/README.md#dogfooding-a-pass)): these printed the whole item as JSON, and `start` named no next step.
-  { _tag: 'Tool', operation: 'backlog.create', render: { _tag: 'Text', lines: [backlogItemLine] } },
   ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
     _tag: 'Tool',
     operation,
     complete: { id: { list: 'backlog.list', rows: 'items' } },
     render: { _tag: 'Text', lines: [backlogItemLine] },
   })),
-  {
-    _tag: 'Tool',
-    operation: 'backlog.comment',
-    complete: { id: { list: 'backlog.list', rows: 'items' } },
-    render: { _tag: 'Text', lines: ['commented on b:{item} as {author.id}'] },
-  },
-  {
-    _tag: 'Tool',
-    operation: 'backlog.start',
-    complete: { id: { list: 'backlog.list', rows: 'items' } },
-    render: {
-      _tag: 'Text',
-      lines: [
-        'b:{item.id} {item.status}: run {runId} on thread {threadId}',
-        '[[workspace {workspace}]]',
-        { status: 'next: `notre runs show {runId}` (a parked run: `notre runs approve {runId}`), then `notre review list` (review gate: {reviewMode})' },
-      ],
-    },
-  },
-  { _tag: 'Tool', operation: 'backlog.remove', complete: { id: { list: 'backlog.list', rows: 'items' } } },
   // MCP servers and events: `notre mcp list|refresh` are the names people know; `notre mcp servers …` stays an alias.
   {
     _tag: 'Tool',
@@ -1660,8 +1392,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
   { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
-  { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
-  { _tag: 'Internal', operation: 'backlog.watch', reason: 'subscription: the board follows it; backlog.list is the exposed read' },
   {
     _tag: 'Internal',
     operation: 'events.watch',
@@ -1703,24 +1433,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
-  { _tag: 'Internal', operation: 'memory.digest', reason: 'prompt assembly for the agent loop; memory.search and memory.list are the exposed reads' },
-  { _tag: 'Internal', operation: 'backlog.tracker.fetch', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
-  { _tag: 'Internal', operation: 'backlog.tracker.push', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
   { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
   { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
   { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
   { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
   { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
-  {
-    _tag: 'Internal',
-    operation: 'inbox.readCommitted',
-    reason: 'internal to the inbox plugin: the reads it committed, settled by finalize taps; inbox.markRead is the exposed write',
-  },
-  { _tag: 'Internal', operation: 'notifications.deliver', reason: 'internal to the inbox plugin: delivery channels observe it' },
-  { _tag: 'Internal', operation: 'notifications.terminal', reason: 'tool and process output carries terminal notifications into it' },
-  { _tag: 'Internal', operation: 'notify.act', reason: 'delivery seam: applies a notification action as the local event recipient' },
-  { _tag: 'Internal', operation: 'notify.publish', reason: 'producer seam: plugins publish their notification events through Notify.publish' },
-  { _tag: 'Internal', operation: 'notify.resolve', reason: 'producer seam: plugins close the notifications they published through Notify' },
   { _tag: 'Internal', operation: 'notify.reconcile', reason: 'producer seam: plugins page a snapshot of their open notifications through Notify' },
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
