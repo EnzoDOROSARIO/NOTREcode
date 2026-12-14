@@ -1,5 +1,7 @@
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import {
@@ -16,6 +18,7 @@ import {
   WhiteboardOptions,
 } from './contracts.ts'
 import { renderPng, renderSvg } from './export.ts'
+import { entries as catalogRows } from './exposures.ts'
 import { makeBoards, migrations } from './store.ts'
 import { boardsPanel } from './ui-metadata.ts'
 
@@ -35,6 +38,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
 
       const impl = { name: 'sqlite', strength: 'default' } as const
       return [
+        whenLoaded(exposeTools({ name: 'whiteboard-catalog', defaults: true, entries: catalogRows })),
         contribute(whiteboardList).impl({ ...impl, run: boards.list }),
         contribute(whiteboardRead).impl({ ...impl, run: boards.read }),
         contribute(whiteboardCreate).impl({ ...impl, run: boards.create }),
