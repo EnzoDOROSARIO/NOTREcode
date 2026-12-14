@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { type QueueConfig, QueueConfigRules } from './landing-config.ts'
+import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
@@ -82,58 +82,8 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
     ),
   )
   const env = new Map<string, string>()
-  const names = [
-    'NOTRECODE_FLEET_DIR',
-    'LANDQ_DIR',
-    'LANDQ_STATE',
-    'LANDQ_REPO',
-    'LANDQ_ORIGIN_URL',
-    'LANDQ_DELETE_LANDED',
-    'LANDQ_MAIN_CHECK',
-    'LANDQ_RETAKE_MAIN',
-    'LANDQ_STATS_CMD',
-    'LANDQ_DEPLOY_LANDER',
-    'LANDQ_DEPLOY_REPO',
-    'LANDQ_LANDERS',
-    'LANDQ_LANDER',
-    'LANDQ_LANDER_CONFIG',
-    'LANDQ_LAND_CMD',
-    'LANDQ_LANDERS_NEVER',
-    'LANDQ_HEARTBEAT',
-    'LANDQ_HEARTBEAT_STALE',
-    'LANDQ_MAX_SELECTED',
-    'LANDQ_MAX_FULL',
-    'LANDQ_MAX_BATCH_FULL',
-    'LANDQ_HEAVY_CHANGED',
-    'LANDQ_HEAVY_SELECTED',
-    'LANDQ_GRACE',
-    'LANDQ_POLL',
-    'LANDQ_BATCH',
-    'LANDQ_LANES',
-    'LANDQ_LANE_MIN_PENDING',
-    'LANDQ_LANE_SCAN',
-    'LANDQ_LANE_TRY',
-    'LANDQ_LANE_POLL',
-    'LANDQ_PROBE_TTL',
-    'LANDQ_PUSH_WAIT',
-    'LANDQ_LANE_FILES_TTL',
-    'LANDQ_MAIN_CHECK_EVERY',
-    'LANDQ_READ_TIMEOUT',
-    'LANDQ_FULL_RE',
-    'LANDQ_GUARD',
-    'LANDQ_INFRA_RETRIES',
-    'LANDQ_EXCUSE_MAX',
-    'LANDQ_EXCUSE_TTL',
-    'LANDQ_MAIN_FETCH_EVERY',
-    'LANDQ_LAND_GIT_DRIFT',
-    'LANDQ_AUTO_DEPLOY',
-    'LANDQ_REQUIRE_PUSH',
-    'LANDQ_REGATE_AFFINITY',
-    'LANDQ_HOLD_MAX',
-    'LANDQ_BATCH_SECONDS',
-  ]
-  const found = yield* Config.all(names.map(name => Config.String(name).pipe(Config.option)))
-  names.forEach((name, index) => Option.map(found[index] ?? Option.none(), value => env.set(name, value)))
+  const found = yield* Config.all(configEnvironmentNames.map(name => Config.String(name).pipe(Config.option)))
+  configEnvironmentNames.forEach((name, index) => Option.map(found[index] ?? Option.none(), value => env.set(name, value)))
   const decoded = QueueConfigRules.decode(conf, text, name => Option.fromNullishOr(env.get(name)))
   if (QueueConfigRules.problem(decoded)) {
     return yield* new LedgerUnconfigured({ message: decoded.message, hint: 'Run tooling/land-queue/setup-lander.sh --queue with the step the message names.' })

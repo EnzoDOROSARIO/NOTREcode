@@ -23,26 +23,13 @@ import {
   type ShardRun,
   type UnconnectedWorker,
 } from './shards.ts'
+import { inventory } from './inventory.ts'
 import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
 
 /** The workspace's file list as the snapshot's own file: NUL-separated paths, untracked (`.gitignore`). */
 const remoteTreeFile = '.notrecode/test-remote-files'
 
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
-
-const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root: string) {
-  const listing = yield* ChildProcess.make('jj', ['--no-pager', '--color=never', 'file', 'list', '-T', 'if(file_type == "file", path ++ "\\0")'], {
-    cwd: root,
-    stderr: 'inherit',
-  })
-  const text = yield* Stream.mkString(Stream.decodeText(listing.stdout))
-  const code = yield* listing.exitCode
-  const files = text.split('\0').filter(Boolean)
-  if (code !== 0 || !files.includes('pnpm-lock.yaml') || !files.includes('tooling/test-remote/worker.sh'))
-    return yield* new RemoteTestFailure({ message: 'cannot inventory the NOTREcode workspace', hint: 'Run this from the root of a notrecode jj workspace.' })
-
-  return files
-})
 
 /** One enrolled worker: its SSH connection stays open for the whole run, carrying the reverse tunnel its worker dials. */
 interface Connection {
@@ -252,12 +239,12 @@ const program = Effect.gen(function* () {
     return yield* runHere({ request, reason: parsed.message, root })
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
-  const inventory = yield* gitIgnoredInventory(root)
+  const files = yield* inventory(root).pipe(Effect.mapError(failure => new RemoteTestFailure({ message: failure.message, hint: failure.hint })))
   // The snapshot carries no `.jj`, and the commit `worker.sh` makes on the worker is the snapshot's own, not this
   // workspace's history, so a test that reads this tree (`no-old-product-name`) cannot ask the VCS there: the inventory
   // travels with it as one untracked file, the same `jj file list` that test runs here.
   yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
-  yield* fs.writeFileString(path.join(root, remoteTreeFile), inventory.join('\0'))
+  yield* fs.writeFileString(path.join(root, remoteTreeFile), files.join('\0'))
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-remote-' })
   const bundle = path.join(temp, 'worker.mjs')
   yield* Effect.tryPromise({
@@ -272,7 +259,7 @@ const program = Effect.gen(function* () {
     heartbeatMs: 1_000,
     minFreeDiskBytes: configured.minFreeDiskMb * 1024 * 1024,
   })
-  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: [...inventory, remoteTreeFile] })])
+  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: [...files, remoteTreeFile] })])
 
   // Every worker enrolls and joins before any shard is planned, so a machine that cannot be reached costs a message
   // instead of a shard: the plan covers the workers that answered, and no file is skipped.
@@ -299,7 +286,7 @@ const program = Effect.gen(function* () {
     ...tests.map(assignment => ({ label: testProject, assignment, job: [testProject, ...testFiles] })),
     ...(checker === undefined ? [] : [{ label: single, assignment: { workerId: checker.workerId, shard: { index: 1, total: 1 } }, job: [single] }]),
   ]
-  yield* Console.error(`[remote] ${jobs.map(job => `${job.label} on ${job.assignment.workerId}`).join(', ')}; syncing ${inventory.length} workspace paths`)
+  yield* Console.error(`[remote] ${jobs.map(job => `${job.label} on ${job.assignment.workerId}`).join(', ')}; syncing ${files.length} workspace paths`)
   const started = performance.now()
   const outcomes = yield* Effect.forEach(
     jobs,

@@ -103,6 +103,68 @@ interface ConfigProblem {
 
 type Env = (name: string) => Option.Option<string>
 
+/**
+ * Every environment variable `QueueConfigRules.decode` reads, through `env`, `value`, `positive`, `count` and `on`. The
+ * consumer copies exactly these out of its own environment before it decodes `landq.conf`; a knob read here and missing
+ * from this list is silently its default. 2026-12-14: `LANDQ_LAUNCHER` was missing, `config.launcher` read `None`, and
+ * the system tick logged "main_system_workers is set but LANDQ_LAUNCHER is unset" on every turn instead of starting
+ * `system-run`, so `main-system/reds.txt` was never written. A test reads this module's source and fails on a new knob
+ * that is not listed here.
+ */
+export const configEnvironmentNames = [
+  'LANDQ_AUTO_DEPLOY',
+  'LANDQ_BATCH',
+  'LANDQ_BATCH_SECONDS',
+  'LANDQ_DELETE_LANDED',
+  'LANDQ_DEPLOY_LANDER',
+  'LANDQ_DEPLOY_REPO',
+  'LANDQ_DIR',
+  'LANDQ_EXCUSE_MAX',
+  'LANDQ_EXCUSE_TTL',
+  'LANDQ_FULL_RE',
+  'LANDQ_GRACE',
+  'LANDQ_GUARD',
+  'LANDQ_HEARTBEAT',
+  'LANDQ_HEARTBEAT_STALE',
+  'LANDQ_HEAVY_CHANGED',
+  'LANDQ_HEAVY_SELECTED',
+  'LANDQ_HOLD_MAX',
+  'LANDQ_INFRA_RETRIES',
+  'LANDQ_LANDER',
+  'LANDQ_LANDERS',
+  'LANDQ_LANDERS_NEVER',
+  'LANDQ_LANDER_CONFIG',
+  'LANDQ_LAND_CMD',
+  'LANDQ_LAND_GIT_DRIFT',
+  'LANDQ_LANES',
+  'LANDQ_LANE_FILES_TTL',
+  'LANDQ_LANE_MIN_PENDING',
+  'LANDQ_LANE_POLL',
+  'LANDQ_LANE_SCAN',
+  'LANDQ_LANE_TRY',
+  'LANDQ_LAUNCHER',
+  'LANDQ_MAIN_CHECK',
+  'LANDQ_MAIN_CHECK_EVERY',
+  'LANDQ_MAIN_FETCH_EVERY',
+  'LANDQ_MAIN_SYSTEM_EVERY',
+  'LANDQ_MAIN_SYSTEM_LINES',
+  'LANDQ_MAX_BATCH_FULL',
+  'LANDQ_MAX_FULL',
+  'LANDQ_MAX_SELECTED',
+  'LANDQ_ORIGIN_URL',
+  'LANDQ_POLL',
+  'LANDQ_PROBE_TTL',
+  'LANDQ_PUSH_WAIT',
+  'LANDQ_READ_TIMEOUT',
+  'LANDQ_REGATE_AFFINITY',
+  'LANDQ_REPO',
+  'LANDQ_REQUIRE_PUSH',
+  'LANDQ_RETAKE_MAIN',
+  'LANDQ_STATE',
+  'LANDQ_STATS_CMD',
+  'NOTRECODE_FLEET_DIR',
+] as const
+
 const confKeys = new Set([
   'fleet',
   'state',
