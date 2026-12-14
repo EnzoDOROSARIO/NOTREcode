@@ -1,6 +1,6 @@
 ---
 readme: plugins/project-checks/README.md
-recordings: apps/cli/artifacts/checks-run.txt, apps/cli/artifacts/checks-done.txt
+recordings: plugins/project-checks/artifacts/checks-run.txt, plugins/project-checks/artifacts/checks-done.txt
 ---
 
 Declare the project's typecheck, lint and test commands once; agents and people run them on demand or after a turn, and each run leaves a receipt, so "done" means the checks passed. Off by default.

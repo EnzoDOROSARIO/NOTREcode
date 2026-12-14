@@ -16,11 +16,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-declare.txt"
+          "recording": "plugins/project-checks/artifacts/checks-declare.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-list.txt"
+          "recording": "plugins/project-checks/artifacts/checks-list.txt"
         }
       ]
     },
@@ -66,20 +66,20 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-run.txt"
+          "recording": "plugins/project-checks/artifacts/checks-run.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-runs.txt"
+          "recording": "plugins/project-checks/artifacts/checks-runs.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-get.txt"
+          "recording": "plugins/project-checks/artifacts/checks-get.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/checks-card/desktop-light-01-card.png",
-          "phone": "apps/web/artifacts/checks-card/phone-light-01-card.png"
+          "desktop": "plugins/project-checks/artifacts/desktop-light-01-card.png",
+          "phone": "plugins/project-checks/artifacts/phone-light-01-card.png"
         }
       ]
     },
@@ -98,7 +98,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-done.txt"
+          "recording": "plugins/project-checks/artifacts/checks-done.txt"
         }
       ]
     },
@@ -148,8 +148,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/checks-card/desktop-light-02-confirm.png",
-          "phone": "apps/web/artifacts/checks-card/phone-light-02-confirm.png"
+          "desktop": "plugins/project-checks/artifacts/desktop-light-02-confirm.png",
+          "phone": "plugins/project-checks/artifacts/phone-light-02-confirm.png"
         }
       ]
     },
@@ -187,7 +187,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/checks-select-help.txt"]
+          "recordings": ["plugins/project-checks/artifacts/checks-select-help.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -210,7 +210,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/checks-select-help.txt"
+          "recording": "plugins/project-checks/artifacts/checks-select-help.txt"
         }
       ]
     }

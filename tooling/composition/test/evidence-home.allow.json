@@ -54,7 +54,6 @@
     "plugins/portals": 11,
     "plugins/presence": 8,
     "plugins/processes": 13,
-    "plugins/project-checks": 11,
     "plugins/relay": 15,
     "plugins/reviews": 18,
     "plugins/runs": 12,
