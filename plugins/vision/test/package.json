@@ -7,6 +7,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",

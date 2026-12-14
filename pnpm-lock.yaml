@@ -1839,9 +1839,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../kernel
       '@notrecode/storage':
         specifier: workspace:*
         version: link:..
@@ -3428,12 +3425,18 @@ importers:
 
   plugins/cache/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/cache':
         specifier: workspace:*
         version: link:..
+      '@notrecode/deploy':
+        specifier: workspace:*
+        version: link:../../../deploy
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -3443,9 +3446,15 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.167.0(@cloudflare/workers-types@5.20261123.1)(@types/node@24.19.2)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
   plugins/carrier-iroh:
     dependencies:
@@ -6333,6 +6342,39 @@ importers:
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
 
+  plugins/pairing/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
+      '@notrecode/pairing':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/relay':
+        specifier: workspace:*
+        version: link:../../relay
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
   plugins/participants:
     dependencies:
       '@effect/ui':
@@ -8162,6 +8204,16 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
 
   plugins/swarm:
     dependencies:
@@ -9132,6 +9184,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../agent-runtimes
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../artifacts

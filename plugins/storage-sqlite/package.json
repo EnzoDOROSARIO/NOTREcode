@@ -14,5 +14,10 @@
     "@effect/sql-sqlite-do": "catalog:",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/kernel": "workspace:*"
   }
 }

@@ -11,13 +11,12 @@ import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Sch
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
-import { relayCryptoLayer } from '../src/channel.ts'
-import { pairByCode, RelaySocket } from '../src/client.ts'
-import { devicesList, relayServe, relayStatus } from '../src/contracts.ts'
-import { PairingDoors, type PairingDoor } from '../src/door.ts'
-import { serveRelay } from '../src/node.ts'
-import { relayPlugin } from '../src/plugin.ts'
-import { makeDeviceStore } from '../src/store.ts'
+import { PairingDoors, type PairingDoor, relayPlugin } from '@notrecode/relay'
+import { relayCryptoLayer } from '@notrecode/relay/channel'
+import { pairByCode, RelaySocket } from '@notrecode/relay/client'
+import { devicesList, relayServe, relayStatus } from '@notrecode/relay/contracts'
+import { serveRelay } from '@notrecode/relay/node'
+import { makeDeviceStore } from '@notrecode/relay/store'
 
 /**
  * The `code` pairing method as a protocol: a door (a reusable offer that carries no secret), a joiner that opens a

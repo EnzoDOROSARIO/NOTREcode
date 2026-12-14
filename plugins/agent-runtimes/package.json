@@ -10,7 +10,8 @@
     "./notification": "./src/notification.ts",
     "./warm-unposted": "./src/warm-unposted.ts",
     "./keeper/client": "./src/keeper/client.ts",
-    "./keeper/keeper-main": "./src/keeper/keeper-main.ts"
+    "./keeper/keeper-main": "./src/keeper/keeper-main.ts",
+    "./history": "./src/history.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

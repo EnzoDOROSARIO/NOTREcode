@@ -1,5 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { SqliteClient } from '@effect/sql-sqlite-node'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -8,10 +11,13 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate, openStorage, type StorageDriver, StorageDriverUnknown } from '@notrecode/storage'
 import type { StorageSettings } from '@notrecode/storage/settings'
 import { type StorageCase, sqlStorageCases } from '@notrecode/storage/testing'
-import { sqliteDriver } from '@notrecode/storage-sqlite'
-import { Cause, Context, Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
-import { SqlClient } from 'effect/sql'
-import { memoryDriver } from './memory.ts'
+import { sqliteDriver } from '../src/index.ts'
+
+/**
+ * A tiny driver written against `@notrecode/storage`'s port alone, for a test that must not touch the disk: it opens an
+ * in-memory database and ignores the profile's filename and its read-only flag.
+ */
+const memoryDriver: StorageDriver = { id: 'memory', open: () => SqliteClient.layer({ filename: ':memory:' }) }
 
 class NotesFailure extends Schema.TaggedError<NotesFailure>()('NotesFailure', { message: Schema.String, hint: Schema.String }) {}
 

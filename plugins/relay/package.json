@@ -19,7 +19,8 @@
     "./tui/devices": "./src/tui/devices.ts",
     "./ui/devices": "./src/ui/devices.ts",
     "./pairing": "./src/web/pairing.ts",
-    "./page/pair": "./src/web/pair-route.ts"
+    "./page/pair": "./src/web/pair-route.ts",
+    "./store": "./src/store.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

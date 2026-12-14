@@ -15,11 +15,6 @@
           "test": "encodes the link as a QR code a scanner reads back exactly"
         },
         {
-          "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
-          "test": "lists both methods, and offers a link whose QR is only a rendering of it"
-        },
-        {
           "kind": "system",
           "file": "plugins/relay/test/pair-browser.system.test.ts",
           "test": "the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://"
@@ -51,11 +46,6 @@
           "kind": "unit",
           "file": "plugins/relay/test/sas.test.ts",
           "test": "a relay that splices two handshakes gives the two sides two different codes, and no working session"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
-          "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
         },
         {
           "kind": "screenshot",

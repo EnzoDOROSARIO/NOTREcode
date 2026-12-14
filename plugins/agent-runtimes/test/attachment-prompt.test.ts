@@ -32,11 +32,6 @@ describe('attachments in an external runtime prompt', () => {
     assert.match(prompt, /\[attachment shot\.png \(image\/png, 320 KB\), artifact:sha256:a{64}: .*not passed to this runtime/)
   })
 
-  it('points a blind runtime at vision_look for an image, with the uri to pass', () => {
-    const prompt = ExternalThreadHistory.promptOf([person(1, [screenshot])], { after: 0, through: 1, agent: 'opencode' })
-    assert.include(prompt, `call it with image "artifact:sha256:${'a'.repeat(64)}"`)
-  })
-
   it('a picture the runtime receives is only named, and a file that is not a picture still says it was not passed', () => {
     const notes = { _tag: 'AttachmentRef', uri: `artifact:sha256:${'b'.repeat(64)}`, mediaType: 'application/pdf', name: 'notes.pdf' } as const
     const messages = [person(1, [screenshot, notes])]

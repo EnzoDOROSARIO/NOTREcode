@@ -300,4 +300,4 @@ costs the next run its hits and nothing else.
 - `plans/work/cache-worker-rollout.md` — this plan.
 - Read, never edited: `tooling/land/cache.ts` (`openCache`/`passFor`/`recordPass`), `tooling/land/gates.ts`
   (`gateList`/`runGate`), `tooling/cache/{main,cache,store,keys,inputs}.ts`, `packages/runtime/src/cache-mount.ts`,
-  `tooling/land/test/cache-remote.system.test.ts`, `packages/runtime/test/cache-route.system.test.ts`.
+  `tooling/land/test/cache-remote.system.test.ts`, `plugins/cache/test/cache-route.system.test.ts`.

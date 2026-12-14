@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./build-worker": "./src/build-worker.ts"
   },
   "dependencies": {
     "@alchemy.run/aws": "catalog:",

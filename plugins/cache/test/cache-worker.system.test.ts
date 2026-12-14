@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { unstable_startWorker } from 'wrangler'
-import { bundleWorker } from '../src/build-worker.ts'
+import { bundleWorker } from '@notrecode/deploy/build-worker'
 
 /**
  * The cache Worker in local workerd, on a real R2 bucket binding: the claims are the wire behaviour (`/v8/artifacts`
@@ -59,7 +59,7 @@ describe('cache Worker: Turborepo /v8/artifacts over R2 in workerd', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const deploy = path.join(import.meta.dirname, '..')
+          const deploy = path.resolve(import.meta.dirname, '..', '..', '..', 'deploy')
           // The path `wrangler.cache.jsonc` names, so the checked-in config is what workerd loads here and at deploy time.
           const bundle = yield* bundleWorker({
             entry: path.join(deploy, 'src', 'cache-worker.ts'),

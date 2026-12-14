@@ -19,13 +19,11 @@ import { connect } from '@notrecode/transport/client'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
-import { relayCryptoLayer } from '../src/channel.ts'
-import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesConfirm, devicesList, relayServe } from '../src/contracts.ts'
-import { PairingDoors } from '../src/door.ts'
-import { PairingLinks } from '../src/link.ts'
-import { serveRelay } from '../src/node.ts'
-import { relayPlugin } from '../src/plugin.ts'
+import { PairingDoors, PairingLinks, relayPlugin } from '@notrecode/relay'
+import { relayCryptoLayer } from '@notrecode/relay/channel'
+import { type DeviceCredentials, pairDevice, RelaySocket } from '@notrecode/relay/client'
+import { devicesConfirm, devicesList, relayServe } from '@notrecode/relay/contracts'
+import { serveRelay } from '@notrecode/relay/node'
 
 /**
  * The relay's pairing methods, through the pairing contract: `link` is today's one-time link behind `pairing.offer` /

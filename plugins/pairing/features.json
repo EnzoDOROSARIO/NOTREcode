@@ -20,7 +20,7 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "lists both methods, and offers a link whose QR is only a rendering of it"
         }
       ]
@@ -39,7 +39,7 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "pairs a link through pairing.accept, follows it with pairing.watch and lists the device it became"
         }
       ]
@@ -53,22 +53,22 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-code.test.ts",
+          "file": "plugins/pairing/test/pairing-code.test.ts",
           "test": "an unapproved code admits nothing: the joiner shows a code, no device exists, and the approval pairs it"
         },
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-code.test.ts",
+          "file": "plugins/pairing/test/pairing-code.test.ts",
           "test": "a door that was refused five times is burned: the sixth request is refused before a device or a request exists"
         },
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
         },
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "a joiner that disconnects before the owner approves leaves no device token at rest"
         }
       ]
@@ -82,12 +82,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "letting a device in is an owner decision: a device granted pairing.decide and devices.confirm without the approval capability is refused both"
         },
         {
           "kind": "unit",
-          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "file": "plugins/pairing/test/pairing-methods.test.ts",
           "test": "a paired device cannot use the pairing family to let someone else in"
         }
       ]
