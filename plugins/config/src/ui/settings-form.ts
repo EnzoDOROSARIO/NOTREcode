@@ -751,6 +751,7 @@ const generalTopics: ReadonlyArray<{
     keys: [
       { key: 'web.settingsOpensIn', label: 'Open Settings in' },
       { key: 'web.busyEnter', label: 'Enter while a turn runs' },
+      { key: 'web.forceStopAfter', label: 'Offer Force stop after', unit: 's' },
     ],
   },
   {

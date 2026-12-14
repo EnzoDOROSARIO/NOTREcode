@@ -262,6 +262,10 @@ export const ThreadViewModel = Schema.Struct({
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
+  forceStopAfterMillis: Schema.Number,
+  /** The turn Stop was pressed on while it still ran; `force` once it ran past `forceStopAfterMillis`. */
+  stopping: Schema.NullOr(Schema.Struct({ runId: Schema.String, force: Schema.Boolean })),
   /** The conversation's text size in pixels (`web.fontSize`): the timeline and the composer, nothing else on the page. */
   fontSize: Schema.Number,
   /** The image the gallery shows (its attachment uri); `''` while it is closed. */
@@ -482,8 +486,13 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SubmittedQueue: {},
   /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
   QueuedMessage: {},
-  /** `web.toolCalls`, `web.busyEnter` and `web.fontSize` now, and after every settings change from any client. */
-  ReceivedPreferences: { foldsOpen: Schema.Boolean, busyEnter: Schema.Literals(['queue', 'steer']), fontSize: Schema.Number },
+  /** `web.toolCalls`, `web.busyEnter`, `web.fontSize` and `web.forceStopAfter` now, and after every settings change from any client. */
+  ReceivedPreferences: {
+    foldsOpen: Schema.Boolean,
+    busyEnter: Schema.Literals(['queue', 'steer']),
+    fontSize: Schema.Number,
+    forceStopAfterMillis: Schema.Number,
+  },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
   OpenedImage: { uri: Schema.String },
@@ -554,7 +563,12 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** Replay mode: open, load, seek, play, follow, close (`@notrecode/threads/web/thread-replay`). */
   Replay: { event: ThreadReplayEvent },
   Interrupt: {},
-  Interrupted: {},
+  /** Force stop: the turn ran on past Stop, so it is taken from its drive and cancelled now (`agent.interrupt` `force`). */
+  ForceStop: {},
+  /** `agent.interrupt` answered with the run's state: `running` when the turn has not reached a step boundary yet. */
+  Interrupted: { runId: Schema.String, state: Schema.String },
+  /** A stopped turn still runs `forceStopAfterMillis` after Stop: Stop becomes Force stop. */
+  StopOverdue: { runId: Schema.String },
   SteerFailed: { message: Schema.String },
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean, key: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
@@ -1303,22 +1317,30 @@ class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
   )
 }
 
-class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { args: { runId: Schema.String }, success: ThreadViewMessage }) {
+class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', {
+  args: { runId: Schema.String, force: Schema.Boolean },
+  success: ThreadViewMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId }) =>
+      return ({ runId, force }) =>
         agentReads
           .of()
-          .interrupt(client, { runId })
+          .interrupt(client, { runId, force })
           .pipe(
-            Effect.map(() => ThreadViewMessage.Interrupted()),
+            Effect.map(stopped => ThreadViewMessage.Interrupted({ runId, state: stopped.state })),
             Effect.catch(failed),
           )
     }),
   )
 }
+
+/** The turn Stop did not end yet gets its Force stop once it ran this long past the press. */
+const AwaitStop = Command.make('AwaitStop', { args: { runId: Schema.String, millis: Schema.Number } }, ({ runId, millis }) =>
+  Effect.as(Effect.sleep(Duration.millis(millis)), ThreadViewMessage.StopOverdue({ runId })),
+)
 
 /** What the thread view's Commands need: the page's connection. */
 const layer = Layer.mergeAll(
@@ -1442,6 +1464,7 @@ const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: 
 const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   ...model,
   busy: false,
+  stopping: null,
   approvalCallId: '',
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
 })
@@ -2169,7 +2192,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     QueuedMessage: (): ThreadViewStep => only({ ...sentFrom(model), queued: model.queued + 1 }),
     ReceivedPreferences: (message): ThreadViewStep =>
-      only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter, fontSize: message.fontSize }),
+      only({
+        ...model,
+        foldsOpen: message.foldsOpen,
+        busyEnter: message.busyEnter,
+        fontSize: message.fontSize,
+        forceStopAfterMillis: message.forceStopAfterMillis,
+      }),
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
     OpenedQueuedImages: (message): ThreadViewStep => {
       const first = message.images[0]
@@ -2374,10 +2403,24 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     RevealSettled: (): ThreadViewStep => only(model),
     Replay: (message): ThreadViewStep => replayed(model, message.event),
-    Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }),
+    Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
+    ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
     RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn({ ...model, live: idleStep })) : only(model)),
     Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
-    Interrupted: (): ThreadViewStep => only({ ...model, busy: false }),
+    Interrupted: (message): ThreadViewStep => {
+      // A turn that has not reached a step boundary still runs: it stays busy until it settles, and its Stop becomes
+      // Force stop if it runs on.
+      if (message.state !== 'running' || message.runId !== model.runId) return only({ ...model, busy: false, stopping: null })
+      if (model.stopping?.runId === message.runId) return only(model)
+      return {
+        model: { ...model, stopping: { runId: message.runId, force: false } },
+        commands: [AwaitStop.make({ runId: message.runId, millis: model.forceStopAfterMillis })],
+      }
+    },
+    StopOverdue: (message): ThreadViewStep =>
+      model.busy && model.runId === message.runId && model.stopping?.runId === message.runId
+        ? only({ ...model, stopping: { runId: message.runId, force: true } })
+        : only(model),
     SendFailed: (message): ThreadViewStep =>
       only({
         ...(message.posted ? sentFrom(model) : restoredFrom(model)),
@@ -2599,9 +2642,17 @@ const returns: Stream.Stream<ThreadViewMessage> = Stream.callback<ThreadViewMess
 /** The conversation's text size when `web.fontSize` is unset or out of its range (the setting's Schema default). */
 const defaultFontSize = 14
 
+/** `web.forceStopAfter` when unset or out of its range (the setting's Schema default, 10 seconds). */
+const defaultForceStopAfterMillis = 10_000
+
 /** The setting values as the view reads them: anything unset or unreadable keeps its default. */
 type SettingValue = Schema.Json | undefined
-const preferencesOf = (values: { readonly toolCalls: SettingValue; readonly busyEnter: SettingValue; readonly fontSize: SettingValue }) =>
+const preferencesOf = (values: {
+  readonly toolCalls: SettingValue
+  readonly busyEnter: SettingValue
+  readonly fontSize: SettingValue
+  readonly forceStopAfter?: SettingValue
+}) =>
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
     busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
@@ -2609,17 +2660,21 @@ const preferencesOf = (values: { readonly toolCalls: SettingValue; readonly busy
       typeof values.fontSize === 'number' && Number.isInteger(values.fontSize) && values.fontSize >= 13 && values.fontSize <= 18
         ? values.fontSize
         : defaultFontSize,
+    forceStopAfterMillis:
+      typeof values.forceStopAfter === 'number' && Number.isInteger(values.forceStopAfter) && values.forceStopAfter >= 1 && values.forceStopAfter <= 600
+        ? values.forceStopAfter * 1_000
+        : defaultForceStopAfterMillis,
   })
 
 /**
  * The web settings the view follows, now and after each change: `web.toolCalls` (folded or open), `web.busyEnter` (what
- * Enter does while a turn runs) and `web.fontSize` (the conversation's text size). A page without the config plugin
- * keeps the defaults.
+ * Enter does while a turn runs), `web.fontSize` (the conversation's text size) and `web.forceStopAfter` (when Stop becomes
+ * Force stop). A page without the config plugin keeps the defaults.
  */
 const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = pageSettings
   .of()
-  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize'])
-  .pipe(Stream.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })))
+  .follow(['web.toolCalls', 'web.busyEnter', 'web.fontSize', 'web.forceStopAfter'])
+  .pipe(Stream.map(([toolCalls, busyEnter, fontSize, forceStopAfter]) => preferencesOf({ toolCalls, busyEnter, fontSize, forceStopAfter })))
 
 /** The delay between two markers while a replay plays at 1x. */
 const replayTickMillis = 800
@@ -2766,6 +2821,8 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
+  forceStopAfterMillis: defaultForceStopAfterMillis,
+  stopping: null,
   fontSize: defaultFontSize,
   seen: { thread: '', seq: 0, at: null, line: 'pending' },
   reported: 0,

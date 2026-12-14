@@ -41,6 +41,8 @@ const roundBase = {
 const styles = {
   seat: css.class({ display: 'inline-flex', flex: 'none' }),
   ghost: css.class(roundBase, { borderColor: 'border-strong', color: 'fg', _hover: { backgroundColor: 'bg-hover' }, '&:disabled': { opacity: 0.5 } }),
+  // Stop once the turn ran on past it: the same seat, in the danger ink, saying what it does now.
+  force: css.class(roundBase, { borderColor: 'danger', color: 'danger-ink', _hover: { backgroundColor: 'bg-hover' }, '&:disabled': { opacity: 0.5 } }),
   // The other ways to send while a turn runs: a keyboard has Alt+Enter and Mod+Enter, so only a touch screen (or a
   // phone) draws them beside the seat, as DSH's seat stands alone on a desktop.
   alternative: css.class(roundBase, {
@@ -70,6 +72,16 @@ const styles = {
     touch: { width: '44px', paddingInline: 0 },
   }),
   sendWord: css.class({ phone: { display: 'none' }, touch: { display: 'none' } }),
+  // Force stop keeps its words on a phone too: the icon alone reads as the Stop that did not take.
+  forceWords: css.class({
+    width: 'auto',
+    gap: 0.5,
+    paddingInline: 1.5,
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    phone: { width: 'auto', paddingInline: 2 },
+    touch: { width: 'auto', paddingInline: 2 },
+  }),
 }
 
 interface ButtonSpec {
@@ -80,6 +92,8 @@ interface ButtonSpec {
   readonly disabled: boolean
   /** Words drawn beside the icon; without them the label is the tooltip and the reader's name only. */
   readonly words?: string
+  /** The words stay on a phone or a touch screen, where the send seat's words fold to the icon. */
+  readonly wordsEverywhere?: boolean
   /** null submits the composer's form: the composer decides whether the draft answers the waiting question. */
   readonly message: ThreadViewMessage | null
   /** The composer is still reading the files the draft carries: the seat says so and holds the press (`held`). */
@@ -97,12 +111,17 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .attr('aria-label', spec.label)
     .attr('aria-busy', spec.busy === true ? 'true' : 'false')
     .attr('data-tip', spec.label)
-    .class(classes(spec.tone, spec.words !== undefined && styles.sendWords, phoneTargets))
+    .class(classes(spec.tone, spec.words !== undefined && (spec.wordsEverywhere === true ? styles.forceWords : styles.sendWords), phoneTargets))
     .disabled(spec.disabled)
     .on('click', spec.message === null ? noClick : wrap(spec.message))
     .children(
       h.span.class(spec.icon).attr('aria-hidden', 'true'),
-      spec.words === undefined ? h.span.class(srOnly).children(spec.label) : h.span.attr('aria-hidden', 'true').class(styles.sendWord).children(spec.words),
+      spec.words === undefined
+        ? h.span.class(srOnly).children(spec.label)
+        : h.span
+            .attr('aria-hidden', 'true')
+            .class(classes(spec.wordsEverywhere !== true && styles.sendWord))
+            .children(spec.words),
     )
 
 /**
@@ -125,7 +144,20 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   const preparing = model.preparing > 0
   // A press waits for the read it caught up with: the seat names what it is waiting for, and sends when it is ready.
   const spoken = (label: string) => (preparing ? 'Preparing the image…' : label)
-  const stop: ButtonSpec = { id: 'interrupt', label: 'Stop', icon: iconMasks.stop, tone: styles.ghost, disabled: noRun, message: ThreadViewMessage.Interrupt() }
+  // A turn still running past its Stop (it never reached a step boundary) gets Force stop in the same place.
+  const forced = model.stopping !== null && model.stopping.force && model.stopping.runId === model.runId
+  const stop: ButtonSpec = forced
+    ? {
+        id: 'interrupt',
+        label: 'Force stop',
+        words: 'Force stop',
+        wordsEverywhere: true,
+        icon: iconMasks.stop,
+        tone: styles.force,
+        disabled: noRun,
+        message: ThreadViewMessage.ForceStop(),
+      }
+    : { id: 'interrupt', label: 'Stop', icon: iconMasks.stop, tone: styles.ghost, disabled: noRun, message: ThreadViewMessage.Interrupt() }
   // The one right seat (W10): a real box whose right edge never moves, holding the control the draft asks for now.
   const seat = (spec: ButtonSpec) =>
     h.span
@@ -182,7 +214,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     message: ThreadViewMessage.Submitted({}),
   }
   return [
-    iconButton(h, { ...stop, tone: styles.alternative }, wrap),
+    iconButton(h, forced ? stop : { ...stop, tone: styles.alternative }, wrap),
     iconButton(
       h,
       {

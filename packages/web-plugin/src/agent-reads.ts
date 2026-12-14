@@ -175,8 +175,11 @@ export interface AgentReads {
     input: { readonly runId: string; readonly text: string; readonly mode?: SteerMode },
     options?: CallOptions,
   ): Effect.Effect<SteerAnswer, unknown>
-  /** Stops a turn (`agent.interrupt`). */
-  interrupt(client: TransportClient, input: { readonly runId: string }): Effect.Effect<{ readonly runId: string }, unknown>
+  /** Stops a turn (`agent.interrupt`); `force` takes a hung one from its drive. Answers the run's state after the stop. */
+  interrupt(
+    client: TransportClient,
+    input: { readonly runId: string; readonly force?: boolean },
+  ): Effect.Effect<{ readonly runId: string; readonly state: string }, unknown>
   /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
   events(client: TransportClient, input: { readonly threadId?: string; readonly runId?: string }): Stream.Stream<AgentProgress, unknown>
   /** The configured agents (`agents.list`). */

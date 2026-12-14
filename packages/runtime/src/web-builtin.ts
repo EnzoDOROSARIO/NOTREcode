@@ -52,6 +52,13 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  forceStopAfter: Schema.optionalKey(
+    Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 600 }))).annotate({
+      description:
+        'Seconds a turn may keep running after Stop before the composer offers Force stop, which takes the turn from its drive and cancels it now. Every open page follows a change.',
+      default: 10,
+    }),
+  ),
   settingsOpensIn: Schema.optionalKey(
     Schema.Literals(['tab', 'overlay']).annotate({
       description: 'Where Settings opens: as a tab in the layout, or as a dialog over the page. Every open page follows a change.',

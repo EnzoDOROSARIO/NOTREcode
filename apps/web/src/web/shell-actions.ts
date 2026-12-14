@@ -2020,6 +2020,24 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', icon: 'stop', keywords: 'stop cancel', input: empty, contextual: true }] : [],
   }),
   action({
+    name: 'run.forcestop',
+    affects: [WebPaths.items(WebItems.runs)],
+    when: WebWhen.listed(WebItems.runs),
+    title: 'Force stop the turn',
+    description:
+      "Takes the focused thread's turn from its drive and cancels it now, as Force stop does once a turn ran on past Stop. Run only when the user asked.",
+    input: noInput,
+    paletteless: "it answers only a turn that ran on past Stop, which the palette's query does not know: the composer's Stop becomes Force stop then",
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const stopping = thread.threadView.stopping
+      if (!thread.threadView.busy || stopping === null || !stopping.force || stopping.runId !== thread.threadView.runId)
+        return 'The focused thread has no turn that ran on past Stop: page.run.interrupt stops it first.'
+      return toThreadView(call, [ThreadViewMessage.ForceStop()])
+    },
+  }),
+  action({
     name: 'run.retry',
     affects: [WebPaths.items(WebItems.runs)],
     when: WebWhen.focused,
