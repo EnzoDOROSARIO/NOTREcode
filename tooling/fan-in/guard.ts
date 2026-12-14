@@ -6,6 +6,10 @@ import { type FanInCounts, FanInGraph, type ImportGraph } from './graph.ts'
  *
  * Fan-in is compared as a share of the suite, so adding test files at today's mix moves nothing, while a new edge from a
  * widely loaded module (the way a hub is born) moves its target by tens of points at once.
+ *
+ * The line has a band. A module off the list boards only above `hubShare + hysteresisShare` (39 %), and a frozen hub drops
+ * only under `hubShare - hysteresisShare` (35 %): a module resting on the line keeps its row instead of being deleted and
+ * re-boarded by the next test file, which is what flapped two modules on 2026-12-14 (plans/09-decisions.md).
  */
 
 /**
@@ -19,6 +23,12 @@ const hubShare = 0.37
 
 /** How far a frozen module may drift before it counts as grown or shrunk: two points of the suite, about 46 files today. */
 const driftShare = 0.02
+
+/**
+ * The band around the line: a module boards above 39 % and a frozen hub drops under 35 %, so a module that touches the
+ * line (usage.ts at 36.9 % on 2026-12-14) keeps its cap until it really leaves the hub band.
+ */
+const hysteresisShare = 0.02
 
 /** The meta keys the frozen list carries beside the modules: the suite size it was frozen at, and the total budget. */
 const suiteKey = '(unit test files)'
@@ -55,7 +65,10 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
   const counts = options.counts ?? FanInGraph.count(options.graph)
   const tests = counts.tests
   const frozenTests = options.frozen.get(suiteKey) ?? tests
-  const threshold = Math.ceil(hubShare * tests)
+  /** Above this share a module off the list is a new hub: the line plus the band. */
+  const boarding = Math.ceil((hubShare + hysteresisShare) * tests)
+  /** Under this share a frozen hub leaves the list: the line minus the band. */
+  const dropping = (hubShare - hysteresisShare) * tests
   const drift = Math.ceil(driftShare * tests)
   const testFiles = new Set(options.graph.tests.map(at => options.graph.modules[at]))
   /** A frozen count in today's suite: the same share of a suite that grew or shrank. */
@@ -79,7 +92,7 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
   const vanished = [...options.frozen.keys()].filter(key => isFrozenModule(key) && !options.graph.index.has(key))
   const moves = new Map<string, string>()
   for (const [module, count] of counts.byModule) {
-    if (options.frozen.has(module) || count <= threshold || excluded.has(module) || testFiles.has(module)) continue
+    if (options.frozen.has(module) || count <= boarding || excluded.has(module) || testFiles.has(module)) continue
     const from = vanished.find(key => !moves.has(key) && packageOf(key) === packageOf(module) && count <= scaled(options.frozen.get(key) ?? 0) + drift)
     if (from !== undefined) moves.set(from, module)
   }
@@ -97,8 +110,8 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
     const label = (limit: number) =>
       `${module}: ${count} of ${tests} unit files (${percent(count / Math.max(tests, 1))}), limit ${limit} — via ${chain(module)}`
     if (before === undefined) {
-      if (count <= threshold) continue
-      grown.push(label(threshold))
+      if (count <= boarding) continue
+      grown.push(label(boarding))
       // Only a first freeze (no list yet) takes today's hubs; after it, accepting a new hub is a reviewed edit of the list.
       if (options.frozen.size === 0) found.set(module, count)
       continue
@@ -114,8 +127,8 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
       found.set(module, before)
       continue
     }
-    if (count < allowed - drift || count <= threshold) stale.push(`${module}: ${count} of ${tests} unit files, frozen ${before} of ${frozenTests}`)
-    if (count > threshold) found.set(module, Math.min(count, allowed))
+    if (count < allowed - drift || count < dropping) stale.push(`${module}: ${count} of ${tests} unit files, frozen ${before} of ${frozenTests}`)
+    if (count >= dropping) found.set(module, Math.min(count, allowed))
   }
 
   const mean = Math.round(counts.meanClosure * 10) / 10

@@ -149,18 +149,47 @@ describe('G15: no module becomes a hub of the unit test files', () => {
     assert.strictEqual(judgeFanIn({ graph: graphOf(files(9)), frozen: lowered }).grown.length, 1)
   })
 
-  it('drops a frozen module that fell under the threshold from the list', () => {
+  it('drops a frozen module only once its share leaves the band under the line', () => {
     const frozen = new Map([
       [suiteKey, 10],
       ['packages/hub/src/core.ts', 5],
     ])
-    const files = [
+    const files = (loaders: number) => [
       { path: 'packages/hub/src/core.ts', text: '' },
-      ...Array.from({ length: 10 }, (_, index) => testFile(index, index < 4 ? "import '../../hub/src/core.ts'" : '')),
+      ...Array.from({ length: 10 }, (_, index) => testFile(index, index < loaders ? "import '../../hub/src/core.ts'" : '')),
     ]
-    const verdict = judgeFanIn({ graph: graphOf(files), frozen })
-    assert.deepStrictEqual(verdict.stale, ['packages/hub/src/core.ts: 4 of 10 unit files, frozen 5 of 10'])
-    assert.isFalse(verdict.found.has('packages/hub/src/core.ts'))
+    // 40 % of the suite: under the 37 % line, still inside the 35 % drop, so the row stays.
+    const kept = judgeFanIn({ graph: graphOf(files(4)), frozen })
+    assert.deepStrictEqual(kept.stale, [])
+    assert.strictEqual(kept.found.get('packages/hub/src/core.ts'), 4)
+    // 30 %: out of the band, so the row leaves.
+    const dropped = judgeFanIn({ graph: graphOf(files(3)), frozen })
+    assert.deepStrictEqual(dropped.stale, ['packages/hub/src/core.ts: 3 of 10 unit files, frozen 5 of 10'])
+    assert.isFalse(dropped.found.has('packages/hub/src/core.ts'))
+  })
+
+  it('holds a module resting on the line: 38 % does not board, 36 % does not drop', () => {
+    const files = (loaders: number) => [
+      { path: 'packages/hub/src/core.ts', text: 'export const core = 1' },
+      ...Array.from({ length: 100 }, (_, index) => testFile(index, index < loaders ? "import '../../hub/src/core.ts'" : '')),
+    ]
+    // 38 of 100 = 38 %: over the 37 % line, inside the 39 % board, so nothing flips in either direction.
+    const fresh = judgeFanIn({ graph: graphOf(files(38)), frozen: new Map() })
+    assert.deepStrictEqual(fresh.grown, [])
+    assert.isFalse(fresh.found.has('packages/hub/src/core.ts'))
+    const frozen = new Map([
+      [suiteKey, 100],
+      ['packages/hub/src/core.ts', 37],
+    ])
+    const kept = judgeFanIn({ graph: graphOf(files(36)), frozen })
+    assert.deepStrictEqual(kept.stale, [])
+    assert.strictEqual(kept.found.get('packages/hub/src/core.ts'), 36)
+    // The band has edges: 40 % boards, 34 % drops.
+    assert.match(
+      judgeFanIn({ graph: graphOf(files(40)), frozen: new Map() }).grown.join('\n'),
+      /^packages\/hub\/src\/core\.ts: 40 of 100 unit files \(40\.0 %\), limit 39/u,
+    )
+    assert.match(judgeFanIn({ graph: graphOf(files(34)), frozen }).stale.join('\n'), /^packages\/hub\/src\/core\.ts: 34 of 100 unit files, frozen 37 of 100/u)
   })
 
   it('carries a cap across a proven move: the old path is gone, the new one in the same package loads as many files', () => {

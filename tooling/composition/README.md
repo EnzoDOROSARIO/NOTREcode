@@ -313,10 +313,10 @@ suite, plus two points of drift), and a module off the list may not cross the li
 sparse band above the 25 % plateau the generated loader tables put every builtin plugin module on. Why the literal
 `import()` counts, with the measurements against Vitest's own dependency record: `verification/bench/fan-in/README.md`.
 
-`OPEN` (proposal, 2026-12-14): the board needs a hysteresis band. Today a frozen entry goes stale the moment its share
-falls to the line, so a module resting at 36.9 % (this is what happened to `packages/runtime-contracts/src/usage.ts`, 870
-of 2,359, and `plugins/leftovers/src/reason.ts`, 700) has its row deleted, and the next test file that loads it makes it
-a new hub again: two corrections for no change in the code. The proposal: a module is _new_ only above `hubShare + 2`
-points (39 %) and a frozen entry is _stale_ only under `hubShare - 2` points (35 %), so the frozen row is the memory of a
-module that sits in the band and the guard moves only when the module really leaves it. Fixtures for both edges belong in
-`tooling/fan-in/test/fan-in.test.ts`.
+The line has a hysteresis band (`DECIDED`, lead, 2026-12-14): a module off the list becomes a hub only above 39 % of the
+suite, and a frozen hub leaves the list only under 35 %. Without it, a frozen row went stale the moment its share touched
+37 %, so a module resting on the line had its row deleted and was re-boarded by the next test file that loaded it: two
+corrections for no change in the code (`packages/runtime-contracts/src/usage.ts` at 36.9 % and `plugins/leftovers/src/reason.ts`
+were the pair that flapped). The band keeps the row as the memory of a module that sits on the line, and the guard moves
+only when the module really leaves it. A module at 38 % neither boards nor drops, both at 40 % and 34 % fire:
+`tooling/fan-in/test/fan-in.test.ts` proves the four edges.
