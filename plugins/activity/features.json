@@ -36,10 +36,10 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/activity.test.ts",
+          "file": "plugins/activity/test/activity-cli.test.ts",
           "test": "lists a plugin generation as one timeline row and answers decodable JSON"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/activity.txt" }
+        { "kind": "cli", "recording": "plugins/activity/artifacts/activity.txt" }
       ]
     },
     {
@@ -62,8 +62,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/activity-01-panel-desktop.png",
-          "phone": "apps/web/artifacts/activity-01-panel-phone.png"
+          "desktop": "plugins/activity/artifacts/activity-01-panel-desktop.png",
+          "phone": "plugins/activity/artifacts/activity-01-panel-phone.png"
         }
       ]
     }

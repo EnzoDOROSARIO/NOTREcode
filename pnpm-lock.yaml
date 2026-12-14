@@ -2071,6 +2071,9 @@ importers:
       '@notrecode/activity':
         specifier: workspace:*
         version: link:..
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
