@@ -775,8 +775,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // Internal: subscriptions (tools are unary calls; views and `notre … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
-  { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `notre serve` holds; triggers.history is the exposed read' },
-  { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
   {
     _tag: 'Internal',
     operation: 'agent.external.account',
@@ -789,9 +787,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
-  { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
-  { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },
-  { _tag: 'Internal', operation: 'triggers.webhook', reason: 'one HTTP delivery to a webhook trigger, verified by its signature' },
   { _tag: 'Internal', operation: 'codemode.run', reason: 'codemode agent tool: runs agent-written TypeScript in a sandbox' },
   { _tag: 'Internal', operation: 'codemode.api', reason: 'codemode agent tool: the typed API codemode.run scripts call' },
 ]

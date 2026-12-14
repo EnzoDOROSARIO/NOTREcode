@@ -40,6 +40,7 @@ import {
 } from './contracts.ts'
 import { triggerExposures } from './exposures.ts'
 import { triggerActivity } from './activity.ts'
+import { catalogEntries as catalogRows } from './exposures.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
@@ -589,6 +590,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         })
 
       return [
+        whenLoaded(exposeTools({ name: 'triggers-catalog', defaults: true, entries: catalogRows })),
         ...timerSource,
         ...cronSource,
         ...runSource,
