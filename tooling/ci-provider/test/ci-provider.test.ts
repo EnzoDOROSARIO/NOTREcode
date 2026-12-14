@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { jqAbsent } from './jq.ts'
 
 /**
  * `.github/ci-provider` picks the CI lane: `auto`, `sengi`, `github` or `circleci`. Both providers run
@@ -161,7 +162,7 @@ const onMain = { GITHUB_REF: 'refs/heads/main' }
 const onGithub = { provider: 'github' }
 const onCircle = { provider: 'circleci' }
 
-describe('ci lane switch', () => {
+describe.skipIf(jqAbsent)('ci lane switch', () => {
   it.effect('a forced lane runs on its own provider only, and an explicit dispatch runs where it was asked', () =>
     Effect.gen(function* () {
       const github = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push' })
