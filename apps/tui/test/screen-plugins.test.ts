@@ -41,7 +41,9 @@ const moveTo =
   (frames: { readonly latest: Effect.Effect<Seen | null>; readonly live: Effect.Effect<void> }, press: (key: string) => Effect.Effect<void>) =>
   (id: string): Effect.Effect<ReturnType<typeof screenOf>> =>
     Effect.gen(function* () {
-      for (let step = 0; step < 120; step++) {
+      // The catalog is the list, and it grows (a distribution ships around 130 plugins today): the walk is bounded by the
+      // rows a screen draws, not by a number that used to be larger than any list.
+      for (let step = 0; step < 400; step++) {
         const current = screenOf(yield* frameMatching(frames, inScreen, 'the screen'))
         if (current === undefined) return yield* Effect.die(new Error('left the plugins screen'))
         const target = current.rows.findIndex(row => row.key === id)
