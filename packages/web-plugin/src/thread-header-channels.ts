@@ -1,10 +1,11 @@
 import { Schema } from 'effect'
-import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
+import { makePanelChannels } from './panel-channel.ts'
 
 /**
  * What the thread panel tells its header islands (goal chip, branches, context meter and plan mode) on every draw: the
  * thread and run the tab shows. Each island reads and writes its own data through operations; these are the facts it
- * cannot read itself, because the panel decides them.
+ * cannot read itself, because the panel decides them. The panel moves into `plugins/threads` (`4f-panel`), so its
+ * channels live beside the other page channels a plugin reads.
  */
 export const ThreadHeaderFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */

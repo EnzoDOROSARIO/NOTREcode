@@ -8,6 +8,7 @@ import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageSettingsFixes } from '@notrecode/web-plugin/settings-fix'
 import { pageOperations, pageSlots, pageThemeDecorations, pageToolViews, pageTurns, type SlotSource } from '@notrecode/web-plugin/page-sources'
+import { pageRegistry as pluginPageRegistry } from '@notrecode/web-plugin/page-registry'
 import { Effect, Stream, Struct } from 'effect'
 import { registerSettingPickers } from './setting-pickers.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
@@ -66,6 +67,15 @@ export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
 }
 
 pageSlots.provide(pageSlotSource(pageRegistry))
+
+// What a plugin's view reads of the same registry without importing the layout type (`@notrecode/web-plugin/page-registry`):
+// whether a slot holds an item it must draw, and how a tool's row draws. The thread panel reads it after 4f-panel.
+pluginPageRegistry.provide({
+  hasItems: slot => pageRegistry.slotItems(slot).length > 0,
+  toolView: pageRegistry.toolView,
+  version: pageRegistry.version,
+  subscribe: pageRegistry.subscribe,
+})
 
 // The entries plugins add to a context menu, which a plugin's own menu (a thread row's) lists after its entries.
 pageMenuItems.provide(pageRegistry.menuItems)

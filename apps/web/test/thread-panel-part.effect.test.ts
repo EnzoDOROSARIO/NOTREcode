@@ -9,7 +9,7 @@ import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { Drafts } from '../src/web/views/draft-store.ts'
-import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
+import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
