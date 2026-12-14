@@ -77,6 +77,9 @@ describe('toolsCoreFsPlugin', () => {
         )
         assert.deepStrictEqual(manifest.exports, {
           '.': './src/index.ts',
+          // The `tools` built-in entry, as data beside its operations (`builtin.ts`): the harness catalog's row lives
+          // with the plugin, so a composition ships it from here.
+          './builtin': './src/builtin.ts',
           './context-env': './src/context-env.ts',
           './contracts': './src/contracts.ts',
           './fs': './src/fs-plugin.ts',
