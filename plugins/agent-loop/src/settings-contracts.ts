@@ -315,16 +315,19 @@ export const AgentLoopSettings = Schema.Struct({
    * waits with a visible countdown and tries again, the provider's retry-after first, else exponential backoff from
    * `baseDelaySeconds` capped at `maxWaitSeconds`; after `maxAttempts`, or for a wait longer than `maxWaitSeconds`, it
    * parks as resumable. Defaults 8 attempts, 600 s, 5 s; `maxAttempts: 0` turns it off and the step fails as before.
+   * `stepTimeoutSeconds` (default 3600, `0` off) ends one attempt that runs longer as stalled: the provider's own stall
+   * bounds time only its stream, never a wait in front of it or in the step around it.
    */
   modelRetry: Schema.optionalKey(
     Schema.Struct({
       maxAttempts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
       maxWaitSeconds: Schema.optionalKey(PositiveCount),
       baseDelaySeconds: Schema.optionalKey(PositiveCount),
+      stepTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     }),
   ).annotate({
     description:
-      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 turns it off and the turn fails as before), never waiting longer than maxWaitSeconds (default 600) before it parks as resumable; backoff starts at baseDelaySeconds (default 5).',
+      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 turns it off and the turn fails as before), never waiting longer than maxWaitSeconds (default 600) before it parks as resumable; backoff starts at baseDelaySeconds (default 5). One attempt running longer than stepTimeoutSeconds (default 3600; 0 turns it off) is ended as stalled and retried.',
   }),
   /** The thread message queue (`agent.queue.*`): sent one per turn after the running turn completes. On by default. */
   queue: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })).annotate({

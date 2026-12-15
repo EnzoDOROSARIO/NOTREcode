@@ -734,6 +734,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             attempt === 1 ? `step:${step}:model` : `step:${step}:model:${attempt}`,
             ({ idempotencyKey }) =>
               modelStep(step, idempotencyKey).pipe(
+                ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry }),
                 Effect.catchTag('ModelError', error => {
                   const limited = deps.settings.modelRetry.maxAttempts === 0 ? undefined : ModelRetry.limitedOf(error)
                   return limited === undefined ? Effect.fail(error) : Effect.succeed(limited)

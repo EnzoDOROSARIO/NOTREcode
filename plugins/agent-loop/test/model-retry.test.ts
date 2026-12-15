@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { ModelError } from '@notrecode/models/contracts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { ModelError, modelsInvoke } from '@notrecode/models/contracts'
 import { runsApprove, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Ref, Result, Stream } from 'effect'
@@ -187,5 +189,59 @@ describe('a model step a rate limit stops', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime profile and drives one scripted turn through an approval, a wait and a park.
     20_000,
+  )
+})
+
+/**
+ * The provider's stall bounds (`models.streamTimeouts`) only time the provider's own stream. A wait in front of it (an
+ * account pick, an admission, any `models.invoke` wrapper) or in the step around it is outside them: on the owner's
+ * server eight steps sat `running` for over an hour with no model call recorded. The step's own ceiling ends it.
+ */
+const hangsFirstCall = () => {
+  let calls = 0
+  return definePlugin({
+    id: 'fixture-hang-before-call',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(modelsInvoke).around({
+        name: 'hang-before-call',
+        band: 'outermost',
+        wrap: next => request => (calls++ === 0 ? Stream.fromEffect(Effect.never) : next(request)),
+      }),
+    ]),
+  })
+}
+
+describe('a model step that never reaches the provider', () => {
+  it.live(
+    'is cut at the step ceiling as a stalled attempt and answered on the next one',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: {
+              agents: [{ id: 'default', model: 'scripted/default', tools: [] }],
+              modelRetry: { stepTimeoutSeconds: 1, baseDelaySeconds: 1 },
+            },
+            plugins: [hangsFirstCall()],
+            turns: [{ text: ['answered after the stall'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = (yield* kernel.invoke(threadsCreate, { title: 'stall before the call' })).id
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'hello' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId, wait: false })
+            const waiting = yield* nextIn(started.runId, ['waiting', 'failed', 'completed'], 0).pipe(Effect.timeout('8 seconds'))
+            assert.strictEqual(waiting.event.state, 'waiting', waiting.event.reason ?? '')
+            assert.deepInclude(waiting.event.pendingWait?.reason, { label: 'Provider stalled', attempt: 1 })
+            const done = yield* nextIn(started.runId, ['completed', 'failed'], waiting.cursor).pipe(Effect.timeout('8 seconds'))
+            assert.strictEqual(done.event.state, 'completed', done.event.reason ?? '')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 })

@@ -283,6 +283,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     maxAttempts: settings.modelRetry?.maxAttempts ?? modelRetryDefaults.maxAttempts,
     maxWaitMillis: (settings.modelRetry?.maxWaitSeconds ?? modelRetryDefaults.maxWaitMillis / 1000) * 1000,
     baseDelayMillis: (settings.modelRetry?.baseDelaySeconds ?? modelRetryDefaults.baseDelayMillis / 1000) * 1000,
+    stepTimeoutMillis: (settings.modelRetry?.stepTimeoutSeconds ?? modelRetryDefaults.stepTimeoutMillis / 1000) * 1000,
   }
   return {
     agents,

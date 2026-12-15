@@ -1,6 +1,6 @@
-import type { ModelError } from '@notrecode/models/contracts'
+import { ModelError, providerOf } from '@notrecode/models/contracts'
 import type { WaitReason } from '@notrecode/runs/contracts'
-import { Schema } from 'effect'
+import { Duration, Effect, Schema } from 'effect'
 
 /**
  * A model step that failed in a way time can fix (owner round 52, after Claude Code, Codex and t3code): a rate limit, an
@@ -22,9 +22,11 @@ export interface ModelRetrySettings {
   readonly maxAttempts: number
   readonly maxWaitMillis: number
   readonly baseDelayMillis: number
+  /** One attempt's wall-clock ceiling, pre-call waits included; `0` leaves it unbounded. */
+  readonly stepTimeoutMillis: number
 }
 
-export const modelRetryDefaults: ModelRetrySettings = { maxAttempts: 8, maxWaitMillis: 10 * 60_000, baseDelayMillis: 5_000 }
+export const modelRetryDefaults: ModelRetrySettings = { maxAttempts: 8, maxWaitMillis: 10 * 60_000, baseDelayMillis: 5_000, stepTimeoutMillis: 60 * 60_000 }
 
 /** Reasons a wait can fix on its own: the models plugin's retryable ones. */
 const transient: ReadonlySet<string> = new Set(['rate-limited', 'overloaded', 'server', 'network', 'stalled'])
@@ -91,6 +93,31 @@ const plan = (input: {
   return { _tag: 'Wait', waitMillis: wait, reason: reason(null) }
 }
 
+/**
+ * Ends an attempt that outlives `stepTimeoutMillis` as `stalled`, so the plan above retries it like a provider stall. The
+ * provider's stall bounds time only its stream: a wait in front of it (account pick, admission, a `models.invoke`
+ * wrapper) or in the step around it had no bound, and a step could sit `running` for hours with no call made.
+ */
+const withinCeiling =
+  (input: { readonly model: string; readonly settings: ModelRetrySettings }) =>
+  <A, E, R>(attempt: Effect.Effect<A, E, R>): Effect.Effect<A, E | ModelError, R> => {
+    const millis = input.settings.stepTimeoutMillis
+    if (millis === 0) return attempt
+    return Effect.timeoutOrElse(attempt, {
+      duration: Duration.millis(millis),
+      orElse: () =>
+        Effect.fail(
+          new ModelError({
+            model: input.model,
+            provider: providerOf(input.model),
+            reason: 'stalled',
+            message: `${input.model} gave no answer within ${millis / 1000}s (the step's ceiling, waits before the call included)`,
+            hint: 'The step is retried; raise agent-loop.modelRetry.stepTimeoutSeconds if a step legitimately runs longer.',
+          }),
+        ),
+    })
+  }
+
 /** The event that ends a retry wait at once: Retry now on any surface sends it with `runs.signal`. */
 const retryNowEvent = (runId: string) => `agent.retry-now:${runId}`
 
@@ -98,4 +125,5 @@ export class ModelRetry {
   static readonly limitedOf = limitedOf
   static readonly plan = plan
   static readonly retryNowEvent = retryNowEvent
+  static readonly withinCeiling = withinCeiling
 }
