@@ -41,6 +41,7 @@ const producedNotificationKinds = async () => {
     ...(goals?.goalNotificationKinds ?? []),
     ...(clients?.serverClientNotificationKinds ?? []),
     ...(questions?.questionNotificationKinds ?? []),
+    ...(questions?.routeNotificationKinds ?? []),
     ...(mail?.mailNotificationKinds ?? []),
     ...(workspace?.workspaceNotificationKinds ?? []),
   ]

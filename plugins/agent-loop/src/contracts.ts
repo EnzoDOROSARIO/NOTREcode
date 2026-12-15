@@ -146,6 +146,22 @@ export class AgentModelMissing extends Schema.TaggedError<AgentModelMissing>()('
  */
 export class TurnRouteMissing extends Schema.TaggedError<TurnRouteMissing>()('TurnRouteMissing', { thread: Schema.String, hint: Schema.String }) {}
 
+/** Why a thread's remembered route can no longer run: its account was removed, or its provider no longer lists its model. */
+export const RouteLoss = Schema.Literals(['account-removed', 'model-retired'])
+export type RouteLoss = typeof RouteLoss.Type
+
+/**
+ * The route a thread remembers can no longer run, and no fallback chain covers it. Owner 2026-12-16 (Q-B): it is never
+ * swapped for another; the turn is refused and the hint names the thread's model picker.
+ */
+export class TurnRouteLost extends Schema.TaggedError<TurnRouteLost>()('TurnRouteLost', {
+  thread: Schema.String,
+  model: Schema.String,
+  account: Schema.NullOr(Schema.String),
+  reason: RouteLoss,
+  hint: Schema.String,
+}) {}
+
 export class NothingToRun extends Schema.TaggedError<NothingToRun>()('NothingToRun', { thread: Schema.String, hint: Schema.String }) {}
 
 export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()('AgentRunNotFound', { runId: Schema.String, hint: Schema.String }) {}
@@ -237,7 +253,7 @@ export const agentRun = defineOperation({
      */
     eventsFrom: Schema.optionalKey(Schema.Int),
   }),
-  error: Schema.Union([AgentNotFound, AgentModelMissing, TurnRouteMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+  error: Schema.Union([AgentNotFound, AgentModelMissing, TurnRouteMissing, TurnRouteLost, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
   // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
   matchKey: input => input.agent ?? 'default',
 })
@@ -283,6 +299,7 @@ export const agentSteer = defineOperation({
     AgentNotFound,
     AgentModelMissing,
     TurnRouteMissing,
+    TurnRouteLost,
     NothingToRun,
     AgentLoopFailure,
     SteerUnsupported,

@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineProvider } from '@notrecode/models'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { runsGet, runsList } from '@notrecode/runs'
 import { messagesList, messagesSend, modelChangePartKind, threadsCreate } from '@notrecode/threads/contracts'
@@ -13,6 +14,15 @@ import { agentChangePartKind } from '../src/agent-change.ts'
 import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
+
+/** A keyed provider (it needs an account) whose own list is `hosted/current`: what it no longer lists is retired. */
+const hosted = defineProvider({
+  id: 'hosted',
+  version: '1.0.0',
+  needsAccount: true,
+  catalog: [{ name: 'current' }],
+  languageModel: () => Effect.die('the hosted fixture is never called'),
+})
 
 /** A plan round, a trigger or a notice: not a person starting the thread. */
 const automation: Invocation = { participant: { id: 'trigger:nightly', kind: 'automation' }, scope: {}, correlationId: 'no-default-route' }
@@ -192,6 +202,62 @@ describe('no turn starts on a default', () => {
           assert.strictEqual(refused._tag, 'ConfigScopeRefused')
           const thread = yield* prompted
           yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'default', scope: 'thread', thread })
+        }),
+      )
+    }),
+  )
+
+  live('a remembered route whose account was removed is never swapped: an automation is refused and the inbox names the thread', () =>
+    Effect.gen(function* () {
+      yield* session(
+        yield* boot({}, 1),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* prompted
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model, account: 'gone', effort: null }, scope: 'thread', thread })
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread, wait: true }).pipe(withInvocation(automation)))
+          assert.deepInclude(refused, { _tag: 'TurnRouteLost', thread, model, account: 'gone', reason: 'account-removed' })
+          assert.include(refused._tag === 'TurnRouteLost' ? refused.hint : '', 'model picker')
+          const runs = yield* kernel.invoke(runsList, { threadId: thread })
+          assert.lengthOf(runs, 0, 'no turn ran on another account')
+          const notices = yield* kernel.invokeEncoded('inbox.list', {})
+          assert.include(JSON.stringify(notices), `agent.routeLost:${thread}`, 'the inbox names the thread whose route was lost')
+        }),
+      )
+    }),
+  )
+
+  live('a remembered route whose model its keyed provider no longer lists is refused, unless a fallback chain starts with it', () =>
+    Effect.gen(function* () {
+      const booted = yield* boot({}, 1)
+      yield* session(
+        { ...booted, plugins: [hosted] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* prompted
+          const retired = 'hosted/retired'
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model: retired, account: null, effort: null }, scope: 'thread', thread })
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread }).pipe(withInvocation(automation)))
+          assert.deepInclude(refused, { _tag: 'TurnRouteLost', model: retired, account: null, reason: 'model-retired' })
+          yield* kernel.invokeEncoded('models.fallbacks.set', { chains: [[retired, model]] })
+          const covered = yield* kernel.invoke(agentRun, { threadId: thread }).pipe(withInvocation(automation))
+          assert.isTrue(covered.started, 'the configured chain decides instead')
+        }),
+      )
+    }),
+  )
+
+  live('a keyless provider serves names it never lists, so its unlisted model is no lost route', () =>
+    Effect.gen(function* () {
+      yield* session(
+        yield* boot({}, 1),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* prompted
+          const unlisted = 'scripted/unlisted'
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model: unlisted, account: null, effort: null }, scope: 'thread', thread })
+          const ran = yield* kernel.invoke(agentRun, { threadId: thread, wait: true }).pipe(withInvocation(automation))
+          assert.deepInclude(ran, { started: true, state: 'completed' })
         }),
       )
     }),

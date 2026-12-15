@@ -632,6 +632,31 @@ describe('the message queue', () => {
     }),
   )
 
+  // Owner 2026-12-16 (Q-B): a remembered route that can no longer run is never swapped; the queued message waits as failed.
+  live('a queued message on a thread whose remembered route was lost is refused, never sent on another route', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, config: true, agentLoop: {}, turns: [{ text: ['never asked'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'lost route' })
+          // Its account was removed since the thread picked it: no account pays for that route here any more.
+          const route = { model, account: 'gone', effort: null }
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'go' })
+          const [failed] = yield* kernel.invoke(agentQueueList, { threadId: thread.id }).pipe(
+            Effect.map(listed => listed.messages),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: messages => messages.some(message => message.state === 'failed') }),
+            Effect.timeout('10 seconds'),
+          )
+          assert.include(failed?.error ?? '', 'TurnRouteLost')
+          assert.lengthOf(yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id }), 0, 'no turn ran on another route')
+        }),
+      )
+    }),
+  )
+
   // Owner 2026-12-15: the thread's agent is the only agent a queued message runs; a pick made since the last turn wins.
   live("a queued message runs the thread's agent, not the agent the last turn ran", () =>
     Effect.gen(function* () {

@@ -141,6 +141,35 @@ describe('the step engine', () => {
     { realLoop: true },
   )
 
+  scenario(
+    "a round whose turn is refused (the thread's remembered route was lost) parks the step before its condition judges work that never happened",
+    kernel =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'lost route')
+        // Its account was removed since the thread picked it: no account pays for that route here any more.
+        const route = { model: 'scripted/default', account: 'gone', effort: null }
+        yield* kernel
+          .invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+          .pipe(withInvocation(alice))
+        const plan: PlanDefinition = {
+          title: 'Fix it on a thread whose route was lost',
+          steps: [{ key: 'fix', title: 'Fix the duplicate charge', do: 'Fix the duplicate charge.', condition: { _tag: 'Checks', checks: ['green'] } }],
+        }
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice))
+        assert.strictEqual(started.state, 'waiting', 'checks that pass anyway do not make a step done that no turn worked on')
+
+        const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          read.steps.map(entry => [entry.key, entry.state, entry.rounds]),
+          [['fix', 'waiting', 1]],
+        )
+        assert.include(read.plan?.run.activities.map(entry => entry.name) ?? [], 'step:fix:parked-1')
+        assert.lengthOf(yield* kernel.invoke(checksRuns, { threadId: thread.id }).pipe(withInvocation(alice)), 0, 'the condition never ran')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+    { realLoop: true },
+  )
+
   scenario('a cancelled plan undoes the steps that declared a rollback, newest first', kernel =>
     Effect.gen(function* () {
       const thread = yield* threadOf(kernel, 'a rollback to run')

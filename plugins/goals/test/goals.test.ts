@@ -504,6 +504,34 @@ describe('goals', () => {
   )
 
   it.live(
+    'a round on a thread whose remembered route was lost pauses the goal instead of running on another',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['never asked'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'lost route' })
+              // Its account was removed since the thread picked it: no account pays for that route here any more.
+              const route = { model: 'scripted/default', account: 'gone', effort: null }
+              yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Run on the lost route.' })
+              const paused = yield* goalWhere(kernel, thread.id, goal => goal.phase !== 'active')
+              assert.strictEqual(paused.phase, 'paused')
+              assert.include(paused.reason?.message ?? '', 'TurnRouteLost')
+              assert.strictEqual(paused.rounds, 0, 'no round ran on another route')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     "a person's goal on a thread with no route fills it from Use for new threads",
     () =>
       live(

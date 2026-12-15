@@ -251,6 +251,14 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                   new SideChatRefused({ message: 'the side chat has no model to answer on, so the question was recorded without an answer', hint: error.hint }),
                 ),
               ),
+              Effect.catchTag('TurnRouteLost', error =>
+                Effect.fail(
+                  new SideChatRefused({
+                    message: 'the model the side chat remembers cannot run, so the question was recorded without an answer',
+                    hint: error.hint,
+                  }),
+                ),
+              ),
               Effect.catchTag('AgentNotFound', error =>
                 Effect.fail(new SideChatRefused({ message: error.hint, hint: 'Pick an agent with `notre agents list`, then ask again.' })),
               ),

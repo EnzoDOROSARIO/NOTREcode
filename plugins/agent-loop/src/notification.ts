@@ -2,6 +2,7 @@ import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel
 import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
+import { RouteLoss } from './contracts.ts'
 
 /** The producer identity a question is published under; the center accepts the kind from this owner only. */
 const agentLoopProducer: Participant = { id: 'agent-loop', kind: 'service' }
@@ -104,3 +105,61 @@ export class QuestionNotices {
       }).pipe(asProducer(question))
     })
 }
+
+/**
+ * A thread's remembered route can no longer run (its account was removed, or its model retired) and a turn nobody named
+ * a route for was refused on it (owner 2026-12-16, Q-B). One row per thread: the payload names the thread and the lost
+ * route, so the row opens that thread, where its model picker sets a new one.
+ */
+export const routeLostKind = NotificationKinds.define({
+  id: 'agent.routeLost',
+  title: 'A thread lost its model',
+  version: 1,
+  producer: 'agent-loop',
+  severity: 'failed',
+  payload: Schema.Struct({
+    threadId: Schema.String.check(Schema.isMaxLength(200)),
+    model: Schema.String.check(Schema.isMaxLength(200)),
+    account: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
+    reason: RouteLoss,
+  }),
+})
+
+/** The route notices the center accepts from this producer, registered by whoever composes it with the center. */
+export const routeNotificationKinds: ReadonlyArray<{
+  readonly kind: NotificationKind<unknown>
+  readonly owner: { readonly id: string; readonly kind: Participant['kind']; readonly installation: string | null }
+}> = [{ kind: routeLostKind, owner: { ...agentLoopProducer, installation: null } }]
+
+/** What one refused turn on a lost route says, and the thread it names. */
+export interface LostRoute {
+  readonly threadId: string
+  readonly threadTitle: string
+  readonly model: string
+  readonly account: string | null
+  readonly reason: RouteLoss
+  readonly hint: string
+}
+
+/** One thread is one row: a later refusal on the same thread updates it instead of stacking another. */
+export const routeLostDedupeKey = (threadId: string): string => `agent.routeLost:${threadId}`.slice(0, 400)
+
+/** Publishes the lost route to the people of its thread; nothing happens without a center, and the refusal stands either way. */
+export const publishLostRoute = Effect.fn('lost route publish')(function* (lost: LostRoute): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const dedupeKey = routeLostDedupeKey(lost.threadId)
+  const why = lost.reason === 'account-removed' ? `its account ${lost.account ?? ''} was removed` : `${lost.model} is no longer offered`
+  return yield* NotificationKinds.publish({
+    kind: routeLostKind,
+    payload: { threadId: lost.threadId.slice(0, 200), model: lost.model.slice(0, 200), account: lost.account?.slice(0, 200) ?? null, reason: lost.reason },
+    audience: { _tag: 'Thread', thread: lost.threadId },
+    eventId: `${dedupeKey}:${lost.model}:${lost.account ?? ''}:${lost.reason}`.slice(0, 200),
+    dedupeKey,
+    subject: { kind: 'thread', id: lost.threadId.slice(0, 200), label: lost.threadTitle.slice(0, 200) || lost.threadId.slice(0, 200), thread: lost.threadId },
+    title: `${lost.threadTitle || lost.threadId} lost its model: ${why}`.slice(0, 200),
+    body: lost.hint.slice(0, 2_000),
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({ participant: agentLoopProducer, scope: { thread: lost.threadId }, correlationId: `route-lost:${lost.threadId}`.slice(0, 200) }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

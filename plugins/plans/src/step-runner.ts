@@ -156,8 +156,8 @@ const turnOnce = Effect.fn('plan round turn')(function* (input: { readonly plan:
       } satisfies TurnOutcome)
 })
 
-/** The refusals of a turn that names nothing to run on: the step cannot do its work until a person picks a model. */
-const unroutedTags = ['TurnRouteMissing', 'AgentModelMissing']
+/** The refusals of a turn with nothing it can run on (none named, or the remembered one lost): the step waits for a person to pick a model. */
+const unroutedTags = ['TurnRouteMissing', 'TurnRouteLost', 'AgentModelMissing']
 
 const HintOf = Schema.Struct({ hint: Schema.String })
 const decodeHint = Schema.decodeUnknownOption(HintOf)

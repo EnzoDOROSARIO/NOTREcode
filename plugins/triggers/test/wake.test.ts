@@ -202,6 +202,36 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect(
+    'a wake on a thread whose remembered route was lost fails and disables its trigger, never running on another',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'lost route' })
+            // Its account was removed since the thread picked it: no account pays for that route here any more.
+            const route = { model: 'scripted/default', account: 'gone', effort: null }
+            yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+            const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the deploy.' })
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            yield* TestClock.adjust('30 minutes')
+            const fire = yield* Queue.take(fires)
+            assert.strictEqual(fire.outcome, 'failed')
+            assert.include(fire.reason, 'never swapped for another')
+            const trigger = (yield* kernel.invoke(triggersList, {})).find(entry => entry.id === woken.trigger.id)
+            assert.strictEqual(trigger?.enabled, false, 'it fires again only once a person picks a route')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime with the config built-in and the supervisor: near 20 s at load 40.
+    60_000,
+  )
+
   it.effect("a wake runs the thread's agent, not the agent the thread's last turn ran", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

@@ -13,13 +13,16 @@ import {
   agentsList,
   NothingToRun,
   type ThreadModelRoute,
+  TurnRouteLost,
   TurnRouteMissing,
   turnRunKind,
 } from '../contracts.ts'
 import { threadMessages } from '../context.ts'
 import { Conversation } from '../history.ts'
+import { publishLostRoute } from '../notification.ts'
 import { AgentPresets } from '../presets.ts'
 import type { ResolvedAgent } from '../settings.ts'
+import { fallbackCovers, routeLoss } from '../route-loss.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { hasPending, TurnInput, TurnOutput } from '../turn.ts'
 import { forkTurn } from '../turn-fork.ts'
@@ -75,6 +78,25 @@ export const routeMissing = (threadId: string, person: boolean) =>
       ? 'Run `notre setup` to connect a model, then pick it in the composer (Use for new threads in its model picker keeps it), or name one: `--model <provider/model>` or `--agent <id>` (`notre models list`, `notre agents list`).'
       : `Name what runs: agent.run { model | agent | route }, or give the thread a route first (pick a model in its composer, or \`notre config set agent-loop.modelRoute '{"model":"<provider/model>","account":null,"effort":null}' --thread ${threadId}\`).`,
   })
+
+/**
+ * Refuses a turn on a remembered route that can no longer run, and tells the thread's people in their inbox, unless a
+ * configured fallback chain starts with its model. A route still usable passes untouched.
+ */
+const refuseLostRoute = Effect.fnUntraced(function* (threadId: string, route: ThreadModelRoute) {
+  const loss = yield* routeLoss(route)
+  if (Option.isNone(loss) || (yield* fallbackCovers(route.model))) return
+  const kernel = yield* Kernel
+  const title = yield* kernel.invoke(threadsGet, { thread: threadId }).pipe(
+    Effect.map(thread => thread.title),
+    Effect.orElseSucceed(() => ''),
+  )
+  const why = loss.value === 'account-removed' ? `its account ${route.account ?? ''} was removed` : `${route.model} is no longer offered`
+  const hint = `The route this thread remembers (${route.model}${route.account === null ? '' : ` on ${route.account}`}) cannot run: ${why}. It is never swapped for another: pick a model in the thread's model picker (page.picker.open), or \`notre config set agent-loop.modelRoute '{"model":"<provider/model>","account":null,"effort":null}' --thread ${threadId}\`, or add a fallback chain starting with ${route.model} (models.fallbacks).`
+  yield* publishLostRoute({ threadId, threadTitle: title, model: route.model, account: route.account, reason: loss.value, hint })
+
+  return yield* new TurnRouteLost({ thread: threadId, model: route.model, account: route.account, reason: loss.value, hint })
+})
 
 /**
  * The turn helpers `plugin.ts` and the other domains call: a turn's model choice, the thread claim, the live turn and
@@ -367,6 +389,10 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
         hint: `Name the external runtime that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
       })
     const agent = yield* settings.agent(named)
+    // Owner 2026-12-16 (Q-B): the route a thread remembers is never swapped once it cannot run (its account removed, its
+    // model retired). A turn nobody named a route for is refused on it, unless a fallback chain covers it.
+    if (input.route === undefined && input.model === undefined && savedRoute !== undefined && agent.fallbacks.length === 0)
+      yield* refuseLostRoute(input.threadId, savedRoute)
     // Use for new threads comes after every model the thread's preset and its agent name, as the start model always did.
     const { preset, model } = yield* turnChoice(sources, {
       threadId: input.threadId,

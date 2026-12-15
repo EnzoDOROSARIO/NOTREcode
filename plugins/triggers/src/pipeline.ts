@@ -53,6 +53,19 @@ const describe = (error: unknown): string =>
     },
   })
 
+/** An operation's own error, as the kernel hands it back from an encoded call. */
+const decodeOperationFailed = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: ErrorDetail }))
+
+/** Whether a fire failed because its thread's remembered route can no longer run (`TurnRouteLost`), wrapped or not. */
+const lostRoute = (error: unknown) =>
+  Option.exists(
+    Option.orElse(
+      Option.map(decodeOperationFailed(error), failed => failed.error),
+      () => decodeErrorDetail(error),
+    ),
+    detail => detail._tag === 'TurnRouteLost',
+  )
+
 /** A step of a `Steps` action whose earlier attempt already finished it, so this attempt does not run it again. */
 type SkippedStep = { readonly step: number; readonly attempt: number }
 
@@ -347,6 +360,8 @@ export const makePipeline = (options: {
             }
       const settled = yield* settle(fire)
       if (fire.outcome === 'fired' && trigger.once && mode === 'live') yield* options.disabled(trigger)
+      // Owner 2026-12-16 (Q-B): a wake whose thread lost its remembered route stops firing until a person picks one.
+      if (outcome._tag === 'Failure' && lostRoute(outcome.failure) && mode === 'live') yield* options.disabled(trigger)
 
       return settled
     }).pipe(
