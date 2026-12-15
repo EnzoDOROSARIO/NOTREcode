@@ -1,5 +1,5 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { type InvokeError, OperationDenied } from '@notrecode/kernel/errors'
+import { type InvokeError, OperationDenied, type PlanDrift } from '@notrecode/kernel/errors'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@notrecode/kernel/kernel-service'
@@ -178,6 +178,13 @@ const defaultMaxRedrives = 3
 const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
   `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`notre runs show ${input.runId} --json\`, fix what stops it, then run it again with \`notre runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
 
+/**
+ * What a stranded run says when the process recovering it no longer loads a plugin it pinned: no server can continue it
+ * on the code it started on, so a person runs it again on the current plugins.
+ */
+const pluginsGoneReason = (input: { readonly runId: string; readonly removed: ReadonlyArray<string> }) =>
+  `stopped at a restart: ${input.removed.join(', ')} ${input.removed.length === 1 ? 'is' : 'are'} no longer loaded, so this server cannot continue it on the plugins it started on; run it again on the current plugins with \`notre runs retry ${input.runId} --re-pin\``
+
 /** What a run says when the process driving it ended without settling it: nothing will drive it again on its own. */
 const processEndedReason = (runId: string) =>
   `its process ended while it was running, and nothing drives it any more; run it again with \`notre runs retry ${runId}\``
@@ -308,7 +315,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
 type Advanced =
   | { readonly _tag: 'Advanced'; readonly run: RunSummary }
   | { readonly _tag: 'Leased'; readonly owner: string; readonly until: number }
-  /** Recovery found it past its redrive cap: it failed the run instead of driving it a fourth time. */
+  /** Recovery failed the run instead of driving it: past its redrive cap, or a plugin it pinned is no longer loaded. */
   | { readonly _tag: 'Capped'; readonly run: RunSummary }
 
 /** Who a wake from the timer fiber is recorded as. */
@@ -929,8 +936,19 @@ const makeEngine = (options: {
         row.lease_until > (yield* Clock.currentTimeMillis)
       )
         return { _tag: 'Leased', owner: row.owner, until: row.lease_until } satisfies Advanced
-      // An explicit resume or retry on drifted plugins fails before it changes anything.
-      if (request.event !== undefined && !request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
+      // An explicit resume or retry on drifted plugins fails before it changes anything. Recovery cannot ask anyone: the
+      // generation a stranded run pinned lives only in the process that started it, so after a restart onto a new build
+      // (the same plugins, a changed operation surface) it continues on this process's plugins, and with a pinned plugin
+      // gone it fails below, saying how to run it again. Reporting the drift alone left the run `running` with no driver
+      // for good (2026-12-15 17:17, a handover from 479686af to 63fd1e25).
+      const drift =
+        request.event !== undefined && !request.rePin
+          ? yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) }).pipe(
+              Effect.as(Option.none<PlanDrift>()),
+              Effect.catchTag('PlanDrift', drifted => (request.redrive === true ? Effect.succeed(Option.some(drifted)) : Effect.fail(drifted))),
+            )
+          : Option.none<PlanDrift>()
+      const rePin = request.rePin || Option.isSome(drift)
       const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
       if (Option.isNone(claimed)) return { _tag: 'Leased', owner: row.owner ?? 'unknown', until: row.lease_until ?? 0 } satisfies Advanced
       const epoch = claimed.value
@@ -950,6 +968,15 @@ const makeEngine = (options: {
           return advanced(summary(yielded))
         }
       }
+      if (Option.isSome(drift) && drift.value.removed.length > 0) {
+        if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
+        yield* cursor.transition({ type: 'fail', reason: pluginsGoneReason({ runId, removed: drift.value.removed }) })
+        const stopped = yield* load(runId)
+        yield* afterSettled(stopped, epoch, pinOf(row))
+        yield* settlePin(stopped)
+        return { _tag: 'Capped', run: summary(stopped) } satisfies Advanced
+      }
+      if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
       if (request.redrive === true && !handedOver) {
@@ -982,7 +1009,7 @@ const makeEngine = (options: {
       }
       yield* cursor.drain
       if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
-      const pin = request.rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
+      const pin = rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
       const pinRef = { identity: pin.identity, plugins: pin.plugins }
       // A parked run takes the new pin too: its approval is refused on drifted plugins, so rePin is how it moves.
       if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
