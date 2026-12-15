@@ -32,11 +32,13 @@ const field = '\u001f'
 /** What a seam call carries: the ids, and the criteria the scan used. */
 type SeamInput = { readonly ids: ReadonlyArray<string>; readonly olderThanDays?: number | undefined; readonly project?: string | undefined }
 
-/** `workspace:<thread>` or `jj-workspace:<project>|<name>`, the two ids that hold commits. */
+/** `workspace:<thread>`, `unlanded-thread:<thread>` or `jj-workspace:<project>|<name>`, the ids that hold commits. */
 type Target = { readonly _tag: 'workspace'; readonly thread: string } | { readonly _tag: 'jj-workspace'; readonly project: string; readonly name: string }
 
 const targetOf = (id: string): Target | undefined => {
   if (id.startsWith('workspace:')) return { _tag: 'workspace', thread: id.slice('workspace:'.length) }
+  // A live thread auto-archive keeps for its unlanded work: the same thread workspace, so it lands and abandons alike.
+  if (id.startsWith('unlanded-thread:')) return { _tag: 'workspace', thread: id.slice('unlanded-thread:'.length) }
   if (!id.startsWith('jj-workspace:')) return undefined
   const rest = id.slice('jj-workspace:'.length)
   const split = rest.indexOf('|')
@@ -201,7 +203,7 @@ export class WorkspaceLeftovers {
         const workspaces = yield* readsWorkspaces
         return yield* Effect.forEach(input.ids, id => detailOfOne(deps, workspaces, id), { concurrency: 2 })
       })
-    return [whenLoaded(contribute(leftoversDetail).impl({ name: 'workspace', match: { keys: ['workspace', 'jj-workspace'] }, run }))]
+    return [whenLoaded(contribute(leftoversDetail).impl({ name: 'workspace', match: { keys: ['workspace', 'unlanded-thread', 'jj-workspace'] }, run }))]
   }
 
   /** `leftovers.landWork`: integrate a thread workspace, or bookmark a stray workspace's held changes. */
@@ -248,7 +250,7 @@ export class WorkspaceLeftovers {
           { concurrency: 2 },
         )
       })
-    return [whenLoaded(contribute(leftoversLandWork).impl({ name: 'workspace', match: { keys: ['workspace', 'jj-workspace'] }, run }))]
+    return [whenLoaded(contribute(leftoversLandWork).impl({ name: 'workspace', match: { keys: ['workspace', 'unlanded-thread', 'jj-workspace'] }, run }))]
   }
 
   /** `leftovers.abandonWork`: each held change leaves the history through `vcs.abandon`, which `vcs.undo` brings back. */
@@ -286,6 +288,6 @@ export class WorkspaceLeftovers {
           { concurrency: 2 },
         )
       })
-    return [whenLoaded(contribute(leftoversAbandonWork).impl({ name: 'workspace', match: { keys: ['workspace', 'jj-workspace'] }, run }))]
+    return [whenLoaded(contribute(leftoversAbandonWork).impl({ name: 'workspace', match: { keys: ['workspace', 'unlanded-thread', 'jj-workspace'] }, run }))]
   }
 }

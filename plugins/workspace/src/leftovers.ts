@@ -6,7 +6,7 @@ import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option } from 'effect'
 import type { Workspace } from './contracts.ts'
-import { workspacesList, workspacesRemove } from './contracts.ts'
+import { workspacesList, workspacesRemove, workspacesStatus } from './contracts.ts'
 
 const dayMillis = 86_400_000
 
@@ -103,8 +103,73 @@ const reap = (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
     )
   }).pipe(Effect.withSpan('leftovers reap workspaces'), Effect.mapError(leftoverFailure))
 
-/** Contributed by the workspace plugin under kind `workspace`, only when the leftovers plugin is loaded too. */
+/** The revisions above its base a workspace has not landed: what its `threads.archiveHolds` hold counts. */
+const unlandedOf = (workspace: Workspace) =>
+  Kernel.pipe(
+    Effect.flatMap(kernel => kernel.invoke(workspacesStatus, { thread: workspace.thread })),
+    Effect.map(status => status.revisions.filter(revision => !revision.empty).length),
+    // A folder that is gone holds nothing to land; the `workspace` kind lists it once its thread is archived.
+    Effect.catchTag('WorkspaceMissingDirectory', () => Effect.succeed(0)),
+  )
+
+/**
+ * The threads auto-archive keeps because their workspace holds unlanded revisions: a live thread with no write for the
+ * grace period whose workspace still holds work above its base. Never removable: land or abandon the work (the same
+ * `leftovers.land` / `leftovers.abandon` a thread copy takes), and the sweep archives the thread on its own.
+ */
+const scanUnlanded = (criteria: Criteria) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const cutoff = now - criteria.olderThanDays * dayMillis
+    const kernel = yield* Kernel
+    const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
+    const workspaces = yield* kernel.invoke(workspacesList, query)
+    const found = yield* Effect.forEach(
+      workspaces,
+      workspace =>
+        Effect.gen(function* () {
+          const thread = yield* threadOf(workspace)
+          if (Option.isNone(thread) || thread.value.archivedAt !== null || thread.value.updatedAt > cutoff) return undefined
+          const commits = yield* unlandedOf(workspace)
+          if (commits === 0) return undefined
+          const revisions = commits === 1 ? '1 unlanded revision' : `${String(commits)} unlanded revisions`
+          const blocker = `It holds ${revisions}, so auto-archive keeps the thread: land or abandon them, and it archives on its own.`
+
+          return {
+            id: `unlanded-thread:${workspace.thread}`,
+            kind: 'unlanded-thread',
+            title: thread.value.title,
+            detail: `no write since ${new Date(thread.value.updatedAt).toISOString()}; its workspace ${workspace.path} holds ${revisions}`,
+            since: thread.value.updatedAt,
+            removable: false,
+            blocker,
+            blockers: [
+              { message: blocker, action: 'land' },
+              { message: blocker, action: 'abandon' },
+            ],
+            owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
+            ownerGone: false,
+            project: workspace.project,
+            path: workspace.path,
+            commits,
+          } satisfies Leftover
+        }),
+      { concurrency: 4 },
+    )
+
+    return found.filter((item): item is NonNullable<typeof item> => item !== undefined)
+  }).pipe(Effect.withSpan('leftovers scan unlanded threads'), Effect.mapError(leftoverFailure))
+
+/** Nothing of kind `unlanded-thread` is removed here: its work lands or is abandoned, then the thread archives itself. */
+const reapUnlanded = (input: { readonly ids: ReadonlyArray<string> }) =>
+  Effect.succeed(
+    input.ids.map((id): Outcome => ({ id, removed: false, message: 'Its thread is still live: land or abandon its revisions, and auto-archive takes it.' })),
+  )
+
+/** Contributed by the workspace plugin under kinds `workspace` and `unlanded-thread`, only when leftovers is loaded too. */
 export const workspaceLeftovers = [
   whenLoaded(contribute(leftoversScan).impl({ name: 'workspace', match: { keys: ['workspace'] }, run: scan })),
   whenLoaded(contribute(leftoversReap).impl({ name: 'workspace', match: { keys: ['workspace'] }, run: reap })),
+  whenLoaded(contribute(leftoversScan).impl({ name: 'workspace-unlanded', match: { keys: ['unlanded-thread'] }, run: scanUnlanded })),
+  whenLoaded(contribute(leftoversReap).impl({ name: 'workspace-unlanded', match: { keys: ['unlanded-thread'] }, run: reapUnlanded })),
 ]

@@ -759,6 +759,7 @@ const sectionLabels = new Map<string, string>(
 const kindLabels = new Map<string, string>(
   Object.entries({
     workspace: 'thread copy',
+    'unlanded-thread': 'idle thread',
     'jj-workspace': 'jj workspace',
     process: 'process',
     run: 'run',

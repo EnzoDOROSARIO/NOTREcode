@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
-import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { leftoversInspect, leftoversLand, leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
@@ -29,7 +29,7 @@ const executable = (name: string) =>
 const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
-const kernelWith = (options: { readonly jj?: string } = {}) =>
+const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string> } = {}) =>
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
@@ -37,7 +37,7 @@ const kernelWith = (options: { readonly jj?: string } = {}) =>
       threadsPlugin,
       workspacePlugin({ command: jj, git: { command: git }, environment }),
       toolsCorePlugin(),
-      leftoversPlugin({ kinds: ['workspace', 'jj-workspace'] }),
+      leftoversPlugin({ kinds: options.kinds ?? ['workspace', 'jj-workspace'] }),
     ])
   }).pipe(Effect.provide(services))
 
@@ -385,6 +385,60 @@ describe.concurrent('leftovers kind jj-workspace', () => {
         const removed = yield* kernel.invoke(leftoversRemove, { ids: listed.items.map(entry => entry.id), confirm: true })
         assert.strictEqual(removed.outcomes[0]?.message, 'Workspace forgotten.')
         assert.notInclude(yield* jj.text(['workspace', 'list'], { cwd: root }), 'agent-gone')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+})
+
+// Owner 2026-12-15: threads auto-archive keeps for their unlanded work sat in the thread list with no way to act on them.
+describe.concurrent('leftovers kind unlanded-thread', () => {
+  it.live(
+    'lists an idle live thread whose workspace holds unlanded revisions, never removes it, and lands it through leftovers.land',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'] })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const started = (title: string) =>
+          Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title, project: root })
+            const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+
+            return { thread, workspace }
+          })
+        const holding = yield* started('holds work')
+        yield* fs.writeFileString(path.join(holding.workspace.path, 'work.txt'), 'unlanded\n')
+        yield* jj.text(['describe', '-m', 'unlanded work'], { cwd: holding.workspace.path })
+        yield* started('clean')
+        const archived = yield* started('archived with work')
+        yield* fs.writeFileString(path.join(archived.workspace.path, 'other.txt'), 'archived\n')
+        yield* jj.text(['describe', '-m', 'archived work'], { cwd: archived.workspace.path })
+        yield* kernel.invoke(threadsArchive, { thread: archived.thread.id })
+
+        // Written to just now: inside the grace period, so auto-archive would not have reached it yet.
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'] })).items, [])
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })
+        const id = `unlanded-thread:${holding.thread.id}`
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.kind, item.title, item.removable, item.commits, item.reasons]),
+          [[id, 'unlanded-thread', 'holds work', false, 1, ['unlanded']]],
+          'only the live thread holding work: a clean one holds nothing, an archived one is a `workspace` leftover',
+        )
+
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 })
+        assert.isFalse(removed.outcomes[0]?.removed, 'a live thread is never removed from leftovers')
+        assert.isTrue(yield* fs.exists(holding.workspace.path))
+        const inspected = yield* kernel.invoke(leftoversInspect, { ids: [id], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          inspected.details[0]?.commits.map(commit => commit.description),
+          ['unlanded work'],
+          'its row opens on the commits a thread copy shows',
+        )
+
+        const landed = yield* kernel.invoke(leftoversLand, { ids: [id], confirm: true, olderThanDays: 0 })
+        assert.isTrue(landed.results[0]?.done, landed.results[0]?.message)
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })).items, [], 'landed, nothing holds it')
       }).pipe(Effect.provide(services)),
     30_000,
   )

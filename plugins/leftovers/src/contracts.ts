@@ -129,7 +129,7 @@ export type Outcome = typeof Outcome.Type
 export const KindState = Schema.Literals(['ok', 'unavailable', 'failed'])
 export type KindState = typeof KindState.Type
 
-export const leftoverKinds = ['process', 'workspace', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run'] as const
+export const leftoverKinds = ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run'] as const
 
 /**
  * The read half of the seam. Each owner contributes an `impl` matched on the kind key and lists only its own leftover
