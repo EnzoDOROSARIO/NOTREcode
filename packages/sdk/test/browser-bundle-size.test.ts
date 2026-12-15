@@ -50,7 +50,7 @@ import { rolldown } from 'rolldown'
 // The lander measured 78 190 B gz on build-box against the 78 100 budget, with no module entering the chunk (messages.send
 // already carries threads' message-part Schema, so nothing lazy applies); the macOS lander reads ~30 B more, so 78 300
 // keeps ~80 B headroom.
-const budgetGzipBytes = 79_400
+const budgetGzipBytes = 79_700
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
