@@ -1,5 +1,6 @@
 import { AgentLoopFailure, agentRun, agentSteer, SteerUnsupported } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
@@ -41,8 +42,12 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         if (turn._tag === 'None') return yield* next(input)
         const threadId = turn.value.threadId
         /** The turn that answers the steering message: it keeps the explicit model the journaled turn was asked for. */
-        const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type =>
-          model === undefined ? { threadId: thread, agent: sources.definition.id } : { threadId: thread, agent: sources.definition.id, model }
+        const nextTurn = (thread: string, model: string | undefined): typeof agentRun.input.Type => ({
+          threadId: thread,
+          agent: sources.definition.id,
+          ...(model === undefined ? {} : { model }),
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        })
         if (activeStates.some(state => state === detail.state)) {
           const queued = yield* kernel.invoke(sources.queueAdd, { threadId, text: input.text }).pipe(
             Effect.mapError(
@@ -55,7 +60,18 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           )
           return { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
         }
-        const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
+        const invocation = yield* CurrentInvocation
+        const message = yield* kernel
+          .invoke(messagesSend, {
+            thread: threadId,
+            parts: [{ _tag: 'Text', text: input.text }],
+            ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+          })
+          .pipe(effect =>
+            input.idempotencyKey === undefined
+              ? effect
+              : Effect.provideService(effect, CurrentInvocation, { ...invocation, correlationId: input.idempotencyKey }),
+          )
         const started = yield* sources.start(nextTurn(threadId, turn.value.model))
 
         return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelMessage, ModelRequest } from '@notrecode/models/contracts'
 import { type RunEventBody, runsWatch, type RunState } from '@notrecode/runs'
@@ -209,6 +210,43 @@ describe('steering', () => {
             (yield* messagesOf(threadId)).filter(message => message.parts.some(part => part._tag === 'Text' && part.text === 'keep it short')),
             1,
             'the steer posted its message once',
+          )
+          yield* Deferred.succeed(gates.release, undefined)
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+        }),
+      )
+    }),
+  )
+
+  live('a steer resent with its key after an answer never arrived is found by that key and not posted again', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      // Two callers: the kernel's own dedupe answers one caller's repeat, so another caller reaches the steer with the
+      // same key, as a resend does after a restart forgot the answer.
+      const caller = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: `c-${id}` })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['answered'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('wait once')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(gates.reached)
+          const first = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'keep it short', idempotencyKey: 'steer-7' }).pipe(caller('ann'))
+          const resent = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'keep it short', idempotencyKey: 'steer-7' }).pipe(caller('bob'))
+          assert.deepStrictEqual(resent, first, 'the message found by its key answers the first steer')
+          const found = yield* kernel.invoke(messagesList, { thread: threadId, correlationId: 'steer-7', limit: 1 })
+          assert.strictEqual(found.messages[0]?.id, first.messageId, 'the client finds the steer it sent by its key')
+          assert.lengthOf(
+            (yield* messagesOf(threadId)).filter(message => message.parts.some(part => part._tag === 'Text' && part.text === 'keep it short')),
+            1,
+            'posted once',
           )
           yield* Deferred.succeed(gates.release, undefined)
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
