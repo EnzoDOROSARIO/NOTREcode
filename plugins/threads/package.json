@@ -111,6 +111,7 @@
   "notrecode": {
     "id": "threads",
     "extends": [
+      "./facts",
       "./projects"
     ],
     "cli": [
