@@ -1283,31 +1283,48 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
 
 /** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
 class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
-  args: { runId: Schema.String, text: Schema.String, mode: SteerMode, correlationId: Schema.String, claim: Schema.optionalKey(DraftClaim) },
+  args: {
+    runId: Schema.String,
+    threadId: Schema.String,
+    text: Schema.String,
+    files: Schema.Array(Pending),
+    mode: SteerMode,
+    correlationId: Schema.String,
+    claim: Schema.optionalKey(DraftClaim),
+  },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId, text, mode, correlationId, claim }) =>
+      return ({ runId, threadId, text, files, mode, correlationId, claim }) =>
         claimFirst(client, claim).pipe(
           Effect.flatMap(lost =>
             Option.isSome(lost)
               ? Effect.succeed(lost.value)
-              : agentReads
-                  .of()
-                  .steer(client, { runId, text, mode, ...(correlationId === '' ? {} : { idempotencyKey: correlationId }) }, correlated(correlationId))
-                  .pipe(
-                    Effect.map(result =>
-                      ThreadViewMessage.Steered({
-                        runId: result.runId,
-                        delivered: result.delivered,
-                        messageId: result.messageId ?? '',
-                        mode: result.mode ?? mode,
-                      }),
-                    ),
-                  ),
+              : Effect.gen(function* () {
+                  const attachments =
+                    files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
+                  const result = yield* agentReads.of().steer(
+                    client,
+                    {
+                      runId,
+                      text,
+                      mode,
+                      ...(attachments.length === 0 ? {} : { attachments }),
+                      ...(correlationId === '' ? {} : { idempotencyKey: correlationId }),
+                    },
+                    correlated(correlationId),
+                  )
+
+                  return ThreadViewMessage.Steered({
+                    runId: result.runId,
+                    delivered: result.delivered,
+                    messageId: result.messageId ?? '',
+                    mode: result.mode ?? mode,
+                  })
+                }),
           ),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error) }))),
         )
@@ -1727,8 +1744,9 @@ const guarded = (model: ThreadViewModel, mode: typeof SteerMode.Type): ThreadVie
     : { model: { ...model, guard: { ...model.others, now: 0, mode } }, commands: [RaiseGuard.make()] }
 
 /**
- * A draft with pictures or files sent while a turn runs: the whole message waits in the queue and is posted, pictures
- * included, as the next turn. The draft clears once the queue answered (`QueuedMessage`).
+ * A draft with pictures or files sent to the queue while a turn runs (`SubmittedQueue`, the queue button), or a draft
+ * of annotations alone: the whole message waits in the queue and is posted, pictures included, as the next turn. The
+ * draft clears once the queue answered (`QueuedMessage`).
  */
 const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   const text = model.draft.trim()
@@ -1746,15 +1764,32 @@ const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadV
 const annotationsAlone = (model: ThreadViewModel) => model.busy && model.draft.trim() === '' && model.pending.length === 0 && sendsAlone(model)
 
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
-  if (model.busy && (model.pending.length > 0 || annotationsAlone(model))) return queuedWithFiles(model, correlationId)
+  if (model.busy && annotationsAlone(model)) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
+  if (model.busy && model.pending.length > 0 && model.runId !== '' && model.sending === null)
+    return (
+      guarded(model, 'now') ?? {
+        model: sendingFrom(model, model.pending),
+        commands: [
+          SteerTurn.make({
+            runId: model.runId,
+            threadId: model.threadId,
+            text,
+            files: model.pending,
+            mode: 'now',
+            correlationId,
+            ...claimOf(model, text),
+          }),
+        ],
+      }
+    )
   // An empty draft over a running turn steers the whole queue into it (dshfiles' Cmd+Enter).
   if (text === '' && model.busy && model.sending === null && model.threadId !== '') return { model, commands: [SteerQueued.make({ threadId: model.threadId })] }
   if (model.sending !== null || text === '' || !model.busy || model.runId === '') return only(model)
   return (
     guarded(model, 'now') ?? {
       model: sendingFrom(model),
-      commands: [SteerTurn.make({ runId: model.runId, text, mode: 'now', correlationId, ...claimOf(model, text) })],
+      commands: [SteerTurn.make({ runId: model.runId, threadId: model.threadId, text, files: [], mode: 'now', correlationId, ...claimOf(model, text) })],
     }
   )
 }
@@ -1798,14 +1833,33 @@ const queuedWhileSending = (model: ThreadViewModel, correlationId: string): Thre
 
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.sending !== null) return queuedWhileSending(model, correlationId)
-  if (model.busy && (model.pending.length > 0 || annotationsAlone(model))) return queuedWithFiles(model, correlationId)
+  if (model.busy && annotationsAlone(model)) return queuedWithFiles(model, correlationId)
   const text = model.draft.trim()
+  if (model.busy && model.pending.length > 0 && model.runId !== '')
+    return (
+      guarded(model, 'next-step') ?? {
+        model: sendingFrom(model, model.pending),
+        commands: [
+          SteerTurn.make({
+            runId: model.runId,
+            threadId: model.threadId,
+            text,
+            files: model.pending,
+            mode: 'next-step',
+            correlationId,
+            ...claimOf(model, text),
+          }),
+        ],
+      }
+    )
   if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
   if (model.busy)
     return (
       guarded(model, 'next-step') ?? {
         model: sendingFrom(model),
-        commands: [SteerTurn.make({ runId: model.runId, text, mode: 'next-step', correlationId, ...claimOf(model, text) })],
+        commands: [
+          SteerTurn.make({ runId: model.runId, threadId: model.threadId, text, files: [], mode: 'next-step', correlationId, ...claimOf(model, text) }),
+        ],
       }
     )
   // A new thread keeps its files pending until it exists; `CreatedThread` sends them.

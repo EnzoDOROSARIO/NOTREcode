@@ -96,7 +96,14 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Also check the tests', busy: true, runId: 'run-1' }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands[0]?.name, 'SteerTurn')
-    assert.deepStrictEqual(argsOf(next.commands[0]), { runId: 'run-1', text: 'Also check the tests', mode: 'next-step', correlationId: '' })
+    assert.deepStrictEqual(argsOf(next.commands[0]), {
+      runId: 'run-1',
+      threadId: 't1',
+      text: 'Also check the tests',
+      files: [],
+      mode: 'next-step',
+      correlationId: '',
+    })
     assert.strictEqual(next.model.busy, true)
   })
 
@@ -104,7 +111,7 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Stop, use pnpm', busy: true, runId: 'run-1' }
     const next = send(model, { _tag: 'SubmittedNow' })
     assert.strictEqual(next.commands[0]?.name, 'SteerTurn')
-    assert.deepStrictEqual(argsOf(next.commands[0]), { runId: 'run-1', text: 'Stop, use pnpm', mode: 'now', correlationId: '' })
+    assert.deepStrictEqual(argsOf(next.commands[0]), { runId: 'run-1', threadId: 't1', text: 'Stop, use pnpm', files: [], mode: 'now', correlationId: '' })
     const idle = send({ ...model, busy: false, runId: '' }, { _tag: 'SubmittedNow' })
     assert.deepStrictEqual(idle.commands, [])
   })

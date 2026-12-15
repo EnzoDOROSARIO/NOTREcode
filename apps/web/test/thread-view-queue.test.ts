@@ -24,25 +24,49 @@ const running = (): ThreadViewModel => ({
 })
 
 describe('a message with pictures sent while a turn runs', () => {
-  it('Enter, Now and Queue each queue the whole message with its pictures, under one sender id', () => {
-    for (const message of [ThreadViewMessage.Submitted({ correlationId: 'press-1' }), ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SubmittedQueue()]) {
+  it('Enter and Now steer the whole message with its pictures into the running turn, under one sender id', () => {
+    const cases = [
+      [ThreadViewMessage.Submitted({ correlationId: 'press-1' }), 'next-step'],
+      [ThreadViewMessage.SubmittedNow(), 'now'],
+    ] as const
+    for (const [message, mode] of cases) {
       const step = send(running(), message)
       assert.strictEqual(step.model.error, '', `${message._tag} is not refused`)
-      assert.strictEqual(step.commands[0]?.name, 'QueueTurn', `${message._tag} queues`)
-      assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: 'what is wrong in @Image1', files: [picture] })
+      assert.strictEqual(step.commands[0]?.name, 'SteerTurn', `${message._tag} steers`)
+      assert.deepInclude(argsOf(step.commands[0]), {
+        runId: 'run-1',
+        threadId: 't1',
+        text: 'what is wrong in @Image1',
+        files: [picture],
+        mode,
+      })
     }
     assert.deepInclude(argsOf(send(running(), ThreadViewMessage.Submitted({ correlationId: 'press-1' })).commands[0]), { correlationId: 'press-1' })
   })
 
-  it('empties the composer at the press, sends once, and settles without touching what was typed since', () => {
+  it('Queue still queues the whole message with its pictures', () => {
+    const step = send(running(), ThreadViewMessage.SubmittedQueue())
+    assert.strictEqual(step.model.error, '', 'SubmittedQueue is not refused')
+    assert.strictEqual(step.commands[0]?.name, 'QueueTurn', 'SubmittedQueue queues')
+    assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: 'what is wrong in @Image1', files: [picture] })
+  })
+
+  it('empties the composer at the press, steers once, and settles without touching what was typed since', () => {
     const sending = send(running(), ThreadViewMessage.Submitted({}))
     assert.strictEqual(sending.model.draft, '', 'the press empties the field')
     assert.lengthOf(sending.model.pending, 0, 'and its pictures')
     // A second press while the first is out sends nothing more.
     assert.lengthOf(send(sending.model, ThreadViewMessage.Submitted({})).commands, 0)
     const typed = send(sending.model, ThreadViewMessage.UpdatedDraft({ value: 'next one' }))
-    const queued = send(typed.model, ThreadViewMessage.QueuedMessage())
-    assert.strictEqual(queued.model.draft, 'next one', 'what was typed since the press stays')
+    const steered = send(typed.model, ThreadViewMessage.Steered({ runId: 'run-1', delivered: 'next-step', messageId: 'm1', mode: 'next-step' }))
+    assert.strictEqual(steered.model.draft, 'next one', 'what was typed since the press stays')
+    assert.lengthOf(steered.model.pending, 0)
+  })
+
+  it('a steer the runtime queued instead settles like the queue: clears the draft and reads it again', () => {
+    const sending = send(running(), ThreadViewMessage.Submitted({}))
+    const queued = send(sending.model, ThreadViewMessage.Steered({ runId: 'run-1', delivered: 'queued', messageId: '', mode: 'next-step' }))
+    assert.strictEqual(queued.model.draft, '')
     assert.lengthOf(queued.model.pending, 0)
     assert.strictEqual(queued.model.queued, sending.model.queued + 1, 'the dock reads the queue again')
   })
@@ -81,12 +105,12 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.strictEqual(refused.model.draft, 'check the subagents', 'and goes back into the composer')
   })
 
-  it('a refused queue puts the draft and its picture back, with the reason', () => {
+  it('a refused steer puts the draft and its picture back, with the reason', () => {
     const sending = send(running(), ThreadViewMessage.Submitted({}))
-    const refused = send(sending.model, ThreadViewMessage.SteerFailed({ message: 'Could not queue it: the queue is offline' }))
+    const refused = send(sending.model, ThreadViewMessage.SteerFailed({ message: 'Could not steer it: the turn ended' }))
     assert.strictEqual(refused.model.draft, 'what is wrong in @Image1 ')
     assert.deepStrictEqual(refused.model.pending, [picture])
-    assert.include(refused.model.error, 'the queue is offline')
+    assert.include(refused.model.error, 'the turn ended')
     assert.lengthOf(send(refused.model, ThreadViewMessage.Submitted({})).commands, 1, 'and the next press sends again')
   })
 

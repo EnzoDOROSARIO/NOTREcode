@@ -48,15 +48,18 @@ const views: AgentReads = {
       options,
     ),
   steer: (client, input, options) =>
-    client.invoke(
-      agentSteer,
-      {
-        runId: input.runId,
-        text: input.text,
-        ...(input.mode === undefined ? {} : { mode: input.mode }),
-        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-      },
-      options,
+    Effect.flatMap(input.attachments === undefined ? Effect.succeed([]) : messageParts(input.attachments), attachments =>
+      client.invoke(
+        agentSteer,
+        {
+          runId: input.runId,
+          text: input.text,
+          ...(input.mode === undefined ? {} : { mode: input.mode }),
+          ...(attachments.length === 0 ? {} : { attachments }),
+          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        },
+        options,
+      ),
     ),
   interrupt: (client, input) => client.invoke(agentInterrupt, input),
   events: (client, input) =>
