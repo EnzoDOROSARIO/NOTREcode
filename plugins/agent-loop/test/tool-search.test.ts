@@ -56,6 +56,33 @@ const catalogPlugin = definePlugin({
   ]),
 })
 
+const tiny = defineOperation({
+  id: 'catalog.tiny',
+  kind: 'query',
+  description: 'Tiny.',
+  input: Schema.Struct({}),
+  output: Schema.Boolean,
+})
+
+const heavy = defineOperation({
+  id: 'fixture.heavy',
+  kind: 'query',
+  description: `Heavy: ${'x'.repeat(400)}`,
+  input: Schema.Struct({}),
+  output: Schema.Boolean,
+})
+
+const weightPlugin = definePlugin({
+  id: 'fixture-weight',
+  version: '1.0.0',
+  operations: [tiny, heavy],
+  setup: Effect.succeed([
+    contribute(tiny).impl({ name: 'ok', run: () => Effect.succeed(true) }),
+    contribute(heavy).impl({ name: 'ok', run: () => Effect.succeed(true) }),
+    exposeTools({ name: 'tiny', entries: [{ _tag: 'Tool' as const, operation: tiny.id }] }),
+  ]),
+})
+
 const startThread = (text: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -124,6 +151,45 @@ describe.concurrent('deferred tools', () => {
             'catalog_forecast',
             'loaded tools stay loaded: they come from the thread history',
           )
+        }),
+      )
+    }),
+  )
+
+  live('a single tool past the per-tool token budget has its description trimmed and is flagged; always tools count against the total budget', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [catalogPlugin, weightPlugin],
+          turns: [],
+          agentLoop: {
+            agents: [
+              { id: 'default', model, tools: ['fs.read'], deferredTools: ['catalog.forecast'], deferred: 'off', deferThreshold: { toolTokens: 20 } },
+              { id: 'byCount', model, tools: ['fs.read'], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 1, tokens: 100000 } },
+              { id: 'byTokens', model, tools: ['fixture.heavy'], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 100, tokens: 60 } },
+              { id: 'catalogOnly', model, tools: [], deferredTools: ['catalog.tiny'], deferThreshold: { tools: 100, tokens: 60 } },
+            ],
+          },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          const sized = yield* kernel.invoke(agentTools, { threadId })
+          assert.deepInclude(sized.oversized, 'catalog.forecast')
+          const context = yield* kernel.invoke(agentContext, { threadId })
+          const forecast = context.tools.find(tool => tool.name === 'catalog_forecast')
+          assert.include(forecast?.description ?? '', 'per-tool budget of 20 tokens')
+          assert.notInclude(forecast?.description ?? '', 'next days')
+
+          const byCount = yield* kernel.invoke(agentTools, { threadId, agent: 'byCount' })
+          assert.strictEqual(byCount.mode, 'deferred', 'two always/catalog tools exceed a budget of one')
+          const byTokens = yield* kernel.invoke(agentTools, { threadId, agent: 'byTokens' })
+          assert.strictEqual(byTokens.mode, 'deferred', 'the always tool + catalog exceed the token budget although the catalog alone fits')
+          const catalogOnly = yield* kernel.invoke(agentTools, { threadId, agent: 'catalogOnly' })
+          assert.strictEqual(catalogOnly.mode, 'eager', 'the catalog alone fits the same budget')
         }),
       )
     }),

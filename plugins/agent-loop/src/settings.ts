@@ -48,6 +48,7 @@ interface ResolvedDeferral {
   readonly catalog: ReadonlyArray<string>
   readonly maxTools: number
   readonly maxTokens: number
+  readonly perToolTokens: number
 }
 
 export interface ResolvedMemory {
@@ -208,6 +209,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
       catalog: definition.deferredTools ?? (definition.tools === undefined ? defaultAgentCatalog : []),
       maxTools: definition.deferThreshold?.tools ?? 8,
       maxTokens: definition.deferThreshold?.tokens ?? 2_000,
+      perToolTokens: definition.deferThreshold?.toolTokens ?? 1_000,
     },
     editFormat: definition.editFormat,
   }))

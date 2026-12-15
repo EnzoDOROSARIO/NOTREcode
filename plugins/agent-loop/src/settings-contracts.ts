@@ -99,10 +99,12 @@ const PromptCacheSettings = Schema.Struct({
 type PromptCacheSettings = typeof PromptCacheSettings.Type
 
 const DeferThreshold = Schema.Struct({
-  /** `auto` defers once the catalog has more tools than this. Default 8. */
+  /** `auto` defers once the catalog has more tools than this (the always-offered tools count too). Default 8. */
   tools: Schema.optionalKey(Count),
-  /** `auto` defers once the catalog's schemas would cost more estimated tokens than this. Default 2000. */
+  /** `auto` defers once the catalog's schemas would cost more estimated tokens than this (the always-offered tools count too). Default 2000. */
   tokens: Schema.optionalKey(Count),
+  /** A single tool whose schema plus description costs more estimated tokens than this has its description trimmed and is listed under `oversized` (`agent.tools`). Default 1000. */
+  toolTokens: Schema.optionalKey(Count),
 })
 type DeferThreshold = typeof DeferThreshold.Type
 

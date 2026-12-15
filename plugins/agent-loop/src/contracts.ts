@@ -481,6 +481,8 @@ export const AgentToolset = Schema.Struct({
   catalog: Schema.Struct({ size: Count, estimatedTokens: Count, operations: Schema.optionalKey(Schema.Array(Schema.String)) }),
   /** What the next model call offers: tool count and estimated schema tokens. */
   offered: Schema.Struct({ tools: Count, estimatedTokens: Count }),
+  /** Offered tools whose schema plus description exceeded the per-tool token budget (`deferThreshold.toolTokens`); their description was trimmed. */
+  oversized: Schema.Array(Schema.String),
 })
 export type AgentToolset = typeof AgentToolset.Type
 

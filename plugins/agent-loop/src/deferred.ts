@@ -35,6 +35,19 @@ const estimateSpecTokens = (specs: ReadonlyArray<ToolSpec>) =>
   specs.length === 0 ? 0 : Math.ceil((specs.reduce((total, spec) => total + specLength(spec), 0) + specs.length + 1) / 4)
 
 /**
+ * Trims one tool description until its spec fits `maxTokens` estimated tokens, naming the budget in the cut marker.
+ * The parameters stay whole; a schema alone over budget keeps the marker in place of the description.
+ */
+const capSpec = (spec: ToolSpec, maxTokens: number) => {
+  const limit = maxTokens * 4
+  if (specLength(spec) <= limit) return spec
+  const base: ToolSpec = { name: spec.name, parameters: spec.parameters }
+  const marker = `… [description trimmed to the per-tool budget of ${maxTokens} tokens]`
+  const room = Math.max(0, limit - specLength({ ...base, description: marker }))
+  return { ...base, description: `${(spec.description ?? '').slice(0, room)}${marker}` } satisfies ToolSpec
+}
+
+/**
  * The operation ids of an agent's catalog: its `deferredTools` patterns resolved through `tools.ids` (so only unary,
  * loaded operations), without the tools it always has and without `tools.search` itself. Empty without the MCP plugin.
  */
@@ -83,6 +96,8 @@ interface ResolvedToolset {
   readonly loaded: ReadonlyArray<string>
   readonly catalogSize: number
   readonly catalogTokens: number
+  /** Offered tools whose schema plus description exceeded the per-tool token budget; their description was trimmed. */
+  readonly oversized: ReadonlyArray<string>
   /** The catalog's operation ids: callable by name before a search loads them. */
   readonly catalogIds: ReadonlyArray<string>
 }
@@ -121,17 +136,23 @@ const resolveToolset = Effect.fn('toolset resolve')(function* (
     })
   const alwaysIds = available(always)
   const catalogIds = available(catalog)
+  const alwaysTokens = estimateSpecTokens(specsFor(alwaysIds))
   const catalogTokens = estimateSpecTokens(specsFor(catalogIds))
+  // The always-offered tools count against the same budget as the catalog: deferring only the catalog would still send
+  // over the threshold the setting names.
   const deferring =
     catalogIds.length > 0 &&
     searchable &&
     (agent.deferral.mode === 'always' ||
-      (agent.deferral.mode === 'auto' && (catalogIds.length > agent.deferral.maxTools || catalogTokens > agent.deferral.maxTokens)))
+      (agent.deferral.mode === 'auto' &&
+        (alwaysIds.length + catalogIds.length > agent.deferral.maxTools || alwaysTokens + catalogTokens > agent.deferral.maxTokens)))
   const mode = catalogIds.length === 0 ? 'none' : deferring ? 'deferred' : 'eager'
   const found = loadedFrom(messages, agent.participantId)
   const loaded = deferring ? catalogIds.filter(id => found.has(id)) : []
   const offeredIds = mode === 'deferred' ? [...new Set([...alwaysIds, toolsSearch.id])] : mode === 'eager' ? [...alwaysIds, ...catalogIds] : alwaysIds
-  const toolset: Toolset = { specs: specsFor([...offeredIds, ...loaded]), operationOf: all.operationOf, tools: all.tools }
+  const offeredSpecs = specsFor([...offeredIds, ...loaded])
+  const oversized = offeredSpecs.flatMap(spec => (specLength(spec) > agent.deferral.perToolTokens * 4 ? [all.operationOf.get(spec.name)?.id ?? spec.name] : []))
+  const toolset: Toolset = { specs: offeredSpecs.map(spec => capSpec(spec, agent.deferral.perToolTokens)), operationOf: all.operationOf, tools: all.tools }
   const resolved: ResolvedToolset = {
     toolset,
     mode,
@@ -139,6 +160,7 @@ const resolveToolset = Effect.fn('toolset resolve')(function* (
     loaded,
     catalogSize: catalogIds.length,
     catalogTokens,
+    oversized,
     catalogIds,
   }
   return resolved

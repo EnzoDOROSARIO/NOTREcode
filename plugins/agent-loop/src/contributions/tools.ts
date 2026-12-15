@@ -39,6 +39,7 @@ export const toolsDomain: ContributionDomain = {
                 ...(input.catalog === true ? { operations: resolved.catalogIds } : {}),
               },
               offered: { tools: resolved.toolset.specs.length, estimatedTokens: DeferredTools.estimateTokens(resolved.toolset.specs) },
+              oversized: resolved.oversized,
             }
             return toolset
           }),
