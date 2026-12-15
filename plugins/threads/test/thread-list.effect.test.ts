@@ -230,6 +230,40 @@ describe('the thread list pages and searches', () => {
     }),
   )
 
+  // Owner 2026-12-15: Done 17 opened onto "Loading…" forever, Idle 52 over 2 rows. `LoadThreadsPage` is a `switch`
+  // group, so a refresh issued while the next page loads cuts that page's run, which delivers nothing.
+  it.effect('asks for the next page again when a refresh cut the one loading', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('b', 3), thread('a', 2)], 'cursor-1')
+      s.send(ThreadListMessage.ReachedEnd())
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .send(ThreadListMessage.Refresh())
+        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('b', 4), thread('a', 2)], next: 'cursor-1', append: false, empty: [], refresh: true }),
+        )
+        .expectExact(ReadClock.make(), LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .check(current => {
+          assert.isTrue(current.model.loadingMore)
+          assert.isFalse(current.model.slowMore, 'the new run gets its own wait before it says Loading…')
+        })
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('c', 1)], next: null, append: true, empty: [] }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+        .check(current => {
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['b', 'a', 'c'],
+          )
+          assert.isFalse(current.model.loadingMore)
+          assert.isFalse(current.model.slowMore)
+        })
+    }),
+  )
+
   it.effect('types a query, searches once it rests, shows the hits and clears on Escape', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])

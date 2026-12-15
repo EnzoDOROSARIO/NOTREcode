@@ -1822,17 +1822,28 @@ const makeThreadList = (compact: boolean) =>
         // A row this page re-read that now has messages leaves Empty drafts: keep the older rows' empties only.
         const pageIds = new Set(threads.map(thread => thread.id))
         const keptEmpty = append || keeps ? $.model.empty.filter(id => !pageIds.has(id) || empty.includes(id)) : []
-        return $.evolve({
+        const nextCursor = keeps ? $.model.next : next
+        // `LoadThreadsPage` is a `switch` group: this read, issued while a next page loaded, cut that page's run, which
+        // delivers nothing. Ask for it again, or the list stays at "Loading…" with its later pages never read.
+        const cutMore = !append && $.model.loadingMore
+        const landed = $.evolve({
           threads: append ? mergePage($.model.threads, threads) : keeps ? refreshedRows($.model.threads, threads, $.model.firstPage ?? []) : threads,
           firstPage: append ? ($.model.firstPage ?? []) : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
           empty: [...new Set([...keptEmpty, ...empty])],
-          next: keeps ? $.model.next : next,
-          loadingMore: append ? false : $.model.loadingMore,
-          slowMore: append ? false : $.model.slowMore,
+          next: nextCursor,
+          loadingMore: cutMore && nextCursor !== null,
+          slowMore: false,
           error: '',
           projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
-        }).run(ReadClock.make())
+        })
+        return cutMore && nextCursor !== null
+          ? landed.run(
+              ReadClock.make(),
+              LoadThreadsPage.make(moreRequest($.model.filter, nextCursor, $.model.project)),
+              WaitSlowMore.make({ cursor: nextCursor }),
+            )
+          : landed.run(ReadClock.make())
       },
       SlowMore: ($, { cursor }) => ($.model.loadingMore && $.model.next === cursor ? $.evolve({ slowMore: true }) : $.evolve({})),
       ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
