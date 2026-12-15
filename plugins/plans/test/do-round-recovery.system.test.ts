@@ -39,8 +39,13 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plan-round-' })
+  const home = path.join(root, 'home')
+  // plans.start fills the plan thread's route from the person's Use for new threads, as setup picks one.
+  yield* fs.makeDirectory(home, { recursive: true })
+  const startRoute = { model: 'scripted/default', account: null, effort: null }
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'agent-loop': { config: { modelRoute: startRoute } } } } }))
 
-  return { root, home: path.join(root, 'home') }
+  return { root, home }
 })
 
 /** The `workspaceRoot` a scenario's checks run in: the only implementation, so nothing outranks it. */
