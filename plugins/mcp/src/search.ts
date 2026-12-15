@@ -108,7 +108,7 @@ const safeRegex = (source: string, flags: string) => {
 
 /** `tools.search`: `tools.list` with the same scope fields, ranked against the query and cut to short descriptions. */
 export const searchCatalog = Effect.fn('search catalog')(function* (input: ToolsSearchInput) {
-  const { query, limit, ...scope } = input
+  const { query, limit, cursor, ...scope } = input
   const { entries } = yield* ToolCatalog.select(scope)
 
   const tools: ReadonlyArray<SearchableTool> = entries.map(entry => ({
@@ -116,9 +116,11 @@ export const searchCatalog = Effect.fn('search catalog')(function* (input: Tools
     kind: entry.operation.kind === 'query' ? 'query' : 'mutation',
     description: entry.operation.description ?? entry.operation.id,
   }))
-  const hits = searchTools(tools, query, limit ?? 5)
+  const hits = searchTools(tools, query, Number.MAX_SAFE_INTEGER)
+  const page = ToolCatalog.page(hits, { limit: limit ?? 5, cursor })
   return {
-    tools: hits.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),
+    tools: page.items.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),
     searched: tools.length,
+    ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
   }
 })

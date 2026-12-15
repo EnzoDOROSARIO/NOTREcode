@@ -407,6 +407,9 @@ export const registrations = (options: McpServeOptions) =>
           return known === undefined || JSON.stringify(known) !== JSON.stringify(tool)
         })
         const surfaceMoved = nextListed.all !== listed.all || nextListed.ids.size !== listed.ids.size || [...nextListed.ids].some(id => !listed.ids.has(id))
+        // `tools/list` answers one complete page: effect's McpServer rejects a pagination cursor with InvalidParams. The
+        // progressive surface keeps that page small; `tools.list`/`tools.ids`/`tools.search` carry cursor and nextCursor
+        // for callers that need explicit pages.
         listed = nextListed
         // `addTool` announces each tool it registers; a removal or a surface move that registered nothing announces
         // itself, so a client that caches `tools/list` never keeps a list the server no longer serves.

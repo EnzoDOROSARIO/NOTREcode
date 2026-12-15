@@ -203,6 +203,15 @@ const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) 
   return { entries, resources }
 })
 
+/** One page of a tool list; `nextCursor` is set only when more items follow. */
+export const pageOf = <T>(items: ReadonlyArray<T>, options: { readonly limit?: number | undefined; readonly cursor?: string | undefined }) => {
+  const parsed = Number(options.cursor ?? '0')
+  const start = Number.isInteger(parsed) && parsed > 0 ? parsed : 0
+  if (options.limit === undefined) return { items: items.slice(start), nextCursor: undefined }
+  const end = start + options.limit
+  return { items: items.slice(start, end), nextCursor: end < items.length ? String(end) : undefined }
+}
+
 /**
  * `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. Its JSON
  * Schemas are built here and nowhere earlier: a command that serves no MCP never describes a tool.
@@ -210,26 +219,33 @@ const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) 
 export const listTools = Effect.fn('tools list')(function* (input: ToolsListInput) {
   const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
   const selected = yield* selectTools(input)
+  const page = pageOf(selected.entries, input)
 
   return {
     // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
-    tools: selected.entries.map(entry => {
+    tools: page.items.map(entry => {
       const described = describeTool(entry.operation, entry.exposure, describes)
       return described.title === undefined ? { ...described, title: TextKit.toolName(entry.operation.description ?? entry.operation.id) } : described
     }),
     resources: selected.resources,
+    ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
   }
 })
 
 /** `tools.ids`: the same selection, keeping only the ids: no JSON Schema is built. */
 const listToolIds = Effect.fn('tool ids list')(function* (input: ToolsListInput) {
   const selected = yield* selectTools(input)
+  const page = pageOf(selected.entries, input)
   const kernel = yield* Kernel
   const served = new Set((yield* kernel.operations).map(operation => operation.id))
   // A plugin's own views' operations: reached by a client granted `@tools`, never listed as tools.
   const views = (yield* kernel.invoke(toolsExposed, {})).flatMap(entry => (entry._tag === 'View' && served.has(entry.operation) ? [entry.operation] : []))
 
-  return { operations: selected.entries.map(entry => entry.operation.id), views: [...new Set(views)].sort() }
+  return {
+    operations: page.items.map(entry => entry.operation.id),
+    views: [...new Set(views)].sort(),
+    ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+  }
 })
 
 /** The catalog every caller starts from: the selection without schemas (`select`), and its ids (`ids`). */
@@ -242,4 +258,5 @@ export class ToolCatalog {
   static readonly matchesToolPattern = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
   static readonly select = selectTools
   static readonly ids = listToolIds
+  static readonly page = pageOf
 }

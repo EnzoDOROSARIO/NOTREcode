@@ -8,8 +8,8 @@ import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
-import { toolsSearch } from '../src/contracts.ts'
-import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { toolsIds, toolsSearch } from '../src/contracts.ts'
+import { exposeTools, toolsList } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 
@@ -64,6 +64,46 @@ describe('tools.search', () => {
         )
         const narrowed = yield* kernel.invoke(toolsSearch, { query: 'forecast', operations: ['billing.invoices'] })
         assert.deepStrictEqual(narrowed, { tools: [], searched: 1 }, 'a tool outside the scope is never found')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+})
+
+describe('pagination', () => {
+  it.live('tools.list, tools.ids and tools.search page with cursor and nextCursor; no limit returns every match', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), catalogPlugin])
+        const all = yield* kernel.invoke(toolsList, {})
+        assert.strictEqual(all.tools.length, 5)
+        assert.isUndefined(all.nextCursor, 'no limit keeps the pre-pagination output')
+
+        const first = yield* kernel.invoke(toolsList, { limit: 2 })
+        assert.strictEqual(first.tools.length, 2)
+        assert.isString(first.nextCursor)
+        const seen = [...first.tools.map(tool => tool.operation)]
+        let cursor = first.nextCursor
+        while (cursor !== undefined) {
+          const page = yield* kernel.invoke(toolsList, { limit: 2, cursor })
+          for (const tool of page.tools) assert.notInclude(seen, tool.operation)
+          seen.push(...page.tools.map(tool => tool.operation))
+          cursor = page.nextCursor
+        }
+        assert.strictEqual(seen.length, 5, 'every tool is reached exactly once')
+
+        const ids = yield* kernel.invoke(toolsIds, { limit: 2 })
+        assert.strictEqual(ids.operations.length, 2)
+        assert.isString(ids.nextCursor)
+        if (ids.nextCursor === undefined) return
+        const idsNext = yield* kernel.invoke(toolsIds, { limit: 2, cursor: ids.nextCursor })
+        assert.isFalse(idsNext.operations.some(id => ids.operations.includes(id)))
+
+        const found = yield* kernel.invoke(toolsSearch, { query: '/./', limit: 2 })
+        assert.strictEqual(found.tools.length, 2)
+        assert.isString(found.nextCursor)
+        if (found.nextCursor === undefined) return
+        const foundNext = yield* kernel.invoke(toolsSearch, { query: '/./', limit: 2, cursor: found.nextCursor })
+        assert.isFalse(foundNext.tools.some(match => found.tools.some(first => first.operation === match.operation)))
       }),
     ).pipe(Effect.provide(services())),
   )

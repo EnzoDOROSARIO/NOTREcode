@@ -135,6 +135,12 @@ export const ToolsListInput = Schema.Struct({
     description: 'Extra operation ids or `prefix.*` patterns to expose on top of the marked ones (repeatable).',
   }),
   exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Ids or `prefix.*` patterns to leave out (repeatable).' }),
+  /** Page size: at most this many tools. Omitted: every match. */
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
+    description: 'Page size: at most this many tools. Omitted: every match.',
+  }),
+  /** The `nextCursor` of the previous page; omitted: the first page. */
+  cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `nextCursor` of the previous page; omit for the first page.' }),
 })
 export type ToolsListInput = typeof ToolsListInput.Type
 
@@ -143,9 +149,9 @@ export const toolsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it.',
+    'Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it. `limit` and `cursor` page the tools, with `nextCursor` when more follow.',
   input: ToolsListInput,
-  output: Schema.Struct({ tools: Schema.Array(ToolDescriptor), resources: Schema.Array(ResourceDescriptor) }),
+  output: Schema.Struct({ tools: Schema.Array(ToolDescriptor), resources: Schema.Array(ResourceDescriptor), nextCursor: Schema.optionalKey(Schema.String) }),
 })
 
 /**

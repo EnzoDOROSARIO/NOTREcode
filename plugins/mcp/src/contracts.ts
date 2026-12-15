@@ -9,7 +9,7 @@ export const toolsIds = defineOperation({
   description:
     'The operation ids tools.list would list for the same input, without building their JSON Schemas: for callers that only need ids. `views` are the operations plugins mark for their own views (`View` exposures), listed for discovery only: `@tools` does not grant them. Read-only.',
   input: ToolsListInput,
-  output: Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String), nextCursor: Schema.optionalKey(Schema.String) }),
 })
 
 export const ToolMatch = Schema.Struct({
@@ -35,7 +35,7 @@ export const toolsSearch = defineOperation({
   description:
     'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent that searches gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
   input: ToolsSearchInput,
-  output: Schema.Struct({ tools: Schema.Array(ToolMatch), searched: Schema.Int }),
+  output: Schema.Struct({ tools: Schema.Array(ToolMatch), searched: Schema.Int, nextCursor: Schema.optionalKey(Schema.String) }),
 })
 
 /** One tool's calling contract, without the CLI and render hints the channels keep for themselves. */
