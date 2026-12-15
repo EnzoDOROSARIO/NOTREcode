@@ -18,6 +18,7 @@
     "./tui/purge": "./src/tui/purge.ts",
     "./seen": "./src/seen-contracts.ts",
     "./facts": "./src/facts-contracts.ts",
+    "./thread-sections": "./src/thread-sections.ts",
     "./page-merge": "./src/page-merge.ts",
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
@@ -112,7 +113,8 @@
     "id": "threads",
     "extends": [
       "./facts",
-      "./projects"
+      "./projects",
+      "./thread-sections"
     ],
     "cli": [
       {

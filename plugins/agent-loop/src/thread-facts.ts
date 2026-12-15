@@ -4,6 +4,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsCounts, threadsFacts } from '@notrecode/threads/facts'
+import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Effect, Option, Schema } from 'effect'
 import { turnRunKind } from './contracts.ts'
 import { questionsList } from './question-contracts.ts'
@@ -45,6 +46,26 @@ const personWaits = Effect.gen(function* () {
   )
 }).pipe(Effect.orElseSucceed(() => new Map<string, string>()))
 
+/** The runs still going on a thread that the list draws it working or waiting for (`ThreadSections.runRowState`). */
+const goingOn: ReadonlyArray<'queued' | 'running' | 'waitingApproval' | 'waiting' | 'paused'> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
+
+/**
+ * The row state the thread's runs still going give it, by the list's own live reading: an external CLI's turn, or a
+ * CLI session's background work, works as an agent loop turn does. `null` when none moves the row.
+ */
+const liveStateOf = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runs = yield* kernel.invoke(runsList, { threadId, states: goingOn, limit: 20 })
+    const states = runs.map(ThreadSections.runRowState)
+
+    return states.includes('working') ? ('working' as const) : states.includes('waiting') ? ('waiting' as const) : null
+  }).pipe(Effect.orElseSucceed(() => null))
+
+/** The words a row says for a run of another kind that moves it: what its thread is doing, or that it waits. */
+const liveFacts = (facts: ThreadFacts, state: 'working' | 'waiting') =>
+  Effect.map(state === 'working' ? activityOf(facts.thread) : Effect.succeed('Waiting'), activity => ({ ...facts, empty: false, state, activity }))
+
 const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -52,7 +73,9 @@ const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
     const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: base.thread, limit: 1 })
     if (waitingOn !== undefined && (last === undefined || !working.includes(last.state)))
       return { ...base, empty: false, state: 'waiting' as const, activity: 'Waiting for you', waitingOn }
+    const live = last !== undefined && (working.includes(last.state) || waiting.includes(last.state)) ? null : yield* liveStateOf(base.thread)
     if (last === undefined) {
+      if (live !== null) return yield* liveFacts(base, live)
       if (!base.empty) return base
       const [any] = yield* kernel.invoke(runsList, { threadId: base.thread, limit: 1 })
       return any === undefined ? base : { ...base, empty: false }
@@ -71,6 +94,8 @@ const factsOf = (base: ThreadFacts, waits: ReadonlyMap<string, string>) =>
 
     if (waiting.includes(last.state))
       return { ...facts, state: 'waiting' as const, activity: last.pendingApproval === null ? 'Waiting' : 'Waiting for approval' }
+    if (live !== null) return yield* liveFacts(facts, live)
+
     if (last.state === 'failed') return { ...facts, state: 'failed' as const }
     return facts
   }).pipe(Effect.orElseSucceed(() => base))
@@ -137,14 +162,16 @@ const inProject = Effect.fn('threads count in project')(function* (threads: Read
 })
 
 /**
- * The thread list's Working count (`threads.counts`): threads with a turn queued, running, waiting, parked or waiting on
- * the person; the list draws that last kind under Needs you and takes it out of Active itself.
+ * The thread list's Working count (`threads.counts`): threads with a run the list draws working or waiting
+ * (`ThreadSections.runRowState`: a turn, ours or an external CLI's, queued, running, waiting or parked, or any run parked
+ * on work that still goes on), or waiting on the person.
  */
 const workingCount = (project: string | undefined) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const active = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['queued', 'running', 'waiting', 'waitingApproval', 'parked'], limit: 500 })
-    return yield* inProject([...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], project)
+    const active = yield* kernel.invoke(runsList, { states: goingOn, limit: 500 })
+    const moving = active.filter(run => ThreadSections.runRowState(run) !== null)
+    return yield* inProject([...new Set(moving.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], project)
   }).pipe(Effect.orElseSucceed(() => 0))
 
 /**

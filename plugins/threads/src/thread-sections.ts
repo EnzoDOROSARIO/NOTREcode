@@ -73,6 +73,31 @@ const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts 
   }
 }
 
+/** The run states a run has ended in: its thread's row no longer works or waits for it. */
+const ended: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
+
+/**
+ * The row state a run's lifecycle state means while it goes on: waiting on a person (an approval, a pause) waits,
+ * anything else not ended works, also a run parked on work that still goes on (`waiting`: a CLI session's background
+ * tasks, a timer). `null` once it ended.
+ */
+const rowStateOfRun = (state: string): 'working' | 'waiting' | null =>
+  ended.includes(state) ? null : state === 'waitingApproval' || state === 'paused' ? 'waiting' : 'working'
+
+/**
+ * Whether the list follows a run of this kind live through its turn steps (`agent.events`): the agent loop's turns and
+ * each external CLI's (`agent.external.<agent>`), not a CLI session's background work, which only its lifecycle moves.
+ */
+const isTurnKind = (kind: string) => kind === 'agent.turn' || (kind.startsWith('agent.external.') && !kind.endsWith('.background'))
+
+/**
+ * What a run makes its thread's row, as the list reads it live (`turn-steps.ts`): a turn works or waits until it ended,
+ * and any run parked on work that still goes on (`waiting`) works. `threads.facts` reads the stored runs with it, so a
+ * row the list moved to Active is counted there too. `null`: the run does not move the row.
+ */
+const runRowState = (run: { readonly kind: string; readonly state: string }): 'working' | 'waiting' | null =>
+  isTurnKind(run.kind) || run.state === 'waiting' ? rowStateOfRun(run.state) : null
+
 /**
  * Where the thread list draws a thread, as data: `threads.counts` counts every thread with these rules and the list
  * places its loaded rows with them, so a section's count and its rows never disagree on what belongs in it.
@@ -82,4 +107,6 @@ export class ThreadSections {
   static readonly sectionOf = sectionOf
   static readonly placeOf = placeOf
   static readonly count = count
+  static readonly rowStateOfRun = rowStateOfRun
+  static readonly runRowState = runRowState
 }

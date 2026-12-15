@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runKind, runsStart } from '@notrecode/runs'
+import { awaitEvent, runKind, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
@@ -153,6 +153,76 @@ describe('threads.facts', () => {
           assert.deepStrictEqual(counts.sections, { 'needs-you': 0, pinned: 1, active: 0, failed: 0, idle: 2, done: 1 })
           assert.deepInclude((yield* kernel.invoke(threadsCounts, { open: [opened.id] })).sections, { idle: 3 }, 'an open empty thread is a row')
           assert.deepInclude((yield* kernel.invoke(threadsCounts, { project: '/no/such/project' })).sections, { idle: 0, pinned: 0, done: 0 })
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-15: one reading of a thread's runs for the list and its counts. The list moves a row to Active live for
+  // an external CLI's turn and for a run parked on work that still goes on; the facts and the counts read them so too.
+  live('a thread an external CLI turn or a parked run works on reads as working, and is counted under Active', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const blocking = (kind: string) =>
+        runKind({
+          kind,
+          description: 'A fixture run that holds until released.',
+          input: Schema.Struct({}),
+          output: Schema.Struct({ ok: Schema.Boolean }),
+          run: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(gates.reached, undefined)
+              yield* Deferred.await(gates.release)
+
+              return { ok: true }
+            }),
+        })
+      const fixtures = definePlugin({
+        id: 'fixture-live-runs',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          ...blocking('agent.external.fixture'),
+          ...runKind({
+            kind: 'fixture.parked',
+            description: 'A fixture run parked until its done event.',
+            input: Schema.Struct({}),
+            output: WaitOutcome,
+            run: () => awaitEvent('done', { key: 'signal' }),
+          }),
+        ]),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [fixtures] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const posted = (title: string) =>
+            Effect.gen(function* () {
+              const thread = yield* kernel.invoke(threadsCreate, { title })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: title }] })
+
+              return thread
+            })
+          const cli = yield* posted('cli turn')
+          const parked = yield* posted('background work')
+          const quiet = yield* posted('quiet')
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: cli.id, runId: 'fixture-cli' }).pipe(Effect.forkDetach)
+          yield* Deferred.await(gates.reached)
+          yield* kernel.invoke(runsStart, { kind: 'fixture.parked', input: {}, threadId: parked.id, runId: 'fixture-parked' })
+
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [cli.id, parked.id, quiet.id] })
+          assert.deepStrictEqual(
+            facts.map(fact => fact.state),
+            ['working', 'working', 'idle'],
+          )
+          const counts = yield* kernel.invoke(threadsCounts, {})
+          assert.deepInclude(counts.sections, { active: 2, idle: 1 })
+          assert.strictEqual(counts.working, 2)
+          yield* kernel.invoke(runsSignal, { event: 'done', runId: 'fixture-parked' })
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled('fixture-cli')
+          yield* settled('fixture-parked')
+          assert.deepInclude((yield* kernel.invoke(threadsCounts, {})).sections, { active: 0, idle: 3 }, 'an ended run no longer moves the row')
         }),
       )
     }),
