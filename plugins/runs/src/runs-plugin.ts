@@ -10,6 +10,7 @@ import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalDigest } from './approval-digest.ts'
 import {
+  type BatchDecision,
   ApprovalChanged,
   ChildRunFailed,
   type JournalError,
@@ -23,6 +24,7 @@ import {
   type RunSummary,
   type StoppedBy,
   runsApprove,
+  runsDecideMany,
   runsBody,
   runsCancel,
   runsDrive,
@@ -2197,6 +2199,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsCancel,
       runsApprove,
       runsReject,
+      runsDecideMany,
       runsGet,
       runsLease,
       runsFence,
@@ -2481,6 +2484,43 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsReject).impl({
           name: 'journal',
           run: input => withRunId(input.runId, runId => engine.answer({ ...input, runId, kind: 'reject' })),
+        }),
+        contribute(runsDecideMany).impl({
+          name: 'journal',
+          run: input =>
+            Effect.gen(function* () {
+              const decided = (item: (typeof input.decisions)[number]) =>
+                Effect.gen(function* () {
+                  const refused = (tag: string, message: string): BatchDecision => ({ _tag: 'Refused', runId: item.runId, tag, message })
+                  const runId = yield* Effect.result(resolveRunId(item.runId))
+                  if (runId._tag === 'Failure') return refused(runId.failure._tag, runId.failure.message)
+                  const bound = yield* Effect.result(engine.boundTo(runId.success, item.request))
+                  if (bound._tag === 'Failure') return refused(bound.failure._tag, bound.failure.message)
+                  const reason = item.kind === 'approve' ? 'approved' : item.reason
+                  const answered = yield* Effect.result(
+                    engine.answer({
+                      runId: runId.success,
+                      kind: item.kind,
+                      ...(item.approval === undefined ? {} : { approval: item.approval }),
+                      ...(reason === undefined ? {} : { reason }),
+                      ...(item.remember === undefined ? {} : { remember: item.remember }),
+                    }),
+                  )
+                  if (answered._tag === 'Failure') return refused(answered.failure._tag, answered.failure.message)
+
+                  return {
+                    _tag: 'Answered' as const,
+                    runId: runId.success,
+                    kind: item.kind,
+                    recorded: answered.success.recorded,
+                    decision: answered.success.decision,
+                    run: answered.success.run,
+                  }
+                })
+              const outcomes = yield* Effect.forEach(input.decisions, decided, { concurrency: 1 })
+
+              return { outcomes }
+            }),
         }),
         contribute(runsGet).impl({ name: 'journal', run: input => withRunId(input.runId, engine.get) }),
         contribute(runsLease).impl({ name: 'journal', run: input => withRunId(input.runId, engine.lease) }),

@@ -416,6 +416,48 @@ export const runsReject = defineOperation({
   idempotencyKey: input => input.idempotencyKey,
 })
 
+/** One item's answer in `runs.decideMany`: answered, or refused with the reason that item did not record. */
+const BatchDecision = Schema.Union([
+  Schema.TaggedStruct('Answered', {
+    runId: Schema.String,
+    kind: Schema.Literals(['approve', 'reject']),
+    recorded: Schema.Boolean,
+    decision: Schema.NullOr(AnswerDecision),
+    run: RunSummary,
+  }),
+  Schema.TaggedStruct('Refused', { runId: Schema.String, tag: Schema.String, message: Schema.String }),
+])
+export type BatchDecision = typeof BatchDecision.Type
+
+export const runsDecideMany = defineOperation({
+  id: 'runs.decideMany',
+  kind: 'mutation',
+  exposure: ['default', 'guest'],
+  approval: true,
+  description:
+    'Approves or rejects several pending approvals at once, answering each in order. Each item still binds to the call the person read with `request` (the digest from runs.get): a wait that now asks for another call is refused as `Refused` with tag ApprovalChanged and nothing is recorded for it, while the other items record. Rejections take a `reason`; approvals take `remember`. Runs only when the user asked.',
+  input: Schema.Struct({
+    decisions: Schema.Array(
+      Schema.Struct({
+        runId: Schema.String,
+        approval: approvalKey,
+        kind: Schema.Literals(['approve', 'reject']),
+        request: Schema.optionalKey(
+          Schema.String.annotate({
+            description: 'The digest of the call the person read (`pendingApproval.request.digest` from runs.get): the answer binds to it.',
+          }),
+        ),
+        reason: Schema.optionalKey(Schema.String),
+        remember: Schema.optionalKey(ApprovalRemember),
+      }),
+    ),
+    idempotencyKey: idempotencyKeyField,
+  }),
+  output: Schema.Struct({ outcomes: Schema.Array(BatchDecision) }),
+  error: RunError,
+  idempotencyKey: input => input.idempotencyKey,
+})
+
 export const runsGet = defineOperation({
   id: 'runs.get',
   kind: 'query',
@@ -1255,6 +1297,7 @@ export const operations = [
   runsCancel,
   runsApprove,
   runsReject,
+  runsDecideMany,
   runsGet,
   runsList,
   runsWatch,
