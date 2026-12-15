@@ -227,7 +227,9 @@ const smoke = (parsed: Parsed) => {
 
     const title = 'verify-notrecode smoke'
     const status = yield* notre({ state, args: ['status'] })
-    yield* require(status.exitCode === 0 && status.output.includes(state.home), '`notre status` did not report the scratch home', status)
+    // The table wraps a long value onto an indented next line (a Windows temporary path is long): read it back unwrapped.
+    const unwrapped = status.output.replace(/\n[ \t]+/gu, '')
+    yield* require(status.exitCode === 0 && unwrapped.includes(state.home), '`notre status` did not report the scratch home', status)
     yield* step('✓ cli: `notre status` reports the scratch home')
     const created = yield* notre({ state, args: ['threads', 'new', title] })
     yield* require(created.exitCode === 0 && created.output.includes(title), '`notre threads new` did not create the thread', created)

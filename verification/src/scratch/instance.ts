@@ -117,15 +117,31 @@ const platformError =
  * The only environment a scratch process sees: no provider key, no `~/.notrecode`, no signed-in CLI profile. `HOME` is a
  * directory inside the scratch dir, so a CLI login probe finds nothing to adopt.
  */
+/**
+ * What a Windows process needs to run (Node opens no socket without `SystemRoot`) and where it keeps temporary files:
+ * inherited like `PATH`, since they name the machine, not the person.
+ */
+const windowsInherited = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS']
+
 const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) =>
   Effect.gen(function* () {
-    const env = yield* (yield* Host).env
-    const inherited = ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
-      const value = env[name]
+    const host = yield* Host
+    const env = yield* host.env
+    const windows = host.platform === 'win32'
+    // Windows names variables case-insensitively (`Path`): read them that way, and write the names a POSIX reader expects.
+    const read = (name: string) => env[name] ?? (windows ? Object.entries(env).find(([key]) => key.toUpperCase() === name.toUpperCase())?.[1] : undefined)
+    const inherited = ['PATH', 'TMPDIR', 'LANG', 'TERM', ...(windows ? windowsInherited : [])].flatMap(name => {
+      const value = read(name)
       return value === undefined ? [] : [[name, value] as const]
     })
+    // A Windows CLI finds its sign-in under the profile folders, not `HOME`: they point into the scratch dir too.
+    const windowsUser = [
+      ['USERPROFILE', state.user],
+      ['APPDATA', `${state.user}\\AppData\\Roaming`],
+      ['LOCALAPPDATA', `${state.user}\\AppData\\Local`],
+    ] as const
     return {
-      ...Object.fromEntries(inherited),
+      ...Object.fromEntries(windows ? [...inherited, ...windowsUser] : inherited),
       HOME: state.user,
       NOTRECODE_HOME: state.home,
       NOTRECODE_SCRIPTED_MODEL: state.scriptFile,
@@ -141,6 +157,9 @@ const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFi
 /** What the seal sets itself: a pass may not replace them, or an instance could read a real home or a real login. */
 const sealedNames: ReadonlySet<string> = new Set([
   'PATH',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
   'TMPDIR',
   'LANG',
   'TERM',
@@ -358,7 +377,6 @@ const up = Effect.fn('scratch up')(function* (options: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const host = yield* Host
   const layout = yield* repoLayout
   const owner = yield* ownerOf({ explicit: options.owner })
@@ -403,6 +421,9 @@ const up = Effect.fn('scratch up')(function* (options: {
     Effect.ignore,
     Effect.forkScoped,
   )
+  // Windows updates a file's size in its directory only when the writer flushes or closes it, so a watch can stay silent
+  // while the dev entry writes through its open log: a slow read of the log backs the watch up.
+  yield* scan.pipe(Effect.repeat(Schedule.spaced('500 millis')), Effect.forkScoped)
 
   const passed = yield* passedEnvironment({ names: options.passEnv, env: yield* host.env }).pipe(
     Effect.tap(() => seedConfig({ entries: options.config ?? [], state: partial })),
@@ -413,38 +434,31 @@ const up = Effect.fn('scratch up')(function* (options: {
   // failure closing it stops the group this attempt spawned instead of detaching a process nobody can name.
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      // `exec` makes node the group leader whose pid we record; the shell only redirects its output to the log.
-      const handle = yield* spawner
-        .spawn(
-          ChildProcess.make(
-            '/bin/sh',
-            [
-              '-c',
-              'exec "$@" >"$NOTRECODE_VERIFY_LOG" 2>&1',
-              'sh',
-              host.execPath,
-              ...devArguments({ dev: layout.dev, home: partial.home, keepConfig: (options.config ?? []).length > 0, project }),
-            ],
-            {
-              cwd: layout.webDirectory,
-              env: { ...env, NOTRECODE_VERIFY_LOG: partial.log },
-              extendEnv: false,
-              stdin: 'ignore',
-              stdout: 'ignore',
-              stderr: 'ignore',
-              detached: true,
-            },
+      // Node is the detached leader whose pid we record, its output the log (`Host.spawnDetached`: no shell, every platform).
+      const devPid = yield* host
+        .spawnDetached({
+          command: host.execPath,
+          args: devArguments({ dev: layout.dev, home: partial.home, keepConfig: (options.config ?? []).length > 0, project }),
+          cwd: layout.webDirectory,
+          env,
+          log: partial.log,
+        })
+        .pipe(
+          Effect.mapError(
+            error =>
+              new ScratchFailure({
+                message: `could not start the dev entry: ${error.message}`,
+                hint: 'Run `node apps/web/src/dev.ts --port 0 --home <dir>` by hand to see why.',
+              }),
           ),
         )
-        .pipe(Effect.mapError(platformError('could not start the dev entry', 'Run `node apps/web/src/dev.ts --port 0 --home <dir>` by hand to see why.')))
-      const devPid = Number(handle.pid)
       const body = Effect.gen(function* () {
         yield* scan
         const started = yield* Effect.raceFirst(
           Deferred.await(ready).pipe(Effect.map(value => Option.some(value))),
-          handle.exitCode.pipe(
-            Effect.map(() => Option.none<typeof Ready.Type>()),
-            Effect.orElseSucceed(() => Option.none<typeof Ready.Type>()),
+          host.isAlive(devPid).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('200 millis'), while: alive => alive }),
+            Effect.as(Option.none<typeof Ready.Type>()),
           ),
         ).pipe(
           // A cold Vite start on a loaded machine (12 agents) takes tens of seconds; the bound only catches a hung start.
@@ -474,8 +488,6 @@ const up = Effect.fn('scratch up')(function* (options: {
           .pipe(Effect.mapError(platformError('could not write the state file')))
         yield* renew({ dir })
         yield* recordOwnership({ dir, devPid })
-        // The instance must outlive this command: `unref` keeps the scope's release from killing its process group.
-        yield* handle.unref
         return state
       })
       return yield* body.pipe(
@@ -506,7 +518,7 @@ interface ProcessLine {
 
 /** `ps -axo pid=,ppid=,command=` output, one entry per process. */
 const parseProcesses = (listing: string): ReadonlyArray<ProcessLine> =>
-  listing.split('\n').flatMap(line => {
+  listing.split(/\r?\n/u).flatMap(line => {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line)
     return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] ?? '' }]
   })
@@ -537,8 +549,23 @@ const strayProcesses = (options: { readonly processes: ReadonlyArray<ProcessLine
  */
 const listProcesses = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  // Windows has no `ps`: PowerShell reads the same three columns from `Win32_Process`, in UTF-8.
+  const command =
+    (yield* Host).platform === 'win32'
+      ? ChildProcess.make(
+          'powershell.exe',
+          [
+            '-NoLogo',
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ($_.CommandLine -replace '[\\r\\n]+', ' ') }",
+          ],
+          { stdin: 'ignore' },
+        )
+      : ChildProcess.make('ps', ['-axo', 'pid=,ppid=,command='], { stdin: 'ignore' })
   const handle = yield* spawner
-    .spawn(ChildProcess.make('ps', ['-axo', 'pid=,ppid=,command='], { stdin: 'ignore' }))
+    .spawn(command)
     .pipe(Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH, then retry.')))
   const [code, listing] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
   if (Number(code) !== 0)
@@ -642,7 +669,8 @@ const down = Effect.fn('scratch down')(function* (options: { readonly dir: strin
 })
 
 /** Callers that only pass a command on and exit with it: `sh -c` wrappers and package-script runners are never the owner. */
-const passThrough = /^(?:\S*\/)?(?:(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-c\s|(?:pnpm|npm|npx|yarn)(?:\s|$)|\S*node\s+--run\s)/u
+const passThrough =
+  /^(?:"[^"]*[\\/]|[^"\s]*[\\/])?(?:(?:ba|z|da|k)?sh(?:\.exe)?"?\s+(?:-\S+\s+)*-c\s|(?:pnpm|npm|npx|yarn)(?:\.cmd|\.exe)?"?(?:\s|$)|node(?:\.exe)?"?\s+--run\s)/iu
 
 /**
  * The process an instance belongs to: `explicit` when given, else the nearest ancestor of `self` that is not a
@@ -702,7 +730,7 @@ const abandonment = (options: {
 const tmpRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const env = yield* (yield* Host).env
-  const tmp = (env['TMPDIR'] ?? '/tmp').replace(/(.)\/+$/u, '$1')
+  const tmp = (env['TMPDIR'] ?? env['TEMP'] ?? env['TMP'] ?? '/tmp').replace(/(.)[\\/]+$/u, '$1')
   return yield* fs.realPath(tmp).pipe(Effect.orElseSucceed(() => tmp))
 })
 

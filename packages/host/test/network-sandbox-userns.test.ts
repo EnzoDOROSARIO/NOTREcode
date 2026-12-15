@@ -38,7 +38,9 @@ const fakeUnshare = unshareFixture('fake-unshare.sh')
 /** The same binary on a host that lets unprivileged user namespaces in: it runs, and every child under it does too. */
 const workingUnshare = unshareFixture('working-unshare.sh')
 
-describe('probeNetworkWrapper', () => {
+// The fixtures are `#!/bin/sh` scripts run by their shebang, and `unshare` is Linux's: Windows runs neither, and resolves
+// no user-namespace wrapper in the first place (`resolveNetworkWrapper` answers its own refusal there).
+describe.skipIf(globalThis.process.platform === 'win32')('probeNetworkWrapper', () => {
   it.effect('a wrapper that exists and cannot run is refused, typed, with the fix in its hint', () =>
     Effect.scoped(
       Effect.gen(function* () {
