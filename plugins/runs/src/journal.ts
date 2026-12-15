@@ -477,6 +477,20 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       query('markHandedOver')(sql`UPDATE runs SET handed_over = 1 WHERE run_id = ${options.runId} AND state = 'running'`),
 
     /**
+     * Running runs nothing heard of for `before` millis or more: no run update and no progress event at or after `before`.
+     * A run still driven by a hung process keeps its lease alive, so the stall watchdog settles these past the lease.
+     */
+    stalledRuns: (options: { readonly before: number; readonly limit: number }) =>
+      query('stalledRuns')(
+        Effect.flatMap(
+          sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND r.updated_at <= ${options.before}
+              AND COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before}
+              ORDER BY r.updated_at LIMIT ${options.limit}`,
+          decodeRunIds,
+        ),
+      ),
+
+    /**
      * Running runs whose drive's lease lapsed in `(since, at]`: their process ended after `since` without settling them.
      * One that lapsed earlier is boot recovery's; a released lease (`owner` NULL) is a handover or a clean stop.
      */

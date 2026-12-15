@@ -17,6 +17,14 @@ export const RunsConfig = Schema.Struct({
   maxRedrives: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
     description: 'How many restarts may redrive one run before recovery fails it with the command that starts it again by hand. Default 3.',
   }),
+  stallWatchdog: Schema.optionalKey(
+    Schema.Struct({
+      afterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 60 }))),
+    }),
+  ).annotate({
+    description:
+      'Mark a running run with no heartbeat or progress for `afterMinutes` (default 30) as stalled (failed, reason starting with `stalled:`) and free its exclusive slot so the next pass is not blocked. Unset by default: no watchdog runs.',
+  }),
   records: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       "Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call. False stores nothing and skips the hashing.",
@@ -66,4 +74,5 @@ export const runsOptionsOf = (config: RunsConfig) => ({
   ...(config.retention === undefined ? {} : { retention: config.retention }),
   ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
   ...(config.maxRedrives === undefined ? {} : { maxRedrives: config.maxRedrives }),
+  ...(config.stallWatchdog === undefined ? {} : { stallAfterMillis: (config.stallWatchdog.afterMinutes ?? 30) * 60_000 }),
 })

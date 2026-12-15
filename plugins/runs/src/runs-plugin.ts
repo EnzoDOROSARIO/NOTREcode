@@ -189,6 +189,10 @@ const pluginsGoneReason = (input: { readonly runId: string; readonly removed: Re
 const processEndedReason = (runId: string) =>
   `its process ended while it was running, and nothing drives it any more; run it again with \`notre runs retry ${runId}\``
 
+/** What the stall watchdog records on a run nothing heard of for too long: its exclusive slot is freed either way. */
+const stalledReason = (runId: string, millis: number) =>
+  `stalled: no heartbeat or progress for ${Math.round(millis / 60_000)} min while it stayed running, so its exclusive slot was freed; read it with \`notre runs show ${runId}\` and run it again with \`notre runs retry ${runId}\``
+
 type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
 
 /** A run's lifecycle as its journal event; a cancelled or paused one also says who stopped it, an answered one who answered. */
@@ -337,6 +341,8 @@ const makeEngine = (options: {
   readonly heartbeatMillis: number
   /** How many restarts may redrive one run before recovery fails it instead (`maxRedrives`, default 3). */
   readonly maxRedrives: number
+  /** How long a running run may go without an update or progress event before the watchdog fails it as stalled; null is off. */
+  readonly stallAfterMillis: number | null
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
   /**
@@ -345,7 +351,7 @@ const makeEngine = (options: {
    */
   readonly startRefusal: (kind: string) => Effect.Effect<StartRefusal | undefined, never, Kernel>
 }) => {
-  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives } = options
+  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis } = options
   const { locks, owner } = options.drivers
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
@@ -1834,6 +1840,30 @@ const makeEngine = (options: {
     }).pipe(Effect.withSpan('runs signal', { attributes: { event: input.event } }))
 
   /**
+   * The stall watchdog: claims a running run nothing heard of past its lease (its drive is hung, not gone), ends an
+   * in-process drive, and fails the run as stalled so its exclusive slot is free for the next pass.
+   */
+  const settleStalled = (runId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: false })
+      if (Option.isNone(claimed)) return
+      const epoch = claimed.value
+      yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+      const drive = options.drivers.forceStops.get(runId)
+      if (drive !== undefined) yield* Deferred.succeed(drive, undefined)
+      const row = yield* load(runId)
+      const cursor = makeCursor(row, epoch, kernel)
+      yield* cursor.drain
+      if (cursor.view().state === 'running' && stallAfterMillis !== null)
+        yield* cursor.transition({ type: 'fail', reason: stalledReason(runId, stallAfterMillis) })
+      const settled = yield* load(runId)
+      yield* afterSettled(settled, epoch, pinOf(row))
+      yield* settlePin(settled)
+      yield* notifyParent(summary(settled))
+    }).pipe(Effect.scoped)
+
+  /**
    * The timer fiber: fires every due wait, then sleeps until the next deadline (or `timerPollInterval`, to see waits
    * another process parked). A new wait in this process wakes it at once. Driven by `Clock`, so tests move time with
    * `TestClock`; the poll interval only bounds how late another process's wait can fire here.
@@ -1911,6 +1941,20 @@ const makeEngine = (options: {
       const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100 }) : []
       yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
       yield* settleLapsed(now)
+      if (stallAfterMillis !== null) {
+        const stalled = yield* journal.stalledRuns({ before: now - stallAfterMillis, limit: 100 })
+        yield* Effect.forEach(
+          stalled,
+          ({ run_id: runId }) =>
+            settleStalled(runId).pipe(
+              Effect.withSpan('run stall settle', { attributes: { runId } }),
+              Effect.catchCause(cause =>
+                Effect.logWarning(`run ${runId} looks stalled but could not be settled; cancel it with \`notre runs cancel ${runId}\``, cause),
+              ),
+            ),
+          { concurrency: 8, discard: true },
+        )
+      }
       if (due.length === 100 || expired.length === 100) continue
       // Firing settles waits, so the earliest open deadline moved: re-read it (or keep the fresh one) and sleep until it.
       const after = overdue ? yield* journal.nextDue : next
@@ -2107,6 +2151,11 @@ export interface RunsOptions {
    * would otherwise retry forever: past the cap recovery fails the run with the command that starts it again by hand.
    */
   readonly maxRedrives?: number
+  /**
+   * Stall watchdog (milliseconds): a running run with no run update or progress event for this long is failed as
+   * stalled, freeing its exclusive slot so the next pass is not blocked. Unset by default: no watchdog runs.
+   */
+  readonly stallAfterMillis?: number
   /**
    * Run records (default on): the plugin set when a run starts and what each step records (`StepRecords.record`), read
    * with `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Measured +0.5 ms per step (337 → 836 µs,
@@ -2333,6 +2382,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         leaseMillis: options.lease ?? 15_000,
         heartbeatMillis: options.heartbeat ?? 5_000,
         maxRedrives: options.maxRedrives ?? defaultMaxRedrives,
+        stallAfterMillis: options.stallAfterMillis ?? null,
         records: options.records ?? true,
         startRefusal,
       })
