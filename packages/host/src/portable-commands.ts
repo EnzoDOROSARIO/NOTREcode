@@ -1,6 +1,9 @@
 import { Effect, FileSystem, Layer, Option, Path, Redacted } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { nodeHost } from './node.ts'
+import { type Environment, WindowsEnvironment } from './windows-environment.ts'
+
+const { environmentValue, essentials: windowsEssentials } = WindowsEnvironment
 
 /**
  * Commands written for macOS and Linux, run unchanged on Windows (plans/work/windows-native.md W1, W2).
@@ -14,16 +17,6 @@ import { nodeHost } from './node.ts'
  * the inherited one case-insensitively (`Path` and `PATH` are one variable). Off Windows it is the platform's spawner.
  */
 
-type Environment = Readonly<Record<string, string | undefined>>
-
-/** A Windows variable, read the way Windows reads it: names are case-insensitive. */
-const environmentValue = (env: Environment, name: string): string | undefined => {
-  const direct = env[name]
-  if (direct !== undefined) return direct
-  const wanted = name.toLowerCase()
-  for (const [key, value] of Object.entries(env)) if (key.toLowerCase() === wanted) return value
-  return undefined
-}
 
 // The escaping cross-spawn applies before handing a command line to `cmd.exe` (MIT, (c) 2018 Made With MOXY Lda,
 // https://github.com/moxystudio/node-cross-spawn lib/util/escape.js), reimplemented here: `cmd.exe /s /c` reads carets
@@ -227,13 +220,6 @@ const mergedEnvironment = (inherited: Environment, own: ChildProcess.CommandOpti
   return merged
 }
 
-/**
- * The variables Windows itself needs in any process: Node cannot open a socket or seed its random source without
- * `SystemRoot`, and `cmd.exe` and every `.cmd` shim read `ComSpec` and `PATHEXT`. A child started with `extendEnv: false`
- * keeps these few when its own environment leaves them out; they say where Windows lives, nothing about the user.
- */
-const windowsEssentials = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT'] as const
-
 const withEssentials = (inherited: Environment, own: Readonly<ChildEnvironment> | undefined) => {
   const result: ChildEnvironment = {}
   Object.assign(result, own)
@@ -286,6 +272,12 @@ const portableStandard = (deps: {
       return ChildProcess.make(words.command, [...words.args], { ...throughShell, shell: false })
     }
     if (shellOption !== undefined && shellOption !== false) return ChildProcess.make(command.command, [...command.args], base)
+    // `/bin/sh -c …` as a program (an editor hand-off, a scorer) and a bare `sh` or `bash`, which on Windows' PATH can be
+    // WSL's `System32\bash.exe`: the resolved POSIX shell runs them, or nothing does and the spawn says so.
+    if (posixShellPath.test(command.command) || command.command === 'sh' || command.command === 'bash') {
+      const shell = yield* resolveShell(lookupEnv)
+      if (shell.kind === 'posix') return ChildProcess.make(shell.path, [...command.args], throughShell)
+    }
     const typed = extensionOf(command.command)
     if (typed === '.EXE' || typed === '.COM') return ChildProcess.make(command.command, [...command.args], base)
     const found = yield* find({ command: command.command, env: lookupEnv, cwd: options.cwd })

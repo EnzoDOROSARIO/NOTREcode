@@ -123,7 +123,8 @@ describe('portable commands on Windows', () => {
           yield* spawn(ChildProcess.make('node.exe', ['-v'], { env: { PATH: 'C:\\only' } }))
           yield* spawn(ChildProcess.make('node.exe', ['-v'], { env: { FOO: '1' }, extendEnv: false }))
           yield* spawn(ChildProcess.make('pnpm dev', { shell: true, detached: true }))
-          const [npm, shell, detached, cased, bare, session] = yield* Ref.get(seen)
+          yield* spawn(ChildProcess.make('/bin/sh', ['-c', 'vi "$1"', 'edit', 'draft.md']))
+          const [npm, shell, detached, cased, bare, session, editor] = yield* Ref.get(seen)
           assert.strictEqual(npm?.command, `${cmdCommandLine(path.join(root, 'npm', 'npm.cmd'), ['install', 'a b'])}`)
           assert.deepStrictEqual(npm?.args, [])
           assert.strictEqual(npm?.options.shell, 'C:\\Windows\\System32\\cmd.exe')
@@ -142,6 +143,9 @@ describe('portable commands on Windows', () => {
           )
           assert.strictEqual(cased?.options.env?.['PATH'], 'C:\\only')
           assert.strictEqual(cased?.options.extendEnv, false)
+          // `/bin/sh` as a program is the POSIX shell Windows has, never WSL's bash.
+          assert.strictEqual(editor?.command, path.join(root, 'Git', 'bin', 'bash.exe'))
+          assert.deepStrictEqual(editor?.args, ['-c', 'vi "$1"', 'edit', 'draft.md'])
           // A child that inherits nothing still gets what Windows needs to run it, and nothing else.
           assert.deepStrictEqual(bare?.options.env, { FOO: '1', SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\System32\\cmd.exe', PATHEXT: '.EXE;.CMD' })
         }),

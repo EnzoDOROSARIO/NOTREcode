@@ -1,4 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { PortableCommands } from '@notrecode/host/portable-commands'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -73,7 +74,7 @@ export const processEditor =
         process.stdin.setRawMode?.(false)
         process.stdin.pause()
       }),
-      () => openEditor({ text, env }).pipe(Effect.provide(NodeServices.layer)),
+      () => openEditor({ text, env }).pipe(Effect.provide(PortableCommands.layer(NodeServices.layer))),
       () =>
         Effect.sync(() => {
           process.stdin.setRawMode?.(true)

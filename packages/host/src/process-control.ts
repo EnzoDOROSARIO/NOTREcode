@@ -8,6 +8,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, unlinkSync, watch, writeFi
 import { tmpdir } from 'node:os'
 import { Effect, Queue, Schedule, Stream } from 'effect'
 import { type DetachedSpawn, HostSpawnFailed, type HostSignal } from './contracts.ts'
+import { WindowsEnvironment } from './windows-environment.ts'
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -16,7 +17,10 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  * child keeps writing after this process exits (`O_APPEND`, the same file a shell's `>>` would open). The pid is the
  * child's own, never a shell's. A spawn that fails (a missing program answers asynchronously, with no pid) fails here.
  */
-const spawnDetached = (input: DetachedSpawn): Effect.Effect<number, HostSpawnFailed> =>
+const spawnDetached = (
+  input: DetachedSpawn,
+  host: { readonly windows: boolean; readonly inherited: Readonly<Record<string, string | undefined>> },
+): Effect.Effect<number, HostSpawnFailed> =>
   Effect.callback<number, HostSpawnFailed>(resume => {
     let descriptor: number | undefined
     const fail = (error: unknown) => resume(Effect.fail(new HostSpawnFailed({ command: input.command, message: messageOf(error) })))
@@ -24,7 +28,9 @@ const spawnDetached = (input: DetachedSpawn): Effect.Effect<number, HostSpawnFai
       descriptor = openSync(input.log, 'a', 0o600)
       const child = spawn(input.command, [...input.args], {
         cwd: input.cwd,
-        env: input.env,
+        // A Windows child needs SystemRoot and its kin whatever environment the caller chose (Node cannot open a socket
+        // without it); elsewhere the environment is exactly the caller's.
+        env: host.windows ? WindowsEnvironment.withEssentials(host.inherited, input.env) : input.env,
         detached: true,
         windowsHide: true,
         stdio: [input.stdin ?? 'ignore', input.stdout === 'ignore' ? 'ignore' : descriptor, descriptor],
