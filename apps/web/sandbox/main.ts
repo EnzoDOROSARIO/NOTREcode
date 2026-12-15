@@ -1,3 +1,4 @@
+import { FileUrls } from '@notrecode/host/paths'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path } from 'effect'
@@ -17,7 +18,8 @@ import { sandboxIndex, buildSandbox } from './serve.ts'
  */
 
 /** The repository root, as the served files and the feature lists are read from it. */
-const root = new URL('../../../', import.meta.url).pathname.replace(/(?<=.)\/$/u, '')
+// The checkout as a path on every platform (`new URL(…).pathname` is `/C:/…` on Windows).
+const root = FileUrls.toPath(new URL('../../../', import.meta.url)).replace(/(?<=[^:])[\\/]$/u, '')
 
 /** The one runtime route: a plugin's own feature list, by id. */
 const featuresRoute = /^\/plugins\/([a-z][a-z\d]*(?:-[a-z\d]+)*)\/features\.json$/u

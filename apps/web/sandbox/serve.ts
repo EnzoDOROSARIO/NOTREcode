@@ -1,3 +1,4 @@
+import { FileUrls } from '@notrecode/host/paths'
 import { Effect, Path, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { build } from 'vite'
@@ -39,7 +40,8 @@ export interface SandboxPages {
  * The repository root, as discovery walks it. `tooling/ui-scenes/test/discovery.test.ts` reads the same location from
  * `import.meta.url`, so the viewer lists what that test proves discovery finds.
  */
-const root = new URL('../../../', import.meta.url).pathname.replace(/(?<=.)\/$/u, '')
+// The checkout as a path on every platform (`new URL(…).pathname` is `/C:/…` on Windows).
+const root = FileUrls.toPath(new URL('../../../', import.meta.url)).replace(/(?<=[^:])[\\/]$/u, '')
 
 /**
  * The index the viewer lists, as discovery finds it: what the system test asserts the page draws and what the capture

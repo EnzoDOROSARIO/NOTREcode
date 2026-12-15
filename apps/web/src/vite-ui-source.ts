@@ -129,7 +129,7 @@ const transformer = (options: { readonly root: string }) => {
   const claim = (options: { readonly code: string; readonly file: string; readonly owner: string }) => {
     for (const found of options.code.matchAll(relativeImport)) {
       // A Vite id is `/home/…` on macOS and Linux and `C:/…` on Windows: both as a `file:` URL, both read back as an id.
-      const target = FileUrls.toPath(new URL(found.groups?.spec ?? '', `file://${options.file.startsWith('/') ? '' : '/'}${options.file}`))
+      const target = FileUrls.toPath(new URL(found.groups?.spec ?? '', `file://${options.file.startsWith('/') ? '' : '/'}${options.file}`).href)
       if (!owners.has(target)) owners.set(target, options.owner)
     }
   }

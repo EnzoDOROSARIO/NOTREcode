@@ -42,7 +42,9 @@ const schemaConstructors = [
   'Schema.suspend',
 ]
 
-const repositoryRoot = FileUrls.toPath(new URL('../../..', import.meta.url))
+/** The checkout, as a path on every platform; a test that loads this module in a browser-like environment sees an `http:` URL. */
+const repositoryUrl = new URL('../../..', import.meta.url)
+const repositoryRoot = FileUrls.toPathOption(repositoryUrl.href) ?? repositoryUrl.pathname
 
 /** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later; the Discover
  * panel draws the shared catalog views (`@notrecode/discover-ui/view`), so that package's atoms are the page's too. The
