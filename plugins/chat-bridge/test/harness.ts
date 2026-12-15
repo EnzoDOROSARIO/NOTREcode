@@ -197,8 +197,8 @@ export const session = <A, E>(
             agentLoopPlugin({
               defaultModel: 'scripted/default',
               agents: [
-                { id: 'default', systemPrompt: 'You are agent default.', tools: [] },
-                ...(options.agents ?? []).map(agent => ({ ...agent, tools: agent.tools ?? [] })),
+                { id: 'default', model: 'scripted/default', systemPrompt: 'You are agent default.', tools: [] },
+                ...(options.agents ?? []).map(agent => ({ model: 'scripted/default', ...agent, tools: agent.tools ?? [] })),
               ],
             }),
           ],

@@ -38,7 +38,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       description: 'Native agent loop.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] })],
+      plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', model: 'scripted/default', tools: [] }] })],
     }),
   ]
   const runtime = local({

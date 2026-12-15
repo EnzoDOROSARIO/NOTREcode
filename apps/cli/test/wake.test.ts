@@ -7,6 +7,9 @@ import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
 /** The agent answers whatever woke it: two scripted turns (a test fire and a timer wake). */
 const modelScript = JSON.stringify([{ text: ['On it: the deploy check is green.'] }, { text: ['Timer wake: nothing left to do.'] }])
 
+/** The route a person picks for a thread before a wake can run on it: no turn starts on a default. */
+const route = JSON.stringify({ model: 'scripted/default', account: null, effort: null })
+
 /** A command's non-empty output lines: what a person sees, and what the width check measures. */
 const linesOf = (text: string) => text.split('\n').filter(line => line !== '')
 
@@ -34,6 +37,7 @@ describe('notre wake / notre triggers', () => {
         const created = yield* notre('threads', 'new', 'deploy watch')
         assert.isTrue(created.success, created.output)
         const thread = /[0-9a-f-]{36}/.exec(created.stdout)?.[0] ?? ''
+        assert.isTrue((yield* notre('config', 'set', 'agent-loop.modelRoute', route, '--thread', thread)).success)
 
         const timer = yield* notre('wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.')
         assert.isTrue(timer.success, timer.output)
@@ -111,6 +115,7 @@ describe('notre wake / notre triggers', () => {
         const env = { NOTRECODE_SCRIPTED_MODEL: `${dir.root}/script.json` }
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args, env })
         const thread = /[0-9a-f-]{36}/.exec((yield* notre('threads', 'new', 'repl wake')).stdout)?.[0] ?? ''
+        yield* notre('config', 'set', 'agent-loop.modelRoute', route, '--thread', thread)
         const timer = yield* notre('wake', thread, 'on', 'timer', '1ms', '--message', 'Wake from the REPL.')
         const id = /(trg_\w+)/.exec(timer.stdout)?.[1] ?? ''
         // A REPL that stays open (no input yet); nothing else supervises.
@@ -140,6 +145,7 @@ describe('notre wake / notre triggers', () => {
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args })
         const created = yield* notre('threads', 'new', 'column check')
         const thread = /[0-9a-f-]{36}/.exec(created.stdout)?.[0] ?? ''
+        yield* notre('config', 'set', 'agent-loop.modelRoute', route, '--thread', thread)
         const woke = yield* notre('wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.')
         const trigger = /(trg_\w+)/.exec(woke.stdout)?.[1] ?? ''
         assert.notStrictEqual(trigger, '', woke.output)

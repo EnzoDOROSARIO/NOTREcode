@@ -56,7 +56,10 @@ const session = <A, E>(
         entry('models', () => [modelsPlugin(), scriptedModels({ turns: [reviewer], repeat: true })]),
         entry('tools', () => [tools]),
         entry('agent-loop', () => [
-          agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'reviewer', systemPrompt: 'REVIEWER: answer with a verdict.', tools: [] }] }),
+          agentLoopPlugin({
+            defaultModel: 'scripted/default',
+            agents: [{ id: 'reviewer', model: 'scripted/default', systemPrompt: 'REVIEWER: answer with a verdict.', tools: [] }],
+          }),
         ]),
         entry('backlog', () => [backlogPlugin({})]),
       ],

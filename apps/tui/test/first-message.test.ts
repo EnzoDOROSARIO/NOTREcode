@@ -51,7 +51,7 @@ describe('the agent picked before the first message', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({
-            plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default' }, { id: 'second' }] } } } },
+            plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default' }, { id: 'second', model: 'offline/default' }] } } } },
           })
           // The offline demo (test-only) answers, so the run has a model to start on.
           const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], offlineModel: true })

@@ -34,7 +34,7 @@ describe('the web profile on a fresh install', () => {
               const thread = yield* kernel.invoke(threadsCreate, { title: 'first' })
               yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hi' }] })
               const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id, wait: true }))
-              assert.strictEqual(refused._tag, 'AgentModelMissing')
+              assert.strictEqual(refused._tag, 'TurnRouteMissing')
               assert.include('hint' in refused ? refused.hint : '', 'Run `notre setup` to connect a model')
               const messages = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })
               assert.isFalse(

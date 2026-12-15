@@ -332,7 +332,7 @@ describe('budgets', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'quiet' })
-          const wake = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'event', target: 'deploy' })
+          const wake = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'event', target: 'deploy', agent: 'worker' })
           const fire = yield* kernel.invoke(triggersFire, { id: wake.trigger.id, summary: 'deploy finished' })
           assert.strictEqual(fire.outcome, 'skipped')
           assert.include(fire.reason, `skipped: budget no-triggers (trigger ${wake.trigger.id}): 0 calls of 0 calls spent in this day`)

@@ -52,7 +52,10 @@ const session = <A, E>(options: { readonly home: string; readonly turns: Readonl
       ...distribution.filter(each => each.id !== 'triggers' && each.id !== 'delegation' && each.id !== 'workflows'),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('agent-loop', () => [
-        agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] }] }),
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          agents: [{ id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] }],
+        }),
       ]),
     ],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(), workflowsPlugin()],

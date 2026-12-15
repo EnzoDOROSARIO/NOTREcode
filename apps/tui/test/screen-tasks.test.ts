@@ -47,7 +47,7 @@ const config = {
       'task-collab': { enabled: true },
       'agent-loop': {
         enabled: true,
-        config: { agents: [{ id: 'reviewer', systemPrompt: 'REVIEWER: answer with a verdict.', tools: [] }] },
+        config: { agents: [{ id: 'reviewer', model: 'scripted/default', systemPrompt: 'REVIEWER: answer with a verdict.', tools: [] }] },
       },
     },
   },

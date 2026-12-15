@@ -154,7 +154,8 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /** The inbox off keeps the sidebar to the threads this test makes; the goals plugin is on by default in every profile. */
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// A goal's rounds run as automation: the loop's own agent names the model they run on.
+const config = { plugins: { builtin: { inbox: { enabled: false }, 'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default' }] } } } } }
 
 /** Every round of this goal asked the scripted model the same question and got the same answer: round 1 is new, 2 and 3 repeat it. */
 const sameAnswer = [{ text: ['still thinking about it'] }, { text: ['still thinking about it'] }, { text: ['still thinking about it'] }]

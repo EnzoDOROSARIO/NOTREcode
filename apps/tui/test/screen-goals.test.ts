@@ -46,7 +46,8 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /** The inbox off keeps the sidebar to the threads this test makes; the goals plugin is on by default in every profile. */
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// A goal's rounds run as automation: the loop's own agent names the model they run on.
+const config = { plugins: { builtin: { inbox: { enabled: false }, 'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default' }] } } } } }
 
 describe('the goals screen', () => {
   live(

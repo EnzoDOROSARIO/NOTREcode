@@ -70,7 +70,12 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
         description: 'Native agent loop.',
         enabledByDefault: true,
         config: NoConfig,
-        plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: options.agents ?? [{ id: 'worker', systemPrompt: 'WORKER', tools: [] }] })],
+        plugins: () => [
+          agentLoopPlugin({
+            defaultModel: 'scripted/default',
+            agents: (options.agents ?? [{ id: 'worker', systemPrompt: 'WORKER', tools: [] }]).map(agent => ({ model: 'scripted/default', ...agent })),
+          }),
+        ],
       }),
     ]
     const capture = options.capture

@@ -180,7 +180,7 @@ describe('a signed review delivery reaches the steward', () => {
                     description: 'Native agent loop.',
                     enabledByDefault: true,
                     config: NoConfig,
-                    plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', tools: [] }] })],
+                    plugins: () => [agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'default', model: 'scripted/default', tools: [] }] })],
                   }),
                 ],
                 plugins: [prStewardPlugin()],
