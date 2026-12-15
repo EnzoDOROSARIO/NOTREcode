@@ -2,6 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
+import { RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
@@ -14,7 +15,13 @@ import { agentEvents, isAgentProgress } from '../contracts.ts'
  * card under it says it waits, so no clock counts here.
  */
 
-const Call = Schema.Struct({ callId: Schema.String, label: Schema.String, detail: Schema.String, startedAt: Schema.Number })
+const Call = Schema.Struct({
+  runId: Schema.String,
+  callId: Schema.String,
+  label: Schema.String,
+  detail: Schema.String,
+  startedAt: Schema.Number,
+})
 type Call = typeof Call.Type
 
 export const RunningToolMessage = UiSchema.TaggedEnum({
@@ -45,10 +52,17 @@ const decodeCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema
  * A call as DSH names it beside the model: a shell call by its command's first word (`bash`, `pnpm`), another by its
  * operation's last segment; its whole command or its operation in the tip.
  */
-const callOf = (input: { readonly callId: string; readonly operationId: string; readonly input: Schema.Json; readonly at: number }): Call => {
+const callOf = (input: {
+  readonly runId: string
+  readonly callId: string
+  readonly operationId: string
+  readonly input: Schema.Json
+  readonly at: number
+}): Call => {
   const command = Option.match(decodeCommand(input.input), { onNone: () => '', onSome: found => found.command })
   const first = command.trim().split(/\s+/u)[0] ?? ''
   return {
+    runId: input.runId,
     callId: input.callId,
     label: first === '' ? (input.operationId.split('.').at(-1) ?? input.operationId) : first,
     detail: command === '' ? input.operationId : command,
@@ -65,7 +79,9 @@ const watchCalls = (threadId: string) =>
         if (event._tag === 'ToolCalled') {
           // A question waits on a person as an approval does.
           if (event.operationId === 'questions.ask') return RunningToolMessage.Ended({ callId: '' })
-          return RunningToolMessage.Called({ call: callOf({ callId: event.callId, operationId: event.operationId, input: event.input, at }) })
+          return RunningToolMessage.Called({
+            call: callOf({ runId: event.runId, callId: event.callId, operationId: event.operationId, input: event.input, at }),
+          })
         }
         if (event._tag === 'ToolFinished' || event._tag === 'ApprovalNeeded') return RunningToolMessage.Ended({ callId: event.callId })
         if (event._tag === 'TurnFinished' || event._tag === 'Interrupted') return RunningToolMessage.Ended({ callId: '' })
@@ -77,6 +93,17 @@ const watchCalls = (threadId: string) =>
   )
 
 const ticks = wallSeconds.pipe(Stream.map(now => RunningToolMessage.Ticked({ now })))
+
+/**
+ * The run's own journal settles the chip when its lifecycle ends, cancel included: a stopped turn whose turn body never
+ * reaches a step boundary publishes no TurnFinished of its own.
+ */
+const watchRun = (runId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.map(() => RunningToolMessage.Ended({ callId: '' })),
+    Stream.catch(() => Stream.empty),
+  )
 
 const styles = {
   chip: css.class({
@@ -117,6 +144,7 @@ export const RunningToolNoDeps = Def.make({
   subscriptions: $ => [
     $.model.threadId === '' ? false : Subscription.make('calls', $.model.threadId, watchCalls),
     $.model.call === null ? false : Subscription.make('tick', ticks),
+    $.model.call === null ? false : Subscription.make('run', $.model.call.runId, watchRun),
   ],
   update: {
     Placed: ($, { threadId }) => $.evolve({ threadId }),

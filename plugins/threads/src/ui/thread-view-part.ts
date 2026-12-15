@@ -2552,7 +2552,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     Interrupted: (message): ThreadViewStep => {
       // A turn that has not reached a step boundary still runs: it stays busy until it settles, and its Stop becomes
       // Force stop if it runs on.
-      if (message.state !== 'running' || message.runId !== model.runId) return only({ ...model, busy: false, stopping: null })
+      if (message.runId !== model.runId) return only({ ...model, busy: false, stopping: null })
+      // A cancelled or paused turn is over here at once: its live step and the call it was running go with it, so the
+      // timeline row settles to Stopped instead of keeping the call's running status until another read arrives.
+      if (message.state !== 'running') return only(idleTurn({ ...model, live: idleStep }))
       if (model.stopping?.runId === message.runId) return only(model)
       return {
         model: { ...model, stopping: { runId: message.runId, force: false } },

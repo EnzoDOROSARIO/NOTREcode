@@ -48,6 +48,24 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     assert.isNull(stopped.stopping)
   })
 
+  it('settles the live step and the running call when a forced turn is cancelled', () => {
+    const live: ThreadViewModel = {
+      ...running,
+      live: {
+        runId: 'run-1',
+        step: 1,
+        text: '',
+        reasoning: '',
+        calls: [{ callId: 'c1', operationId: 'shell.run', input: { command: 'while true' } }],
+      },
+      toolStatus: { c1: 'running' },
+    }
+    const stopped = step(live, ThreadViewMessage.Interrupted({ runId: 'run-1', state: 'cancelled' })).model
+    assert.isFalse(stopped.busy)
+    assert.lengthOf(stopped.live.calls, 0, 'the running call leaves the live step')
+    assert.deepStrictEqual(stopped.toolStatus, {}, 'no call stays marked running')
+  })
+
   it('leaves a turn that settled, or another turn, without Force stop', () => {
     const settled = step(running, ThreadViewMessage.Interrupted({ runId: 'run-1', state: 'cancelled' })).model
     assert.isFalse(settled.busy)

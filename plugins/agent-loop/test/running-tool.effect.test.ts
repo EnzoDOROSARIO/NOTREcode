@@ -33,7 +33,10 @@ describe('the running tool beside the model', () => {
     Effect.gen(function* () {
       const s = yield* placed
       assert.deepStrictEqual([...s.subscriptions], [calls])
-      s.subscription(calls, RunningToolMessage.Called({ call: { callId: 'c1', label: 'pnpm', detail: 'pnpm exec vitest run', startedAt: 1_000 } }))
+      s.subscription(
+        calls,
+        RunningToolMessage.Called({ call: { runId: 'run-1', callId: 'c1', label: 'pnpm', detail: 'pnpm exec vitest run', startedAt: 1_000 } }),
+      )
       s.expect(chip).toHaveAttribute('data-tip', 'pnpm exec vitest run')
       s.subscription('tick', RunningToolMessage.Ticked({ now: 4_000 }))
       s.expect(Locator.attr('data-part', 'running-time')).toHaveText('3s')
@@ -49,9 +52,20 @@ describe('the running tool beside the model', () => {
   it.effect('a turn that ends takes the chip with it', () =>
     Effect.gen(function* () {
       const s = yield* placed
-      s.subscription(calls, RunningToolMessage.Called({ call: { callId: 'c1', label: 'read', detail: 'fs.read', startedAt: 1_000 } }))
+      s.subscription(calls, RunningToolMessage.Called({ call: { runId: 'run-1', callId: 'c1', label: 'read', detail: 'fs.read', startedAt: 1_000 } }))
       s.subscription(calls, RunningToolMessage.Ended({ callId: '' }))
       s.expect(chip).toBeAbsent()
+    }),
+  )
+
+  it.effect('a cancelled run settles the chip from its journal even with no turn event', () =>
+    Effect.gen(function* () {
+      const s = yield* placed
+      s.subscription(calls, RunningToolMessage.Called({ call: { runId: 'run-7', callId: 'c1', label: 'while', detail: 'while true', startedAt: 1_000 } }))
+      assert.includeMembers([...s.subscriptions], [calls, 'tick', Subscription.keyOf('run', ['run-7'])])
+      s.subscription(Subscription.keyOf('run', ['run-7']), RunningToolMessage.Ended({ callId: '' }))
+      s.expect(chip).toBeAbsent()
+      assert.deepStrictEqual([...s.subscriptions], [calls])
     }),
   )
 })
