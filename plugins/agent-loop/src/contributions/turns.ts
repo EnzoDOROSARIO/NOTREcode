@@ -278,6 +278,13 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
         : undefined
     const askedModel = input.route?.model ?? input.model
     const fromThread = askedModel === undefined && threadModel !== undefined
+    // Owner 2026-12-15 (Q-A, sticky): a route or model a turn is explicitly started on becomes the thread's route, the one
+    // every later turn nobody names (a goal round, the queue, a trigger) runs on. There is no one-turn-only override.
+    const explicitRoute = input.route ?? (input.model === undefined ? undefined : { model: input.model, account: null, effort: null })
+    const switched =
+      input.route === undefined
+        ? input.model !== undefined && input.model !== (savedRoute?.model ?? Option.getOrUndefined(overrides.model))
+        : JSON.stringify(input.route) !== JSON.stringify(savedRoute)
     const runtimeModel = askedModel ?? threadModel
     const role = input.agent === undefined ? undefined : settings.agents.find(agent => agent.id === input.agent)
     const roleOnly = role !== undefined && role.harness === undefined
@@ -285,6 +292,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     if (runtime !== undefined) {
       // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.agent --thread`).
       const carried = roleOnly ? input.agent : yield* threadRole(sources, input.threadId)
+      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, explicitRoute)
       const handed = fromThread
         ? { ...input, agent: runtime, ...(savedRoute === undefined ? { model: threadModel } : { route: savedRoute }) }
         : { ...input, agent: runtime }
@@ -345,7 +353,12 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       })
     const agent = yield* settings.agent(named)
     // Use for new threads comes after every model the thread's preset and its agent name, as the start model always did.
-    const { preset, model } = yield* turnChoice(sources, { threadId: input.threadId, agent, requested: asked?.model ?? input.model, start: startRoute?.model }).pipe(
+    const { preset, model } = yield* turnChoice(sources, {
+      threadId: input.threadId,
+      agent,
+      requested: asked?.model ?? input.model,
+      start: startRoute?.model,
+    }).pipe(
       Effect.catchTag('AgentModelMissing', (missing): Effect.Effect<never, AgentModelMissing | TurnRouteMissing> =>
         Effect.fail(unchosen ? routeMissing(input.threadId, person) : missing),
       ),
@@ -354,7 +367,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     // The route the thread keeps when it has none: the call's, or the start choice a person's turn ran on.
     const pickedRoute = input.route ?? (asked === undefined ? route : undefined)
     const threadChose = savedRoute !== undefined || Option.isSome(overrides.model) || threadAgent !== undefined
-    const kept = threadChose ? undefined : keptOf({ route: pickedRoute, model: input.model })
+    const kept = switched ? explicitRoute : threadChose ? undefined : keptOf({ route: pickedRoute, model: input.model })
     const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
     // The caller's message is posted under the claim, once nothing refuses the turn: a refused run leaves no message.
     const post = (message: NonNullable<typeof input.message>) =>

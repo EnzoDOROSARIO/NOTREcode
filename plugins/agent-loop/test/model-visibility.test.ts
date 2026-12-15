@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { scriptedModels } from '@notrecode/models'
 import type { AccountSet } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, ModelChanges, threadsCreate, threadsModel } from '@notrecode/threads/contracts'
@@ -83,6 +84,7 @@ describe('the model a thread runs on', () => {
           {
             home: dirs.home,
             workspace: dirs.workspace,
+            config: true,
             agentLoop: { defaultModel: 'primary/m' },
             turns: [],
             models: {
@@ -97,6 +99,9 @@ describe('the model a thread runs on', () => {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'failover' })).id
             yield* ask(thread)
+            // Owner 2026-12-15: a fallback hop answers this turn only; the thread keeps the route it was started on.
+            const route = yield* kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread })
+            assert.deepStrictEqual(route.value, { model: 'primary/m', account: null, effort: null }, 'a fallback hop never changes the thread route')
             yield* ask(thread)
             const report = yield* kernel.invoke(threadsModel, { thread })
             assert.deepStrictEqual(

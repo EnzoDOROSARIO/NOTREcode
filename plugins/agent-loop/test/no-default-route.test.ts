@@ -4,7 +4,7 @@ import { configSet } from '@notrecode/config/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, modelChangePartKind, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
 import type { AgentLoopSettings } from '../src/index.ts'
 import { agentRun } from '../src/index.ts'
@@ -69,6 +69,33 @@ describe('no turn starts on a default', () => {
           yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'again' }] })
           const woken = yield* kernel.invoke(agentRun, { threadId: thread, wait: true }).pipe(withInvocation(automation))
           assert.deepInclude(woken, { started: true, state: 'completed' })
+        }),
+      )
+    }),
+  )
+
+  live('a turn started on a named model makes it the thread route, so the next turn nobody names runs on it', () =>
+    Effect.gen(function* () {
+      yield* session(
+        yield* boot({}, 3),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* prompted
+          const routeOf = Effect.map(kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread }), resolved => resolved.value)
+          yield* kernel.invoke(agentRun, { threadId: thread, model, wait: true })
+          assert.deepStrictEqual(yield* routeOf, { model, account: null, effort: null })
+          // Owner 2026-12-15 (Q-A, sticky): a model a turn is explicitly started on is the thread's from then on.
+          yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'again' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread, model: 'scripted/other', wait: true })
+          assert.deepStrictEqual(yield* routeOf, { model: 'scripted/other', account: null, effort: null })
+          const changes = (yield* kernel.invoke(messagesList, { thread, limit: 200 })).messages.flatMap(message =>
+            message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === modelChangePartKind ? [part.data] : [])),
+          )
+          assert.include(JSON.stringify(changes), '"reason":"selected"', 'the timeline records the change: model changed to scripted/other')
+          const route = { model, account: 'scripted-1', effort: 'low' } as const
+          yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'and again' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread, route, wait: true })
+          assert.deepStrictEqual(yield* routeOf, route, 'a whole route is kept as it was named')
         }),
       )
     }),
