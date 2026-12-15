@@ -116,7 +116,8 @@ export class WorkerJoinCredential {
     if (Option.isNone(text)) return Option.none<string>()
     if (text.value.length > maxRecordBytes) return yield* Effect.fail(unreadable(`${text.value.length} bytes, past the ${maxRecordBytes} a record may take`))
     const mode = (yield* fs.stat(file).pipe(Effect.mapError(error => unreadable(error.reason._tag)))).mode & 0o777
-    if ((mode & 0o077) !== 0)
+    // Windows reports no permission bits (666 or 444 for every file): there the profile folder's ACL is the protection.
+    if (path.sep !== '\\' && (mode & 0o077) !== 0)
       return yield* Effect.fail(
         new JoinCredentialError({
           message: `${file} is readable by another account (mode ${mode.toString(8)}), so it is not a credential this worker can use`,

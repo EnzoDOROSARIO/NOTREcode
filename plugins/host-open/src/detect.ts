@@ -1,3 +1,4 @@
+import { PathLookup } from '@notrecode/runtime-contracts/which'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { editors, type EditorDefinition, type EditorId } from './editors.ts'
 
@@ -18,16 +19,19 @@ export interface FoundEditor {
 export interface DetectEditorsOptions {
   /** `darwin`, `linux`, `win32`. */
   readonly platform: string
-  /** `PATH` and `HOME`, as the server process sees them (`Host.env`). */
+  /** `PATH`, `HOME` and (on Windows) `PATHEXT`, as the server process sees them (`Host.env`). */
   readonly env: Readonly<Record<string, string | undefined>>
   /** Where macOS app bundles live. Default `/Applications` and `$HOME/Applications`. */
   readonly applicationsDirs?: ReadonlyArray<string> | undefined
 }
 
-/** A program this machine can start: a regular file with an execute bit. A missing or unreadable path is not one. */
-const isExecutable = (fs: FileSystem.FileSystem, file: string) =>
+/**
+ * A program this machine can start: a regular file with an execute bit (any regular file on Windows, which has none). A
+ * missing or unreadable path is not one.
+ */
+const isExecutable = (fs: FileSystem.FileSystem, file: string, windows = false) =>
   fs.stat(file).pipe(
-    Effect.map(metadata => metadata.type === 'File' && (Number(metadata.mode) & 0o111) !== 0),
+    Effect.map(metadata => PathLookup.runnable(metadata, windows)),
     Effect.catch(() => Effect.succeed(false)),
   )
 
@@ -41,12 +45,23 @@ const searchDirectories = (path: Path.Path, searchPath: string): ReadonlyArray<s
     ),
   ].slice(0, 256)
 
-/** The first executable `name` in the search directories, `undefined` when it is not installed. */
-const findOnPath = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly directories: ReadonlyArray<string> }) =>
+/**
+ * The first executable `name` in the search directories, `undefined` when it is not installed. On Windows a name is each
+ * `PATHEXT` file (`code.cmd`, `zed.exe`), as `cmd.exe` finds it.
+ */
+const findOnPath = (options: {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly directories: ReadonlyArray<string>
+  readonly pathExt?: string | undefined
+}) =>
   Effect.fnUntraced(function* (name: string) {
+    const windows = options.path.sep === '\\'
     for (const directory of options.directories) {
-      const candidate = options.path.join(directory, name)
-      if (yield* isExecutable(options.fs, candidate)) return candidate
+      for (const file of PathLookup.names(name, { windows, pathExt: options.pathExt ?? '' })) {
+        const candidate = options.path.join(directory, file)
+        if (yield* isExecutable(options.fs, candidate, windows)) return candidate
+      }
     }
     return undefined
   })
@@ -116,7 +131,7 @@ export const detectEditors = Effect.fn('editors detect')(function* (options: Det
     Effect.gen(function* () {
       if (editor.kind === 'file-manager') return yield* fileManagerCommand({ fs, path, platform: options.platform, directories })
       for (const name of editor.commands) {
-        const resolved = yield* findOnPath({ fs, path, directories })(name)
+        const resolved = yield* findOnPath({ fs, path, directories, pathExt: options.env.PATHEXT })(name)
         if (resolved !== undefined) return resolved
       }
       if (options.platform !== 'darwin') return undefined

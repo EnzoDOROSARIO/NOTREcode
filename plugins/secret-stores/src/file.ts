@@ -16,7 +16,8 @@ export interface FileBackendOptions {
 /**
  * The plain-file store: `<home>/secrets/store.json`, mode 0600 inside a 0700 directory, written to a temporary file and
  * renamed so a reader never sees half a document. It refuses to read a file anyone else can read: the failure says
- * `chmod 600 <path>`, and it never silently loosens or tightens the mode itself. The backend everyone has, so a key can
+ * `chmod 600 <path>`, and it never silently loosens or tightens the mode itself. On Windows the protection is the profile
+ * folder's ACL (the home lives under `%USERPROFILE%`), since a Windows file has no mode bits to check. The backend everyone has, so a key can
  * be stored before a keyring is available; `doctor` says when it is what stores keys.
  */
 export const fileBackend = (options: FileBackendOptions): Effect.Effect<SecretBackend, never, FileSystem.FileSystem | Path.Path> =>
@@ -34,7 +35,9 @@ export const fileBackend = (options: FileBackendOptions): Effect.Effect<SecretBa
       if (!present) return {}
       const info = yield* fs.stat(file).pipe(Effect.mapError(() => fail(`could not inspect ${file}`, `Check that ${directory} is readable, then retry.`)))
       const mode = info.mode & 0o777
-      if (mode !== 0o600)
+      // Windows has no permission bits (every file reads 666 or 444): access is the ACL a user's profile folder already
+      // restricts to that user, administrators and SYSTEM, so the bits prove nothing there and are not checked.
+      if (path.sep !== '\\' && mode !== 0o600)
         return yield* Effect.fail(
           fail(
             `${file} is mode ${mode.toString(8)}, not 600: anyone who can read it can read every stored key`,

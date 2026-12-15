@@ -76,6 +76,8 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
       const env = {
         PATH: Option.getOrUndefined(yield* Config.option(Config.String('PATH'))),
         HOME: Option.getOrUndefined(yield* Config.option(Config.String('HOME'))),
+        // Windows starts a bare name as each of these extensions (`code.cmd`); unset elsewhere.
+        PATHEXT: Option.getOrUndefined(yield* Config.option(Config.String('PATHEXT'))),
       }
       const cacheMillis = options.cacheMillis ?? defaultCacheMillis
       const launchTimeoutMillis = options.launchTimeoutMillis ?? defaultLaunchTimeoutMillis

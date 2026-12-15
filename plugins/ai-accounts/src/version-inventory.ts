@@ -1,5 +1,6 @@
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
 import { Kernel } from '@notrecode/kernel'
+import { PathLookup } from '@notrecode/runtime-contracts/which'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -305,7 +306,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
       const metadata = yield* fs.stat(resolvedPath)
       const stamp = stampOf(Option.some(metadata))
       // `FileSystem.access` has no execute-bit check, so require a regular file with an executable mode before spawning.
-      if (metadata.type !== 'File' || (Number(metadata.mode) & 0o111) === 0) return { state: 'not-executable', stamp } as const
+      if (!PathLookup.runnable(metadata, path.sep === '\\')) return { state: 'not-executable', stamp } as const
       return { state: 'found', location: { resolvedPath, realPath: yield* fs.realPath(resolvedPath) }, stamp } as const
     }).pipe(
       Effect.catchIf(
@@ -397,6 +398,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
       Effect.gen(function* () {
         // An unset or undecodable PATH inventories nothing rather than failing: every row then reports `missing`.
         const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+        const pathExt = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATHEXT')), () => Option.none<string>()))
         const directories = [
           ...new Set(
             searchPath
@@ -432,8 +434,12 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             const override = runtime !== undefined && (runtime.binary !== adapter.executable || runtime.args.length > 0) ? runtime : account
             const executable = override?.binary ?? adapter.executable
             const args = override?.args ?? []
+            // On Windows a bare name is each `PATHEXT` file (`claude.exe`, the npm shim `codex.cmd`), as `cmd.exe` finds it.
+            const names = (command: string) => PathLookup.names(command, { windows: path.sep === '\\', pathExt })
             const candidates = (command: string) =>
-              command.includes('/') || command.includes('\\') ? [path.resolve(command)] : directories.map(directory => path.join(directory, command))
+              command.includes('/') || command.includes('\\')
+                ? [path.resolve(command)]
+                : directories.flatMap(directory => names(command).map(name => path.join(directory, name)))
             const selectedPaths = candidates(executable)
             const found = new Map<string, Location>()
             const considered = [...new Set([...selectedPaths, ...candidates(adapter.executable)])].slice(0, 256)
