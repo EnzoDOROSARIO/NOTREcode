@@ -20,7 +20,7 @@ import {
 } from '@notrecode/models/contracts'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
-import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
+import { Deferred, Duration, Effect, Random, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { toolsSearch } from '@notrecode/mcp/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -442,8 +442,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       approvalMode: agent.approvalMode,
     }
 
-    const modelStep = (step: number, key: string) =>
+    const modelStep = (stepInput: { readonly step: number; readonly key: string; readonly answered: Effect.Effect<void> }) =>
       Effect.gen(function* () {
+        const step = stepInput.step
+        const key = stepInput.key
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
         if (deps.warmer !== undefined) yield* deps.warmer.disarm(input.threadId)
         if (deps.compactor !== undefined) yield* deps.compactor.disarm(input.threadId)
@@ -596,6 +598,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           Effect.catchTag('ModelError', error => Effect.flatMap(keepPartial(error), () => Effect.fail(error))),
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
         )
+        yield* stepInput.answered
         if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
         lastUsage =
           answer.finish !== undefined && answer.finish.measured && answer.finish.usage.inputTokens > 0
@@ -849,7 +852,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 let overflowRetried = false
                 while (true) {
                   const attempted = yield* Effect.result(
-                    modelStep(step, idempotencyKey).pipe(ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry })),
+                    ModelRetry.withinCeiling({ model: input.model, settings: deps.settings.modelRetry })(answered =>
+                      modelStep({ step, key: idempotencyKey, answered }),
+                    ),
                   )
                   if (attempted._tag === 'Success') return attempted.success
                   const error = attempted.failure
@@ -886,7 +891,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           )
           if (journaled && !('_tag' in tried)) yield* verifyResumed([tried.promptThrough, tried.messageSeq])
           if (!('_tag' in tried)) return tried
-          const next = ModelRetry.plan({ limited: tried, attempt, settings: deps.settings.modelRetry, retryNow })
+          const next = ModelRetry.plan({ limited: tried, attempt, settings: deps.settings.modelRetry, retryNow, jitter: yield* Random.next })
           const key = `step:${step}:retry:${attempt}`
           yield* awaitEvent(
             retryNow,

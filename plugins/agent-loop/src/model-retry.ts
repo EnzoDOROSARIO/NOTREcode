@@ -1,6 +1,6 @@
 import { ModelError, providerOf } from '@notrecode/models/contracts'
 import type { WaitReason } from '@notrecode/runs/contracts'
-import { Duration, Effect, Schema } from 'effect'
+import { Duration, Effect, Fiber, Option, Ref, Schema } from 'effect'
 
 /**
  * A model step that failed in a way time can fix (owner round 52, after Claude Code, Codex and t3code): a rate limit, an
@@ -63,6 +63,13 @@ const limitedOf = (error: ModelError): LimitedStep | undefined =>
  */
 type RetryPlan = { readonly _tag: 'Wait'; readonly waitMillis: number; readonly reason: WaitReason } | { readonly _tag: 'Park'; readonly reason: WaitReason }
 
+/** The message a ceiling failure carries: `plan` gives it its own, smaller retry budget. */
+const ceilingMarker = "(the step's ceiling, waits before the call included)"
+const ceilingMessage = (input: { readonly model: string; readonly seconds: number }) =>
+  `${input.model} gave no answer within ${input.seconds}s ${ceilingMarker}`
+
+const ceilingRetries = 1
+
 /**
  * The provider's `retry-after` when it gave one, else exponential backoff capped at `maxWaitMillis`. A quota with a
  * known reset waits for it however far it is; a rate limit asking for longer than `maxWaitMillis`, or the last of
@@ -73,12 +80,15 @@ const plan = (input: {
   readonly attempt: number
   readonly settings: ModelRetrySettings
   readonly retryNow: string
+  /** A number in [0, 1) spreading the backoff; `0` keeps it exact (tests, replays). */
+  readonly jitter: number
 }): RetryPlan => {
   const { limited, attempt, settings } = input
   const label = labels.get(limited.reason) ?? 'Model unavailable'
   const asked = limited.retryAfterMillis
   const quota = limited.reason === 'quota'
-  const backoff = Math.min(settings.baseDelayMillis * 2 ** (attempt - 1), settings.maxWaitMillis)
+  // Up to a quarter more, so turns stalled on one shared wait do not all retry at the same instant.
+  const backoff = Math.min(Math.round(settings.baseDelayMillis * 2 ** (attempt - 1) * (1 + input.jitter * 0.25)), settings.maxWaitMillis)
   const wait = asked ?? backoff
   const reason = (hint: string | null): WaitReason => ({
     label,
@@ -89,34 +99,40 @@ const plan = (input: {
     retryNow: input.retryNow,
   })
   if (quota && asked !== null) return { _tag: 'Wait', waitMillis: asked, reason: reason(limited.hint) }
-  if (attempt >= settings.maxAttempts || wait > settings.maxWaitMillis) return { _tag: 'Park', reason: reason(limited.hint) }
+  const ceilingHit = limited.reason === 'stalled' && limited.message.includes(ceilingMarker)
+  if (attempt >= settings.maxAttempts || wait > settings.maxWaitMillis || (ceilingHit && attempt > ceilingRetries))
+    return { _tag: 'Park', reason: reason(limited.hint) }
   return { _tag: 'Wait', waitMillis: wait, reason: reason(null) }
 }
 
 /**
- * Ends an attempt that outlives `stepTimeoutMillis` as `stalled`, so the plan above retries it like a provider stall. The
- * provider's stall bounds time only its stream: a wait in front of it (account pick, admission, a `models.invoke`
- * wrapper) or in the step around it had no bound, and a step could sit `running` for hours with no call made.
+ * Ends an attempt that outlives `stepTimeoutMillis` before its model call answered as `stalled`, so the plan above
+ * retries it like a provider stall. The provider's stall bounds time only its stream: a wait in front of it (account
+ * pick, admission, a `models.invoke` wrapper) or in the step around it had no bound, and a step could sit `running` for
+ * hours with no call made. Once the call answered (`answered`), the step posts its message: the ceiling stops counting
+ * then, so a retry never posts the same step twice.
  */
 const withinCeiling =
   (input: { readonly model: string; readonly settings: ModelRetrySettings }) =>
-  <A, E, R>(attempt: Effect.Effect<A, E, R>): Effect.Effect<A, E | ModelError, R> => {
-    const millis = input.settings.stepTimeoutMillis
-    if (millis === 0) return attempt
-    return Effect.timeoutOrElse(attempt, {
-      duration: Duration.millis(millis),
-      orElse: () =>
-        Effect.fail(
-          new ModelError({
-            model: input.model,
-            provider: providerOf(input.model),
-            reason: 'stalled',
-            message: `${input.model} gave no answer within ${millis / 1000}s (the step's ceiling, waits before the call included)`,
-            hint: 'The step is retried; raise agent-loop.modelRetry.stepTimeoutSeconds if a step legitimately runs longer.',
-          }),
-        ),
+  <A, E, R>(attempt: (answered: Effect.Effect<void>) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ModelError, R> =>
+    Effect.gen(function* () {
+      const millis = input.settings.stepTimeoutMillis
+      if (millis === 0) return yield* attempt(Effect.void)
+      const settled = yield* Ref.make(false)
+      const fiber = yield* Effect.forkChild(attempt(Ref.set(settled, true)))
+      const finished = yield* Fiber.await(fiber).pipe(Effect.timeoutOption(Duration.millis(millis)))
+      if (Option.isSome(finished)) return yield* finished.value
+      if (yield* Ref.get(settled)) return yield* Fiber.join(fiber)
+      yield* Fiber.interrupt(fiber)
+
+      return yield* new ModelError({
+        model: input.model,
+        provider: providerOf(input.model),
+        reason: 'stalled',
+        message: ceilingMessage({ model: input.model, seconds: millis / 1000 }),
+        hint: 'The step is retried once; raise agent-loop.modelRetry.stepTimeoutSeconds if a step legitimately runs longer.',
+      })
     })
-  }
 
 /** The event that ends a retry wait at once: Retry now on any surface sends it with `runs.signal`. */
 const retryNowEvent = (runId: string) => `agent.retry-now:${runId}`

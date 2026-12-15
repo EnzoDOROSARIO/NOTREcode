@@ -6,7 +6,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ModelError, modelsInvoke } from '@notrecode/models/contracts'
 import { runsApprove, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Fiber, Option, Ref, Result, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Ref, Result, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { ModelRetry, modelRetryDefaults } from '../src/model-retry.ts'
 import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
 import { fixtureApproval, type RecordedCall, scratch, session } from './harness.ts'
@@ -32,23 +33,26 @@ describe('the retry plan', () => {
   const retryNow = ModelRetry.retryNowEvent('r1')
 
   it('waits what the provider asked, else backs off exponentially from the base, capped at the max wait', () => {
-    assert.deepInclude(ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 1, settings: modelRetryDefaults, retryNow }), {
+    assert.deepInclude(ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 }), {
       _tag: 'Wait',
       waitMillis: 42_000,
     })
-    assert.deepInclude(ModelRetry.plan({ limited: limited('overloaded', null), attempt: 1, settings: modelRetryDefaults, retryNow }), {
+    assert.deepInclude(ModelRetry.plan({ limited: limited('overloaded', null), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 }), {
       _tag: 'Wait',
       waitMillis: 5_000,
     })
-    assert.deepInclude(ModelRetry.plan({ limited: limited('overloaded', null), attempt: 3, settings: modelRetryDefaults, retryNow }), {
+    assert.deepInclude(ModelRetry.plan({ limited: limited('overloaded', null), attempt: 3, settings: modelRetryDefaults, retryNow, jitter: 0 }), {
       _tag: 'Wait',
       waitMillis: 20_000,
     })
-    assert.deepInclude(ModelRetry.plan({ limited: limited('server', null), attempt: 9, settings: { ...modelRetryDefaults, maxAttempts: 10 }, retryNow }), {
-      _tag: 'Wait',
-      waitMillis: modelRetryDefaults.maxWaitMillis,
-    })
-    const wait = ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow })
+    assert.deepInclude(
+      ModelRetry.plan({ limited: limited('server', null), attempt: 9, settings: { ...modelRetryDefaults, maxAttempts: 10 }, retryNow, jitter: 0 }),
+      {
+        _tag: 'Wait',
+        waitMillis: modelRetryDefaults.maxWaitMillis,
+      },
+    )
+    const wait = ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })
     assert.deepStrictEqual(wait.reason, {
       label: 'Rate limited',
       detail: 'opencode-go rate-limited the request',
@@ -60,19 +64,22 @@ describe('the retry plan', () => {
   })
 
   it('parks as resumable after its attempts or when asked to wait longer than the max, and says how to keep working', () => {
-    const last = ModelRetry.plan({ limited: limited('rate-limited', null), attempt: 8, settings: modelRetryDefaults, retryNow })
+    const last = ModelRetry.plan({ limited: limited('rate-limited', null), attempt: 8, settings: modelRetryDefaults, retryNow, jitter: 0 })
     assert.strictEqual(last._tag, 'Park')
     assert.match(last.reason.hint ?? '', /^Retry later or configure a fallback chain/u)
     assert.strictEqual(RunWaits.line({ reason: last.reason, until: null, now: 0 }), 'Rate limited · paused after 8 attempts')
     assert.strictEqual(
       RunWaits.line({
-        reason: ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow }).reason,
+        reason: ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 }).reason,
         until: 42_000,
         now: 0,
       }),
       'Rate limited · retrying in 42 s · attempt 2 of 8',
     )
-    assert.strictEqual(ModelRetry.plan({ limited: limited('rate-limited', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow })._tag, 'Park')
+    assert.strictEqual(
+      ModelRetry.plan({ limited: limited('rate-limited', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag,
+      'Park',
+    )
   })
 
   it('a stalled stream is a limited step that waits, labelled Provider stalled', () => {
@@ -86,19 +93,80 @@ describe('the retry plan', () => {
     const step = ModelRetry.limitedOf(stalled)
     assert.deepInclude(step, { _tag: 'Limited', reason: 'stalled' })
     if (step === undefined) return
-    const plan = ModelRetry.plan({ limited: step, attempt: 1, settings: modelRetryDefaults, retryNow })
+    const plan = ModelRetry.plan({ limited: step, attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })
     assert.strictEqual(plan.reason.label, 'Provider stalled')
   })
 
   it('a quota that names its reset waits for it however far; one that does not, and an auth failure, are no wait', () => {
-    assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow }), {
+    assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 }), {
       _tag: 'Wait',
       waitMillis: 3_600_000,
     })
-    assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow }).reason, {
+    assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 }).reason, {
       label: 'Quota exhausted',
     })
   })
+})
+
+describe('the retry plan after a stall', () => {
+  const retryNow = ModelRetry.retryNowEvent('r1')
+  const ceiling = {
+    ...limited('stalled', null),
+    message: "opencode-go/glm gave no answer within 3600s (the step's ceiling, waits before the call included)",
+  }
+
+  it('spreads the backoff by up to a quarter so turns stalled together do not retry together', () => {
+    const exact = ModelRetry.plan({ limited: limited('overloaded', null), attempt: 3, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    const spread = ModelRetry.plan({ limited: limited('overloaded', null), attempt: 3, settings: modelRetryDefaults, retryNow, jitter: 0.99 })
+    assert(exact._tag === 'Wait' && spread._tag === 'Wait')
+    assert.strictEqual(exact.waitMillis, 20_000)
+    assert.isAbove(spread.waitMillis, 24_000)
+    assert.isAtMost(spread.waitMillis, 25_000)
+  })
+
+  it('retries a step that hit its ceiling once, then parks it instead of spending hours more', () => {
+    assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Wait')
+    assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Park')
+    assert.strictEqual(
+      ModelRetry.plan({ limited: limited('stalled', null), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag,
+      'Wait',
+      'a provider stall keeps the full budget',
+    )
+  })
+})
+
+describe('the step ceiling', () => {
+  const settings = { ...modelRetryDefaults, stepTimeoutMillis: 50 }
+
+  it.live('fails a step whose call never answered as stalled', () =>
+    Effect.gen(function* () {
+      const failed = yield* ModelRetry.withinCeiling({ model: 'opencode-go/glm', settings })(() => Effect.never).pipe(Effect.flip)
+      assert.strictEqual(failed.reason, 'stalled')
+    }),
+  )
+
+  it.effect('stops counting once the call answered, so the step that posts is never cut and posted twice', () =>
+    Effect.gen(function* () {
+      const posted = yield* Ref.make(0)
+      const answeredOnce = yield* Deferred.make<void>()
+      const posting = yield* Deferred.make<void>()
+      const step = yield* ModelRetry.withinCeiling({ model: 'opencode-go/glm', settings })(answered =>
+        Effect.gen(function* () {
+          yield* answered
+          yield* Deferred.succeed(answeredOnce, undefined)
+          yield* Deferred.await(posting)
+          yield* Ref.update(posted, count => count + 1)
+
+          return 'posted'
+        }),
+      ).pipe(Effect.forkChild)
+      yield* Deferred.await(answeredOnce)
+      yield* TestClock.adjust('1 second')
+      yield* Deferred.succeed(posting, undefined)
+      assert.strictEqual(yield* Fiber.join(step), 'posted')
+      assert.strictEqual(yield* Ref.get(posted), 1)
+    }),
+  )
 })
 
 /** The run's next lifecycle event in one of `states`, read from its journal (not from time). */
